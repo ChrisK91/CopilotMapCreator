@@ -77,7 +77,7 @@
             <span aria-hidden="true">⇧</span> Import a GPX route
             <input id="gpx-file" type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml">
           </label>
-          <p class="fine-print">In draw-it-yourself mode, click the map to add route points. Importing GPX replaces the current route.</p>
+          <p class="fine-print">Enable Edit route to click the map to add stops or drag existing stops. Importing GPX replaces the current route.</p>
         </section>
 
         <section class="panel camera-panel" aria-labelledby="camera-heading">
@@ -87,14 +87,11 @@
               <h2 id="camera-heading">Camera motion</h2>
             </div>
           </div>
-          <label class="camera-zoom" for="camera-zoom">
-            <span class="field-label">Follow zoom <output id="camera-zoom-value" for="camera-zoom">4</output></span>
-            <input id="camera-zoom" type="range" min="2" max="12" value="4" step="1">
-          </label>
+          <div id="timeline-control" class="timeline-control" aria-label="Route playback timeline"></div>
           <div id="camera-segments" class="camera-segments">
             <p class="hint">Add two stops to set how the camera moves between them.</p>
           </div>
-          <p class="fine-print">Fixed sections hold on a searched place; the zoom setting applies to every section.</p>
+          <p class="fine-print">Set each section’s camera zoom, transition, freeze, and line style. Use the timeline arrows to adjust section length.</p>
         </section>
 
         <section class="panel settings-panel" aria-labelledby="settings-heading">
@@ -118,13 +115,6 @@
               <span class="input-with-suffix"><input id="duration" type="number" min="1" max="60" step="1" value="15"><span>sec</span></span>
             </label>
             <label class="setting">
-              <span class="field-label">Transition</span>
-              <select id="easing">
-                <option value="ease">Ease in &amp; out</option>
-                <option value="linear">Linear</option>
-              </select>
-            </label>
-            <label class="setting">
               <span class="field-label">Map view</span>
               <select id="map-view">
                 <option value="2d">2D map</option>
@@ -135,8 +125,24 @@
               <input id="follow-stop-markers" type="checkbox">
               <span>Move stop markers along the route</span>
             </label>
+            <label class="setting setting-toggle">
+              <input id="show-follow-marker" type="checkbox" checked>
+              <span>Show follow marker</span>
+            </label>
+            <label class="setting marker-setting">
+              <span class="field-label">Follow marker icon</span>
+              <input id="follow-marker-icon" type="text" maxlength="8" value="✦" aria-label="Follow marker icon">
+            </label>
+            <label class="setting marker-setting">
+              <span class="field-label">Follow marker color</span>
+              <input id="follow-marker-color" type="color" value="#ffc38f" aria-label="Follow marker color">
+            </label>
+            <label class="setting marker-setting">
+              <span class="field-label">Follow marker size <output id="follow-marker-size-value">38</output> px</span>
+              <input id="follow-marker-size" type="range" min="24" max="64" value="38" step="2">
+            </label>
           </div>
-          <p class="fine-print">Section durations add up to the total preview and export length. New sections use the default duration.</p>
+          <p class="fine-print">Section durations and traveler holds add up to the total preview and export length. New sections use the default duration.</p>
         </section>
 
         <div class="actions">
@@ -152,10 +158,11 @@
           <div class="map-heading"><span class="live-dot" aria-hidden="true"></span><span id="map-title">ROUTE PREVIEW</span></div>
           <div class="map-tools">
             <label class="terrain-toggle"><input id="terrain-toggle" type="checkbox"><span>Terrain</span></label>
+            <button id="edit-map-button" class="map-action" type="button" aria-pressed="false"><span aria-hidden="true">✎</span> Edit route</button>
             <button id="fit-button" class="map-action" type="button" disabled><span aria-hidden="true">⌗</span> Fit route</button>
           </div>
         </div>
-        <div id="map" role="application" aria-label="Interactive OpenStreetMap route map"></div>
+        <div id="map" role="application" tabindex="0" aria-label="Interactive OpenStreetMap route map. Enable Edit route, then press Enter to add a stop at the map center."></div>
         <div id="preview-stage" class="preview-stage" hidden>
           <canvas id="preview-canvas" aria-label="Animated route preview"></canvas>
           <span class="preview-caption">Globe preview · click Stop preview to return to the map</span>

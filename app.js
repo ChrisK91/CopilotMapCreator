@@ -13,6 +13,9 @@
   let routeCoordinates = [];
   let importedTrack = null;
   let routeRequest = 0;
+  let mapEditMode = false;
+  let timelinePlayhead;
+  let currentRouteProgress = 0;
   let animationFrame = 0;
   let previewRequest = 0;
   let previewPreparing = false;
@@ -32,20 +35,24 @@
     searchInput: document.querySelector("#place-search"),
     mode: document.querySelector("#stop-mode"),
     label: document.querySelector("#stop-label"),
-    cameraZoom: document.querySelector("#camera-zoom"),
-    cameraZoomValue: document.querySelector("#camera-zoom-value"),
+    timelineControl: document.querySelector("#timeline-control"),
     cameraSegments: document.querySelector("#camera-segments"),
     stopList: document.querySelector("#stop-list"),
     stopCount: document.querySelector("#stop-count"),
     routeStatus: document.querySelector("#route-status"),
+    editMapButton: document.querySelector("#edit-map-button"),
     routeMode: document.querySelector("#route-mode"),
     routeModeHint: document.querySelector("#route-mode-hint"),
     gpxInput: document.querySelector("#gpx-file"),
     resolution: document.querySelector("#resolution"),
     duration: document.querySelector("#duration"),
-    easing: document.querySelector("#easing"),
     mapView: document.querySelector("#map-view"),
     followStopMarkers: document.querySelector("#follow-stop-markers"),
+    showFollowMarker: document.querySelector("#show-follow-marker"),
+    followMarkerIcon: document.querySelector("#follow-marker-icon"),
+    followMarkerColor: document.querySelector("#follow-marker-color"),
+    followMarkerSize: document.querySelector("#follow-marker-size"),
+    followMarkerSizeValue: document.querySelector("#follow-marker-size-value"),
     previewButton: document.querySelector("#preview-button"),
     exportButton: document.querySelector("#export-button"),
     exportStatus: document.querySelector("#export-status"),
@@ -80,15 +87,16 @@
     }
   }
 
-  function makeMarkerIcon(emoji, isMoving, color = "#a9ecce") {
+  function makeMarkerIcon(emoji, isMoving, color = "#a9ecce", size = 38) {
     const marker = document.createElement("span");
     marker.textContent = emoji;
     marker.style.setProperty("--marker-color", color);
+    marker.style.setProperty("--marker-size", `${size}px`);
     return L.divIcon({
       className: isMoving ? "moving-route-marker" : "route-stop-marker",
       html: marker,
-      iconSize: isMoving ? [38, 38] : [30, 30],
-      iconAnchor: isMoving ? [19, 19] : [15, 15]
+      iconSize: isMoving ? [size, size] : [30, 30],
+      iconAnchor: isMoving ? [size / 2, size / 2] : [15, 15]
     });
   }
 
@@ -117,13 +125,37 @@
     L.control.zoom({ position: "bottomright" }).addTo(map);
     map.whenReady(() => requestAnimationFrame(() => map.invalidateSize({ pan: false })));
     window.addEventListener("resize", () => map.invalidateSize({ pan: false }));
+    const mapContainer = map.getContainer();
+    mapContainer.addEventListener("keydown", (event) => {
+      if (!mapEditMode || event.target !== mapContainer || event.key !== "Enter") return;
+      event.preventDefault();
+      const center = map.getCenter();
+      addStop({ name: `Map point ${stops.length + 1}`, lat: center.lat, lng: center.lng, icon: "📍" }, true);
+    });
     map.on("click", (event) => {
-      if (elements.routeMode.value !== "manual") return;
+      if (!mapEditMode) return;
       const { lat, lng } = event.latlng;
       if (!validPoint(lat, lng)) return;
-      addStop({ name: `Manual point ${stops.length + 1}`, lat, lng, icon: "📍" });
-      setRouteMessage("Manual route point added.");
+      addStop({ name: `Map point ${stops.length + 1}`, lat, lng, icon: "📍" }, true);
+      setRouteMessage("Map point added to the route.");
     });
+  }
+
+  function setMapEditMode(enabled) {
+    mapEditMode = enabled;
+    elements.editMapButton.setAttribute("aria-pressed", String(enabled));
+    elements.editMapButton.innerHTML = enabled
+      ? '<span aria-hidden="true">✓</span> Done editing'
+      : '<span aria-hidden="true">✎</span> Edit route';
+    if (map) {
+      map.getContainer().classList.toggle("route-editing", enabled);
+      routeMarkers.forEach((marker) => {
+        if (marker.dragging) marker.dragging[enabled ? "enable" : "disable"]();
+      });
+    }
+    setRouteMessage(enabled
+      ? "Edit mode: drag stops or click the map to add route points."
+      : "Route editing finished.");
   }
 
   function renderStops() {
@@ -213,6 +245,7 @@
       ? `${stops[0].name}  →  ${stops[stops.length - 1].name}`.toUpperCase()
       : stops.length === 1 ? stops[0].name.toUpperCase() : "ROUTE PREVIEW";
     renderCameraSegments();
+    renderTimeline();
   }
 
   function cameraKey(from, to) {
@@ -241,6 +274,10 @@
           lng: null,
           duration: Number(elements.duration.value) || 15,
           defaultDuration: true,
+          zoom: 4,
+          easing: "ease",
+          freezeMode: "none",
+          freezeDuration: 2,
           color: "#e89562",
           lineStyle: "solid",
           weight: 4
@@ -278,6 +315,50 @@
       sectionDuration.append(durationLabel, durationInput);
       leg.append(sectionDuration);
 
+      const zoomSetting = document.createElement("label");
+      zoomSetting.className = "camera-leg-setting";
+      const zoomLabel = document.createElement("span");
+      zoomLabel.textContent = "Section zoom";
+      const zoomInput = document.createElement("input");
+      zoomInput.type = "range";
+      zoomInput.min = "2";
+      zoomInput.max = "12";
+      zoomInput.step = "1";
+      zoomInput.value = String(settings.zoom || 4);
+      zoomInput.setAttribute("aria-label", `Camera zoom from ${from.name} to ${to.name}`);
+      const zoomOutput = document.createElement("output");
+      zoomOutput.value = zoomInput.value;
+      zoomOutput.textContent = `Zoom ${zoomInput.value}`;
+      zoomSetting.append(zoomLabel, zoomInput, zoomOutput);
+      leg.append(zoomSetting);
+
+      const transitionChoices = document.createElement("div");
+      transitionChoices.className = "camera-leg-choices";
+      const easing = document.createElement("select");
+      easing.setAttribute("aria-label", `Transition easing from ${from.name} to ${to.name}`);
+      easing.innerHTML = '<option value="ease">Ease in &amp; out</option><option value="linear">Linear</option><option value="ease-in">Ease in</option><option value="ease-out">Ease out</option>';
+      easing.value = settings.easing || "ease";
+      const freeze = document.createElement("select");
+      freeze.setAttribute("aria-label", `Section freeze behavior from ${from.name} to ${to.name}`);
+      freeze.innerHTML = '<option value="none">No freeze</option><option value="hold">Pause traveler at end</option><option value="camera">Lock camera at start</option>';
+      freeze.value = settings.freezeMode || "none";
+      transitionChoices.append(easing, freeze);
+      leg.append(transitionChoices);
+      const freezeDuration = document.createElement("label");
+      freezeDuration.className = "timeline-freeze-duration";
+      const freezeDurationLabel = document.createElement("span");
+      freezeDurationLabel.textContent = "Freeze duration";
+      const freezeDurationInput = document.createElement("input");
+      freezeDurationInput.type = "number";
+      freezeDurationInput.min = "0";
+      freezeDurationInput.max = "30";
+      freezeDurationInput.step = "1";
+      freezeDurationInput.value = String(settings.freezeDuration ?? 2);
+      freezeDurationInput.setAttribute("aria-label", `Freeze duration from ${from.name} to ${to.name} in seconds`);
+      freezeDuration.hidden = settings.freezeMode !== "hold";
+      freezeDuration.append(freezeDurationLabel, freezeDurationInput);
+      leg.append(freezeDuration);
+
       const placeForm = document.createElement("form");
       placeForm.className = "camera-place-form";
       placeForm.hidden = settings.mode !== "fixed";
@@ -309,6 +390,27 @@
         settings.duration = duration;
         settings.defaultDuration = false;
         durationInput.value = String(duration);
+        renderTimeline();
+      });
+      zoomInput.addEventListener("input", () => {
+        settings.zoom = Number(zoomInput.value);
+        zoomOutput.value = zoomInput.value;
+        zoomOutput.textContent = `Zoom ${zoomInput.value}`;
+        previewCameraSection(i, settings.zoom);
+      });
+      easing.addEventListener("change", () => {
+        settings.easing = easing.value;
+        renderTimeline();
+      });
+      freeze.addEventListener("change", () => {
+        settings.freezeMode = freeze.value;
+        freezeDuration.hidden = settings.freezeMode !== "hold";
+        renderTimeline();
+      });
+      freezeDurationInput.addEventListener("change", () => {
+        settings.freezeDuration = Math.max(0, Math.min(30, Number(freezeDurationInput.value) || 0));
+        freezeDurationInput.value = String(settings.freezeDuration);
+        renderTimeline();
       });
       const styleControls = document.createElement("div");
       styleControls.className = "route-style-controls";
@@ -361,9 +463,88 @@
 
       elements.cameraSegments.append(leg);
     }
+    renderTimeline();
   }
 
-  function addStop(place) {
+  function renderTimeline() {
+    const timeline = animationTimeline();
+    elements.timelineControl.replaceChildren();
+    timelinePlayhead = null;
+    const hasRoute = Boolean(timeline && timeline.legs.length);
+    if (!hasRoute) return;
+
+    const playhead = document.createElement("input");
+    playhead.type = "range";
+    playhead.className = "timeline-playhead";
+    playhead.min = "0";
+    playhead.max = "1000";
+    playhead.value = "0";
+    playhead.disabled = !hasRoute;
+    playhead.setAttribute("aria-label", "Playback position");
+    timelinePlayhead = playhead;
+    playhead.addEventListener("input", () => seekTimeline(Number(playhead.value) / 1000));
+
+    const track = document.createElement("div");
+    track.className = "timeline-track";
+    track.setAttribute("role", "group");
+    track.setAttribute("aria-label", "Timeline sections; use arrows to adjust section duration");
+    timeline.legs.forEach((section, index) => {
+      const segment = document.createElement("div");
+      segment.className = "timeline-segment";
+      segment.style.flexGrow = String(section.duration + section.freezeDuration);
+      const shorten = document.createElement("button");
+      shorten.type = "button";
+      shorten.className = "timeline-shorter";
+      shorten.textContent = "‹";
+      shorten.setAttribute("aria-label", `Shorten ${stops[index].name} to ${stops[index + 1].name} section`);
+      shorten.disabled = section.duration <= 1;
+      shorten.addEventListener("click", () => adjustSectionDuration(index, -1));
+      const length = document.createElement("span");
+      length.textContent = `${index + 1} · ${section.duration}s${section.freezeDuration ? ` + ${section.freezeDuration}s` : ""}`;
+      const lengthen = document.createElement("button");
+      lengthen.type = "button";
+      lengthen.className = "timeline-longer";
+      lengthen.textContent = "›";
+      lengthen.setAttribute("aria-label", `Lengthen ${stops[index].name} to ${stops[index + 1].name} section`);
+      lengthen.disabled = section.duration >= 60;
+      lengthen.addEventListener("click", () => adjustSectionDuration(index, 1));
+      segment.append(shorten, length, lengthen);
+      track.append(segment);
+    });
+    const total = document.createElement("output");
+    total.className = "timeline-total";
+    total.textContent = `Total ${timeline.duration}s`;
+    elements.timelineControl.append(playhead, track, total);
+  }
+
+  function adjustSectionDuration(index, amount) {
+    const settings = cameraPlan.get(cameraKey(stops[index], stops[index + 1]));
+    if (!settings) return;
+    settings.duration = Math.max(1, Math.min(60, settings.duration + amount));
+    settings.defaultDuration = false;
+    renderCameraSegments();
+  }
+
+  function previewCameraSection(index, zoom) {
+    if (!map || !routeCoordinates.length) return;
+    const fractions = stopRouteFractions();
+    const center = pointOnRoute((fractions[index] + fractions[index + 1]) / 2);
+    map.setView(center, zoom, { animate: false });
+    setRouteMessage(`Previewing ${stops[index].name} to ${stops[index + 1].name} at zoom ${zoom}.`);
+  }
+
+  function seekTimeline(fraction) {
+    const timeline = animationTimeline();
+    if (!timeline || !map) return;
+    const elapsed = timeline.duration * fraction;
+    const progress = routeProgressAtTime(elapsed, timeline);
+    const camera = cameraForProgress(progress, timeline);
+    map.setView(camera.center, camera.zoom, { animate: false });
+    updateRouteMarkers(progress);
+    updateFollowMarker(progress);
+  }
+
+  function addStop(place, preserveMapView = false) {
     if (stops.length >= MAX_STOPS) {
       setRouteMessage(`You can add up to ${MAX_STOPS} stops.`);
       return;
@@ -380,7 +561,7 @@
     });
     elements.label.value = "";
     renderStops();
-    refreshRoute();
+    refreshRoute(preserveMapView);
   }
 
   function removeStop(id) {
@@ -394,53 +575,102 @@
 
   async function snapStopsToRail(waypoints) {
     const aroundQueries = stops.map((stop) =>
-      `way(around:300,${stop.lat},${stop.lng})["railway"~"^(rail|light_rail|subway|tram|narrow_gauge)$"];`
+      `way(around:500,${stop.lat},${stop.lng})["railway"~"^(rail|light_rail|subway|tram|narrow_gauge)$"];`
     );
     const query = `[out:json][timeout:25];(${aroundQueries.join("")});out geom;`;
-    const response = await fetch("https://overpass-api.de/api/interpreter", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
-      body: `data=${encodeURIComponent(query)}`
-    });
-    if (!response.ok) throw new Error("Rail data is unavailable.");
-    const responseText = await response.text();
-    if (responseText.length > 5 * 1024 * 1024) throw new Error("Rail data response was too large.");
-    const data = JSON.parse(responseText);
-    const railWays = (data.elements || []).filter((element) => element.geometry && element.geometry.length > 1);
-    if (!railWays.length) throw new Error("No nearby rail tracks were found.");
+    const endpoints = [
+      "https://overpass-api.de/api/interpreter",
+      "https://overpass.kumi.systems/api/interpreter",
+      "https://overpass.private.coffee/api/interpreter"
+    ];
+    let data;
+    let railWays;
+    let lastError;
+    for (const endpoint of endpoints) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 28000);
+      try {
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+          body: `data=${encodeURIComponent(query)}`,
+          signal: controller.signal
+        });
+        if (!response.ok) throw new Error(`Rail data service returned ${response.status}.`);
+        const responseText = await response.text();
+        if (responseText.length > 5 * 1024 * 1024) throw new Error("Rail data response was too large.");
+        data = JSON.parse(responseText);
+        railWays = (data.elements || []).filter((element) => element.geometry && element.geometry.length > 1);
+        if (!railWays.length) {
+          lastError = new Error("No nearby rail tracks were found.");
+          data = null;
+          continue;
+        }
+        break;
+      } catch (error) {
+        lastError = error;
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+    if (!data) throw new Error(lastError && lastError.message ? lastError.message : "Rail data is unavailable.");
     return waypoints.map(([lat, lng]) => {
       let closest = null;
       let closestDistance = Infinity;
       railWays.forEach((way) => {
         way.geometry.slice(1).forEach((point, index) => {
           const first = way.geometry[index];
-          const meanLat = (lat + first.lat + point.lat) / 3;
-          const scaleLng = Math.cos(meanLat * Math.PI / 180);
+          const scaleLng = Math.cos(lat * Math.PI / 180) * 111320;
+          const scaleLat = 111320;
           const dx = (point.lon - first.lon) * scaleLng;
-          const dy = point.lat - first.lat;
+          const dy = (point.lat - first.lat) * scaleLat;
           const denominator = dx * dx + dy * dy;
-          const ratio = denominator ? Math.max(0, Math.min(1, (((lng - first.lon) * scaleLng * dx) + ((lat - first.lat) * dy)) / denominator)) : 0;
+          const ratio = denominator ? Math.max(0, Math.min(1, (((lng - first.lon) * scaleLng * dx) + ((lat - first.lat) * scaleLat * dy)) / denominator)) : 0;
           const snappedLat = first.lat + (point.lat - first.lat) * ratio;
           const snappedLng = first.lon + (point.lon - first.lon) * ratio;
-          const distance = Math.hypot((snappedLat - lat), (snappedLng - lng) * scaleLng);
+          const distance = Math.hypot((snappedLat - lat) * scaleLat, (snappedLng - lng) * scaleLng);
           if (distance < closestDistance) {
             closestDistance = distance;
             closest = [snappedLat, snappedLng];
           }
         });
       });
-      if (!closest || closestDistance > 0.003) throw new Error("A stop is too far from a mapped rail track to snap safely.");
+      if (!closest || closestDistance > 500) throw new Error("A stop is more than 500 m from a mapped rail track.");
       return closest;
     });
   }
 
+  async function fetchJson(url, timeoutMs = 20000) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch(url, { signal: controller.signal });
+      if (!response.ok) throw new Error(`Routing service returned ${response.status}.`);
+      return await response.json();
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  function routeCoordinatesFromResponse(data) {
+    const coordinates = data.routes && data.routes[0] && data.routes[0].geometry
+      ? data.routes[0].geometry.coordinates
+      : data.features && data.features[0] && data.features[0].geometry
+        ? data.features[0].geometry.coordinates
+        : data.geometry && data.geometry.coordinates;
+    if (!Array.isArray(coordinates) || coordinates.length < 2 || coordinates.some(([lng, lat]) => !validPoint(lat, lng))) {
+      throw new Error("The routing service returned invalid route geometry.");
+    }
+    return coordinates.map(([lng, lat]) => [lat, lng]);
+  }
+
   function setRouteModeHint() {
     const hints = {
-      straight: "Connects stops with direct straight lines; no route service is used.",
-      manual: "Click the map to add route points; each click adds a stop along your hand-drawn path.",
+      straight: "Connects stops directly along great-circle arcs; no route service is used.",
+      manual: "Enable Edit route, then click the map to add route points or drag stops.",
       road: "Road routing uses the public OSRM demo service.",
-      cycle: "Cycling routes use a community routing service and may be unavailable.",
-      rail: "Snaps each stop to a nearby mapped railway; lines between stops remain straight."
+      cycle: "Cycling tries two community routers; unavailable requests fall back to direct lines.",
+      rail: "Snaps stops within 500 m of mapped tracks; no rail-network path is calculated."
     };
     elements.routeModeHint.textContent = hints[elements.routeMode.value];
   }
@@ -482,8 +712,57 @@
   }
 
   function displayStopPosition(stop, index) {
-    if (elements.routeMode.value === "rail" && routeCoordinates.length === stops.length) return routeCoordinates[index];
+    if (elements.routeMode.value === "rail" && routeCoordinates.length > 1) return pointOnRoute(stopRouteFractions()[index] || 0);
     return [stop.lat, stop.lng];
+  }
+
+  function wrappedLongitudeDelta(from, to) {
+    return ((to - from + 540) % 360) - 180;
+  }
+
+  function normalizeLongitude(longitude) {
+    return ((longitude + 540) % 360) - 180;
+  }
+
+  function greatCirclePath(points) {
+    if (points.length < 2) return points.slice();
+    const path = [points[0]];
+    for (let index = 1; index < points.length; index += 1) {
+      const start = points[index - 1];
+      const end = points[index];
+      const toRadians = Math.PI / 180;
+      const toVector = ([lat, lng]) => {
+        const phi = lat * toRadians;
+        const lambda = lng * toRadians;
+        return [Math.cos(phi) * Math.cos(lambda), Math.cos(phi) * Math.sin(lambda), Math.sin(phi)];
+      };
+      const first = toVector(start);
+      const last = toVector(end);
+      const dot = Math.max(-1, Math.min(1, first[0] * last[0] + first[1] * last[1] + first[2] * last[2]));
+      const angle = Math.acos(dot);
+      const samples = Math.max(1, Math.min(180, Math.ceil(angle / (Math.PI / 90))));
+      for (let step = 1; step <= samples; step += 1) {
+        const ratio = step / samples;
+        let vector;
+        if (angle < 1e-8) {
+          vector = first.map((value, axis) => value + (last[axis] - value) * ratio);
+        } else if (Math.PI - angle < 1e-6) {
+          const lat = start[0] + (end[0] - start[0]) * ratio;
+          const lng = start[1] + wrappedLongitudeDelta(start[1], end[1]) * ratio;
+          path.push([lat, normalizeLongitude(lng)]);
+          continue;
+        } else {
+          const denominator = Math.sin(angle);
+          const firstWeight = Math.sin((1 - ratio) * angle) / denominator;
+          const lastWeight = Math.sin(ratio * angle) / denominator;
+          vector = first.map((value, axis) => firstWeight * value + lastWeight * last[axis]);
+        }
+        const latitude = Math.atan2(vector[2], Math.hypot(vector[0], vector[1])) / toRadians;
+        const longitude = Math.atan2(vector[1], vector[0]) / toRadians;
+        path.push([latitude, normalizeLongitude(longitude)]);
+      }
+    }
+    return path;
   }
 
   function routeCoordinatesBetween(startProgress, endProgress) {
@@ -526,7 +805,7 @@
     }
   }
 
-  function drawRoute() {
+  function drawRoute(fit = true) {
     if (!map) return;
     routeMarkers.forEach((marker) => map.removeLayer(marker));
     routeMarkers = [];
@@ -539,40 +818,58 @@
     stops.forEach((stop, index) => {
       const tooltip = document.createElement("span");
       tooltip.textContent = stop.label ? `${stop.name} · ${stop.label}` : stop.name;
-      const marker = L.marker(displayStopPosition(stop, index), { icon: makeMarkerIcon(stop.icon, false, stop.color) })
+      const marker = L.marker(displayStopPosition(stop, index), {
+        icon: makeMarkerIcon(stop.icon, false, stop.color),
+        draggable: mapEditMode,
+        autoPan: true
+      })
         .bindTooltip(tooltip, { direction: "top", offset: [0, -9] })
         .addTo(map);
+      marker.on("dragend", () => {
+        const position = marker.getLatLng();
+        if (!validPoint(position.lat, position.lng)) {
+          marker.setLatLng(displayStopPosition(stop, index));
+          return;
+        }
+        stop.lat = position.lat;
+        stop.lng = position.lng;
+        if (importedTrack && index === 0) importedTrack[0] = [position.lat, position.lng];
+        if (importedTrack && index === stops.length - 1) importedTrack[importedTrack.length - 1] = [position.lat, position.lng];
+        renderStops();
+        refreshRoute(true);
+        setRouteMessage(`${stop.name} moved. Route updated.`);
+      });
       routeMarkers.push(marker);
     });
     renderStops();
-    if (routeCoordinates.length && stops.length) fitRoute(false);
+    if (fit && routeCoordinates.length && stops.length) fitRoute(false);
   }
 
-  async function refreshRoute() {
+  async function refreshRoute(preserveMapView = false) {
     const requestId = ++routeRequest;
     cachedStopFractions = null;
     stopPreview();
     elements.exportStatus.textContent = "";
     if (importedTrack) {
-      routeCoordinates = importedTrack.slice();
-      drawRoute();
+      routeCoordinates = greatCirclePath(importedTrack);
+      drawRoute(!preserveMapView);
       setRouteMessage(`GPX route loaded · ${routeCoordinates.length} track points`);
       return;
     }
     const waypoints = stops.map((stop) => [stop.lat, stop.lng]);
     if (waypoints.length < 2) {
       routeCoordinates = waypoints;
-      drawRoute();
+      drawRoute(!preserveMapView);
       setRouteMessage(waypoints.length ? "Add another stop to create a route." : "Search for a place to add your first stop.");
       return;
     }
 
     const routeMode = elements.routeMode.value;
     if (routeMode === "straight" || routeMode === "manual") {
-      routeCoordinates = waypoints;
-      drawRoute();
+      routeCoordinates = greatCirclePath(waypoints);
+      drawRoute(!preserveMapView);
       setRouteMessage(routeMode === "manual"
-        ? "Manual route ready. Click the map to add route points."
+        ? "Manual route ready. Enable Edit route to add map points."
         : "Straight-line route ready.");
       return;
     }
@@ -583,29 +880,50 @@
       if (routeMode === "rail") {
         const snappedPoints = await snapStopsToRail(waypoints);
         if (requestId !== routeRequest) return;
-        routeCoordinates = snappedPoints;
-        drawRoute();
-        setRouteMessage("Stops snapped to nearby rail tracks. Sections between them are straight lines.");
+        routeCoordinates = greatCirclePath(snappedPoints);
+        drawRoute(!preserveMapView);
+        setRouteMessage("Stops snapped to nearby tracks; sections connect directly and do not follow a rail network.");
         return;
       }
       const path = stops.map((stop) => `${stop.lng},${stop.lat}`).join(";");
-      const router = routeMode === "cycle"
-        ? "https://routing.openstreetmap.de/routed-bike/route/v1/driving"
-        : "https://router.project-osrm.org/route/v1/driving";
-      const response = await fetch(`${router}/${path}?overview=full&geometries=geojson&steps=false`);
-      if (!response.ok) throw new Error(routeMode === "cycle" ? "Cycling routing is unavailable." : "Road routing is unavailable.");
-      const data = await response.json();
-      if (data.code !== "Ok" || !data.routes || !data.routes[0]) {
-        throw new Error(routeMode === "cycle" ? "No cycling route was found." : "No road route was found.");
+      let coordinates;
+      let cycleFallback = false;
+      if (routeMode === "cycle") {
+        const router = "https://routing.openstreetmap.de/routed-bike/route/v1/driving";
+        try {
+          const data = await fetchJson(`${router}/${path}?overview=full&geometries=geojson&steps=false`);
+          if (data.code !== "Ok" || !data.routes || !data.routes[0]) throw new Error("The cycling router found no route.");
+          coordinates = routeCoordinatesFromResponse(data);
+        } catch (primaryError) {
+          try {
+            const parameters = new URLSearchParams({
+              lonlats: stops.map((stop) => `${stop.lng},${stop.lat}`).join("|"),
+              profile: "trekking",
+              alternativeidx: "0",
+              format: "geojson"
+            });
+            const fallback = await fetchJson(`https://brouter.de/brouter?${parameters}`);
+            coordinates = routeCoordinatesFromResponse(fallback);
+            cycleFallback = true;
+          } catch (fallbackError) {
+            throw new Error(`Cycling route unavailable (${primaryError.message}; fallback: ${fallbackError.message}).`);
+          }
+        }
+      } else {
+        const data = await fetchJson(`https://router.project-osrm.org/route/v1/driving/${path}?overview=full&geometries=geojson&steps=false`);
+        if (data.code !== "Ok" || !data.routes || !data.routes[0]) throw new Error("No road route was found.");
+        coordinates = routeCoordinatesFromResponse(data);
       }
       if (requestId !== routeRequest) return;
-      routeCoordinates = data.routes[0].geometry.coordinates.map(([lng, lat]) => [lat, lng]);
-      drawRoute();
-      setRouteMessage(routeMode === "cycle" ? "Cycling route ready." : "Road route ready.");
+      routeCoordinates = coordinates;
+      drawRoute(!preserveMapView);
+      setRouteMessage(routeMode === "cycle"
+        ? cycleFallback ? "Cycling route ready (BRouter community fallback)." : "Cycling route ready."
+        : "Road route ready.");
     } catch (error) {
       if (requestId !== routeRequest) return;
-      routeCoordinates = waypoints;
-      drawRoute();
+      routeCoordinates = greatCirclePath(waypoints);
+      drawRoute(!preserveMapView);
       const fallback = routeMode === "cycle" ? "Cycling route unavailable" : routeMode === "rail" ? "Train-track snapping unavailable" : "Road routing unavailable";
       setRouteMessage(`${fallback} (${error.message || "request failed"}); showing direct lines between stops.`);
     }
@@ -626,7 +944,7 @@
         const ratio = cachedSegments[i] ? Math.min(1, distance / cachedSegments[i]) : 0;
         const [lat1, lng1] = routeCoordinates[i];
         const [lat2, lng2] = routeCoordinates[i + 1];
-        return [lat1 + (lat2 - lat1) * ratio, lng1 + (lng2 - lng1) * ratio];
+        return [lat1 + (lat2 - lat1) * ratio, normalizeLongitude(lng1 + wrappedLongitudeDelta(lng1, lng2) * ratio)];
       }
       distance -= cachedSegments[i];
     }
@@ -642,7 +960,7 @@
       for (let i = 1; i < routeCoordinates.length; i += 1) {
         const [lat1, lng1] = routeCoordinates[i - 1];
         const [lat2, lng2] = routeCoordinates[i];
-        const length = Math.hypot(lat2 - lat1, (lng2 - lng1) * Math.cos((lat1 + lat2) * Math.PI / 360));
+        const length = Math.hypot(lat2 - lat1, wrappedLongitudeDelta(lng1, lng2) * Math.cos((lat1 + lat2) * Math.PI / 360));
         cachedSegments.push(length);
         cachedRouteLength += length;
         cachedCumulativeLengths.push(cachedRouteLength);
@@ -665,7 +983,7 @@
       let closestDistance = Infinity;
       for (let i = previousIndex; i < routeCoordinates.length; i += 1) {
         const [lat, lng] = routeCoordinates[i];
-        const distance = Math.hypot(lat - stop.lat, (lng - stop.lng) * Math.cos(stop.lat * Math.PI / 180));
+        const distance = Math.hypot(lat - stop.lat, wrappedLongitudeDelta(stop.lng, lng) * Math.cos(stop.lat * Math.PI / 180));
         if (distance < closestDistance) {
           closestDistance = distance;
           closestIndex = i;
@@ -694,8 +1012,18 @@
     for (let i = 0; i < stops.length - 1; i += 1) {
       const settings = cameraPlan.get(cameraKey(stops[i], stops[i + 1]));
       const duration = Math.max(1, Math.min(60, Number(settings && settings.duration) || Number(elements.duration.value) || 15));
-      legs.push({ startTime, duration, startProgress: fractions[i], endProgress: fractions[i + 1] });
-      startTime += duration;
+      const freezeDuration = settings && settings.freezeMode === "hold"
+        ? Math.max(0, Math.min(30, Number(settings.freezeDuration) || 0))
+        : 0;
+      legs.push({
+        startTime,
+        duration,
+        freezeDuration,
+        easing: settings && settings.easing || "ease",
+        startProgress: fractions[i],
+        endProgress: fractions[i + 1]
+      });
+      startTime += duration + freezeDuration;
     }
     return { legs, duration: startTime };
   }
@@ -703,11 +1031,12 @@
   function routeProgressAtTime(elapsedSeconds, timeline) {
     if (!timeline || !timeline.legs.length) {
       const duration = Math.max(1, Number(elements.duration.value) || 15);
-      return easedProgress(Math.min(1, elapsedSeconds / duration));
+      return easedProgress(Math.min(1, elapsedSeconds / duration), "ease");
     }
-    const leg = timeline.legs.find((item) => elapsedSeconds < item.startTime + item.duration) || timeline.legs[timeline.legs.length - 1];
+    const leg = timeline.legs.find((item) => elapsedSeconds < item.startTime + item.duration + item.freezeDuration) || timeline.legs[timeline.legs.length - 1];
+    if (elapsedSeconds >= leg.startTime + leg.duration && leg.freezeDuration) return leg.endProgress;
     const legProgress = Math.min(1, Math.max(0, (elapsedSeconds - leg.startTime) / leg.duration));
-    return leg.startProgress + (leg.endProgress - leg.startProgress) * easedProgress(legProgress);
+    return leg.startProgress + (leg.endProgress - leg.startProgress) * easedProgress(legProgress, leg.easing);
   }
 
   function stopMarkerPositions(progress) {
@@ -732,7 +1061,6 @@
   }
 
   function cameraForProgress(progress) {
-    const zoom = Number(elements.cameraZoom.value) || 4;
     const fractions = stopRouteFractions();
     const legIndex = routeLegIndexForProgress(progress, fractions);
     const start = fractions[legIndex] || 0;
@@ -740,19 +1068,55 @@
     const setting = stops.length > legIndex + 1
       ? cameraPlan.get(cameraKey(stops[legIndex], stops[legIndex + 1]))
       : null;
+    const nextSetting = legIndex + 1 < stops.length - 1
+      ? cameraPlan.get(cameraKey(stops[legIndex + 1], stops[legIndex + 2]))
+      : null;
+    const legProgress = end > start ? (progress - start) / (end - start) : 1;
+    let zoom = Number(setting && setting.zoom) || 4;
+    if (nextSetting && legProgress > 0.75) {
+      const blend = easedProgress((legProgress - 0.75) / 0.25, setting.easing || "ease");
+      zoom += ((Number(nextSetting.zoom) || 4) - zoom) * blend;
+    }
+    const isFrozen = setting && setting.freezeMode === "camera";
     const isFixed = setting && setting.mode === "fixed";
     const center = isFixed
       ? setting.lat === null ? midpoint(stops[legIndex], stops[legIndex + 1]) : [setting.lat, setting.lng]
-      : pointOnRoute(progress);
-    return { mode: isFixed ? "fixed" : "follow", center, zoom, legIndex, legProgress: end > start ? (progress - start) / (end - start) : 1 };
+      : isFrozen ? pointOnRoute(start) : pointOnRoute(progress);
+    return { mode: isFixed || isFrozen ? "fixed" : "follow", center, zoom, legIndex, legProgress };
   }
 
   function midpoint(first, second) {
-    return [(first.lat + second.lat) / 2, (first.lng + second.lng) / 2];
+    const midpointPath = greatCirclePath([[first.lat, first.lng], [second.lat, second.lng]]);
+    return midpointPath[Math.floor(midpointPath.length / 2)];
   }
 
-  function easedProgress(progress) {
-    return elements.easing.value === "linear" ? progress : progress * progress * (3 - 2 * progress);
+  function easedProgress(progress, easing = "ease") {
+    const value = Math.max(0, Math.min(1, progress));
+    if (easing === "linear") return value;
+    if (easing === "ease-in") return value * value;
+    if (easing === "ease-out") return 1 - (1 - value) * (1 - value);
+    return value * value * (3 - 2 * value);
+  }
+
+  function updateFollowMarker(progress) {
+    currentRouteProgress = progress;
+    if (!map || !elements.showFollowMarker.checked) {
+      if (movingMarker && map) map.removeLayer(movingMarker);
+      movingMarker = null;
+      return;
+    }
+    const icon = makeMarkerIcon(
+      elements.followMarkerIcon.value.trim() || "✦",
+      true,
+      elements.followMarkerColor.value,
+      Number(elements.followMarkerSize.value) || 38
+    );
+    if (!movingMarker) {
+      movingMarker = L.marker(pointOnRoute(progress), { icon, interactive: false }).addTo(map);
+    } else {
+      movingMarker.setLatLng(pointOnRoute(progress));
+      movingMarker.setIcon(icon);
+    }
   }
 
   function stopPreview(updateLabel = true) {
@@ -763,6 +1127,8 @@
     elements.previewStage.hidden = true;
     if (movingMarker && map) map.removeLayer(movingMarker);
     movingMarker = null;
+    currentRouteProgress = 0;
+    if (timelinePlayhead) timelinePlayhead.value = "0";
     routeMarkers.forEach((marker, index) => {
       if (stops[index]) marker.setLatLng(displayStopPosition(stops[index], index));
     });
@@ -813,6 +1179,7 @@
         const elapsed = Math.min(duration / 1000, (now - start) / 1000);
         const progress = routeProgressAtTime(elapsed, timeline);
         drawCanvasFrame(context, canvas.width, canvas.height, progress, "3d", cameraForProgress(progress));
+        if (timelinePlayhead && timeline) timelinePlayhead.value = String(Math.round(elapsed / (duration / 1000) * 1000));
         if (elapsed < duration / 1000) {
           animationFrame = requestAnimationFrame(renderGlobe);
         } else {
@@ -835,18 +1202,18 @@
     const start = performance.now();
     let previousCameraLeg = -1;
     let lastCameraUpdate = 0;
-    movingMarker = L.marker(routeCoordinates[0], { icon: makeMarkerIcon("✦", true), interactive: false }).addTo(map);
     const tick = (now) => {
       const elapsed = Math.min(duration / 1000, (now - start) / 1000);
       const progress = routeProgressAtTime(elapsed, timeline);
       const camera = cameraForProgress(progress);
-      movingMarker.setLatLng(pointOnRoute(progress));
+      updateFollowMarker(progress);
       updateRouteMarkers(progress);
-      if (camera.legIndex !== previousCameraLeg || (camera.mode === "follow" && now - lastCameraUpdate >= 100)) {
-        map.panTo(camera.center, { animate: true, duration: 0.18, easeLinearity: 0.25 });
+      if (camera.legIndex !== previousCameraLeg || now - lastCameraUpdate >= 120) {
+        map.setView(camera.center, camera.zoom, { animate: true, duration: 0.2, easeLinearity: 0.2 });
         lastCameraUpdate = now;
       }
       previousCameraLeg = camera.legIndex;
+      if (timelinePlayhead && timeline) timelinePlayhead.value = String(Math.round(elapsed / (duration / 1000) * 1000));
       if (elapsed < duration / 1000) {
         animationFrame = requestAnimationFrame(tick);
       } else {
@@ -938,7 +1305,7 @@
     if (view === "3d") {
       const cx = width / 2;
       const cy = top + mapHeight / 2;
-      globeRadius = Math.min(mapWidth * 0.41, mapHeight * 0.48) * Math.min(1.7, Math.max(0.65, 2 ** ((camera ? camera.zoom : 4) - 4) * 0.2));
+      globeRadius = Math.min(mapWidth * 0.49, mapHeight * 0.7) * Math.min(1.6, Math.max(0.75, 2 ** ((camera ? camera.zoom : 4) - 4) * 0.22));
       const center = camera ? camera.center : routeCoordinates[Math.floor(routeCoordinates.length / 2)] || [0, 0];
       const lat0 = center[0] * Math.PI / 180;
       const lon0 = center[1] * Math.PI / 180;
@@ -1141,19 +1508,26 @@
 
     const traveler = pointOnRoute(progress);
     const travelerPoint = visible(traveler);
-    if (travelerPoint) {
-      const radius = Math.max(8, width * 0.007);
+    if (elements.showFollowMarker.checked && travelerPoint) {
+      const radius = Math.max(8, width * 0.007) * (Number(elements.followMarkerSize.value) / 38);
       context.beginPath();
       context.arc(travelerPoint[0], travelerPoint[1], radius * 2.2, 0, Math.PI * 2);
       context.fillStyle = "#ffc38f25";
       context.fill();
       context.beginPath();
       context.arc(travelerPoint[0], travelerPoint[1], radius, 0, Math.PI * 2);
-      context.fillStyle = "#ffc38f";
+      context.fillStyle = elements.followMarkerColor.value;
       context.fill();
       context.strokeStyle = "#fff1df";
       context.lineWidth = 2;
       context.stroke();
+      context.fillStyle = "#17241f";
+      context.font = `600 ${Math.max(10, width * 0.008)}px sans-serif`;
+      context.textAlign = "center";
+      context.textBaseline = "middle";
+      context.fillText(elements.followMarkerIcon.value.trim() || "✦", travelerPoint[0], travelerPoint[1]);
+      context.textAlign = "left";
+      context.textBaseline = "alphabetic";
     }
     if (view === "2d") context.restore();
 
@@ -1237,6 +1611,7 @@
       const elapsedSeconds = Math.min(durationSeconds, (now - start) / 1000);
       const progress = routeProgressAtTime(elapsedSeconds, timeline);
       drawCanvasFrame(context, width, height, progress, elements.mapView.value, cameraForProgress(progress));
+      if (timelinePlayhead && timeline) timelinePlayhead.value = String(Math.round(elapsedSeconds / durationSeconds * 1000));
       const elapsedProgress = elapsedSeconds / durationSeconds;
       elements.exportStatus.textContent = `Recording your route… ${Math.round(elapsedProgress * 100)}%`;
       if (elapsedSeconds < durationSeconds && recorder.state === "recording") {
@@ -1262,6 +1637,7 @@
   elements.previewButton.addEventListener("click", previewRoute);
   elements.exportButton.addEventListener("click", exportVideo);
   elements.fitButton.addEventListener("click", () => fitRoute());
+  elements.editMapButton.addEventListener("click", () => setMapEditMode(!mapEditMode));
   elements.terrainToggle.addEventListener("change", () => {
     if (!map) return;
     if (elements.terrainToggle.checked) {
@@ -1287,15 +1663,23 @@
     renderCameraSegments();
   });
   elements.followStopMarkers.addEventListener("change", () => {
-    if (!elements.followStopMarkers.checked) {
+    if (elements.followStopMarkers.checked) {
+      updateRouteMarkers(currentRouteProgress);
+    } else {
       routeMarkers.forEach((marker, index) => {
         if (stops[index]) marker.setLatLng(displayStopPosition(stops[index], index));
       });
     }
   });
-  elements.cameraZoom.addEventListener("input", () => {
-    elements.cameraZoomValue.value = elements.cameraZoom.value;
-    elements.cameraZoomValue.textContent = elements.cameraZoom.value;
+  elements.showFollowMarker.addEventListener("change", () => {
+    updateFollowMarker(currentRouteProgress);
+  });
+  elements.followMarkerIcon.addEventListener("input", () => updateFollowMarker(currentRouteProgress));
+  elements.followMarkerColor.addEventListener("input", () => updateFollowMarker(currentRouteProgress));
+  elements.followMarkerSize.addEventListener("input", () => {
+    elements.followMarkerSizeValue.value = elements.followMarkerSize.value;
+    elements.followMarkerSizeValue.textContent = elements.followMarkerSize.value;
+    updateFollowMarker(currentRouteProgress);
   });
 
   setRouteModeHint();

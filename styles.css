@@ -27,6 +27,7 @@ body {
 button, input, select { font: inherit; }
 button, a, select, input { -webkit-tap-highlight-color: transparent; }
 button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; }
+#map:focus-visible { outline: 2px solid var(--mint); outline-offset: -3px; }
 
 .topbar {
   height: 66px;
@@ -92,7 +93,7 @@ select { padding: 7px 26px 7px 9px; font-size: 11px; }
 .stop-item { display: grid; grid-template-columns: 28px minmax(0, 1fr) 25px; align-items: center; gap: 8px; padding: 9px 1px; border-top: 1px solid #26333a; }
 .stop-marker { width: 26px; height: 26px; border: 1px solid #40534c; border-radius: 50%; display: grid; place-items: center; font-size: 13px; background: #1c302c; }
 .route-stop-marker span { display: grid; place-items: center; width: 28px; height: 28px; border: 2px solid #e8eee9; border-radius: 50%; background: var(--marker-color, #a9ecce); box-shadow: 0 2px 8px #0008; font-size: 15px; }
-.moving-route-marker span { display: grid; place-items: center; width: 36px; height: 36px; border: 2px solid #fff1df; border-radius: 50%; background: #ffc38f; box-shadow: 0 2px 10px #0009; font-size: 17px; }
+.moving-route-marker span { display: grid; place-items: center; width: var(--marker-size, 38px); height: var(--marker-size, 38px); border: 2px solid #fff1df; border-radius: 50%; background: var(--marker-color, #ffc38f); box-shadow: 0 2px 10px #0009; font-size: calc(var(--marker-size, 38px) * .45); }
 .stop-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #dce5df; font-size: 12px; }
 .stop-coordinates { color: #81908c; font: 9px "DM Mono", monospace; margin-top: 3px; }
 .stop-edit { grid-column: 2 / -1; }
@@ -110,10 +111,18 @@ select { padding: 7px 26px 7px 9px; font-size: 11px; }
 .fine-print { margin: 8px 0 0; color: #75837f; font-size: 9px; line-height: 1.45; }
 .settings-panel { padding-bottom: 15px; }
 .camera-panel { margin-bottom: 12px; }
-.camera-zoom { display: block; margin: 0 1px 12px; }
-.camera-zoom .field-label { display: flex; justify-content: space-between; margin-bottom: 7px; }
-.camera-zoom output { color: var(--mint); font: 11px "DM Mono", monospace; }
-.camera-zoom input { width: 100%; margin: 0; accent-color: var(--mint-strong); }
+.timeline-control { display: grid; gap: 7px; margin: 0 0 12px; }
+.timeline-playhead { width: 100%; accent-color: var(--mint-strong); }
+.timeline-track { display: flex; min-height: 26px; border: 1px solid #35424a; border-radius: 5px; overflow-x: auto; overflow-y: hidden; background: #111a21; }
+.timeline-segment { display: flex; align-items: center; justify-content: center; flex: 1 0 78px; min-width: 78px; position: relative; border-right: 1px solid #111a21; color: #17241f; background: #a9ecce; font: 500 9px "DM Mono", monospace; overflow: hidden; }
+.timeline-segment button { position: absolute; top: 0; bottom: 0; width: 20px; padding: 0; border: 0; color: #17241f; background: #e0f6e8aa; cursor: pointer; font-size: 15px; }
+.timeline-segment button:hover { background: #fff; }
+.timeline-segment button:disabled { opacity: .4; cursor: not-allowed; }
+.timeline-segment .timeline-shorter { left: 0; }
+.timeline-segment .timeline-longer { right: 0; }
+.timeline-segment span { padding: 0 19px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.timeline-playhead:disabled { opacity: .4; }
+.timeline-total { color: #81908c; font: 9px "DM Mono", monospace; text-align: right; }
 .camera-segments { display: grid; gap: 8px; }
 .camera-leg { border-top: 1px solid #26333a; padding-top: 9px; }
 .camera-leg-heading { color: #dce5df; font-size: 10px; margin-bottom: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -121,6 +130,13 @@ select { padding: 7px 26px 7px 9px; font-size: 11px; }
 .camera-leg-controls select, .camera-place-form input { width: 100%; min-width: 0; }
 .camera-leg-duration { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 7px; color: #9eada7; font-size: 10px; }
 .camera-leg-duration input { width: 64px; height: 27px; border: 1px solid #35424a; border-radius: 5px; padding: 0 7px; color: #dce5df; background: #19242c; font-size: 10px; }
+.camera-leg-setting { display: grid; grid-template-columns: minmax(0, 1fr) minmax(64px, 1fr) 48px; align-items: center; gap: 8px; margin-top: 7px; color: #9eada7; font-size: 10px; }
+.camera-leg-setting input[type="range"] { width: 100%; margin: 0; accent-color: var(--mint-strong); }
+.camera-leg-setting output { color: var(--mint); font: 10px "DM Mono", monospace; }
+.camera-leg-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 7px; }
+.camera-leg-choices select { width: 100%; min-width: 0; }
+.timeline-freeze-duration { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 7px; color: #9eada7; font-size: 10px; }
+.timeline-freeze-duration input { width: 64px; height: 27px; border: 1px solid #35424a; border-radius: 5px; padding: 0 7px; color: #dce5df; background: #19242c; font-size: 10px; }
 .route-style-controls { display: grid; grid-template-columns: 36px minmax(0, 1fr) 58px; gap: 6px; margin-top: 7px; }
 .route-style-controls input, .route-style-controls select { width: 100%; min-width: 0; height: 28px; }
 .route-style-controls input[type="color"] { padding: 3px; cursor: pointer; }
@@ -137,6 +153,10 @@ select { padding: 7px 26px 7px 9px; font-size: 11px; }
 .setting select { width: 100%; }
 .setting-toggle { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; color: #c7d2cc; font-size: 10px; }
 .setting-toggle input { margin: 0; accent-color: var(--mint-strong); }
+.marker-setting input[type="text"], .marker-setting input[type="color"] { width: 100%; height: 31px; border: 1px solid #35424a; border-radius: 5px; padding: 0 8px; color: #dce5df; background: #19242c; font-size: 11px; }
+.marker-setting input[type="color"] { padding: 3px; cursor: pointer; }
+.marker-setting input[type="range"] { width: 100%; margin: 5px 0; accent-color: var(--mint-strong); }
+.marker-setting output { color: var(--mint); font: 10px "DM Mono", monospace; }
 .input-with-suffix { display: flex; align-items: center; height: 31px; padding: 0 8px; }
 .input-with-suffix input { width: 100%; min-width: 0; border: 0; outline: 0; color: #dce5df; background: transparent; font-size: 11px; }
 .input-with-suffix span { color: #84928d; font-size: 10px; }
@@ -163,9 +183,13 @@ select { padding: 7px 26px 7px 9px; font-size: 11px; }
 .live-dot { height: 6px; width: 6px; border-radius: 50%; background: var(--mint-strong); box-shadow: 0 0 9px #75d8ae99; }
 .map-action { cursor: pointer; font-size: 11px; }
 .map-action:hover:not(:disabled) { border-color: var(--mint-strong); }
+.map-action[aria-pressed="true"] { border-color: var(--mint); color: #13221b; background: var(--mint); }
 .map-action:disabled { opacity: .45; cursor: not-allowed; }
 #map { width: 100%; height: 100%; min-height: calc(100vh - 66px); background: #17232a; }
 .leaflet-container { background: #17232a; font-family: "DM Sans", sans-serif; }
+.leaflet-container.route-editing { cursor: crosshair; }
+.route-editing .route-stop-marker { cursor: grab; }
+.route-editing .route-stop-marker:active { cursor: grabbing; }
 .leaflet-control-attribution { display: none !important; }
 .leaflet-control-zoom a { color: #dbe5df !important; background: #142128 !important; border-color: #42514f !important; }
 .map-attribution { position: absolute; z-index: 400; right: 9px; bottom: 5px; padding: 3px 6px; border-radius: 3px; color: #aeb9b5; background: #111b23d9; font-size: 9px; }
@@ -206,6 +230,8 @@ select { padding: 7px 26px 7px 9px; font-size: 11px; }
   .map-section { order: 1; min-height: 55vh; height: 55vh; }
   #map { min-height: 55vh; }
   .map-toolbar { top: 10px; left: 10px; right: 10px; }
+  .map-toolbar { height: auto; flex-direction: column; align-items: flex-start; gap: 7px; }
+  .map-tools { align-self: flex-end; gap: 5px; }
   .sidebar-footer { margin-top: 22px; }
 }
 
