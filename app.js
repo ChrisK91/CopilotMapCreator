@@ -13,6 +13,8 @@
   let importedTrack = null;
   let routeRequest = 0;
   let animationFrame = 0;
+  let previewRequest = 0;
+  let previewPreparing = false;
   let lastSearchAt = 0;
   let previousRecorder;
   let cachedRoute = null;
@@ -40,6 +42,7 @@
     duration: document.querySelector("#duration"),
     easing: document.querySelector("#easing"),
     mapView: document.querySelector("#map-view"),
+    followStopMarkers: document.querySelector("#follow-stop-markers"),
     previewButton: document.querySelector("#preview-button"),
     exportButton: document.querySelector("#export-button"),
     exportStatus: document.querySelector("#export-status"),
@@ -90,16 +93,24 @@
     }
     if (animationFrame) stopPreview();
 
-    map = L.map("map", { zoomControl: false, preferCanvas: true }).setView([25, 0], 2);
+    map = L.map("map", { zoomControl: false, preferCanvas: true, fadeAnimation: false }).setView([25, 0], 2);
     streetLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
+      keepBuffer: 6,
+      updateWhenIdle: false,
+      updateWhenZooming: false,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
     }).addTo(map);
     terrainLayer = L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {
       maxZoom: 17,
+      keepBuffer: 6,
+      updateWhenIdle: false,
+      updateWhenZooming: false,
       attribution: 'Map data: &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, SRTM | Map style: &copy; <a href="https://opentopomap.org">OpenTopoMap</a>'
     });
     L.control.zoom({ position: "bottomright" }).addTo(map);
+    map.whenReady(() => requestAnimationFrame(() => map.invalidateSize({ pan: false })));
+    window.addEventListener("resize", () => map.invalidateSize({ pan: false }));
   }
 
   function renderStops() {
@@ -167,7 +178,16 @@
       const from = stops[i];
       const to = stops[i + 1];
       const key = cameraKey(from, to);
-      if (!cameraPlan.has(key)) cameraPlan.set(key, { mode: "follow", place: "", lat: null, lng: null });
+      if (!cameraPlan.has(key)) {
+        cameraPlan.set(key, {
+          mode: "follow",
+          place: "",
+          lat: null,
+          lng: null,
+          duration: Number(elements.duration.value) || 15,
+          defaultDuration: true
+        });
+      }
       const settings = cameraPlan.get(key);
       const leg = document.createElement("div");
       leg.className = "camera-leg";
@@ -186,6 +206,19 @@
       staticHint.textContent = settings.place ? `Fixed: ${settings.place}` : "Camera follows traveler";
       controls.append(mode, staticHint);
       leg.append(heading, controls);
+      const sectionDuration = document.createElement("label");
+      sectionDuration.className = "camera-leg-duration";
+      const durationLabel = document.createElement("span");
+      durationLabel.textContent = "Section duration";
+      const durationInput = document.createElement("input");
+      durationInput.type = "number";
+      durationInput.min = "1";
+      durationInput.max = "60";
+      durationInput.step = "1";
+      durationInput.value = String(settings.duration || Number(elements.duration.value) || 15);
+      durationInput.setAttribute("aria-label", `Section duration from ${from.name} to ${to.name} in seconds`);
+      sectionDuration.append(durationLabel, durationInput);
+      leg.append(sectionDuration);
 
       const placeForm = document.createElement("form");
       placeForm.className = "camera-place-form";
@@ -212,6 +245,12 @@
         staticHint.textContent = settings.mode === "fixed"
           ? (settings.place ? `Fixed: ${settings.place}` : "Fixed camera")
           : "Camera follows traveler";
+      });
+      durationInput.addEventListener("change", () => {
+        const duration = Math.max(1, Math.min(60, Number(durationInput.value) || Number(elements.duration.value) || 15));
+        settings.duration = duration;
+        settings.defaultDuration = false;
+        durationInput.value = String(duration);
       });
       placeForm.addEventListener("submit", async (event) => {
         event.preventDefault();
@@ -434,16 +473,62 @@
     return fractions;
   }
 
+  function routeLegIndexForProgress(progress, fractions = stopRouteFractions()) {
+    for (let i = 0; i < fractions.length - 1; i += 1) {
+      if (progress <= fractions[i + 1] || i === fractions.length - 2) return i;
+    }
+    return Math.max(0, fractions.length - 2);
+  }
+
+  function animationTimeline() {
+    if (stops.length < 2 || routeCoordinates.length < 2) return null;
+    const fractions = stopRouteFractions();
+    const legs = [];
+    let startTime = 0;
+    for (let i = 0; i < stops.length - 1; i += 1) {
+      const settings = cameraPlan.get(cameraKey(stops[i], stops[i + 1]));
+      const duration = Math.max(1, Math.min(60, Number(settings && settings.duration) || Number(elements.duration.value) || 15));
+      legs.push({ startTime, duration, startProgress: fractions[i], endProgress: fractions[i + 1] });
+      startTime += duration;
+    }
+    return { legs, duration: startTime };
+  }
+
+  function routeProgressAtTime(elapsedSeconds, timeline) {
+    if (!timeline || !timeline.legs.length) {
+      const duration = Math.max(1, Number(elements.duration.value) || 15);
+      return easedProgress(Math.min(1, elapsedSeconds / duration));
+    }
+    const leg = timeline.legs.find((item) => elapsedSeconds < item.startTime + item.duration) || timeline.legs[timeline.legs.length - 1];
+    const legProgress = Math.min(1, Math.max(0, (elapsedSeconds - leg.startTime) / leg.duration));
+    return leg.startProgress + (leg.endProgress - leg.startProgress) * easedProgress(legProgress);
+  }
+
+  function stopMarkerPositions(progress) {
+    if (!elements.followStopMarkers.checked || stops.length < 2 || routeCoordinates.length < 2) {
+      return stops.map((stop) => [stop.lat, stop.lng]);
+    }
+    const fractions = stopRouteFractions();
+    const activeLeg = routeLegIndexForProgress(progress, fractions);
+    return stops.map((stop, index) => {
+      if (index === stops.length - 1) return pointOnRoute(fractions[index]);
+      if (index < activeLeg) return pointOnRoute(fractions[index + 1]);
+      if (index === activeLeg) return pointOnRoute(progress);
+      return pointOnRoute(fractions[index]);
+    });
+  }
+
+  function updateRouteMarkers(progress) {
+    if (!elements.followStopMarkers.checked) return;
+    stopMarkerPositions(progress).forEach((position, index) => {
+      if (routeMarkers[index]) routeMarkers[index].setLatLng(position);
+    });
+  }
+
   function cameraForProgress(progress) {
     const zoom = Number(elements.cameraZoom.value) || 4;
     const fractions = stopRouteFractions();
-    let legIndex = Math.max(0, fractions.length - 2);
-    for (let i = 0; i < fractions.length - 1; i += 1) {
-      if (progress <= fractions[i + 1] || i === fractions.length - 2) {
-        legIndex = i;
-        break;
-      }
-    }
+    const legIndex = routeLegIndexForProgress(progress, fractions);
     const start = fractions[legIndex] || 0;
     const end = fractions[legIndex + 1] || 1;
     const setting = stops.length > legIndex + 1
@@ -465,35 +550,64 @@
   }
 
   function stopPreview(updateLabel = true) {
+    previewRequest += 1;
+    previewPreparing = false;
     if (animationFrame) cancelAnimationFrame(animationFrame);
     animationFrame = 0;
     elements.previewStage.hidden = true;
     if (movingMarker && map) map.removeLayer(movingMarker);
     movingMarker = null;
+    routeMarkers.forEach((marker, index) => {
+      if (stops[index]) marker.setLatLng([stops[index].lat, stops[index].lng]);
+    });
     if (updateLabel) elements.previewButton.innerHTML = '<span aria-hidden="true">▶</span> Preview route';
   }
 
-  function previewRoute() {
-    if (animationFrame) {
+  function waitForMapTiles(layer) {
+    return new Promise((resolve) => {
+      let sawTileRequest = false;
+      let finished = false;
+      const finish = (ready) => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(noRequestTimer);
+        clearTimeout(timeout);
+        layer.off("tileloadstart", onTileStart);
+        layer.off("load", onLoad);
+        resolve(ready);
+      };
+      const onTileStart = () => { sawTileRequest = true; };
+      const onLoad = () => finish(true);
+      layer.on("tileloadstart", onTileStart);
+      layer.once("load", onLoad);
+      const noRequestTimer = setTimeout(() => {
+        if (!sawTileRequest) finish(true);
+      }, 500);
+      const timeout = setTimeout(() => finish(false), 5000);
+    });
+  }
+
+  async function previewRoute() {
+    if (animationFrame || previewPreparing) {
       stopPreview();
       return;
     }
     if (!map || routeCoordinates.length < 2) return;
-    const duration = Math.max(5, Math.min(60, Number(elements.duration.value) || 15)) * 1000;
-    elements.duration.value = String(duration / 1000);
+    const timeline = animationTimeline();
+    const duration = (timeline ? timeline.duration : Math.max(1, Number(elements.duration.value) || 15)) * 1000;
     elements.previewButton.innerHTML = '<span aria-hidden="true">■</span> Stop preview';
-    const start = performance.now();
-    let previousCameraLeg = -1;
     if (elements.mapView.value === "3d") {
+      const start = performance.now();
       const canvas = elements.previewCanvas;
       canvas.width = Math.max(720, Math.round(canvas.clientWidth * Math.min(window.devicePixelRatio || 1, 2)));
       canvas.height = Math.max(405, Math.round(canvas.clientHeight * Math.min(window.devicePixelRatio || 1, 2)));
       elements.previewStage.hidden = false;
       const context = canvas.getContext("2d", { alpha: false });
       const renderGlobe = (now) => {
-        const progress = Math.min(1, (now - start) / duration);
-        drawCanvasFrame(context, canvas.width, canvas.height, easedProgress(progress), "3d", cameraForProgress(easedProgress(progress)));
-        if (progress < 1) {
+        const elapsed = Math.min(duration / 1000, (now - start) / 1000);
+        const progress = routeProgressAtTime(elapsed, timeline);
+        drawCanvasFrame(context, canvas.width, canvas.height, progress, "3d", cameraForProgress(progress));
+        if (elapsed < duration / 1000) {
           animationFrame = requestAnimationFrame(renderGlobe);
         } else {
           stopPreview();
@@ -502,21 +616,32 @@
       animationFrame = requestAnimationFrame(renderGlobe);
       return;
     }
-    fitRoute();
+    previewPreparing = true;
+    const requestId = ++previewRequest;
+    const firstCamera = cameraForProgress(0);
+    const activeLayer = elements.terrainToggle.checked ? terrainLayer : streetLayer;
+    const tilesReady = waitForMapTiles(activeLayer);
+    map.setView(firstCamera.center, firstCamera.zoom, { animate: false });
+    const mapReady = await tilesReady;
+    if (requestId !== previewRequest) return;
+    previewPreparing = false;
+    if (!mapReady) setRouteMessage("Map tiles are still loading; preview will continue.");
+    const start = performance.now();
+    let previousCameraLeg = -1;
+    let lastCameraUpdate = 0;
     movingMarker = L.marker(routeCoordinates[0], { icon: makeMarkerIcon("✦", true), interactive: false }).addTo(map);
     const tick = (now) => {
-      const progress = Math.min(1, (now - start) / duration);
-      const eased = easedProgress(progress);
-      const camera = cameraForProgress(eased);
-      movingMarker.setLatLng(pointOnRoute(eased));
-      if (camera.mode === "follow") {
-        if (previousCameraLeg !== camera.legIndex || map.getZoom() !== camera.zoom) map.setZoom(camera.zoom, { animate: false });
-        map.panTo(camera.center, { animate: false });
-      } else if (previousCameraLeg !== camera.legIndex || map.getZoom() !== camera.zoom) {
-        map.setView(camera.center, camera.zoom, { animate: false });
+      const elapsed = Math.min(duration / 1000, (now - start) / 1000);
+      const progress = routeProgressAtTime(elapsed, timeline);
+      const camera = cameraForProgress(progress);
+      movingMarker.setLatLng(pointOnRoute(progress));
+      updateRouteMarkers(progress);
+      if (camera.legIndex !== previousCameraLeg || (camera.mode === "follow" && now - lastCameraUpdate >= 100)) {
+        map.panTo(camera.center, { animate: true, duration: 0.18, easeLinearity: 0.25 });
+        lastCameraUpdate = now;
       }
       previousCameraLeg = camera.legIndex;
-      if (progress < 1) {
+      if (elapsed < duration / 1000) {
         animationFrame = requestAnimationFrame(tick);
       } else {
         stopPreview();
@@ -777,22 +902,28 @@
     context.stroke();
     context.setLineDash([]);
 
-    const drawnCount = Math.max(2, Math.ceil(points.length * progress));
+    ensureRouteMetrics();
+    const distance = cachedRouteLength * progress;
+    let segmentIndex = cachedCumulativeLengths.findIndex((length) => length >= distance);
+    if (segmentIndex < 0) segmentIndex = cachedCumulativeLengths.length - 1;
+    const drawnCoordinates = routeCoordinates.slice(0, segmentIndex + 1);
+    if (progress > 0) drawnCoordinates.push(pointOnRoute(progress));
+    const drawnPoints = drawnCoordinates.map(visible);
     context.beginPath();
     penDown = false;
-    points.slice(0, drawnCount).forEach((point) => {
+    drawnPoints.forEach((point) => {
       if (!point) { penDown = false; return; }
       if (!penDown) { context.moveTo(...point); penDown = true; } else context.lineTo(...point);
     });
-    if (drawnCount > 1 && points[drawnCount - 1]) context.lineTo(...points[drawnCount - 1]);
     context.strokeStyle = "#ffc38f";
     context.lineWidth = Math.max(3, width * 0.0026);
     context.lineCap = "round";
     context.lineJoin = "round";
     context.stroke();
 
+    const markerPositions = stopMarkerPositions(progress);
     stops.forEach((stop, index) => {
-      const point = visible([stop.lat, stop.lng]);
+      const point = visible(markerPositions[index]);
       if (!point) return;
       const radius = Math.max(7, width * 0.006);
       context.beginPath();
@@ -812,7 +943,7 @@
       }
     });
 
-    const traveler = pointOnRoute(easedProgress(progress));
+    const traveler = pointOnRoute(progress);
     const travelerPoint = visible(traveler);
     if (travelerPoint) {
       const radius = Math.max(8, width * 0.007);
@@ -855,8 +986,8 @@
     }
 
     const [width, height] = elements.resolution.value.split("x").map(Number);
-    const durationSeconds = Math.max(5, Math.min(60, Number(elements.duration.value) || 15));
-    elements.duration.value = String(durationSeconds);
+    const timeline = animationTimeline();
+    const durationSeconds = timeline ? timeline.duration : Math.max(1, Math.min(60, Number(elements.duration.value) || 15));
     const canvas = elements.canvas;
     canvas.width = width;
     canvas.height = height;
@@ -905,13 +1036,14 @@
     };
 
     const start = performance.now();
-    const durationMs = durationSeconds * 1000;
     recorder.start(250);
     const render = (now) => {
-      const progress = Math.min(1, (now - start) / durationMs);
-      drawCanvasFrame(context, width, height, progress, elements.mapView.value, cameraForProgress(easedProgress(progress)));
-      elements.exportStatus.textContent = `Recording your route… ${Math.round(progress * 100)}%`;
-      if (progress < 1 && recorder.state === "recording") {
+      const elapsedSeconds = Math.min(durationSeconds, (now - start) / 1000);
+      const progress = routeProgressAtTime(elapsedSeconds, timeline);
+      drawCanvasFrame(context, width, height, progress, elements.mapView.value, cameraForProgress(progress));
+      const elapsedProgress = elapsedSeconds / durationSeconds;
+      elements.exportStatus.textContent = `Recording your route… ${Math.round(elapsedProgress * 100)}%`;
+      if (elapsedSeconds < durationSeconds && recorder.state === "recording") {
         animationFrame = requestAnimationFrame(render);
       } else if (recorder.state === "recording") {
         animationFrame = 0;
@@ -945,6 +1077,21 @@
     if (map) setRouteMessage(elements.mapView.value === "3d"
       ? "The interactive map stays 2D; your preview and export use the globe view."
       : "2D map selected.");
+  });
+  elements.duration.addEventListener("change", () => {
+    const duration = Math.max(1, Math.min(60, Number(elements.duration.value) || 15));
+    elements.duration.value = String(duration);
+    cameraPlan.forEach((settings) => {
+      if (settings.defaultDuration) settings.duration = duration;
+    });
+    renderCameraSegments();
+  });
+  elements.followStopMarkers.addEventListener("change", () => {
+    if (!elements.followStopMarkers.checked) {
+      routeMarkers.forEach((marker, index) => {
+        if (stops[index]) marker.setLatLng([stops[index].lat, stops[index].lng]);
+      });
+    }
   });
   elements.cameraZoom.addEventListener("input", () => {
     elements.cameraZoomValue.value = elements.cameraZoom.value;

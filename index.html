@@ -103,8 +103,8 @@
               </select>
             </label>
             <label class="setting">
-              <span class="field-label">Duration</span>
-              <span class="input-with-suffix"><input id="duration" type="number" min="5" max="60" step="1" value="15"><span>sec</span></span>
+              <span class="field-label">Default section duration</span>
+              <span class="input-with-suffix"><input id="duration" type="number" min="1" max="60" step="1" value="15"><span>sec</span></span>
             </label>
             <label class="setting">
               <span class="field-label">Transition</span>
@@ -120,7 +120,12 @@
                 <option value="3d">3D globe</option>
               </select>
             </label>
+            <label class="setting setting-toggle">
+              <input id="follow-stop-markers" type="checkbox">
+              <span>Move stop markers along the route</span>
+            </label>
           </div>
+          <p class="fine-print">Section durations add up to the total preview and export length. New sections use the default duration.</p>
         </section>
 
         <div class="actions">

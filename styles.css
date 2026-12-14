@@ -108,6 +108,8 @@ select { padding: 7px 26px 7px 9px; font-size: 11px; }
 .camera-leg-heading { color: #dce5df; font-size: 10px; margin-bottom: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .camera-leg-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 6px; }
 .camera-leg-controls select, .camera-place-form input { width: 100%; min-width: 0; }
+.camera-leg-duration { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 7px; color: #9eada7; font-size: 10px; }
+.camera-leg-duration input { width: 64px; height: 27px; border: 1px solid #35424a; border-radius: 5px; padding: 0 7px; color: #dce5df; background: #19242c; font-size: 10px; }
 .camera-place-form { display: flex; gap: 5px; margin-top: 6px; }
 .camera-place-form input { height: 29px; padding: 0 8px; border: 1px solid #35424a; border-radius: 5px; color: #dce5df; background: #19242c; font-size: 10px; }
 .camera-place-form input::placeholder { color: #73817e; }
@@ -118,6 +120,8 @@ select { padding: 7px 26px 7px 9px; font-size: 11px; }
 .setting { min-width: 0; }
 .setting .field-label { margin-bottom: 6px; }
 .setting select { width: 100%; }
+.setting-toggle { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; color: #c7d2cc; font-size: 10px; }
+.setting-toggle input { margin: 0; accent-color: var(--mint-strong); }
 .input-with-suffix { display: flex; align-items: center; height: 31px; padding: 0 8px; }
 .input-with-suffix input { width: 100%; min-width: 0; border: 0; outline: 0; color: #dce5df; background: transparent; font-size: 11px; }
 .input-with-suffix span { color: #84928d; font-size: 10px; }
