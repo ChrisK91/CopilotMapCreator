@@ -169,6 +169,9 @@ select { padding: 7px 26px 7px 9px; font-size: 11px; }
 .setting select { width: 100%; }
 .setting-toggle { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; color: #c7d2cc; font-size: 10px; }
 .setting-toggle input { margin: 0; accent-color: var(--mint-strong); }
+.video-text-setting { grid-column: 1 / -1; }
+.video-text-setting input { width: 100%; height: 31px; border: 1px solid #35424a; border-radius: 5px; padding: 0 8px; color: #dce5df; background: #19242c; font-size: 11px; }
+.video-text-setting input::placeholder { color: #73817e; }
 .marker-setting input[type="text"], .marker-setting input[type="color"] { width: 100%; height: 31px; border: 1px solid #35424a; border-radius: 5px; padding: 0 8px; color: #dce5df; background: #19242c; font-size: 11px; }
 .marker-setting input[type="color"] { padding: 3px; cursor: pointer; }
 .marker-setting input[type="range"] { width: 100%; margin: 5px 0; accent-color: var(--mint-strong); }

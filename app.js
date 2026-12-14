@@ -29,6 +29,10 @@
   let cachedStopFractions = null;
   let draggedStopId = null;
   const cameraPlan = new Map();
+  const exportTileCache = new Map();
+  const globeTextureCache = new Map();
+  const loadedGlobeTextures = new Map();
+  let globeRenderCanvas = null;
   let terrainLayer;
   let streetLayer;
 
@@ -48,6 +52,11 @@
     resolution: document.querySelector("#resolution"),
     duration: document.querySelector("#duration"),
     mapView: document.querySelector("#map-view"),
+    showExportHeadline: document.querySelector("#show-export-headline"),
+    exportHeadline: document.querySelector("#export-headline"),
+    showExportSubtitle: document.querySelector("#show-export-subtitle"),
+    exportSubtitle: document.querySelector("#export-subtitle"),
+    showExportStopLabels: document.querySelector("#show-export-stop-labels"),
     followStopMarkers: document.querySelector("#follow-stop-markers"),
     showFollowMarker: document.querySelector("#show-follow-marker"),
     followMarkerIcon: document.querySelector("#follow-marker-icon"),
@@ -1244,6 +1253,15 @@
     const duration = (timeline ? timeline.duration : Math.max(1, Number(elements.duration.value) || 15)) * 1000;
     elements.previewButton.innerHTML = '<span aria-hidden="true">■</span> Stop preview';
     if (elements.mapView.value === "3d") {
+      const requestId = ++previewRequest;
+      previewPreparing = true;
+      try {
+        await prepareGlobeTexture(elements.terrainToggle.checked);
+      } catch (error) {
+        setRouteMessage(`Globe map imagery failed to load: ${error.message || "using the fallback globe"}`);
+      }
+      if (requestId !== previewRequest) return;
+      previewPreparing = false;
       const start = performance.now();
       const canvas = elements.previewCanvas;
       canvas.width = Math.max(720, Math.round(canvas.clientWidth * Math.min(window.devicePixelRatio || 1, 2)));
@@ -1327,6 +1345,11 @@
         resolution: elements.resolution.value,
         duration: Number(elements.duration.value),
         mapView: elements.mapView.value,
+        showExportHeadline: elements.showExportHeadline.checked,
+        exportHeadline: elements.exportHeadline.value,
+        showExportSubtitle: elements.showExportSubtitle.checked,
+        exportSubtitle: elements.exportSubtitle.value,
+        showExportStopLabels: elements.showExportStopLabels.checked,
         followStopMarkers: elements.followStopMarkers.checked,
         showFollowMarker: elements.showFollowMarker.checked,
         followMarkerIcon: elements.followMarkerIcon.value,
@@ -1402,6 +1425,11 @@
       !["1280x720", "1920x1080", "3840x2160"].includes(video.resolution) ||
       !Number.isInteger(video.duration) || video.duration < 1 || video.duration > 60 ||
       !["2d", "3d"].includes(video.mapView) ||
+      (video.showExportHeadline !== undefined && typeof video.showExportHeadline !== "boolean") ||
+      (video.exportHeadline !== undefined && (typeof video.exportHeadline !== "string" || video.exportHeadline.length > 120)) ||
+      (video.showExportSubtitle !== undefined && typeof video.showExportSubtitle !== "boolean") ||
+      (video.exportSubtitle !== undefined && (typeof video.exportSubtitle !== "string" || video.exportSubtitle.length > 200)) ||
+      (video.showExportStopLabels !== undefined && typeof video.showExportStopLabels !== "boolean") ||
       typeof video.followStopMarkers !== "boolean" || typeof video.showFollowMarker !== "boolean" ||
       typeof video.followMarkerIcon !== "string" || video.followMarkerIcon.length > 8 ||
       !/^#[0-9a-f]{6}$/i.test(video.followMarkerColor) ||
@@ -1414,7 +1442,14 @@
       routeMode: data.routeMode,
       importedTrack: track,
       segments,
-      video: { ...video }
+      video: {
+        ...video,
+        showExportHeadline: video.showExportHeadline === true,
+        exportHeadline: video.exportHeadline || "",
+        showExportSubtitle: video.showExportSubtitle === true,
+        exportSubtitle: video.exportSubtitle || "",
+        showExportStopLabels: video.showExportStopLabels === true
+      }
     };
   }
 
@@ -1471,6 +1506,11 @@
       elements.resolution.value = project.video.resolution;
       elements.duration.value = String(project.video.duration);
       elements.mapView.value = project.video.mapView;
+      elements.showExportHeadline.checked = project.video.showExportHeadline;
+      elements.exportHeadline.value = project.video.exportHeadline;
+      elements.showExportSubtitle.checked = project.video.showExportSubtitle;
+      elements.exportSubtitle.value = project.video.exportSubtitle;
+      elements.showExportStopLabels.checked = project.video.showExportStopLabels;
       elements.followStopMarkers.checked = project.video.followStopMarkers;
       elements.showFollowMarker.checked = project.video.showFollowMarker;
       elements.followMarkerIcon.value = project.video.followMarkerIcon;
@@ -1533,25 +1573,246 @@
     [[-52, 60], [-34, 72], [-21, 70], [-24, 60], [-42, 58]]
   ];
 
-  function drawCanvasFrame(context, width, height, progress, view, camera) {
+  function tileWorldPosition(lat, lng, zoom) {
+    const worldSize = 256 * 2 ** zoom;
+    const latitude = Math.max(-85.05112878, Math.min(85.05112878, lat)) * Math.PI / 180;
+    return [
+      (lng + 180) / 360 * worldSize,
+      (1 - Math.asinh(Math.tan(latitude)) / Math.PI) / 2 * worldSize
+    ];
+  }
+
+  function exportTileUrl(zoom, x, y, terrain) {
+    const tileCount = 2 ** zoom;
+    const wrappedX = ((x % tileCount) + tileCount) % tileCount;
+    const host = terrain ? "a.tile.opentopomap.org" : "tile.openstreetmap.org";
+    return `https://${host}/${zoom}/${wrappedX}/${y}.png`;
+  }
+
+  function requestExportTile(zoom, x, y, terrain) {
+    const tileCount = 2 ** zoom;
+    if (y < 0 || y >= tileCount) return null;
+    const url = exportTileUrl(zoom, x, y, terrain);
+    if (exportTileCache.has(url)) {
+      const cached = exportTileCache.get(url);
+      exportTileCache.delete(url);
+      exportTileCache.set(url, cached);
+      return cached;
+    }
+    if (exportTileCache.size >= 256) {
+      const oldestSettled = Array.from(exportTileCache.entries()).find(([, entry]) => entry.settled);
+      if (oldestSettled) exportTileCache.delete(oldestSettled[0]);
+      else return null;
+    }
+
+    const image = new Image();
+    image.crossOrigin = "anonymous";
+    const entry = { image: null, promise: null, settled: false };
+    entry.promise = new Promise((resolve) => {
+      image.onload = () => {
+        entry.image = image;
+        entry.settled = true;
+        resolve(image);
+      };
+      image.onerror = () => {
+        entry.settled = true;
+        resolve(null);
+      };
+    });
+    exportTileCache.set(url, entry);
+    image.src = url;
+    return entry;
+  }
+
+  function visibleMapTiles(camera, left, top, width, height, terrain) {
+    const zoom = Math.max(0, Math.min(16, Math.floor(camera.zoom)));
+    const center = tileWorldPosition(camera.center[0], camera.center[1], zoom);
+    const scale = 2 ** (camera.zoom - zoom);
+    const halfWidth = width / (2 * scale);
+    const halfHeight = height / (2 * scale);
+    const firstX = Math.floor((center[0] - halfWidth) / 256);
+    const lastX = Math.floor((center[0] + halfWidth) / 256);
+    const firstY = Math.max(0, Math.floor((center[1] - halfHeight) / 256));
+    const lastY = Math.min(2 ** zoom - 1, Math.floor((center[1] + halfHeight) / 256));
+    const tiles = [];
+
+    for (let x = firstX; x <= lastX; x += 1) {
+      for (let y = firstY; y <= lastY; y += 1) {
+        const entry = requestExportTile(zoom, x, y, terrain);
+        if (!entry) continue;
+        tiles.push({
+          entry,
+          x: left + (x * 256 - center[0]) * scale + width / 2,
+          y: top + (y * 256 - center[1]) * scale + height / 2,
+          size: 256 * scale
+        });
+      }
+    }
+
+    return tiles;
+  }
+
+  function waitForTiles(entries, timeout = 6000) {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve([]), timeout);
+      Promise.all(entries.map((entry) => entry.promise)).then((images) => {
+        clearTimeout(timer);
+        resolve(images);
+      });
+    });
+  }
+
+  async function prepareGlobeTexture(terrain) {
+    const key = terrain ? "terrain" : "street";
+    if (globeTextureCache.has(key)) {
+      const texture = await globeTextureCache.get(key);
+      if (texture) loadedGlobeTextures.set(key, texture);
+      return texture;
+    }
+
+    const zoom = 2;
+    const entries = [];
+    for (let x = 0; x < 2 ** zoom; x += 1) {
+      for (let y = 0; y < 2 ** zoom; y += 1) {
+        const entry = requestExportTile(zoom, x, y, terrain);
+        if (entry) entries.push({ entry, x, y });
+      }
+    }
+    const texturePromise = (async () => {
+      await waitForTiles(entries.map(({ entry }) => entry));
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 256 * 2 ** zoom;
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      context.fillStyle = "#17343a";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      let loaded = 0;
+      entries.forEach(({ entry, x, y }) => {
+        if (!entry.image) return;
+        context.drawImage(entry.image, x * 256, y * 256);
+        loaded += 1;
+      });
+      return loaded ? { canvas, pixels: context.getImageData(0, 0, canvas.width, canvas.height) } : null;
+    })();
+    globeTextureCache.set(key, texturePromise);
+    const texture = await texturePromise;
+    if (texture) loadedGlobeTextures.set(key, texture);
+    return texture;
+  }
+
+  async function prepareVisibleMapTiles(camera, width, height, terrain) {
+    const left = width * 0.075;
+    const hasHeader = (elements.showExportHeadline.checked && elements.exportHeadline.value.trim()) ||
+      (elements.showExportSubtitle.checked && elements.exportSubtitle.value.trim());
+    const top = height * (hasHeader ? 0.21 : 0.06);
+    const mapWidth = width - left * 2;
+    const mapHeight = height * 0.85 - top;
+    const tiles = visibleMapTiles(camera, left, top, mapWidth, mapHeight, terrain);
+    await waitForTiles(tiles.map(({ entry }) => entry));
+    return tiles.some(({ entry }) => Boolean(entry.image));
+  }
+
+  function drawGlobeTexture(context, cx, cy, radius, camera, texture) {
+    if (!texture) return false;
+    const size = Math.max(256, Math.min(texture.canvas.width, Math.ceil(radius * 2)));
+    if (!globeRenderCanvas) globeRenderCanvas = document.createElement("canvas");
+    if (globeRenderCanvas.width !== size || globeRenderCanvas.height !== size) {
+      globeRenderCanvas.width = globeRenderCanvas.height = size;
+    }
+    const globeContext = globeRenderCanvas.getContext("2d", { willReadFrequently: true });
+    const image = globeContext.createImageData(size, size);
+    const pixels = texture.pixels.data;
+    const sourceSize = texture.canvas.width;
+    const lat0 = camera.center[0] * Math.PI / 180;
+    const lon0 = camera.center[1] * Math.PI / 180;
+    const half = size / 2;
+
+    for (let y = 0; y < size; y += 1) {
+      const ny = 1 - (y + 0.5) / half;
+      for (let x = 0; x < size; x += 1) {
+        const nx = (x + 0.5) / half - 1;
+        const radiusSquared = nx * nx + ny * ny;
+        if (radiusSquared > 1) continue;
+
+        const depth = Math.sqrt(1 - radiusSquared);
+        const latitude = Math.asin(ny * Math.cos(lat0) + depth * Math.sin(lat0));
+        const longitude = lon0 + Math.atan2(nx, depth * Math.cos(lat0) - ny * Math.sin(lat0));
+        const [worldX, worldY] = tileWorldPosition(latitude * 180 / Math.PI, longitude * 180 / Math.PI, 2);
+        const sourceX = ((Math.floor(worldX) % sourceSize) + sourceSize) % sourceSize;
+        const sourceY = Math.max(0, Math.min(sourceSize - 1, Math.floor(worldY)));
+        const sourceIndex = (sourceY * sourceSize + sourceX) * 4;
+        const targetIndex = (y * size + x) * 4;
+        const light = 0.62 + 0.38 * Math.max(0, (nx * -0.35) + (ny * 0.45) + (depth * 0.75));
+        image.data[targetIndex] = pixels[sourceIndex] * light;
+        image.data[targetIndex + 1] = pixels[sourceIndex + 1] * light;
+        image.data[targetIndex + 2] = pixels[sourceIndex + 2] * light;
+        image.data[targetIndex + 3] = 255;
+      }
+    }
+
+    globeContext.putImageData(image, 0, 0);
+    context.save();
+    context.beginPath();
+    context.arc(cx, cy, radius, 0, Math.PI * 2);
+    context.clip();
+    context.drawImage(globeRenderCanvas, cx - radius, cy - radius, radius * 2, radius * 2);
+    context.restore();
+    return true;
+  }
+
+  function drawWrappedText(context, text, x, y, maxWidth, lineHeight, maxLines) {
+    const words = text.trim().split(/\s+/);
+    let line = "";
+    let lines = 0;
+    for (const word of words) {
+      const candidate = line ? `${line} ${word}` : word;
+      if (line && context.measureText(candidate).width > maxWidth) {
+        context.fillText(line, x, y + lines * lineHeight, maxWidth);
+        lines += 1;
+        line = word;
+        if (lines >= maxLines) return lines;
+      } else {
+        line = candidate;
+      }
+    }
+    if (line && lines < maxLines) {
+      context.fillText(line, x, y + lines * lineHeight, maxWidth);
+      lines += 1;
+    }
+    return lines;
+  }
+
+  function drawCanvasFrame(context, width, height, progress, view, camera, terrain = elements.terrainToggle.checked) {
     const background = context.createLinearGradient(0, 0, width, height);
     background.addColorStop(0, "#10262b");
     background.addColorStop(1, "#17202a");
     context.fillStyle = background;
     context.fillRect(0, 0, width, height);
 
-    const titleSize = Math.max(19, width * 0.027);
     const margin = width * 0.075;
-    context.fillStyle = "#a9ecce";
-    context.font = `500 ${Math.max(11, width * 0.009)}px monospace`;
-    context.fillText("WAYPOINT  /  JOURNEY FILM", margin, height * 0.09);
-    context.fillStyle = "#e7eee9";
-    context.font = `600 ${titleSize}px sans-serif`;
-    const routeTitle = stops.length > 1 ? `${stops[0].name}  →  ${stops[stops.length - 1].name}` : "My travel route";
-    context.fillText(routeTitle.slice(0, 64), margin, height * 0.15);
+    const showHeadline = elements.showExportHeadline.checked && elements.exportHeadline.value.trim();
+    const showSubtitle = elements.showExportSubtitle.checked && elements.exportSubtitle.value.trim();
+    let headerBottom = height * 0.06;
+    if (showHeadline || showSubtitle) {
+      let textY = height * 0.085;
+      if (showHeadline) {
+        const fontSize = Math.max(19, width * 0.027);
+        context.fillStyle = "#e7eee9";
+        context.font = `600 ${fontSize}px sans-serif`;
+        const lineCount = drawWrappedText(context, elements.exportHeadline.value, margin, textY, width - margin * 2, fontSize * 1.12, 2);
+        textY += lineCount * fontSize * 1.12 + height * 0.012;
+      }
+      if (showSubtitle) {
+        const fontSize = Math.max(12, width * 0.012);
+        context.fillStyle = "#a9ecce";
+        context.font = `400 ${fontSize}px sans-serif`;
+        const lineCount = drawWrappedText(context, elements.exportSubtitle.value, margin, textY, width - margin * 2, fontSize * 1.25, 3);
+        textY += lineCount * fontSize * 1.25;
+      }
+      headerBottom = Math.max(height * 0.21, textY + height * 0.025);
+    }
 
     const left = margin;
-    const top = height * 0.21;
+    const top = headerBottom;
     const right = width - margin;
     const bottom = height * 0.85;
     const mapWidth = right - left;
@@ -1563,7 +1824,7 @@
     if (view === "3d") {
       const cx = width / 2;
       const cy = top + mapHeight / 2;
-      globeRadius = Math.min(mapWidth * 0.49, mapHeight * 0.7) * Math.min(1.6, Math.max(0.75, 2 ** ((camera ? camera.zoom : 4) - 4) * 0.22));
+      globeRadius = Math.min(mapWidth * 0.49, mapHeight * 0.7) * 1.12 ** ((camera ? camera.zoom : 4) - 4);
       const center = camera ? camera.center : routeCoordinates[Math.floor(routeCoordinates.length / 2)] || [0, 0];
       const lat0 = center[0] * Math.PI / 180;
       const lon0 = center[1] * Math.PI / 180;
@@ -1586,6 +1847,27 @@
       globeFill.addColorStop(1, "#102a34");
       context.fillStyle = globeFill;
       context.fillRect(cx - globeRadius, cy - globeRadius, globeRadius * 2, globeRadius * 2);
+      const textureKey = terrain ? "terrain" : "street";
+      if (!drawGlobeTexture(context, cx, cy, globeRadius, camera || { center }, loadedGlobeTextures.get(textureKey))) {
+        for (const shape of continents) {
+          context.beginPath();
+          let started = false;
+          shape.forEach(([lng, lat]) => {
+            const point = project([lat, lng]);
+            if (point) {
+              if (!started) context.moveTo(...point); else context.lineTo(...point);
+              started = true;
+            } else {
+              started = false;
+            }
+          });
+          context.closePath();
+          context.fillStyle = "#77a68d30";
+          context.fill();
+          context.strokeStyle = "#a9ecce52";
+          context.stroke();
+        }
+      }
       context.strokeStyle = "#a9ecce30";
       context.lineWidth = Math.max(1, width * 0.0007);
       for (let lat = -60; lat <= 60; lat += 30) {
@@ -1610,24 +1892,6 @@
         }
         context.stroke();
       }
-      for (const shape of continents) {
-        context.beginPath();
-        let started = false;
-        shape.forEach(([lng, lat]) => {
-          const point = project([lat, lng]);
-          if (point) {
-            if (!started) context.moveTo(...point); else context.lineTo(...point);
-            started = true;
-          } else {
-            started = false;
-          }
-        });
-        context.closePath();
-        context.fillStyle = "#77a68d30";
-        context.fill();
-        context.strokeStyle = "#a9ecce52";
-        context.stroke();
-      }
       context.restore();
       context.beginPath();
       context.arc(cx, cy, globeRadius, 0, Math.PI * 2);
@@ -1636,63 +1900,32 @@
       context.stroke();
       visible = (point) => project(point);
     } else {
-      let coords = routeCoordinates.length ? routeCoordinates : stops.map((stop) => [stop.lat, stop.lng]);
-      let unwrapped = [];
-      coords.forEach(([lat, lng], index) => {
-        let adjusted = lng;
-        if (index) {
-          while (adjusted - unwrapped[index - 1][1] > 180) adjusted -= 360;
-          while (adjusted - unwrapped[index - 1][1] < -180) adjusted += 360;
-        }
-        unwrapped.push([lat, adjusted]);
-      });
-      let minLat = Infinity;
-      let maxLat = -Infinity;
-      let minLng = Infinity;
-      let maxLng = -Infinity;
-      for (const [lat, lng] of unwrapped) {
-        minLat = Math.min(minLat, lat);
-        maxLat = Math.max(maxLat, lat);
-        minLng = Math.min(minLng, lng);
-        maxLng = Math.max(maxLng, lng);
-      }
-      const latPadding = Math.max((maxLat - minLat) * 0.2, 2);
-      const lngPadding = Math.max((maxLng - minLng) * 0.2, 2);
-      minLat = Math.max(-85, minLat - latPadding);
-      maxLat = Math.min(85, maxLat + latPadding);
-      minLng -= lngPadding;
-      maxLng += lngPadding;
-      const midLat = (maxLat + minLat) / 2;
-      const centerLat = camera ? camera.center[0] : (maxLat + minLat) / 2;
-      const centerLng = camera ? camera.center[1] : (maxLng + minLng) / 2;
-      const cosLat = Math.max(0.15, Math.cos((camera ? centerLat : midLat) * Math.PI / 180));
-      const spanLng = Math.max((maxLng - minLng) * cosLat, 1);
-      const spanLat = Math.max(maxLat - minLat, 1);
-      const zoomSpan = camera ? 360 / (2 ** (camera.zoom - 1)) : 0;
-      const zoomLatSpan = camera ? 170 / (2 ** (camera.zoom - 1)) : 0;
-      const scale = camera
-        ? Math.min(mapWidth / Math.max(zoomSpan * Math.max(0.15, Math.cos(centerLat * Math.PI / 180)), 1), mapHeight / Math.max(zoomLatSpan, 1))
-        : Math.min(mapWidth / spanLng, mapHeight / spanLat);
-      const centerX = (left + right) / 2;
-      const centerY = (top + bottom) / 2;
+      const mapCenter = camera ? camera.center : stops.length
+        ? [stops[0].lat, stops[0].lng]
+        : [0, 0];
+      const zoom = camera ? camera.zoom : 4;
+      const tileZoom = Math.max(0, Math.min(16, Math.floor(zoom)));
+      const worldSize = 256 * 2 ** tileZoom;
+      const centerWorld = tileWorldPosition(mapCenter[0], mapCenter[1], tileZoom);
+      const scale = 2 ** (zoom - tileZoom);
       project = ([lat, lng]) => {
-        let adjusted = lng;
-        while (adjusted - centerLng > 180) adjusted -= 360;
-        while (adjusted - centerLng < -180) adjusted += 360;
-        return [centerX + (adjusted - centerLng) * cosLat * scale, centerY - (lat - centerLat) * scale];
+        const [worldX, worldY] = tileWorldPosition(lat, lng, tileZoom);
+        let deltaX = worldX - centerWorld[0];
+        while (deltaX > worldSize / 2) deltaX -= worldSize;
+        while (deltaX < -worldSize / 2) deltaX += worldSize;
+        return [
+          left + mapWidth / 2 + deltaX * scale,
+          top + mapHeight / 2 + (worldY - centerWorld[1]) * scale
+        ];
       };
       context.save();
       context.beginPath();
       context.rect(left, top, mapWidth, mapHeight);
       context.clip();
+      context.fillStyle = "#17232a";
+      context.fillRect(left, top, mapWidth, mapHeight);
       context.strokeStyle = "#9dcdb21c";
       context.lineWidth = Math.max(1, width * 0.0006);
-      for (let i = 0; i <= 8; i += 1) {
-        const x = left + mapWidth * i / 8;
-        const y = top + mapHeight * i / 6;
-        context.beginPath(); context.moveTo(x, top); context.lineTo(x, bottom); context.stroke();
-        if (i <= 6) { context.beginPath(); context.moveTo(left, y); context.lineTo(right, y); context.stroke(); }
-      }
       for (const shape of continents) {
         context.beginPath();
         shape.forEach(([lng, lat], index) => {
@@ -1705,6 +1938,10 @@
         context.strokeStyle = "#a9ecce25";
         context.stroke();
       }
+      const tileLayout = visibleMapTiles(camera || { center: mapCenter, zoom }, left, top, mapWidth, mapHeight, terrain);
+      tileLayout.forEach(({ entry, x, y, size }) => {
+        if (entry.image) context.drawImage(entry.image, x, y, size, size);
+      });
       context.restore();
       visible = project;
     }
@@ -1754,13 +1991,15 @@
       context.strokeStyle = "#e8eee9";
       context.lineWidth = Math.max(2, width * 0.0013);
       context.stroke();
-      context.fillStyle = "#e8eee9";
-      context.font = `500 ${Math.max(12, width * 0.009)}px sans-serif`;
-      context.fillText(`${stop.icon}  ${(stop.label || stop.name).slice(0, 24)}`, point[0] + radius * 1.6, point[1] - radius * 1.3);
-      if (index === 0 || index === stops.length - 1) {
-        context.fillStyle = "#a9ecce";
-        context.font = `500 ${Math.max(9, width * 0.006)}px monospace`;
-        context.fillText(index === 0 ? "START" : "FINISH", point[0] + radius * 1.6, point[1] + radius * 1.4);
+      if (elements.showExportStopLabels.checked) {
+        context.fillStyle = "#e8eee9";
+        context.font = `500 ${Math.max(12, width * 0.009)}px sans-serif`;
+        context.fillText(`${stop.icon}  ${(stop.label || stop.name).slice(0, 24)}`, point[0] + radius * 1.6, point[1] - radius * 1.3);
+        if (index === 0 || index === stops.length - 1) {
+          context.fillStyle = "#a9ecce";
+          context.font = `500 ${Math.max(9, width * 0.006)}px monospace`;
+          context.fillText(index === 0 ? "START" : "FINISH", point[0] + radius * 1.6, point[1] + radius * 1.4);
+        }
       }
     });
 
@@ -1794,15 +2033,15 @@
     context.fillRect(margin, barY, width - margin * 2, Math.max(3, height * 0.003));
     context.fillStyle = "#a9ecce";
     context.fillRect(margin, barY, (width - margin * 2) * progress, Math.max(3, height * 0.003));
-    context.fillStyle = "#91a09c";
-    context.font = `400 ${Math.max(10, width * 0.007)}px monospace`;
-    context.fillText(view === "3d" ? "ORTHOGRAPHIC GLOBE" : "ROUTE FILM  ·  2D", margin, height * 0.95);
-    context.textAlign = "right";
-    context.fillText(`${Math.round(progress * 100)}%`, width - margin, height * 0.95);
-    context.textAlign = "left";
+    context.fillStyle = "#dce5df";
+    context.font = `400 ${Math.max(8, width * 0.005)}px sans-serif`;
+    const attribution = terrain
+      ? "Map data © OpenStreetMap contributors, SRTM | Map style © OpenTopoMap (CC-BY-SA)"
+      : "Map data © OpenStreetMap contributors";
+    context.fillText(attribution, margin, height * 0.98, width - margin * 2);
   }
 
-  function exportVideo() {
+  async function exportVideo() {
     if (routeCoordinates.length < 2) return;
     if (!window.MediaRecorder || !elements.canvas.captureStream) {
       elements.exportStatus.textContent = "Video export is not supported in this browser. Try a recent version of Chrome or Firefox.";
@@ -1814,8 +2053,24 @@
     }
 
     const [width, height] = elements.resolution.value.split("x").map(Number);
+    const exportView = elements.mapView.value;
+    const exportTerrain = elements.terrainToggle.checked;
     const timeline = animationTimeline();
     const durationSeconds = timeline ? timeline.duration : Math.max(1, Math.min(60, Number(elements.duration.value) || 15));
+    const firstCamera = cameraForProgress(0);
+    elements.exportButton.disabled = true;
+    elements.exportStatus.textContent = "Loading map imagery…";
+    let mapImageryReady = false;
+    try {
+      if (exportView === "3d") {
+        mapImageryReady = Boolean(await prepareGlobeTexture(exportTerrain));
+      } else {
+        mapImageryReady = await prepareVisibleMapTiles(firstCamera, width, height, exportTerrain);
+      }
+    } catch (error) {
+      elements.exportStatus.textContent = `Map imagery failed to load: ${error.message || "using the fallback map"}`;
+    }
+
     const canvas = elements.canvas;
     canvas.width = width;
     canvas.height = height;
@@ -1825,6 +2080,7 @@
     if (!mimeType) {
       stream.getTracks().forEach((track) => track.stop());
       elements.exportStatus.textContent = "This browser cannot encode WebM video.";
+      elements.exportButton.disabled = false;
       return;
     }
 
@@ -1835,11 +2091,13 @@
     } catch (_error) {
       stream.getTracks().forEach((track) => track.stop());
       elements.exportStatus.textContent = "Could not start the video encoder in this browser.";
+      elements.exportButton.disabled = false;
       return;
     }
     previousRecorder = recorder;
-    elements.exportButton.disabled = true;
-    elements.exportStatus.textContent = "Recording your route… keep this tab open.";
+    elements.exportStatus.textContent = mapImageryReady
+      ? "Recording your route… keep this tab open."
+      : "Map tiles unavailable; recording with the fallback map.";
     recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
     recorder.onerror = () => {
       stream.getTracks().forEach((track) => track.stop());
@@ -1856,7 +2114,9 @@
         link.download = `waypoint-route-${new Date().toISOString().slice(0, 10)}.webm`;
         link.click();
         setTimeout(() => URL.revokeObjectURL(url), 60000);
-        elements.exportStatus.textContent = `Your ${width >= 3840 ? "4K" : width >= 1920 ? "1080p" : "720p"} WebM video is ready.`;
+        elements.exportStatus.textContent = mapImageryReady
+          ? `Your ${width >= 3840 ? "4K" : width >= 1920 ? "1080p" : "720p"} WebM video is ready.`
+          : "Video ready; map imagery was unavailable, so the fallback map was used.";
       } else {
         elements.exportStatus.textContent = "No video data was recorded. Please try again.";
       }
@@ -1868,7 +2128,7 @@
     const render = (now) => {
       const elapsedSeconds = Math.min(durationSeconds, (now - start) / 1000);
       const progress = routeProgressAtTime(elapsedSeconds, timeline);
-      drawCanvasFrame(context, width, height, progress, elements.mapView.value, cameraForProgress(progress));
+      drawCanvasFrame(context, width, height, progress, exportView, cameraForProgress(progress), exportTerrain);
       if (timelinePlayhead && timeline) timelinePlayhead.value = String(Math.round(elapsedSeconds / durationSeconds * 1000));
       const elapsedProgress = elapsedSeconds / durationSeconds;
       elements.exportStatus.textContent = `Recording your route… ${Math.round(elapsedProgress * 100)}%`;
