@@ -1,40 +1,57 @@
-# Architektur
+# Architecture
 
-## Entscheidungen
-- **Vite + TypeScript (strict), kein UI-Framework.** Wenig Konfiguration, Ausgabe bleibt eine statische Seite.
-- **`base: "./"`**, damit die Seite unter jedem GitHub-Pages-Pfad läuft.
-- **MVC.** Das Model kennt weder DOM noch Leaflet und lässt sich getrennt prüfen. Die View baut Elemente und zeichnet, entscheidet aber nichts. Der Controller liest Formular und Ereignisse und ruft Model, Services und View auf.
-- **Zustand an einer Stelle:** `src/model/state.ts` (Stopps, Abschnittseinstellungen, Route). Alle Controller-Dateien greifen darauf zu.
-- **Einstellungen aus dem Formular** liest nur `controller/context.ts`. Es reicht sie als Parameter ans Model weiter.
-- **Leaflet** kommt weiterhin per CDN.
+## Decisions
 
-## Aufbau
-| Schicht | Ort | Inhalt |
+- **Vite + strict TypeScript, no UI framework.** Little configuration; the output is a static site. `base: "./"` makes it work under any GitHub Pages path.
+- **MapLibre GL JS with vector tiles from OpenFreeMap.** Raster tiles can't be recolored or have parts hidden. With vector tiles the app builds its own small style (`view/mapStyle.ts`), so every color and every layer group is a setting. MapLibre also brings the globe projection, which replaced the hand-drawn globe.
+- **One renderer for preview and export.** The `Stage` is a MapLibre map at a fixed frame size (short side 540 CSS px). Preview scales it to fit the screen; export raises its pixel ratio to reach 720p, 1080p or 4K. Map labels and overlay therefore look the same in preview and video.
+- **Frame-by-frame MP4 export** with WebCodecs via [Mediabunny](https://mediabunny.dev). Each frame waits until the map has finished loading, so nothing is dropped (the old real-time WebM recording stuttered on slow devices). H.264 plays on WhatsApp and Instagram; VP9 is the fallback when a browser has no H.264 encoder. Mediabunny is loaded only when exporting.
+- **Per-leg travel modes.** Each leg has its own mode, marker, style, camera and timing. Hidden stops (`showMarker: false`) shape free-form paths and replace the old "manual" mode. GPX tracks belong to a leg.
+- **Declarative forms.** Inputs in `index.html` carry `data-bind="video.headline"` and are synced with the project by `bindForms` (`view/dom.ts`). A new setting is one line of HTML plus the field in `model/types.ts`. Only the itinerary is built in code.
+- **Leaflet, the custom tile cache, the canvas globe and Overpass rail snapping were removed.** Rail legs are now routed along tracks with BRouter's `rail` profile.
+
+## Layers
+
+| Layer | Folder | Rules |
 |---|---|---|
-| Model | `src/model/` | `geo`, `Route`, `timeline`, `section`, `project` (Import-Prüfung), `state` (Zustand, Kamera, Marker) |
-| Services | `src/services/` | Ortssuche, Routing, Gleise, Kartenkacheln (Netzwerk, ohne DOM) |
-| View | `src/view/` | Stoppliste, Abschnittsformular, Timeline, `MapView`, Videobild (`frame`), `dom` (typisierte Elemente) |
-| Controller | `src/controller/` | siehe unten |
+| Model | `src/model/` | Data and pure functions. No DOM, no MapLibre. |
+| Services | `src/services/` | Network calls (search, routing). No DOM. |
+| View | `src/view/` | Builds elements, map styles and frames. Decides nothing about the project. |
+| Controller | `src/controller/` | Reacts to input, changes the project, tells views to redraw. |
 
-### Controller-Dateien
-| Datei | Aufgabe |
+### Data flow
+
+```
+input ──► controller changes store.project ──► notify(change)
+                                                  │
+     ┌────────────────────────────────────────────┤
+     ▼                                            ▼
+routing.ts: new leg paths ──► notify("geometry")  editor.ts / player.ts redraw
+```
+
+`model/store.ts` holds the project and the calculated route. `notify(change)` tells listeners what changed (`route`, `stops`, `look`, `geometry`, `notes`, `load`), so they can skip work: a color change doesn't re-route, a re-route doesn't rebuild forms.
+
+### Files
+
+| File | Purpose |
 |---|---|
-| `app.ts` | Ereignisse verbinden, starten |
-| `editor.ts` | Stopps, Routenberechnung, Karte und Timeline bearbeiten |
-| `preview.ts` | Vorschau auf Karte oder Globus |
-| `scene.ts` | Videobild aus dem aktuellen Zustand zeichnen (Vorschau und Export) |
-| `exporter.ts` | WebM-Aufnahme, Abbruch |
-| `projectFile.ts` | Projektdatei (JSON) und GPX-Import |
-| `context.ts` | gemeinsame Verweise (`ui.map`) und Formularwerte für das Model |
+| `model/types.ts` | Project, stops, legs, theme, video settings |
+| `model/modes.ts`, `model/themes.ts` | Travel modes and map presets with their defaults |
+| `model/project.ts` | New project, save, open (with checks and migration from version 1) |
+| `model/Route.ts` | The whole trip as one polyline, addressed by progress 0..1, with smoothing for the camera |
+| `model/timeline.ts` | Time → leg, progress and camera blend |
+| `model/camera.ts` | Follow / whole leg / fixed camera; blends between legs and zooms out on long jumps |
+| `model/gpx.ts` | GPX parsing |
+| `services/routing.ts`, `services/geocoding.ts` | OSRM, BRouter and Nominatim |
+| `view/mapStyle.ts` | Map style, trip layers and their data, emoji marker images |
+| `view/EditorMap.ts` | Interactive map with draggable pins |
+| `view/Stage.ts`, `view/scene.ts`, `view/overlay.ts` | Video frame: map, what to show at time t, title/caption/progress/attribution |
+| `view/itinerary.ts` | Stop cards and leg rows |
+| `controller/editor.ts` | Editing stops and legs, tabs, forms |
+| `controller/routing.ts` | Recalculates leg paths with straight-line placeholders and fallback |
+| `controller/player.ts`, `controller/exporter.ts` | Preview, still image, MP4 export |
+| `controller/files.ts` | Save, open, share project files |
 
-Abhängigkeiten gehen nur in eine Richtung, es gibt keine Zyklen:
-`app` → `projectFile` → `editor` → `preview`/`exporter` → `scene` → `context` → Model/View/Services.
+## Camera
 
-## Ruckeln beim Export
-- Die Kamera folgte jedem Zacken der Route. Jetzt folgt sie einem zoomabhängigen gewichteten Mittel (`Route.smoothedPointAt`).
-- Nur die Kacheln des ersten Bildes wurden vorgeladen. Jetzt werden sie alle 0,5 s entlang der Fahrt vorgeladen; der Export startet dadurch später.
-- Die Aufnahme läuft in Echtzeit: Bei 4K oder 3D-Globus kann ein langsamer Rechner weiterhin Bilder auslassen.
-
-## Weitere behobene Fehler
-- **Globus verzerrt:** Die Bildgröße wurde gemessen, solange die Vorschaufläche versteckt war.
-- **Export und Routenänderung:** Eine Änderung während des Exports beendete die Animationsschleife, der Recorder lief weiter. Jetzt bricht `cancelExport()` den Export ab und lädt nichts herunter.
+Each leg picks a camera: **follow** (smoothed position along the route, so small zigzags don't shake the picture), **whole leg** (fits the leg into the frame, below the title) or **fixed**. In the last 20 % of a leg — or during its pause — the camera blends to the next leg's view. If the two views are far apart, the zoom dips in the middle like a short flight instead of panning fast.

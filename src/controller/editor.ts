@@ -1,292 +1,246 @@
-/** Stopps, Route und Karte bearbeiten. */
-import { greatCirclePath, validPoint } from "../model/geo";
-import { MAX_STOPS } from "../model/project";
-import { defaultSection } from "../model/section";
-import { stops, cameraPlan, state, cameraKey, pointOnRoute, routeCoordinatesBetween, stopRouteFractions, resetStopFractions, cameraForProgress } from "../model/state";
-import { type LatLng, type SectionSettings } from "../model/types";
+import { parseGpx, MAX_GPX_BYTES } from "../model/gpx";
+import { changeMode, defaultLeg } from "../model/modes";
+import { createStop, MAX_STOPS } from "../model/project";
+import { notify, onChange, store } from "../model/store";
+import { PRESETS } from "../model/themes";
+import type { Leg, LegMode } from "../model/types";
 import { lookupPlace } from "../services/geocoding";
-import { snapStopsToRail } from "../services/rail";
-import { findRoute } from "../services/routing";
-import { MapView } from "../view/MapView";
-import { elements } from "../view/dom";
-import { createSectionSettings } from "../view/sectionSettings";
-import { createStopItem } from "../view/stopItem";
-import { renderTimelineView } from "../view/timeline";
-import { ui, setRouteMessage, defaultDuration, animationTimeline, routeProgressAtTime, displayStopPosition } from "./context";
-import { cancelExport } from "./exporter";
-import { updateRouteMarkers, updateFollowMarker, stopPreview } from "./preview";
+import { $, bindForms, h, setStatus } from "../view/dom";
+import { EditorMap } from "../view/EditorMap";
+import { renderItinerary, renderSummary, type ItineraryActions } from "../view/itinerary";
+import { routeData } from "../view/mapStyle";
+import { failedLegs, scheduleRouting } from "./routing";
 
-const MAX_ROUTED_STOPS = 25;
+const project = () => store.project;
 
-type NewStop = { name: string; lat: number; lng: number; icon?: string; color?: string; label?: string };
+// --- Stops and legs ---------------------------------------------------------
 
-export function setMapAttribution(terrain: boolean) {
-  const dataLink = document.createElement("a");
-  dataLink.href = "https://www.openstreetmap.org/copyright";
-  dataLink.target = "_blank";
-  dataLink.rel = "noreferrer";
-  dataLink.textContent = "OpenStreetMap contributors";
-  elements.mapAttribution.replaceChildren("Map data © ", dataLink);
-  if (terrain) {
-    const styleLink = document.createElement("a");
-    styleLink.href = "https://opentopomap.org";
-    styleLink.target = "_blank";
-    styleLink.rel = "noreferrer";
-    styleLink.textContent = "OpenTopoMap";
-    elements.mapAttribution.append(", SRTM | Map style © ", styleLink, " (CC-BY-SA)");
-  }
-}
-
-export function initMap() {
-  if (!window.L) {
-    setRouteMessage("The map library did not load. Check your connection and refresh.");
-    return;
-  }
-  ui.map = new MapView("map", () => state.mapEditMode, (lat, lng) => {
-    if (!validPoint(lat, lng)) return;
-    addStop({ name: `Map point ${stops.length + 1}`, lat, lng, icon: "📍" }, true);
-    setRouteMessage("Map point added to the route.");
-  });
-}
-
-export function setMapEditMode(enabled: boolean) {
-  state.mapEditMode = enabled;
-  elements.editMapButton.setAttribute("aria-pressed", String(enabled));
-  elements.editMapButton.innerHTML = enabled
-    ? '<span aria-hidden="true">✓</span> Done editing'
-    : '<span aria-hidden="true">✎</span> Edit route';
-  if (ui.map) {
-    ui.map.setEditing(enabled);
-  }
-  setRouteMessage(enabled
-    ? "Edit mode: drag stops or click the map to add route points."
-    : "Route editing finished.");
-}
-
-export function renderStops() {
-  resetStopFractions();
-  const actions = {
-    move: moveStop,
-    remove: removeStop,
-    edit(index: number) {
-      const stop = stops[index];
-      ui.map?.updateStop(index, stop);
-      renderStops();
-    }
-  };
-  elements.stopList.replaceChildren(...stops.map((stop, index) => createStopItem(stop, index, stops, actions)));
-
-  elements.stopCount.textContent = `${stops.length} ${stops.length === 1 ? "stop" : "stops"}`;
-  elements.previewButton.disabled = state.routeCoordinates.length < 2;
-  elements.exportButton.disabled = state.routeCoordinates.length < 2;
-  elements.fitButton.disabled = state.routeCoordinates.length === 0;
-  const hasStops = stops.length > 0;
-  elements.emptyMap.classList.toggle("hidden", hasStops);
-  elements.emptyMap.setAttribute("aria-hidden", String(hasStops));
-  elements.mapTitle.textContent = stops.length > 1
-    ? `${stops[0].name}  →  ${stops[stops.length - 1].name}`.toUpperCase()
-    : stops.length === 1 ? stops[0].name.toUpperCase() : "ROUTE PREVIEW";
-  renderCameraSegments();
-  renderTimeline();
-}
-
-export function renderCameraSegments() {
-  const actions = { defaultDuration, changed: renderTimeline, previewZoom: previewCameraSection, restyle: drawRouteLines };
-  stops.slice(1).forEach((to, i) => {
-    const from = stops[i];
-    const container = elements.stopList.children[i].querySelector(".stop-camera")!;
-    const key = cameraKey(from, to);
-    if (!cameraPlan.has(key)) cameraPlan.set(key, defaultSection(defaultDuration()));
-    container.replaceChildren(createSectionSettings(from, to, cameraPlan.get(key)!, i, actions));
-  });
-}
-
-export function renderTimeline() {
-  const actions = { seek: seekTimeline, adjust: adjustSectionDuration };
-  ui.playhead = renderTimelineView(elements.timelineControl, animationTimeline(), stops, actions);
-}
-
-function adjustSectionDuration(index: number, amount: number) {
-  const settings = cameraPlan.get(cameraKey(stops[index], stops[index + 1]));
-  if (!settings) return;
-  settings.duration = Math.max(1, Math.min(60, settings.duration + amount));
-  settings.defaultDuration = false;
-  renderTimeline();
-}
-
-function previewCameraSection(index: number, zoom: number) {
-  if (!ui.map || !state.routeCoordinates.length) return;
-  const fractions = stopRouteFractions();
-  const center = pointOnRoute((fractions[index] + fractions[index + 1]) / 2);
-  ui.map.setView(center, zoom, { animate: false });
-  setRouteMessage(`Previewing ${stops[index].name} to ${stops[index + 1].name} at zoom ${zoom}.`);
-}
-
-function seekTimeline(fraction: number) {
-  const timeline = animationTimeline();
-  if (!timeline || !ui.map) return;
-  const elapsed = timeline.duration * fraction;
-  const progress = routeProgressAtTime(elapsed, timeline);
-  const camera = cameraForProgress(progress);
-  ui.map.setView(camera.center, camera.zoom, { animate: false });
-  updateRouteMarkers(progress);
-  updateFollowMarker(progress);
-}
-
-function addStop(place: NewStop, preserveMapView = false) {
+function addStop(name: string, lat: number, lng: number) {
+  const { stops, legs } = project();
   if (stops.length >= MAX_STOPS) {
-    setRouteMessage(`You can add up to ${MAX_STOPS} stops.`);
+    setStatus(`A route can have up to ${MAX_STOPS} stops.`);
     return;
   }
-  state.importedTrack = null;
-  stops.push({
-    id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    name: place.name,
-    lat: place.lat,
-    lng: place.lng,
-    icon: place.icon || elements.mode.value,
-    color: place.color || "#a9ecce",
-    label: place.label || ""
-  });
-  elements.label.value = "";
-  renderStops();
-  refreshRoute(preserveMapView);
+  stops.push(createStop(name, lat, lng));
+  if (stops.length > 1) legs.push(defaultLeg(legs[legs.length - 1]?.mode ?? "road"));
+  notify("route");
 }
 
-function removeStop(id: string) {
-  const index = stops.findIndex((stop) => stop.id === id);
-  if (index === -1) return;
-  stops.splice(index, 1);
-  state.importedTrack = null;
-  renderStops();
-  refreshRoute();
+/** Splits a leg with a hidden shaping point; both halves keep the leg's settings. */
+function insertStop(legIndex: number, lat: number, lng: number) {
+  const { stops, legs } = project();
+  const leg = legs[legIndex];
+  if (leg.mode === "gpx") {
+    setStatus("GPX legs follow their track and can't be split.");
+    return;
+  }
+  if (stops.length >= MAX_STOPS) return;
+  const second: Leg = { ...structuredClone(leg), duration: Math.max(1, Math.round(leg.duration / 2)) };
+  leg.duration = Math.max(1, leg.duration - second.duration);
+  stops.splice(legIndex + 1, 0, createStop("Shaping point", lat, lng, false));
+  legs.splice(legIndex + 1, 0, second);
+  notify("route");
 }
 
-function moveStop(fromIndex: number, toIndex: number) {
-  if (fromIndex < 0 || fromIndex >= stops.length || toIndex < 0 || toIndex >= stops.length || fromIndex === toIndex) return;
-  const [stop] = stops.splice(fromIndex, 1);
-  stops.splice(toIndex, 0, stop);
-  if (state.importedTrack && stops.length === 2) state.importedTrack.reverse();
-  renderStops();
-  refreshRoute();
-  setRouteMessage(`${stop.name} moved to position ${toIndex + 1}.`);
+function dropStop(index: number, lat: number, lng: number) {
+  const stop = project().stops[index];
+  stop.lat = lat;
+  stop.lng = lng;
+  notify("route");
 }
 
-export function setRouteModeHint() {
-  const hints: Record<string, string> = {
-    straight: "Connects stops directly along great-circle arcs; no route service is used.",
-    manual: "Enable Edit route, then click the map to add route points or drag stops.",
-    road: "Road routing uses the public OSRM demo service.",
-    cycle: "Cycling tries two community routers; unavailable requests fall back to direct lines.",
-    rail: "Snaps stops within 500 m of mapped tracks; no rail-network path is calculated."
+async function loadLegGpx(legIndex: number, file: File) {
+  try {
+    if (file.size > MAX_GPX_BYTES) throw new Error("GPX files can be up to 5 MB.");
+    const { points } = parseGpx(await file.text());
+    const { stops, legs } = project();
+    const leg = legs[legIndex];
+    changeMode(leg, "gpx");
+    leg.track = points;
+    // The stops move to the ends of the track so the route stays connected.
+    [stops[legIndex].lat, stops[legIndex].lng] = points[0];
+    [stops[legIndex + 1].lat, stops[legIndex + 1].lng] = points[points.length - 1];
+    setStatus(`GPX track loaded for leg ${legIndex + 1}.`);
+    notify("route");
+  } catch (error) {
+    setStatus((error as Error).message);
+  }
+}
+
+/** Adds a GPX file as new stops at the end of the trip, joined by a GPX leg. */
+async function importTrip(file: File) {
+  try {
+    if (file.size > MAX_GPX_BYTES) throw new Error("GPX files can be up to 5 MB.");
+    const { name, points } = parseGpx(await file.text());
+    const { stops, legs } = project();
+    if (stops.length + 2 > MAX_STOPS) throw new Error(`A route can have up to ${MAX_STOPS} stops.`);
+    const start = createStop(`${name} start`, ...points[0]);
+    const end = createStop(`${name} end`, ...points[points.length - 1]);
+    if (stops.length) legs.push(defaultLeg("line"));
+    stops.push(start, end);
+    const leg = defaultLeg("gpx", 12);
+    leg.track = points;
+    legs.push(leg);
+    setStatus(`Imported “${name}” (${points.length} points).`);
+    fitNext = true;
+    notify("route");
+  } catch (error) {
+    setStatus((error as Error).message);
+  }
+}
+
+const actions: ItineraryActions = {
+  stopChanged: (_, redraw) => notify(redraw ? "stops" : "look"),
+  moveStop(index, step) {
+    const { stops } = project();
+    [stops[index], stops[index + step]] = [stops[index + step], stops[index]];
+    notify("route");
+  },
+  removeStop(index) {
+    const { stops, legs } = project();
+    stops.splice(index, 1);
+    legs.splice(Math.max(0, index - 1), 1);
+    notify("route");
+  },
+  setMode(index: number, mode: LegMode) {
+    changeMode(project().legs[index], mode);
+    notify("route");
+  },
+  legChanged: (_, route) => notify(route ? "route" : "look"),
+  loadGpx: loadLegGpx,
+  findPlace: lookupPlace,
+};
+
+// --- Wiring -----------------------------------------------------------------
+
+let fitNext = true;
+
+function setupTabs() {
+  const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  const select = (tab: HTMLButtonElement) => {
+    for (const other of tabs) {
+      const selected = other === tab;
+      other.setAttribute("aria-selected", String(selected));
+      other.tabIndex = selected ? 0 : -1;
+      $(`#${other.getAttribute("aria-controls")}`).hidden = !selected;
+    }
   };
-  elements.routeModeHint.textContent = hints[elements.routeMode.value];
-}
-
-export async function searchPlace(query: string) {
-  setRouteMessage("Looking up that place…");
-  try {
-    const result = { ...(await lookupPlace(query)), label: elements.label.value.trim() };
-    addStop(result);
-    elements.searchInput.value = "";
-    setRouteMessage("Place added. Search for another stop or import a GPX route.");
-  } catch (error) {
-    setRouteMessage((error as Error).message || "Could not search for that place. Please try again.");
-  }
-}
-
-function drawRouteLines() {
-  if (!ui.map) return;
-  const fractions = state.routeCoordinates.length < 2 ? [] : stopRouteFractions();
-  ui.map.drawLines(fractions.slice(1).map((end, i) => {
-    const settings: Partial<SectionSettings> = (stops[i + 1] && cameraPlan.get(cameraKey(stops[i], stops[i + 1]))) || {};
-    return {
-      points: routeCoordinatesBetween(fractions[i], end),
-      color: settings.color || "#e89562",
-      weight: Math.max(1, Math.min(12, Number(settings.weight) || 4)),
-      style: settings.lineStyle ?? "solid"
-    };
-  }));
-}
-
-function drawRoute(fit = true) {
-  if (!ui.map) return;
-  drawRouteLines();
-  ui.map.setStops(stops, stops.map(displayStopPosition), state.mapEditMode, (index, lat, lng) => {
-    const stop = stops[index];
-    if (!validPoint(lat, lng)) {
-      ui.map?.setStopPositions(stops.map(displayStopPosition));
-      return;
-    }
-    stop.lat = lat;
-    stop.lng = lng;
-    if (state.importedTrack && index === 0) state.importedTrack[0] = [lat, lng];
-    if (state.importedTrack && index === stops.length - 1) state.importedTrack[state.importedTrack.length - 1] = [lat, lng];
-    renderStops();
-    refreshRoute(true);
-    setRouteMessage(`${stop.name} moved. Route updated.`);
+  tabs.forEach((tab, i) => {
+    tab.addEventListener("click", () => select(tab));
+    tab.addEventListener("keydown", (event) => {
+      const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+      if (!step) return;
+      const next = tabs[(i + step + tabs.length) % tabs.length];
+      select(next);
+      next.focus();
+    });
   });
-  renderStops();
-  if (fit && state.routeCoordinates.length && stops.length) fitRoute(false);
 }
 
-export async function refreshRoute(preserveMapView = false) {
-  const requestId = ++state.routeRequest;
-  resetStopFractions();
-  stopPreview();
-  elements.exportStatus.textContent = "";
-  cancelExport();
-  if (state.importedTrack) {
-    state.routeCoordinates = greatCirclePath(state.importedTrack);
-    drawRoute(!preserveMapView);
-    setRouteMessage(`GPX route loaded · ${state.routeCoordinates.length} track points`);
-    return;
-  }
-  const waypoints: LatLng[] = stops.map((stop) => [stop.lat, stop.lng]);
-  if (waypoints.length < 2) {
-    state.routeCoordinates = waypoints;
-    drawRoute(!preserveMapView);
-    setRouteMessage(waypoints.length ? "Add another stop to create a route." : "Search for a place to add your first stop.");
-    return;
-  }
+function renderPresets(refreshForms: () => void) {
+  const theme = project().theme;
+  $("#presets").replaceChildren(...Object.entries(PRESETS).map(([id, preset]) => h("button", {
+    type: "button", class: "preset", role: "radio", "aria-checked": String(theme.preset === id),
+    on: { click: () => {
+      theme.preset = id;
+      theme.colors = { ...preset.colors };
+      refreshForms();
+      renderPresets(refreshForms);
+      notify("look");
+    } },
+  },
+  h("span", { class: "swatch", "aria-hidden": "true" },
+    ...[preset.colors.land, preset.colors.water, preset.colors.park, preset.colors.border, preset.colors.label]
+      .map((color) => h("span", { style: `background:${color}` }))),
+  preset.label)));
+}
 
-  const routeMode = elements.routeMode.value;
-  if (routeMode === "straight" || routeMode === "manual") {
-    state.routeCoordinates = greatCirclePath(waypoints);
-    drawRoute(!preserveMapView);
-    setRouteMessage(routeMode === "manual"
-      ? "Manual route ready. Enable Edit route to add map points."
-      : "Straight-line route ready.");
-    return;
-  }
+export function setupEditor() {
+  const editorMap = new EditorMap($("#editor-map"), {
+    addStop: (lat, lng) => addStop(`Point ${project().stops.length + 1}`, lat, lng),
+    insertStop,
+    moveStop: dropStop,
+  });
+  let editing = false;
+  const editButton = $("#edit-button");
+  editButton.addEventListener("click", () => {
+    editing = !editing;
+    editButton.setAttribute("aria-pressed", String(editing));
+    $("#map-hint").hidden = !editing;
+    editorMap.setEditing(editing);
+  });
+  $("#fit-button").addEventListener("click", () => editorMap.fit(store.route.points.length ? store.route.points : project().stops.map((s) => [s.lat, s.lng])));
 
-  setRouteMessage(routeMode === "rail" ? "Finding nearby train tracks…" : routeMode === "cycle" ? "Finding a cycling route…" : "Finding a road route…");
-  try {
-    if (waypoints.length > MAX_ROUTED_STOPS) throw new Error(`Public routing supports up to ${MAX_ROUTED_STOPS} stops at a time.`);
-    if (routeMode === "rail") {
-      const snappedPoints = await snapStopsToRail(waypoints);
-      if (requestId !== state.routeRequest) return;
-      state.routeCoordinates = greatCirclePath(snappedPoints);
-      drawRoute(!preserveMapView);
-      setRouteMessage("Stops snapped to nearby tracks; sections connect directly and do not follow a rail network.");
-      return;
+  setupTabs();
+  const refreshForms = bindForms($(".panel"), project, (path) => {
+    if (path.startsWith("theme.colors")) {
+      project().theme.preset = "custom";
+      renderPresets(refreshForms);
     }
-    const { coordinates, fallback: cycleFallback } = await findRoute(stops, routeMode);
-    if (requestId !== state.routeRequest) return;
-    state.routeCoordinates = coordinates;
-    drawRoute(!preserveMapView);
-    setRouteMessage(routeMode === "cycle"
-      ? cycleFallback ? "Cycling route ready (BRouter community fallback)." : "Cycling route ready."
-      : "Road route ready.");
-  } catch (error) {
-    if (requestId !== state.routeRequest) return;
-    state.routeCoordinates = greatCirclePath(waypoints);
-    drawRoute(!preserveMapView);
-    const fallback = routeMode === "cycle" ? "Cycling route unavailable" : routeMode === "rail" ? "Train-track snapping unavailable" : "Road routing unavailable";
-    setRouteMessage(`${fallback} (${(error as Error).message || "request failed"}); showing direct lines between stops.`);
-  }
-}
+    notify("look");
+  });
 
-export function fitRoute(animate = true) {
-  if (ui.map && state.routeCoordinates.length) ui.map.fit(state.routeCoordinates, animate);
+  $<HTMLFormElement>("#search-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const input = $<HTMLInputElement>("#search-input");
+    const query = input.value.trim();
+    if (!query) return;
+    setStatus("Searching…");
+    try {
+      const place = await lookupPlace(query);
+      input.value = "";
+      fitNext = true;
+      addStop(place.name, place.lat, place.lng);
+      setStatus(`Added ${place.name}.`);
+    } catch (error) {
+      setStatus((error as Error).message);
+    }
+  });
+  const tripInput = $<HTMLInputElement>("#gpx-trip");
+  tripInput.addEventListener("change", () => {
+    const file = tripInput.files?.[0];
+    tripInput.value = "";
+    if (file) importTrip(file);
+  });
+
+  const drawItinerary = () => renderItinerary($("#itinerary"), $("#summary"), project(), failedLegs, actions);
+  const drawRoute = () => editorMap.setRoute(routeData(project().legs, store.route, null, "show"));
+  const applyLook = () => {
+    editorMap.setLook(project().theme, project().video.view);
+    drawRoute();
+  };
+
+  onChange((change) => {
+    switch (change) {
+      case "load":
+        refreshForms();
+        renderPresets(refreshForms);
+        applyLook();
+        fitNext = true;
+      // falls through
+      case "route":
+        drawItinerary();
+        editorMap.setStops(project().stops);
+        scheduleRouting();
+        break;
+      case "stops":
+        drawItinerary();
+        editorMap.setStops(project().stops);
+        break;
+      case "notes":
+        drawItinerary();
+        break;
+      case "look":
+        applyLook();
+        renderSummary($("#summary"), project());
+        break;
+      case "geometry":
+        drawRoute();
+        if (fitNext && store.route.points.length) {
+          editorMap.fit(store.route.points);
+          fitNext = false;
+        }
+        break;
+    }
+  });
 }
