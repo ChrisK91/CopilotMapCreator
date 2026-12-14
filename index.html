@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101a22">
+    <meta name="description" content="Create and export animated travel route videos.">
+    <link rel="icon" href="data:,">
+    <title>Waypoint — Travel route animator</title>
+    <link rel="preconnect" href="https://unpkg.com">
+    <link rel="preconnect" href="https://tile.openstreetmap.org">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <link rel="stylesheet" href="./styles.css">
+    <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script defer src="./app.js"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="./" aria-label="Waypoint home">
+        <span class="brand-mark" aria-hidden="true">↗</span>
+        <span>waypoint<span class="brand-dot">.</span></span>
+      </a>
+      <p class="topbar-note">TRAVEL ROUTE STUDIO</p>
+      <a class="help-link" href="https://github.com/ChrisK91/CopilotMapCreator" target="_blank" rel="noreferrer">About this project <span aria-hidden="true">↗</span></a>
+    </header>
+
+    <main class="workspace">
+      <aside class="sidebar" aria-label="Route and video settings">
+        <section class="intro">
+          <p class="eyebrow">YOUR NEXT JOURNEY</p>
+          <h1>Make the<br>route the story.</h1>
+          <p class="intro-copy">Build a route, set the pace, and export a travel film.</p>
+        </section>
+
+        <section class="panel route-panel" aria-labelledby="route-heading">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">01 / ROUTE</p>
+              <h2 id="route-heading">Your stops</h2>
+            </div>
+            <span class="count-pill" id="stop-count">0 stops</span>
+          </div>
+          <form id="search-form" class="search-form">
+            <label class="sr-only" for="place-search">Search for a place</label>
+            <span class="search-icon" aria-hidden="true">⌕</span>
+            <input id="place-search" name="place" type="search" placeholder="Search a city or place" autocomplete="off" required>
+            <button type="submit" aria-label="Add place">+</button>
+          </form>
+          <div class="stop-options">
+            <label class="field-label" for="stop-mode">Travel marker</label>
+            <select id="stop-mode" aria-label="Travel marker">
+              <option value="✈️">✈️ Flight</option>
+              <option value="🚆">🚆 Train</option>
+              <option value="🚗">🚗 Drive</option>
+              <option value="🚶">🚶 Walk</option>
+              <option value="🚢">🚢 Ferry</option>
+            </select>
+          </div>
+          <label class="custom-label" for="stop-label">
+            <span class="field-label">Optional marker label</span>
+            <input id="stop-label" type="text" maxlength="40" placeholder="e.g. Team A, Night train">
+          </label>
+          <p class="hint" id="route-status" role="status">Search for a place to add your first stop.</p>
+          <ol id="stop-list" class="stop-list" aria-label="Route stops"></ol>
+          <label class="upload-button" for="gpx-file">
+            <span aria-hidden="true">⇧</span> Import a GPX route
+            <input id="gpx-file" type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml">
+          </label>
+          <p class="fine-print">Importing GPX replaces the current route. Search uses OpenStreetMap.</p>
+        </section>
+
+        <section class="panel camera-panel" aria-labelledby="camera-heading">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">02 / CAMERA</p>
+              <h2 id="camera-heading">Camera motion</h2>
+            </div>
+          </div>
+          <label class="camera-zoom" for="camera-zoom">
+            <span class="field-label">Follow zoom <output id="camera-zoom-value" for="camera-zoom">4</output></span>
+            <input id="camera-zoom" type="range" min="2" max="12" value="4" step="1">
+          </label>
+          <div id="camera-segments" class="camera-segments">
+            <p class="hint">Add two stops to set how the camera moves between them.</p>
+          </div>
+          <p class="fine-print">Fixed sections hold on a searched place; the zoom setting applies to every section.</p>
+        </section>
+
+        <section class="panel settings-panel" aria-labelledby="settings-heading">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">03 / FILM</p>
+              <h2 id="settings-heading">Video settings</h2>
+            </div>
+          </div>
+          <div class="settings-grid">
+            <label class="setting">
+              <span class="field-label">Resolution</span>
+              <select id="resolution">
+                <option value="1280x720">720p · HD</option>
+                <option value="1920x1080" selected>1080p · Full HD</option>
+                <option value="3840x2160">4K · Ultra HD</option>
+              </select>
+            </label>
+            <label class="setting">
+              <span class="field-label">Duration</span>
+              <span class="input-with-suffix"><input id="duration" type="number" min="5" max="60" step="1" value="15"><span>sec</span></span>
+            </label>
+            <label class="setting">
+              <span class="field-label">Transition</span>
+              <select id="easing">
+                <option value="ease">Ease in &amp; out</option>
+                <option value="linear">Linear</option>
+              </select>
+            </label>
+            <label class="setting">
+              <span class="field-label">Map view</span>
+              <select id="map-view">
+                <option value="2d">2D map</option>
+                <option value="3d">3D globe</option>
+              </select>
+            </label>
+          </div>
+        </section>
+
+        <div class="actions">
+          <button class="button button-secondary" id="preview-button" type="button" disabled><span aria-hidden="true">▶</span> Preview route</button>
+          <button class="button button-primary" id="export-button" type="button" disabled><span aria-hidden="true">↗</span> Export video</button>
+          <p class="export-status" id="export-status" role="status" aria-live="polite"></p>
+        </div>
+        <p class="sidebar-footer">Your route stays in this browser. No account needed.</p>
+      </aside>
+
+      <section class="map-section" aria-label="Route map">
+        <div class="map-toolbar">
+          <div class="map-heading"><span class="live-dot" aria-hidden="true"></span><span id="map-title">ROUTE PREVIEW</span></div>
+          <div class="map-tools">
+            <label class="terrain-toggle"><input id="terrain-toggle" type="checkbox"><span>Terrain</span></label>
+            <button id="fit-button" class="map-action" type="button" disabled><span aria-hidden="true">⌗</span> Fit route</button>
+          </div>
+        </div>
+        <div id="map" role="application" aria-label="Interactive OpenStreetMap route map"></div>
+        <div id="preview-stage" class="preview-stage" hidden>
+          <canvas id="preview-canvas" aria-label="Animated route preview"></canvas>
+          <span class="preview-caption">Globe preview · click Stop preview to return to the map</span>
+        </div>
+        <div class="map-attribution" id="map-attribution">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a></div>
+        <div class="map-empty" id="map-empty">
+          <span class="empty-orbit" aria-hidden="true"><span>↗</span></span>
+          <p>Every great journey starts somewhere.</p>
+          <span>Add a place to plot your route</span>
+        </div>
+      </section>
+    </main>
+    <canvas id="export-canvas" class="export-canvas" aria-hidden="true"></canvas>
+  </body>
+</html>
