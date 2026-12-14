@@ -1,16 +1,15 @@
 # Waypoint Slop — Route Animation Sketchpad
 
-A playful, rough-around-the-edges route animation sketchpad. This no-build static app makes illustrative travel routes and animated films; it is a creative prototype, not a navigation tool. Host it on GitHub Pages without an account or API key.
+A playful, rough-around-the-edges route animation sketchpad. This static app makes illustrative travel routes and animated films; it is a creative prototype, not a navigation tool. Host it on GitHub Pages without an account or API key.
 
 ## Try it locally
 
-Open `index.html` in a browser, or serve this folder over HTTP:
+Requires Node.js 22 or newer.
 
 ```sh
-python3 -m http.server 8000
+npm install
+npm run dev
 ```
-
-Then visit `http://localhost:8000`.
 
 ## Create a route
 
@@ -27,11 +26,15 @@ The interactive map and exported video use OpenStreetMap tiles; the optional ter
 
 ## GitHub Pages
 
-The workflow in `.github/workflows/pages.yml` publishes the repository root to GitHub Pages when changes are pushed to `main` or `master`, and can also be run manually. In the repository settings, enable **Pages → Build and deployment → GitHub Actions**. The first deployment may take a few minutes.
+The workflow in `.github/workflows/pages.yml` builds the app (TypeScript check and Vite build) and publishes `dist/` to GitHub Pages when changes are pushed to `main` or `master`, and can also be run manually. Pull requests only run the build as a check. In the repository settings, enable **Pages → Build and deployment → GitHub Actions**. The first deployment may take a few minutes.
 
 ## Project files
 
 - `index.html` — app layout and controls
 - `styles.css` — responsive visual styling
-- `app.js` — geocoding, route editing, GPX parsing, map preview, and video export
+- `src/model/` — Zustand, Route, Timeline, Geometrie (ohne DOM)
+- `src/services/` — Ortssuche, Routing, Gleise, Kartenkacheln
+- `src/view/` — Stoppliste, Timeline, Karte, Videobild
+- `src/controller/` — Ereignisse, Vorschau, Export, Projektdatei
+- `ARCHITECTURE.md` — Aufbau und Entscheidungen
 - `AGENTS.md` — contributor and maintenance guidance
