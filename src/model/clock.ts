@@ -1,0 +1,261 @@
+import { easedProgress, pathKm } from "./geo";
+import type { Route } from "./Route";
+import { momentAt, totalDuration, type Moment } from "./timeline";
+import type { LatLng, Leg, LegMode, Project, Team } from "./types";
+
+// Trip clock: legs leave and arrive at times of day, like a timetable. Teams then wait,
+// start late, take detours and meet again simply because of their times. Trip time is
+// turned into video time by a scale, and quiet stretches (nobody moving) can be skipped.
+// All times are minutes after midnight of the first day; a time earlier than the one
+// before it counts as the next day.
+
+const DAY = 24 * 60;
+/** Teams start at 9:00 unless their first leg says otherwise. */
+export const DEFAULT_START = 9 * 60;
+/** A quiet stretch never takes longer than this in the video when skipping is on (seconds). */
+const QUIET_MAX = 0.8;
+/** Share of a leg's travel used to move the camera on when no wait follows. */
+const BLEND_SHARE = 0.2;
+
+/** Rough average speeds (km/h) for estimates; flights add time for getting on and off. */
+const SPEED: Record<LegMode, number> = { road: 65, bike: 16, walk: 4.5, rail: 90, flight: 650, boat: 25, line: 40, gpx: 12 };
+const EXTRA_MINUTES: Partial<Record<LegMode, number>> = { flight: 60, boat: 10 };
+
+export interface LegTimes {
+  /** Minutes since midnight of day 1 (may exceed 24 h). */
+  depart: number;
+  arrive: number;
+  /** True where the time was estimated instead of entered. */
+  departEstimated: boolean;
+  arriveEstimated: boolean;
+  /** An entered time was too early (e.g. leaving before arriving) and was moved later. */
+  conflict: boolean;
+}
+
+const kmCache = new WeakMap<LatLng[], number>();
+const lengthOf = (path: LatLng[] | undefined) => {
+  if (!path) return 0;
+  let km = kmCache.get(path);
+  if (km === undefined) kmCache.set(path, (km = pathKm(path)));
+  return km;
+};
+
+export const estimateMinutes = (leg: Leg, path: LatLng[] | undefined) =>
+  Math.max(1, Math.round((lengthOf(path) / SPEED[leg.mode]) * 60 + (EXTRA_MINUTES[leg.mode] ?? 0)));
+
+/**
+ * A time of day placed on the trip clock at or after `after`. Up to 6 hours earlier counts as the
+ * same day (a typo or a too-early entry is pulled forward to `after`); earlier than that is the next day.
+ */
+function placeAfter(timeOfDay: number, after: number): number {
+  let value = timeOfDay + DAY * Math.floor(after / DAY);
+  if (value < after - 6 * 60) value += DAY;
+  return Math.max(value, after);
+}
+
+/** Departure and arrival of every leg of a team; missing times are estimated from distance and mode. */
+export function teamSchedule(team: Team, paths: LatLng[][] = []): LegTimes[] {
+  const times: LegTimes[] = [];
+  let clock = team.legs[0]?.depart ?? DEFAULT_START;
+  team.legs.forEach((leg, i) => {
+    const depart = leg.depart === null ? clock : placeAfter(leg.depart, clock);
+    const arrive = leg.arrive === null ? depart + estimateMinutes(leg, paths[i]) : placeAfter(leg.arrive, depart + 1);
+    const moved = (entered: number | null, placed: number) => entered !== null && placed % DAY !== entered;
+    times.push({
+      depart, arrive, departEstimated: leg.depart === null, arriveEstimated: leg.arrive === null,
+      conflict: moved(leg.depart, depart) || moved(leg.arrive, arrive),
+    });
+    clock = arrive;
+  });
+  return times;
+}
+
+export const formatClock = (minutes: number) => {
+  const day = Math.floor(minutes / DAY);
+  const time = `${String(Math.floor((minutes % DAY) / 60)).padStart(2, "0")}:${String(Math.floor(minutes % 60)).padStart(2, "0")}`;
+  return day > 0 ? `${time} (+${day}d)` : time;
+};
+
+export const formatWait = (minutes: number) =>
+  minutes >= 60 ? `${Math.floor(minutes / 60)} h ${String(Math.round(minutes % 60)).padStart(2, "0")}` : `${Math.round(minutes)} min`;
+
+// --- Trip time ↔ video time -------------------------------------------------------
+
+/** Piecewise linear map between trip minutes and video seconds. */
+class TimeMap {
+  /** Pairs of [trip minute, video second], increasing. */
+  private readonly points: [number, number][];
+
+  constructor(schedules: LegTimes[][], secondsPerHour: number, skipQuiet: boolean) {
+    const legs = schedules.flat();
+    const perMinute = secondsPerHour / 60;
+    if (!legs.length) {
+      this.points = [[0, 0], [1, 0]];
+      return;
+    }
+    // Moving stretches: the union of all legs' travel times.
+    const moving = legs.map(({ depart, arrive }) => [depart, arrive]).sort((a, b) => a[0] - b[0]);
+    const merged: number[][] = [];
+    for (const [start, end] of moving) {
+      const last = merged.at(-1);
+      if (last && start <= last[1]) last[1] = Math.max(last[1], end);
+      else merged.push([start, end]);
+    }
+    let video = 0;
+    this.points = [[merged[0][0], 0]];
+    merged.forEach(([start, end], i) => {
+      if (i > 0) {
+        const quiet = start - merged[i - 1][1];
+        video += skipQuiet ? Math.min(quiet * perMinute, QUIET_MAX) : quiet * perMinute;
+        this.points.push([start, video]);
+      }
+      video += (end - start) * perMinute;
+      this.points.push([end, video]);
+    });
+  }
+
+  get start() { return this.points[0][0]; }
+  get end() { return this.points[this.points.length - 1][0]; }
+  get duration() { return this.points[this.points.length - 1][1]; }
+
+  toVideo(trip: number): number { return this.lookup(trip, 0, 1); }
+  toTrip(video: number): number { return this.lookup(video, 1, 0); }
+
+  private lookup(value: number, from: 0 | 1, to: 0 | 1): number {
+    const points = this.points;
+    if (value <= points[0][from]) return points[0][to] - (points[0][from] - value);
+    for (let i = 1; i < points.length; i += 1) {
+      const [a, b] = [points[i - 1], points[i]];
+      if (value <= b[from]) {
+        const span = b[from] - a[from];
+        return span ? a[to] + ((value - a[from]) / span) * (b[to] - a[to]) : b[to];
+      }
+    }
+    return points[points.length - 1][to];
+  }
+}
+
+// --- Where everyone is at a video time --------------------------------------------
+
+export interface TeamFrame {
+  moment: Moment;
+  /** Minutes until this team moves on, while it waits (also before its start); null while travelling or done. */
+  waiting: number | null;
+}
+
+export interface MeetUp {
+  /** Video second at which the later team arrives. */
+  at: number;
+  stopId: string;
+  teams: [Team, Team];
+}
+
+export interface Timeline {
+  /** Video length in seconds. */
+  duration: number;
+  /** Trip clock (minutes) at a video time, or null in seconds mode. */
+  clockAt(time: number): number | null;
+  team(index: number, time: number): TeamFrame;
+  meetUps: MeetUp[];
+  /** Per team, the leg times (clock mode only). */
+  schedules: LegTimes[][] | null;
+}
+
+const smooth = (t: number) => {
+  const x = Math.max(0, Math.min(1, t));
+  return x * x * (3 - 2 * x);
+};
+
+/** The common timeline of all teams, in seconds mode or clock mode. */
+export function buildTimeline(project: Project, routes: Route[], paths: LatLng[][][]): Timeline {
+  const { teams, timing } = project;
+  if (timing.mode !== "clock") {
+    return {
+      duration: Math.max(0, ...teams.map((team) => totalDuration(team.legs))),
+      clockAt: () => null,
+      team: (index, time) => ({ moment: momentAt(time, teams[index].legs, routes[index]), waiting: null }),
+      meetUps: [],
+      schedules: null,
+    };
+  }
+
+  const schedules = teams.map((team, t) => teamSchedule(team, paths[t]));
+  const map = new TimeMap(schedules, timing.scale, timing.skipQuiet);
+
+  function team(index: number, time: number): TeamFrame {
+    const legs = teams[index].legs;
+    const times = schedules[index];
+    const route = routes[index];
+    const at = (i: number) => route?.legStarts[i] ?? 0;
+    if (!legs.length) return { moment: { time, legIndex: 0, legT: 0, progress: 0, blend: 0 }, waiting: null };
+    const trip = map.toTrip(time);
+    if (trip < times[0].depart) {
+      return { moment: { time, legIndex: 0, legT: 0, progress: 0, blend: 0 }, waiting: times[0].depart - trip };
+    }
+    for (let i = 0; i < legs.length; i += 1) {
+      const { depart, arrive } = times[i];
+      const next = times[i + 1];
+      if (trip < arrive) {
+        const raw = (trip - depart) / Math.max(1e-6, arrive - depart);
+        const legT = easedProgress(Math.max(0, raw), legs[i].easing);
+        // Without a wait at the next stop, the camera moves on during the last part of the leg.
+        const blend = next && next.depart <= arrive ? smooth((raw - (1 - BLEND_SHARE)) / BLEND_SHARE) : 0;
+        return { moment: { time, legIndex: i, legT, progress: at(i) + (at(i + 1) - at(i)) * legT, blend }, waiting: null };
+      }
+      if (next && trip < next.depart) {
+        // Waiting at the stop between leg i and i + 1; the camera moves on during the wait.
+        const from = map.toVideo(arrive);
+        const until = map.toVideo(next.depart);
+        const blend = smooth((time - from) / Math.max(1e-6, until - from));
+        return { moment: { time, legIndex: i, legT: 1, progress: at(i + 1), blend }, waiting: next.depart - trip };
+      }
+    }
+    const last = legs.length - 1;
+    return { moment: { time, legIndex: last, legT: 1, progress: 1, blend: 0 }, waiting: null };
+  }
+
+  return {
+    duration: map.duration,
+    clockAt: (time) => map.toTrip(time),
+    team,
+    meetUps: findMeetUps(teams, schedules).map(({ trip, stopId, teams: pair }) => ({ at: map.toVideo(trip), stopId, teams: pair })),
+    schedules,
+  };
+}
+
+/**
+ * Two teams meet when one arrives at a stop while the other is there (or arrives at the same time).
+ * Starting together at the first stop doesn't count.
+ */
+function findMeetUps(teams: Team[], schedules: LegTimes[][]) {
+  // When each team is at each of its stops: [stop id, from, until].
+  const stays = teams.map((team, t) => team.stopIds.map((stopId, i) => {
+    const times = schedules[t];
+    const from = i === 0 ? times[0]?.depart ?? 0 : times[i - 1].arrive;
+    const until = i < times.length ? times[i].depart : Infinity;
+    return { stopId, from, until, arrived: i > 0 };
+  }));
+  const meetUps: { trip: number; stopId: string; teams: [Team, Team] }[] = [];
+  for (let a = 0; a < teams.length; a += 1) {
+    for (let b = a + 1; b < teams.length; b += 1) {
+      for (const x of stays[a]) {
+        for (const y of stays[b]) {
+          if (x.stopId !== y.stopId || x.from > y.until || y.from > x.until) continue;
+          const later = x.from >= y.from ? x : y;
+          if (!later.arrived) continue;
+          meetUps.push({ trip: later.from, stopId: x.stopId, teams: [teams[a], teams[b]] });
+        }
+      }
+    }
+  }
+  return meetUps.sort((p, q) => p.trip - q.trip);
+}
+
+/** Departure of another team from the same stop, for "leave together with …". */
+export function departuresFrom(project: Project, schedules: LegTimes[][], team: Team, stopIndex: number) {
+  const stopId = team.stopIds[stopIndex];
+  return project.teams.flatMap((other, t) => {
+    if (other === team) return [];
+    return other.stopIds.flatMap((id, i) => (id === stopId && schedules[t][i] ? [{ team: other, minutes: schedules[t][i].depart }] : []));
+  });
+}

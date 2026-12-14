@@ -48,6 +48,7 @@ async function openFromLink() {
   if (!location.hash.startsWith(LINK_PREFIX)) return;
   try {
     store.project = readProject(JSON.parse(await decompress(location.hash.slice(LINK_PREFIX.length))));
+    store.activeTeam = 0;
     notify("load");
     setStatus("Opened the shared trip.");
   } catch {
@@ -93,6 +94,7 @@ export function setupFiles() {
     try {
       if (file.size > MAX_PROJECT_BYTES) throw new Error("Project files can be up to 5 MB.");
       store.project = readProject(JSON.parse(await file.text()));
+      store.activeTeam = 0;
       notify("load");
       setStatus(`Opened ${file.name}.`);
     } catch (error) {

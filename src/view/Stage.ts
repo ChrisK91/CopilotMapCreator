@@ -1,10 +1,9 @@
 import * as maplibregl from "maplibre-gl";
 import type { MapTheme } from "../model/types";
-import { buildStyle, enableTravelerImages } from "./mapStyle";
+import { enableMapImages, imagesReady, preloadImages } from "./images";
+import { buildStyle, type SourceId, type TripData } from "./mapStyle";
 import { drawOverlay } from "./overlay";
 import type { FrameState } from "./scene";
-
-type SourceId = "route" | "stops" | "traveler";
 
 /**
  * The video frame: a non-interactive map with the overlay canvas on top.
@@ -15,7 +14,7 @@ export class Stage {
   private readonly overlay: HTMLCanvasElement;
   private width = 960;
   private height = 540;
-  private data: Partial<Record<SourceId, GeoJSON.FeatureCollection>> = {};
+  private data: TripData = {};
   private last: FrameState | null = null;
 
   constructor(readonly root: HTMLElement) {
@@ -34,7 +33,9 @@ export class Stage {
       canvasContextAttributes: { preserveDrawingBuffer: true },
       style: { version: 8, sources: {}, layers: [] },
     });
-    enableTravelerImages(this.map);
+    enableMapImages(this.map);
+    // Give the frame its default size right away; otherwise a 16:9 preview would stay 0 × 0.
+    this.setSize(this.width, this.height);
   }
 
   get frameWidth() { return this.width; }
@@ -62,14 +63,16 @@ export class Stage {
 
   render(frame: FrameState) {
     this.last = frame;
-    this.data = { route: frame.route, stops: frame.stops, traveler: frame.traveler };
+    preloadImages(frame.images);
+    this.data = frame.data;
     this.applyData();
     this.map.jumpTo({ center: [frame.camera.center[1], frame.camera.center[0]], zoom: frame.camera.zoom });
     this.drawOverlay(frame);
   }
 
   /** Resolves once the map has drawn everything for the current frame (false after a timeout). */
-  settle(timeoutMs = 8000): Promise<boolean> {
+  async settle(timeoutMs = 8000): Promise<boolean> {
+    await imagesReady();
     return new Promise((resolve) => {
       const timer = setTimeout(() => resolve(false), timeoutMs);
       this.map.once("idle", () => {

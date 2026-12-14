@@ -20,11 +20,16 @@ npm run dev
    - 📍 GPX: follows a track you load for that leg. *Import a whole trip from GPX* adds a GPX file as new stops at the end.
 
    Switch on **Edit on map** to tap the map to add stops, drag pins, or tap the route to add a hidden shaping point (for free-form paths). Tap ○ on a stop to hide its marker. Under **Style, camera & timing** each leg has its own marker emoji, color, line style, camera (follow the marker, show the whole leg, or look at a fixed place), zoom, pause and motion.
-2. **Map style** — Pick a look (Atlas, Night, Paper, Pop), change any color, and switch place names, borders, roads, railways, parks and hill shading on or off. Choose a flat map or a globe.
+   The **timeline** under the map shows every leg as a segment; drag a segment's right edge to make the leg longer or shorter. Every number has − / + buttons. **Pictures on the map** puts your own images on the map (they can fade in at a set second), and each stop and moving marker can use a picture instead of a dot or emoji.
+
+   **Timing** (Video tab): by default every leg lasts a number of seconds. Switch to the **trip clock** to give legs real times of day instead (🕘 on each leg; empty times are estimated). Teams can then start late, wait, take detours and meet when their times match; "Leave with Team X" copies another team's departure. Choose how many video seconds one trip hour takes, skip quiet parts where nobody moves, and show a clock, waiting badges and meet-up flashes in the video.
+
+   **Teams** (switch on in the ⋯ menu): several markers race at the same time. Teams can start together, split, *meet* at another team's stop or *ride with* another team; shared stretches are drawn as one line. New here? Load the example race from the empty itinerary.
+2. **Map style** — Pick a look (Atlas, Night, Paper, Pop), change any color, and switch place names, borders, roads, railways, parks and hill shading on or off. Street and district names can be added from a zoom level you choose (the map shows its current zoom in the corner). Choose a flat map or a globe.
 3. **Video** — Choose the format (16:9, 9:16, 1:1, 4:5) and quality (720p, 1080p, 4K), add a headline and subtitle, and choose what shows on screen.
 4. **Preview & export** — The preview is exactly what gets exported. Scrub to any moment, save a still image, or export an MP4. Export renders frame by frame and waits for the map to finish loading each frame, so the video never stutters; it takes longer than the video runs on slow devices. It needs a current Chrome, Edge, Safari (16.4+) or Firefox (130+).
 
-**Save** and **Open** store the whole project as a JSON file. Files from the first version still open.
+The trip is kept in your browser between visits, with undo and redo (↶ ↷, Ctrl+Z). **Save as file** and **Open file** in the ⋯ menu store the whole project as JSON; files from earlier versions still open. The ⋯ menu also switches between light and dark.
 
 ## Services
 
@@ -57,6 +62,6 @@ Export on phones may fail or come out gray at 1080p and 4K; 720p works best ther
 - `src/model/` — project data, route, timeline and camera (no DOM, no map library)
 - `src/services/` — place search and routing
 - `src/view/` — map style, editor map, video stage, overlay, itinerary
-- `src/controller/` — wiring, routing, preview and export, project files
+- `src/controller/` — wiring, routing, teams, undo and autosave, preview and export, project files
 - `ARCHITECTURE.md` — structure and design decisions
 - `AGENTS.md` — contributor guidance

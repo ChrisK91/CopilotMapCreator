@@ -30,6 +30,28 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = 
   return element;
 }
 
+/**
+ * A number field with − and + buttons, easier to use on phones than typing.
+ * `onChange` gets the clamped value after every step or edit.
+ */
+export function stepper(options: { value: number; min: number; max: number; step?: number; label: string; unit?: string; onChange(value: number): void }) {
+  const { min, max, step = 1, label, unit, onChange } = options;
+  const decimals = step < 1 ? 1 : 0;
+  const clamp = (value: number) => Math.max(min, Math.min(max, Math.round(value / step) * step));
+  const input = h("input", { type: "number", inputMode: "decimal", min, max, step, value: options.value, "aria-label": label, class: "stepper-input" });
+  const set = (value: number) => {
+    const next = clamp(value);
+    input.value = next.toFixed(decimals).replace(/\.0$/, "");
+    onChange(next);
+  };
+  input.addEventListener("change", () => set(Number(input.value) || min));
+  const button = (text: string, delta: number, name: string) => h("button", {
+    type: "button", class: "stepper-button", "aria-label": `${name} ${label}`,
+    on: { click: () => set((Number(input.value) || 0) + delta) },
+  }, text);
+  return h("span", { class: "stepper" }, button("−", -step, "Less"), input, unit ? h("span", { class: "stepper-unit" }, unit) : null, button("+", step, "More"));
+}
+
 export function setStatus(message: string, selector = "#status") {
   $(selector).textContent = message;
 }

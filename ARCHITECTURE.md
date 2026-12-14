@@ -8,6 +8,10 @@
 - **Frame-by-frame MP4 export** with WebCodecs via [Mediabunny](https://mediabunny.dev). Each frame waits until the map has finished loading, so nothing is dropped (the old real-time WebM recording stuttered on slow devices). H.264 plays on WhatsApp and Instagram; VP9 is the fallback when a browser has no H.264 encoder. Mediabunny is loaded only when exporting.
 - **Per-leg travel modes.** Each leg has its own mode, marker, style, camera and timing. Hidden stops (`showMarker: false`) shape free-form paths and replace the old "manual" mode. GPX tracks belong to a leg.
 - **Declarative forms.** Inputs in `index.html` carry `data-bind="video.headline"` and are synced with the project by `bindForms` (`view/dom.ts`). A new setting is one line of HTML plus the field in `model/types.ts`. Only the itinerary is built in code.
+- **Teams share stops by id.** `project.stops` is a pool; each team has its own ordered `stopIds` and legs (`legs[i]` goes from `stopIds[i]` to `stopIds[i + 1]`). Where two teams list the same stops they travel the same stretch, where the lists differ the route splits, and a shared stop later joins them again. See [Teams](#teams).
+- **Undo, redo and autosave use whole-project snapshots** (the same JSON as a saved file). That is simpler and safer than recording each edit, and projects are small. Structural edits are one step each; quick style tweaks within half a second are grouped. The latest snapshot is kept in `localStorage`, in this browser only.
+- **Pictures are embedded** as small data URLs (shrunk to 256 px as WebP), so a project file stays self-contained and nothing is uploaded. Trips with pictures are usually too big for a share link and are shared as a file instead.
+- **Fades instead of pop-in.** Layers that start at a zoom level fade in over one zoom level (`fadeIn` in `view/mapStyle.ts`), and hill shading grows in gently. Export can't use MapLibre's time-based fading, because every frame must be complete when it is copied.
 - **Leaflet, the custom tile cache, the canvas globe and Overpass rail snapping were removed.** Rail legs are now routed along tracks with BRouter's `rail` profile.
 
 ## Layers
@@ -29,28 +33,56 @@ input ──► controller changes store.project ──► notify(change)
 routing.ts: new leg paths ──► notify("geometry")  editor.ts / player.ts redraw
 ```
 
-`model/store.ts` holds the project and the calculated route. `notify(change)` tells listeners what changed (`route`, `stops`, `look`, `geometry`, `notes`, `load`), so they can skip work: a color change doesn't re-route, a re-route doesn't rebuild forms.
+`model/store.ts` holds the project, the active team and the calculated routes (one per team). `notify(change)` tells listeners what changed (`route`, `stops`, `look`, `geometry`, `notes`, `team`, `load`, `history`), so they can skip work: a color change doesn't re-route, a re-route doesn't rebuild forms, undo keeps the map where it is.
 
 ### Files
 
 | File | Purpose |
 |---|---|
-| `model/types.ts` | Project, stops, legs, theme, video settings |
+| `model/types.ts` | Project, stops, teams, legs, pictures, theme, video settings |
 | `model/modes.ts`, `model/themes.ts` | Travel modes and map presets with their defaults |
-| `model/project.ts` | New project, save, open (with checks and migration from version 1) |
+| `model/project.ts` | New project, save, open (checks, migration from versions 1 and 2), team helpers: shared stops, joining, syncing shared legs |
+| `model/example.ts` | The example race offered on an empty trip |
 | `model/Route.ts` | The whole trip as one polyline, addressed by progress 0..1, with smoothing for the camera |
-| `model/timeline.ts` | Time → leg, progress and camera blend |
-| `model/camera.ts` | Follow / whole leg / fixed camera; blends between legs and zooms out on long jumps |
+| `model/timeline.ts` | Seconds mode: time → leg, progress and camera blend |
+| `model/clock.ts` | Trip clock: schedules, estimates, trip ↔ video time, meet-ups; `buildTimeline` for both modes |
+| `model/camera.ts` | Follow / whole leg / fixed camera, "all teams" framing, blends between legs, zooms out on long jumps, keeps markers in view |
 | `model/gpx.ts` | GPX parsing |
 | `services/routing.ts`, `services/geocoding.ts` | OSRM, BRouter and Nominatim |
-| `view/mapStyle.ts` | Map style, trip layers and their data, emoji marker images |
-| `view/EditorMap.ts` | Interactive map with draggable pins |
+| `view/mapStyle.ts` | Map style (with fades, street and district names), trip layers and their data |
+| `view/images.ts` | Picking and shrinking pictures; painting marker and picture icons for the map |
+| `view/EditorMap.ts` | Interactive map with draggable pins and pictures, zoom readout |
+| `view/timelineBar.ts` | Timeline under the map: a bar per team, drag a segment's edge to change its duration |
 | `view/Stage.ts`, `view/scene.ts`, `view/overlay.ts` | Video frame: map, what to show at time t, title/caption/progress/attribution |
-| `view/itinerary.ts` | Stop cards and leg rows |
-| `controller/editor.ts` | Editing stops and legs, tabs, forms |
+| `view/itinerary.ts` | Team chips and settings, stop cards, leg rows, "join another team", pictures list |
+| `view/dom.ts` | Element helper, − / + steppers, form binding, busy chip |
+| `controller/editor.ts` | Editing stops, legs, teams and pictures; tabs and forms |
+| `controller/history.ts` | Undo, redo, autosave |
+| `controller/chrome.ts` | Light/dark appearance, taglines, ⋯ menu, teams switch |
 | `controller/routing.ts` | Recalculates leg paths with straight-line placeholders and fallback; tracks waiting and failed legs |
 | `controller/player.ts`, `controller/exporter.ts` | Preview, still image, MP4 export |
 | `controller/files.ts` | Save and open project files; share links with the trip compressed after `#` |
+
+## Teams
+
+Teams are optional (⋯ menu → Teams). A trip always has at least one team; with one team the app looks like a plain single-route editor.
+
+- **Split:** "＋ Team" starts a new team at the active team's first stop. In the team settings it can instead copy the first *n* stops and legs ("Together until …"). From there the two lists differ, so the line splits.
+- **Join:** at the end of a team's itinerary, *Join another team* offers *Meet Team X at …* (a new leg to the other team's stop) and, when the route ends at a stop the other team also visits, *Ride with Team X to …* (copies the other team's stops and legs from that stop). In edit mode, tapping another team's dot on the map also meets it there.
+- **Shared stretches** are legs with the same start, end and mode (`legKey`). They are drawn once; the travelled part is the furthest team's progress. Changing the mode, GPX track or line of a shared leg changes it for every team on it (`syncSharedLeg`), so the line never splits by accident. Timing, camera and marker icon stay per team, because teams can reach the same place at different times.
+- **Shaping points** added on a shared stretch go into every team that uses it.
+- **Video:** all teams move at once; the video lasts as long as the slowest team. The camera follows one team or keeps everyone in view (`video.follow`, also switchable in the preview). Markers that would overlap are placed side by side; with several teams each marker ring has the team color, and the leg caption turns into a team legend.
+
+## Trip clock
+
+`project.timing.mode` is `"seconds"` (default: every leg lasts its own seconds, all teams start together) or `"clock"` (Video tab → Timing). In clock mode (`model/clock.ts`):
+
+- **Times live on the legs** (`leg.depart`, `leg.arrive`, minutes after midnight, `null` = estimated). Legs already move correctly through every edit, split, join and ride-along, so no extra bookkeeping is needed. Splitting a leg with a shaping point gives the first half the departure and the second half the arrival.
+- **Schedule:** `teamSchedule` walks a team's legs. An empty departure means "right after arriving", an empty arrival is estimated from the routed distance and an average speed per mode. Teams start at 9:00 by default. A time earlier than the one before it counts as the same day if it is at most six hours earlier; such a conflict (e.g. leaving before arriving) is pulled forward and flagged with ⚠. Anything earlier counts as the next day.
+- **Waiting, late starts, detours and meet-ups need no extra rules:** they follow from the times. Two teams meet when one arrives at a stop while the other is there (`findMeetUps`). "Leave with Team X" copies the other team's departure from the same stop.
+- **Trip time → video time:** a piecewise linear `TimeMap`. Stretches where any team moves run at the chosen scale (seconds of video per trip hour). Quiet stretches (nobody moving) run at the same scale, or, with "skip quiet parts", take at most 0.8 s.
+- `buildTimeline` gives both modes one interface (`duration`, `team(index, time)`, `clockAt`, `meetUps`), so the scene, camera, preview and export don't care which mode is on. A waiting team's camera moves on to the next leg during the wait.
+- Video extras, each switchable: the trip clock (top right), waiting badges above markers, and a meet-up ring on the map with a short note.
 
 ## Routing
 

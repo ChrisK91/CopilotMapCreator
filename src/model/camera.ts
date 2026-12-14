@@ -1,7 +1,7 @@
 import { normalizeLongitude, wrappedLongitudeDelta } from "./geo";
 import type { Route } from "./Route";
 import type { Moment } from "./timeline";
-import type { LatLng, Leg } from "./types";
+import type { LatLng, Leg, Team } from "./types";
 
 export interface Camera {
   center: LatLng;
@@ -92,4 +92,52 @@ export function cameraAt(moment: Moment, legs: Leg[], route: Route, frame: Frame
   if (moment.blend <= 0 || i + 1 >= legs.length) return current;
   const next = legCamera(i + 1, route.legStarts[i + 1], legs, route, frame);
   return mix(current, next, moment.blend, frame);
+}
+
+/** Space kept free around the frame edge, and above the leg caption at the bottom (CSS pixels). */
+const EDGE = 64;
+const BOTTOM = 84;
+
+/**
+ * Zooms out just enough that every point stays inside the frame, clear of the title
+ * and caption. It changes nothing while the points are comfortably in view.
+ */
+export function keepInView(camera: Camera, points: LatLng[], frame: FrameSize): Camera {
+  const [cx, cy] = toWorld(camera.center);
+  const scale = TILE * 2 ** camera.zoom;
+  const limitX = frame.width / 2 - EDGE;
+  const limitTop = frame.height / 2 - frame.insetTop * frame.height - EDGE;
+  const limitBottom = frame.height / 2 - BOTTOM;
+  let need = 1;
+  for (const [lat, lng] of points) {
+    const [x, y] = toWorld([lat, camera.center[1] + wrappedLongitudeDelta(camera.center[1], lng)]);
+    const dx = Math.abs(x - cx) * scale;
+    const dy = (y - cy) * scale;
+    need = Math.max(need, dx / limitX, dy < 0 ? -dy / limitTop : dy / limitBottom);
+  }
+  return need > 1 ? { center: camera.center, zoom: camera.zoom - Math.log2(need) } : camera;
+}
+
+/** Where one team is at a moment. */
+export interface TeamState {
+  team: Team;
+  route: Route;
+  moment: Moment;
+  point: LatLng | null;
+}
+
+/**
+ * The camera for a frame. It follows one team with that team's leg cameras, or with
+ * `follow: "all"` keeps every team in view (not closer than their current legs' zoom).
+ */
+export function sceneCamera(states: TeamState[], follow: string, frame: FrameSize): Camera {
+  const moving = states.filter((state) => state.point && state.team.legs.length);
+  if (!moving.length) return fitPoints(states.flatMap((state) => state.route.points), frame);
+  const followed = moving.length === 1 ? moving[0] : moving.find((state) => state.team.id === follow);
+  if (followed) {
+    const { moment, team, route, point } = followed;
+    return keepInView(cameraAt(moment, team.legs, route, frame), [point!], frame);
+  }
+  const maxZoom = Math.min(...moving.map(({ team, moment }) => team.legs[moment.legIndex]?.zoom ?? 14));
+  return keepInView(fitPoints(moving.map((state) => state.point!), frame, maxZoom), moving.map((state) => state.point!), frame);
 }

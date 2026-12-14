@@ -1,5 +1,5 @@
 import { store } from "../model/store";
-import { totalDuration } from "../model/timeline";
+import { buildTimeline } from "../model/clock";
 import { describeFrame, frameSize, SHORT_SIDE } from "../view/scene";
 import type { Stage } from "../view/Stage";
 
@@ -35,11 +35,11 @@ export async function exportVideo(stage: Stage, onProgress: (share: number) => v
   stage.setPixelRatio(scale);
   try {
     await output.start();
-    const duration = totalDuration(project.legs);
+    const duration = buildTimeline(project, store.routes, store.paths).duration;
     const frames = Math.ceil((duration + END_PAUSE) * FPS);
     for (let i = 0; i < frames; i += 1) {
       if (signal.aborted) throw new DOMException("Export cancelled.", "AbortError");
-      stage.render(describeFrame(project, store.route, Math.min(duration, i / FPS)));
+      stage.render(describeFrame(project, store.routes, store.paths, Math.min(duration, i / FPS)));
       await stage.settle();
       stage.composite(context, scale);
       await source.add(i / FPS, 1 / FPS);
@@ -66,7 +66,7 @@ export async function exportStill(stage: Stage, time: number): Promise<Blob> {
   const previousRatio = stage.map.getPixelRatio();
   stage.setPixelRatio(scale);
   try {
-    stage.render(describeFrame(project, store.route, time));
+    stage.render(describeFrame(project, store.routes, store.paths, time));
     await stage.settle();
     stage.composite(canvas.getContext("2d")!, scale);
   } finally {

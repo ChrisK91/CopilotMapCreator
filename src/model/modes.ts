@@ -38,6 +38,8 @@ export function defaultLeg(mode: LegMode = "road", duration = 6): Leg {
     zoom: 6,
     fixed: null,
     track: null,
+    depart: null,
+    arrive: null,
   };
 }
 

@@ -16,11 +16,32 @@
   <body>
     <div class="app">
       <header class="topbar">
-        <a class="logo" href="./"><span class="logo-mark" aria-hidden="true"></span>waypoint<span>slop</span></a>
+        <div class="brand">
+          <a class="logo" href="./"><span class="logo-mark" aria-hidden="true"></span>waypoint<span>slop</span></a>
+          <button class="tagline" id="tagline" type="button" title="Another one"></button>
+        </div>
         <div class="file-actions">
-          <button class="button button-ghost" id="open-project" type="button">Open</button>
-          <button class="button button-ghost" id="save-project" type="button">Save</button>
+          <button class="icon-button top-icon" id="undo-button" type="button" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+          <button class="icon-button top-icon" id="redo-button" type="button" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>↷</button>
           <button class="button button-ghost" id="share-project" type="button" title="Share a link to this trip">Share</button>
+          <details class="menu" id="menu">
+            <summary class="button button-ghost" aria-label="More options">⋯</summary>
+            <div class="menu-list">
+              <button class="menu-item" id="new-project" type="button">New trip</button>
+              <button class="menu-item" id="open-project" type="button">Open file…</button>
+              <button class="menu-item" id="save-project" type="button">Save as file</button>
+              <p class="menu-label">Features</p>
+              <label class="switch menu-switch"><input type="checkbox" id="teams-switch"><span>Teams</span></label>
+              <p class="menu-note" id="teams-switch-note"></p>
+              <p class="menu-label">Appearance</p>
+              <div class="segmented segmented-small" role="radiogroup" aria-label="Appearance">
+                <label><input type="radio" name="appearance" value="auto"><span>Auto</span></label>
+                <label><input type="radio" name="appearance" value="light"><span>Light</span></label>
+                <label><input type="radio" name="appearance" value="dark"><span>Dark</span></label>
+              </div>
+              <p class="menu-note">Your trip is kept in this browser between visits. Save a file to keep it safe or move it.</p>
+            </div>
+          </details>
           <input id="project-file" type="file" accept=".json,application/json" hidden>
         </div>
       </header>
@@ -39,12 +60,17 @@
             <button class="button button-primary" type="submit">Add</button>
           </form>
           <p class="status" id="status" role="status" aria-live="polite">Search a place, or switch on Edit and tap the map.</p>
+          <div class="teams" id="teams"></div>
           <div class="list-head"><h2>Itinerary</h2><span class="pill" id="summary">No stops yet</span></div>
           <ol class="itinerary" id="itinerary" aria-label="Stops and legs"></ol>
           <label class="file-button">
             <input id="gpx-trip" class="sr-only" type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml">
             Import a whole trip from GPX
           </label>
+          <details class="more more-section">
+            <summary>Pictures on the map</summary>
+            <div id="pictures"></div>
+          </details>
           <p class="fine-print">Between two stops, pick how the marker travels. Rail follows mapped tracks; flights draw an arc. Tap ○ to hide a stop's marker and use it as a shaping point.</p>
         </section>
 
@@ -71,6 +97,26 @@
             <label class="switch"><input type="checkbox" data-bind="theme.show.parks"><span>Parks &amp; forests</span></label>
             <label class="switch"><input type="checkbox" data-bind="theme.show.hillshade"><span>Hill shading</span></label>
           </div>
+          <details class="more more-section">
+            <summary>Street and district names</summary>
+            <div class="label-zoom">
+              <label class="switch"><input type="checkbox" data-bind="theme.show.streetNames"><span>Street names</span></label>
+              <span class="stepper" aria-label="Street names from zoom">
+                <span class="stepper-unit">from zoom</span>
+                <button class="stepper-button" type="button" data-step="-0.5" aria-label="Show street names from a lower zoom">−</button>
+                <input class="stepper-input" type="number" inputmode="decimal" min="10" max="18" step="0.5" data-bind="theme.labelZoom.streets" aria-label="Street names from zoom">
+                <button class="stepper-button" type="button" data-step="0.5" aria-label="Show street names from a higher zoom">+</button>
+              </span>
+              <label class="switch"><input type="checkbox" data-bind="theme.show.districtNames"><span>District names</span></label>
+              <span class="stepper" aria-label="District names from zoom">
+                <span class="stepper-unit">from zoom</span>
+                <button class="stepper-button" type="button" data-step="-0.5" aria-label="Show district names from a lower zoom">−</button>
+                <input class="stepper-input" type="number" inputmode="decimal" min="8" max="16" step="0.5" data-bind="theme.labelZoom.districts" aria-label="District names from zoom">
+                <button class="stepper-button" type="button" data-step="0.5" aria-label="Show district names from a higher zoom">+</button>
+              </span>
+            </div>
+            <p class="hint">Names fade in over one zoom level. The map shows its current zoom in the bottom left corner.</p>
+          </details>
           <h2>Projection</h2>
           <div class="segmented" role="radiogroup" aria-label="Projection">
             <label><input type="radio" name="view" value="flat" data-bind="video.view"><span>Flat map</span></label>
@@ -94,6 +140,9 @@
             </select>
           </label>
           <p class="hint hint-note">On phones, export may fail or record a gray video at 1080p and 4K. Use 720p there, or export on a computer.</p>
+          <label class="field field-row" id="follow-field" hidden><span class="field-label">Camera follows</span>
+            <select id="follow-select" data-bind="video.follow"></select>
+          </label>
           <h2>Text</h2>
           <label class="field"><span class="field-label">Headline</span><input type="text" maxlength="120" placeholder="e.g. Race to the Alps" data-bind="video.headline"></label>
           <label class="field"><span class="field-label">Subtitle</span><input type="text" maxlength="200" placeholder="e.g. Day 2 · Team blue" data-bind="video.subtitle"></label>
@@ -107,6 +156,31 @@
           </div>
           <p class="hint">Map credits are required by the map data licences whenever you share or publish the video. Turn them off only for strictly private use.</p>
           <label class="field field-row"><span class="field-label">Marker size</span><input type="range" min="0.5" max="2" step="0.1" data-bind="video.traveler.size"></label>
+          <details class="more more-section" id="timing-section">
+            <summary>Timing</summary>
+            <div class="segmented" role="radiogroup" aria-label="Timing">
+              <label><input type="radio" name="timing" value="seconds" data-bind="timing.mode"><span>Seconds per leg</span></label>
+              <label><input type="radio" name="timing" value="clock" data-bind="timing.mode"><span>Trip clock</span></label>
+            </div>
+            <p class="hint">Seconds per leg: every leg lasts as many seconds as you set, all teams start together. Trip clock: legs leave and arrive at times of day, like a timetable, so teams can start late, wait and meet; set the times under 🕘 on each leg.</p>
+            <div id="clock-settings" hidden>
+              <label class="field field-row"><span class="field-label">Video speed</span>
+                <span class="stepper">
+                  <button class="stepper-button" type="button" data-step="-1" aria-label="Slower">−</button>
+                  <input class="stepper-input" type="number" inputmode="decimal" min="1" max="120" step="1" data-bind="timing.scale" aria-label="Seconds of video per hour of trip">
+                  <button class="stepper-button" type="button" data-step="1" aria-label="Faster">+</button>
+                  <span class="stepper-unit">s per trip hour</span>
+                </span>
+              </label>
+              <div class="switches">
+                <label class="switch"><input type="checkbox" data-bind="timing.skipQuiet"><span>Skip quiet parts</span></label>
+                <label class="switch"><input type="checkbox" data-bind="timing.showClock"><span>Clock in the video</span></label>
+                <label class="switch"><input type="checkbox" data-bind="timing.showWaiting"><span>Waiting badges</span></label>
+                <label class="switch"><input type="checkbox" data-bind="timing.showMeetups"><span>Meet-up flash</span></label>
+              </div>
+              <p class="hint">"Skip quiet parts" hurries through times when no team is moving, so a long wait doesn't stall the video.</p>
+            </div>
+          </details>
           <h2>Route ahead of the marker</h2>
           <div class="segmented" role="radiogroup" aria-label="Route ahead of the marker">
             <label><input type="radio" name="ahead" value="show" data-bind="video.routeAhead"><span>Show</span></label>
@@ -117,14 +191,18 @@
       </aside>
 
       <main class="map-area" aria-label="Map">
-        <div id="editor-map" class="editor-map"></div>
-        <p class="map-busy" id="map-busy" role="status" aria-live="polite" hidden><span class="spinner" aria-hidden="true"></span><span id="map-busy-text"></span></p>
-        <div class="map-tools">
-          <button class="button button-light" id="edit-button" type="button" aria-pressed="false">✎ Edit on map</button>
-          <button class="button button-light" id="fit-button" type="button">⤢ Fit</button>
-          <button class="button button-primary" id="preview-button" type="button" disabled>▶︎ Preview &amp; export</button>
+        <div class="map-stage">
+          <div id="editor-map" class="editor-map"></div>
+          <p class="map-busy" id="map-busy" role="status" aria-live="polite" hidden><span class="spinner" aria-hidden="true"></span><span id="map-busy-text"></span></p>
+          <div class="map-tools">
+            <button class="button button-light" id="edit-button" type="button" aria-pressed="false">✎ Edit on map</button>
+            <button class="button button-light" id="fit-button" type="button">⤢ Fit</button>
+            <button class="button button-primary" id="preview-button" type="button" disabled>▶︎ Preview &amp; export</button>
+          </div>
+          <p class="zoom-readout" id="zoom-readout" aria-live="off">Zoom 2.5</p>
+          <p class="map-hint" id="map-hint" hidden>Tap the map to add a stop, or tap the route to add a hidden shaping point. Drag pins and pictures to move them. Tap another team's dot to send this team there too.</p>
         </div>
-        <p class="map-hint" id="map-hint" hidden>Tap the map to add a stop. Tap the route to add a hidden shaping point. Drag pins to move them.</p>
+        <div class="timeline" id="timeline" aria-label="Timeline: drag a segment's right edge to change its duration" hidden></div>
 
         <div class="player" id="player" hidden role="dialog" aria-modal="true" aria-label="Preview and export">
           <div class="player-screen" id="player-screen"><div class="stage" id="stage"></div></div>
@@ -132,6 +210,8 @@
             <button class="button button-round" id="play-button" type="button" aria-label="Play">▶︎</button>
             <input class="scrubber" id="scrubber" type="range" min="0" max="1000" value="0" aria-label="Position">
             <span class="time" id="time">0:00 / 0:00</span>
+            <span class="time camera-zoom" id="camera-zoom" title="Camera zoom at this moment"></span>
+            <select class="player-follow" id="player-follow" aria-label="Camera follows" hidden></select>
             <button class="button button-light" id="still-button" type="button">Save image</button>
             <button class="button button-primary" id="export-button" type="button">Export MP4</button>
             <button class="button button-round button-close" id="close-player" type="button" aria-label="Close preview">×</button>
