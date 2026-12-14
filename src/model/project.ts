@@ -1,20 +1,46 @@
 import { validPoint } from "./geo";
 import { MODES, defaultLeg } from "./modes";
 import { PRESETS, defaultTheme } from "./themes";
-import type { Aspect, Leg, LatLng, LegMode, MapColors, Project, Stop, VideoSettings } from "./types";
+import type { Aspect, Leg, LatLng, LegMode, MapColors, MapPicture, MapTheme, Project, Stop, Team, VideoSettings } from "./types";
 
 export const FORMAT = "waypoint-slop-project";
-export const MAX_STOPS = 50;
+export const VERSION = 3;
+export const MAX_STOPS = 100;
+export const MAX_TEAMS = 12;
+export const MAX_PICTURES = 30;
 export const MAX_TRACK_POINTS = 10000;
+/** Pictures are shrunk before they are stored, so this only rejects broken or hand-made files. */
+const MAX_IMAGE_LENGTH = 400_000;
 
 const ASPECTS: Aspect[] = ["16:9", "9:16", "1:1", "4:5"];
 const QUALITIES = [720, 1080, 2160];
+/** Colors given to new teams, in order. */
+export const TEAM_COLORS = ["#e4572e", "#2563eb", "#2a9d4b", "#8b5cf6", "#f59e0b", "#db2777"];
+const COLOR_NAMES = ["Red", "Blue", "Green", "Purple", "Orange", "Pink"];
 
 let nextId = 0;
-export const newId = () => `s${Date.now().toString(36)}${(nextId++).toString(36)}`;
+export const newId = () => `i${Date.now().toString(36)}${(nextId++).toString(36)}`;
 
 export function createStop(name: string, lat: number, lng: number, showMarker = true): Stop {
-  return { id: newId(), name, lat, lng, label: "", showMarker };
+  return { id: newId(), name, lat, lng, label: "", showMarker, image: null };
+}
+
+/** Color for the n-th team: the fixed palette first, then evenly spread hues. */
+export function teamColor(index: number): string {
+  if (index < TEAM_COLORS.length) return TEAM_COLORS[index];
+  const hue = (index * 137.5) % 360;
+  // HSL → hex, because color inputs and project files use #rrggbb.
+  const f = (n: number) => {
+    const k = (n + hue / 30) % 12;
+    const value = 0.46 - 0.3 * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    return Math.round(value * 255).toString(16).padStart(2, "0");
+  };
+  return `#${f(0)}${f(8)}${f(4)}`;
+}
+
+export function createTeam(index: number): Team {
+  const name = index < COLOR_NAMES.length ? `Team ${COLOR_NAMES[index]}` : `Team ${index + 1}`;
+  return { id: newId(), name, color: teamColor(index), image: null, stopIds: [], legs: [] };
 }
 
 export function defaultVideo(): VideoSettings {
@@ -30,15 +56,16 @@ export function defaultVideo(): VideoSettings {
     credits: true,
     routeAhead: "faint",
     traveler: { show: true, size: 1 },
+    follow: "all",
   };
 }
 
 export function emptyProject(): Project {
-  return { stops: [], legs: [], theme: defaultTheme(), video: defaultVideo() };
+  return { stops: [], teams: [createTeam(0)], pictures: [], theme: defaultTheme(), video: defaultVideo() };
 }
 
 export function serializeProject(project: Project) {
-  return { format: FORMAT, version: 2, ...structuredClone(project) };
+  return { format: FORMAT, version: VERSION, ...structuredClone(project) };
 }
 
 // --- Reading files -------------------------------------------------------
@@ -55,6 +82,9 @@ const number = (value: unknown, min: number, max: number, fallback: number) =>
   typeof value === "number" && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
 const oneOf = <T>(value: unknown, options: readonly T[], fallback: T): T => options.includes(value as T) ? value as T : fallback;
 const bool = (value: unknown, fallback: boolean) => typeof value === "boolean" ? value : fallback;
+/** Only small embedded raster images are accepted, never links to other sites. */
+const image = (value: unknown): string | null =>
+  typeof value === "string" && value.length < MAX_IMAGE_LENGTH && /^data:image\/(png|jpeg|webp|gif);base64,[a-z0-9+/=]+$/i.test(value) ? value : null;
 
 function track(value: unknown): LatLng[] | null {
   if (value == null) return null;
@@ -74,6 +104,7 @@ function readStop(raw: any): Stop {
     lng: raw.lng,
     label: text(raw.label, 40),
     showMarker: bool(raw.showMarker, true),
+    image: image(raw.image),
   };
 }
 
@@ -94,7 +125,7 @@ function readLeg(raw: any): Leg {
     hold: number(raw.hold, 0, 30, 0),
     easing: oneOf(raw.easing, ["ease", "linear", "ease-in", "ease-out"] as const, "ease"),
     camera: oneOf(raw.camera, ["follow", "overview", "fixed"] as const, "follow"),
-    zoom: number(raw.zoom, 1, 16, leg.zoom),
+    zoom: number(raw.zoom, 1, 18, leg.zoom),
     fixed,
     track: mode === "gpx" ? track(raw.track) : null,
   };
@@ -108,36 +139,94 @@ function readColors(raw: any): MapColors {
   return base;
 }
 
-function readVersion2(data: any): Project {
-  if (!Array.isArray(data.stops) || data.stops.length > MAX_STOPS) throw new InvalidProject();
-  const stops = data.stops.map(readStop);
-  const legs = stops.slice(1).map((_: Stop, i: number) => readLeg(data.legs?.[i]));
+function readTheme(raw: any): MapTheme {
   const theme = defaultTheme();
-  theme.preset = oneOf(data.theme?.preset, [...Object.keys(PRESETS), "custom"], theme.preset);
-  theme.colors = readColors(data.theme?.colors);
+  theme.preset = oneOf(raw?.preset, [...Object.keys(PRESETS), "custom"], theme.preset);
+  theme.colors = readColors(raw?.colors);
   for (const key of Object.keys(theme.show) as (keyof typeof theme.show)[]) {
-    theme.show[key] = bool(data.theme?.show?.[key], theme.show[key]);
+    theme.show[key] = bool(raw?.show?.[key], theme.show[key]);
   }
-  const v = data.video ?? {};
+  theme.labelZoom = {
+    streets: number(raw?.labelZoom?.streets, 10, 18, theme.labelZoom.streets),
+    districts: number(raw?.labelZoom?.districts, 8, 16, theme.labelZoom.districts),
+  };
+  return theme;
+}
+
+function readVideo(v: any = {}): VideoSettings {
   const video = defaultVideo();
   return {
-    stops,
-    legs,
-    theme,
-    video: {
-      aspect: oneOf(v.aspect, ASPECTS, video.aspect),
-      quality: oneOf(v.quality, QUALITIES, video.quality),
-      view: oneOf(v.view, ["flat", "globe"] as const, video.view),
-      headline: text(v.headline, 120),
-      subtitle: text(v.subtitle, 200),
-      progressBar: bool(v.progressBar, video.progressBar),
-      legCaption: bool(v.legCaption, video.legCaption),
-      stopNames: bool(v.stopNames, video.stopNames),
-      credits: bool(v.credits, video.credits),
-      routeAhead: oneOf(v.routeAhead, ["show", "faint", "hide"] as const, video.routeAhead),
-      traveler: { show: bool(v.traveler?.show, true), size: number(v.traveler?.size, 0.5, 2, 1) },
-    },
+    aspect: oneOf(v.aspect, ASPECTS, video.aspect),
+    quality: oneOf(v.quality, QUALITIES, video.quality),
+    view: oneOf(v.view, ["flat", "globe"] as const, video.view),
+    headline: text(v.headline, 120),
+    subtitle: text(v.subtitle, 200),
+    progressBar: bool(v.progressBar, video.progressBar),
+    legCaption: bool(v.legCaption, video.legCaption),
+    stopNames: bool(v.stopNames, video.stopNames),
+    credits: bool(v.credits, video.credits),
+    routeAhead: oneOf(v.routeAhead, ["show", "faint", "hide"] as const, video.routeAhead),
+    traveler: { show: bool(v.traveler?.show, true), size: number(v.traveler?.size, 0.5, 2, 1) },
+    follow: text(v.follow, 40, "all") || "all",
   };
+}
+
+function readPicture(raw: any): MapPicture | null {
+  const data = image(raw?.image);
+  if (!data || !validPoint(raw.lat, raw.lng)) return null;
+  return {
+    id: newId(),
+    lat: raw.lat,
+    lng: raw.lng,
+    image: data,
+    label: text(raw.label, 60),
+    size: number(raw.size, 0.5, 3, 1),
+    appearAt: number(raw.appearAt, 0, 3600, 0),
+  };
+}
+
+/** Version 3: a pool of stops, teams that refer to them, and pictures. */
+function readVersion3(data: any): Project {
+  if (!Array.isArray(data.stops) || data.stops.length > MAX_STOPS) throw new InvalidProject();
+  if (!Array.isArray(data.teams) || !data.teams.length || data.teams.length > MAX_TEAMS) throw new InvalidProject();
+  // Stop ids are renewed; this maps the ids in the file to the new ones.
+  const ids = new Map<string, string>();
+  const stops: Stop[] = data.stops.map((raw: any) => {
+    const stop = readStop(raw);
+    if (typeof raw.id === "string") ids.set(raw.id, stop.id);
+    return stop;
+  });
+  const teams = data.teams.map((raw: any, index: number): Team => {
+    const team = createTeam(index);
+    const stopIds = Array.isArray(raw?.stopIds) ? raw.stopIds.map((id: unknown) => ids.get(id as string)).filter(Boolean) as string[] : [];
+    return {
+      id: typeof raw?.id === "string" && raw.id ? raw.id.slice(0, 40) : team.id,
+      name: text(raw?.name, 40, team.name) || team.name,
+      color: isColor(raw?.color) ? raw.color : team.color,
+      image: image(raw?.image),
+      stopIds,
+      legs: stopIds.slice(1).map((_, i) => readLeg(raw.legs?.[i])),
+    };
+  });
+  const pictures = Array.isArray(data.pictures) ? data.pictures.slice(0, MAX_PICTURES).map(readPicture).filter(Boolean) as MapPicture[] : [];
+  const project: Project = { stops, teams, pictures, theme: readTheme(data.theme), video: readVideo(data.video) };
+  if (project.video.follow !== "all" && !teams.some((team: Team) => team.id === project.video.follow)) project.video.follow = "all";
+  return pruneStops(project);
+}
+
+/** Wraps a single route (versions 1 and 2) into one team. */
+function singleRoute(stops: Stop[], legs: Leg[], theme: MapTheme, video: VideoSettings): Project {
+  const team = createTeam(0);
+  team.stopIds = stops.map((stop) => stop.id);
+  team.legs = legs;
+  return { stops, teams: [team], pictures: [], theme, video };
+}
+
+function readVersion2(data: any): Project {
+  if (!Array.isArray(data.stops) || data.stops.length > MAX_STOPS) throw new InvalidProject();
+  const stops: Stop[] = data.stops.map(readStop);
+  const legs = stops.slice(1).map((_, i) => readLeg(data.legs?.[i]));
+  return singleRoute(stops, legs, readTheme(data.theme), readVideo(data.video));
 }
 
 /** Converts a file from the first version (one route mode for the whole trip). */
@@ -150,7 +239,7 @@ function readVersion1(data: any): Project {
   const segments = Array.isArray(data.segments) ? data.segments : [];
   const legs = stops.slice(1).map((_, i) => {
     const old = segments[i]?.settings ?? {};
-    const leg = readLeg({
+    return readLeg({
       mode,
       color: old.color,
       line: old.lineStyle,
@@ -163,10 +252,9 @@ function readVersion1(data: any): Project {
       fixed: old.mode === "fixed" && old.lat != null ? { name: old.place, lat: old.lat, lng: old.lng } : null,
       track: mode === "gpx" ? gpxTrack : null,
     });
-    return leg;
   });
   const v = data.video ?? {};
-  const project = readVersion2({ stops: [], legs: [], video: {
+  const video = readVideo({
     quality: { "1280x720": 720, "1920x1080": 1080, "3840x2160": 2160 }[v.resolution as string],
     view: v.mapView === "3d" ? "globe" : "flat",
     headline: v.showExportHeadline ? v.exportHeadline : "",
@@ -174,14 +262,104 @@ function readVersion1(data: any): Project {
     progressBar: !v.fullScreenExport,
     stopNames: v.showExportStopLabels,
     traveler: { show: v.showFollowMarker },
-  } });
-  project.theme.show.hillshade = v.terrain === true;
-  return { ...project, stops, legs };
+  });
+  const theme = defaultTheme();
+  theme.show.hillshade = v.terrain === true;
+  return singleRoute(stops, legs, theme, video);
 }
 
 export function readProject(data: any): Project {
   if (!data || typeof data !== "object" || data.format !== FORMAT) throw new InvalidProject();
   if (data.version === 1) return readVersion1(data);
   if (data.version === 2) return readVersion2(data);
+  if (data.version === 3) return readVersion3(data);
   throw new InvalidProject();
+}
+
+// --- Helpers used while editing --------------------------------------------
+
+export const stopById = (project: Project, id: string) => project.stops.find((stop) => stop.id === id);
+
+/** The stops of one team, in its order. */
+export const teamStops = (project: Project, team: Team): Stop[] =>
+  team.stopIds.map((id) => stopById(project, id)).filter(Boolean) as Stop[];
+
+/** Teams other than `team` that also use the stop. */
+export const sharedWith = (project: Project, team: Team, stopId: string) =>
+  project.teams.filter((other) => other !== team && other.stopIds.includes(stopId));
+
+/** Removes stops that no team uses any more. */
+export function pruneStops(project: Project): Project {
+  const used = new Set(project.teams.flatMap((team) => team.stopIds));
+  project.stops = project.stops.filter((stop) => used.has(stop.id));
+  return project;
+}
+
+/** Identifies a leg by where it goes, so two teams on the same stretch draw it once. */
+export const legKey = (team: Team, index: number) => `${team.stopIds[index]}>${team.stopIds[index + 1]}:${team.legs[index].mode}`;
+
+// --- Teams travelling together ------------------------------------------------
+// Teams share stops by id. Where their stop lists match they travel the same stretch
+// (drawn once); where they differ, the route splits; a shared stop later joins them again.
+
+/** Legs of other teams that go between the same two stops as `team.legs[index]`. */
+function sameStretch(project: Project, team: Team, index: number) {
+  const from = team.stopIds[index];
+  const to = team.stopIds[index + 1];
+  return project.teams.flatMap((other) => other === team ? [] : other.legs
+    .map((leg, i) => ({ leg, i, other }))
+    .filter(({ i }) => other.stopIds[i] === from && other.stopIds[i + 1] === to));
+}
+
+/**
+ * Copies how a shared stretch looks and where it goes (mode, GPX track, line) to every team on it,
+ * so it stays one line. Timing, camera and the marker icon stay per team.
+ */
+export function syncSharedLeg(project: Project, team: Team, index: number) {
+  const source = team.legs[index];
+  for (const { leg } of sameStretch(project, team, index)) {
+    Object.assign(leg, { mode: source.mode, track: source.track ? source.track.slice() : null, color: source.color, line: source.line, width: source.width });
+  }
+}
+
+/** Ways the team can join another team, given where its route ends now. */
+export interface JoinOption {
+  kind: "meet" | "ride";
+  team: Team;
+  /** Index of the stop in the other team's route. */
+  until: number;
+  label: string;
+}
+
+export function joinOptions(project: Project, team: Team): JoinOption[] {
+  const last = team.stopIds.at(-1);
+  const options: JoinOption[] = [];
+  for (const other of project.teams) {
+    if (other === team) continue;
+    const here = last ? other.stopIds.lastIndexOf(last) : -1;
+    other.stopIds.forEach((id, k) => {
+      const stop = stopById(project, id);
+      if (!stop || !stop.showMarker || id === last) return;
+      if (here >= 0 && k > here) options.push({ kind: "ride", team: other, until: k, label: `Ride with ${other.name} to ${stop.name}` });
+      else options.push({ kind: "meet", team: other, until: k, label: `Meet ${other.name} at ${stop.name}` });
+    });
+  }
+  return options;
+}
+
+/**
+ * Meet: the team goes on its own to the other team's stop (a new leg).
+ * Ride: from a stop both share, the team follows the other team's stops and legs, so the
+ * stretch is drawn once and, with the same timing, both markers travel together.
+ */
+export function joinTeam(team: Team, option: JoinOption, newLeg: () => Leg) {
+  const other = option.team;
+  if (option.kind === "ride") {
+    const here = other.stopIds.lastIndexOf(team.stopIds.at(-1)!);
+    team.stopIds.push(...other.stopIds.slice(here + 1, option.until + 1));
+    team.legs.push(...structuredClone(other.legs.slice(here, option.until)));
+  } else {
+    team.stopIds.push(other.stopIds[option.until]);
+    if (team.stopIds.length > 1) team.legs.push(newLeg());
+  }
 }

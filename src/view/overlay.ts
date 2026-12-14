@@ -1,4 +1,10 @@
-import { fillCentered } from "./mapStyle";
+import { fillCentered } from "./images";
+interface Chip {
+  icon: string;
+  text: string;
+  color: string;
+}
+
 /** What is drawn on top of the map in every frame. */
 export interface OverlayInfo {
   headline: string;
@@ -6,7 +12,9 @@ export interface OverlayInfo {
   /** 0..1 share of the video time, or null to hide the bar. */
   progress: number | null;
   /** The leg currently travelled, or null to hide the caption. */
-  caption: { icon: string; text: string; color: string } | null;
+  caption: Chip | null;
+  /** With several teams in view: one chip per team instead of the caption. */
+  legend: Chip[] | null;
   attribution: string;
 }
 
@@ -72,28 +80,45 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
     for (const line of subLines) { context.fillText(line, pad + u(14), y); y += u(19); }
   }
 
-  // Leg caption, bottom left: "🚆 Berlin → Paris".
+  // Leg caption, bottom left: "🚆 Berlin → Paris". With several teams: a row of team chips.
   const bottom = height - pad - (info.progress !== null ? u(10) : 0);
-  if (info.caption) {
+  const drawChip = (chipInfo: Chip, x: number, y: number, maxText: number) => {
     const chip = u(34);
     context.font = `700 ${u(15)}px ${FONT}`;
-    const textWidth = Math.min(context.measureText(info.caption.text).width, width - pad * 2 - chip - u(24));
+    const textWidth = Math.min(context.measureText(chipInfo.text).width, maxText);
     const boxWidth = chip + textWidth + u(22);
-    const y = bottom - chip - u(8);
     context.fillStyle = "rgba(17, 17, 17, 0.88)";
-    roundedRect(context, pad, y, boxWidth, chip + u(8), (chip + u(8)) / 2);
-    context.fillStyle = info.caption.color;
+    roundedRect(context, x, y, boxWidth, chip + u(8), (chip + u(8)) / 2);
+    context.fillStyle = chipInfo.color;
     context.beginPath();
-    context.arc(pad + u(4) + chip / 2, y + u(4) + chip / 2, chip / 2, 0, Math.PI * 2);
+    context.arc(x + u(4) + chip / 2, y + u(4) + chip / 2, chip / 2, 0, Math.PI * 2);
     context.fill();
     context.font = `${u(17)}px ${EMOJI}`;
-    fillCentered(context, info.caption.icon, pad + u(4) + chip / 2, y + u(4) + chip / 2);
+    context.fillStyle = "#ffffff";
+    fillCentered(context, chipInfo.icon, x + u(4) + chip / 2, y + u(4) + chip / 2);
     context.textAlign = "left";
     context.textBaseline = "middle";
     context.font = `700 ${u(15)}px ${FONT}`;
-    context.fillStyle = "#ffffff";
-    context.fillText(info.caption.text, pad + chip + u(12), y + u(4) + chip / 2, textWidth);
+    context.fillText(chipInfo.text, x + chip + u(12), y + u(4) + chip / 2, textWidth);
     context.textBaseline = "top";
+    return boxWidth;
+  };
+  const chipHeight = u(42);
+  if (info.caption) {
+    drawChip(info.caption, pad, bottom - chipHeight, width - pad * 2 - u(58));
+  } else if (info.legend) {
+    // Lay the chips out in rows from the bottom up.
+    let x = pad;
+    let y = bottom - chipHeight;
+    context.font = `700 ${u(15)}px ${FONT}`;
+    for (const chip of info.legend) {
+      const estimate = u(56) + Math.min(context.measureText(chip.text).width, u(160));
+      if (x > pad && x + estimate > width - pad) {
+        x = pad;
+        y -= chipHeight + u(6);
+      }
+      x += drawChip(chip, x, y, u(160)) + u(6);
+    }
   }
 
   // Progress bar along the bottom edge.

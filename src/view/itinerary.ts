@@ -1,59 +1,95 @@
 import { MODES, MODE_ORDER } from "../model/modes";
-import type { Leg, LegMode, Project, Stop } from "../model/types";
-import { h } from "./dom";
+import { MAX_TEAMS, sharedWith, teamStops, type JoinOption } from "../model/project";
+import { projectDuration, totalDuration } from "../model/timeline";
+import type { Leg, LegMode, MapPicture, Project, Stop, Team } from "../model/types";
+import { h, stepper } from "./dom";
 
 export interface ItineraryActions {
-  stopChanged(index: number, redraw: boolean): void;
+  /** `redraw` = pins or markers changed, otherwise only text. */
+  stopChanged(redraw: boolean): void;
   moveStop(index: number, step: -1 | 1): void;
   removeStop(index: number): void;
+  chooseStopImage(stop: Stop): void;
   setMode(legIndex: number, mode: LegMode): void;
   /** `route` = the path must be recalculated, otherwise only the look changed. */
   legChanged(legIndex: number, route: boolean): void;
   loadGpx(legIndex: number, file: File): void;
   findPlace(query: string): Promise<{ name: string; lat: number; lng: number }>;
+  /** Zoom of the editor map, for "use the map's zoom". */
+  mapZoom(): number;
+  loadExample(): void;
+  /** Ways to meet or ride along with another team from the end of this route. */
+  joinOptions(): JoinOption[];
+  join(option: JoinOption): void;
 }
 
-/** Leg details stay open across re-renders. */
-const openLegs = new Set<number>();
+/** Routing state of each leg, shown as the note under its mode picker. */
+export interface LegStates {
+  pending: Set<number>;
+  failed: Set<number>;
+}
+
+/** Leg and stop details stay open across re-renders. */
+const openLegs = new Set<string>();
+const openStops = new Set<string>();
 
 const formatTime = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}`;
 
-/** A labelled control in the leg details. */
+/** A labelled control in the details panels. */
 const field = (label: string, control: HTMLElement, wide = false) =>
   h("label", { class: wide ? "field field-wide" : "field" }, h("span", { class: "field-label" }, label), control);
 
-function stopItem(stop: Stop, index: number, count: number, number: number, actions: ItineraryActions) {
+/** A <details> whose open state survives re-rendering. */
+function remembered(set: Set<string>, key: string, summary: string, ...content: HTMLElement[]) {
+  const details = h("details", { class: "more", open: set.has(key) }, h("summary", {}, summary), ...content);
+  details.addEventListener("toggle", () => (details.open ? set.add(key) : set.delete(key)));
+  return details;
+}
+
+function stopItem(project: Project, team: Team, stop: Stop, index: number, number: number, actions: ItineraryActions) {
+  const count = team.stopIds.length;
   const name = h("input", {
     class: "stop-name", value: stop.name, maxLength: 200, "aria-label": `Stop ${index + 1} name`,
-    on: { change: () => { stop.name = name.value.trim() || stop.name; name.value = stop.name; actions.stopChanged(index, false); } },
+    on: { change: () => { stop.name = name.value.trim() || stop.name; name.value = stop.name; actions.stopChanged(false); } },
   });
   const label = h("input", {
     class: "stop-label", value: stop.label, maxLength: 40, placeholder: "Add a label", "aria-label": `Label for ${stop.name}`,
-    on: { change: () => { stop.label = label.value.trim(); actions.stopChanged(index, false); } },
+    on: { change: () => { stop.label = label.value.trim(); actions.stopChanged(false); } },
   });
   const iconButton = (text: string, title: string, onClick: () => void, disabled = false, pressed?: boolean) =>
     h("button", { type: "button", class: "icon-button", title, "aria-label": `${title}: ${stop.name}`, disabled, "aria-pressed": pressed === undefined ? undefined : String(pressed), on: { click: onClick } }, text);
+  const shared = sharedWith(project, team, stop.id);
+  const badge = h("span", { class: "stop-badge", "aria-hidden": "true" }, stop.showMarker && !stop.image ? String(number) : "");
+  if (stop.image && stop.showMarker) {
+    badge.classList.add("stop-badge-image");
+    badge.style.backgroundImage = `url("${stop.image}")`;
+  }
+  const details = remembered(openStops, stop.id, "Marker picture",
+    h("div", { class: "inline-form" },
+      h("button", { type: "button", class: "button button-small", on: { click: () => actions.chooseStopImage(stop) } }, stop.image ? "Change picture" : "Choose picture"),
+      stop.image ? h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => { stop.image = null; actions.stopChanged(true); } } }, "Remove") : null,
+      h("span", { class: "hint" }, "Shown instead of the numbered dot, in the editor and the video."),
+    ));
   return h("li", { class: stop.showMarker ? "stop" : "stop stop-hidden" },
-    h("span", { class: "stop-badge", "aria-hidden": "true" }, stop.showMarker ? String(number) : ""),
-    h("div", { class: "stop-text" }, name, label),
+    badge,
+    h("div", { class: "stop-text" },
+      name,
+      label,
+      shared.length ? h("span", { class: "stop-shared" }, `Shared with ${shared.map((other) => other.name).join(", ")}`) : null),
     h("div", { class: "stop-tools" },
-      iconButton(stop.showMarker ? "◉" : "○", "Show marker", () => { stop.showMarker = !stop.showMarker; actions.stopChanged(index, true); }, false, stop.showMarker),
+      iconButton(stop.showMarker ? "◉" : "○", "Show marker", () => { stop.showMarker = !stop.showMarker; actions.stopChanged(true); }, false, stop.showMarker),
       iconButton("↑", "Move up", () => actions.moveStop(index, -1), index === 0),
       iconButton("↓", "Move down", () => actions.moveStop(index, 1), index === count - 1),
       iconButton("×", "Remove", () => actions.removeStop(index)),
     ),
+    stop.showMarker ? h("div", { class: "stop-more" }, details) : null,
   );
 }
 
 function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
   const look = () => actions.legChanged(index, false);
-  const number = (key: "duration" | "hold" | "width" | "zoom", min: number, max: number, step = 1) => {
-    const input = h("input", {
-      type: "number", min, max, step, value: leg[key],
-      on: { change: () => { leg[key] = Math.max(min, Math.min(max, Number(input.value) || min)); input.value = String(leg[key]); look(); } },
-    });
-    return input;
-  };
+  const number = (key: "hold" | "width" | "zoom", label: string, min: number, max: number, step = 1, unit?: string) =>
+    stepper({ value: leg[key], min, max, step, label, unit, onChange: (value) => { leg[key] = value; look(); } });
   const select = <K extends "line" | "easing" | "camera">(key: K, options: [Leg[K], string][], after?: () => void) => {
     const element = h("select", { on: { change: () => { (leg as any)[key] = element.value; after?.(); look(); } } },
       ...options.map(([value, text]) => h("option", { value, selected: leg[key] === value }, text)));
@@ -90,26 +126,29 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
   const icon = h("input", { value: leg.icon, maxLength: 8, class: "emoji-input",
     on: { change: () => { leg.icon = icon.value.trim() || MODES[leg.mode].icon; icon.value = leg.icon; look(); } } });
   const color = h("input", { type: "color", value: leg.color, on: { input: () => { leg.color = color.value; look(); } } });
+  const zoom = number("zoom", "Zoom", 1, 18, 0.5);
+  const useMapZoom = h("button", {
+    type: "button", class: "button button-small button-ghost", title: "Use the zoom the map shows right now",
+    on: { click: () => {
+      leg.zoom = actions.mapZoom();
+      (zoom.querySelector("input") as HTMLInputElement).value = String(leg.zoom);
+      look();
+    } },
+  }, "⌖ Use map zoom");
 
   return h("div", { class: "leg-details" },
     gpx,
     field("Marker", icon),
     field("Color", color),
     field("Line", select("line", [["solid", "Solid"], ["dashed", "Dashed"], ["dotted", "Dotted"]])),
-    field("Width", number("width", 1, 12)),
+    field("Width", number("width", "Width", 1, 12)),
     field("Camera", select("camera", [["follow", "Follow marker"], ["overview", "Show whole leg"], ["fixed", "Fixed place"]],
       () => { placeForm.hidden = leg.camera !== "fixed"; })),
-    field("Zoom", number("zoom", 1, 16, 0.5)),
+    h("div", { class: "field" }, h("span", { class: "field-label" }, "Zoom"), zoom, useMapZoom),
     placeForm,
-    field("Pause at end (s)", number("hold", 0, 30)),
+    field("Pause at end", number("hold", "Pause at end", 0, 30, 0.5, "s")),
     field("Motion", select("easing", [["ease", "Smooth"], ["linear", "Steady"], ["ease-in", "Speed up"], ["ease-out", "Slow down"]])),
   );
-}
-
-/** Routing state of each leg, shown as the note under its mode picker. */
-export interface LegStates {
-  pending: Set<number>;
-  failed: Set<number>;
 }
 
 function legNote(leg: Leg, index: number, states: LegStates): [text: string, kind: string] {
@@ -119,46 +158,70 @@ function legNote(leg: Leg, index: number, states: LegStates): [text: string, kin
   return [MODES[leg.mode].hint, "hint"];
 }
 
-function legItem(leg: Leg, index: number, states: LegStates, actions: ItineraryActions) {
+function legItem(team: Team, leg: Leg, index: number, states: LegStates, actions: ItineraryActions) {
   const modes = h("div", { class: "modes", role: "radiogroup", "aria-label": `Travel mode for leg ${index + 1}` },
     ...MODE_ORDER.map((mode) => h("button", {
       type: "button", role: "radio", class: "mode", title: MODES[mode].label,
       "aria-checked": String(leg.mode === mode), "aria-label": MODES[mode].label,
       on: { click: () => actions.setMode(index, mode) },
     }, MODES[mode].icon)));
-  const duration = h("input", {
-    type: "number", min: 1, max: 60, value: leg.duration, class: "leg-duration", "aria-label": `Duration of leg ${index + 1} in seconds`,
-    on: { change: () => { leg.duration = Math.max(1, Math.min(60, Number(duration.value) || 1)); duration.value = String(leg.duration); actions.legChanged(index, false); } },
+  const duration = stepper({
+    value: leg.duration, min: 1, max: 60, step: 0.5, unit: "s", label: `Duration of leg ${index + 1} in seconds`,
+    onChange: (value) => { leg.duration = value; actions.legChanged(index, false); },
   });
-  const details = h("details", {
-    class: "leg-more", open: openLegs.has(index),
-    on: { toggle: () => (details.open ? openLegs.add(index) : openLegs.delete(index)) },
-  }, h("summary", {}, "Style, camera & timing"), legDetails(leg, index, actions));
+  duration.classList.add("leg-duration");
+  const details = remembered(openLegs, `${team.id}:${index}`, "Style, camera & timing", legDetails(leg, index, actions));
+  details.classList.add("leg-more");
   const [note, noteClass] = legNote(leg, index, states);
-  return h("li", { class: "leg", style: `--leg-color: ${leg.color}` },
+  return h("li", { class: "leg", style: `--leg-color: ${leg.color}`, "data-leg": index },
     h("span", { class: `leg-line leg-line-${leg.line}`, "aria-hidden": "true" }),
     h("div", { class: "leg-body" },
       modes,
       h("div", { class: "leg-info" },
         h("p", { class: noteClass, "data-leg-note": index, role: "status" }, note),
-        h("label", { class: "leg-time" }, duration, "s")),
+        duration),
       details,
     ),
   );
 }
 
-export function renderItinerary(list: HTMLElement, summary: HTMLElement, project: Project, states: LegStates, actions: ItineraryActions) {
-  const { stops, legs } = project;
+export function renderItinerary(list: HTMLElement, project: Project, team: Team, states: LegStates, actions: ItineraryActions) {
+  const stops = teamStops(project, team);
+  if (!stops.length) {
+    list.replaceChildren(h("li", { class: "empty" },
+      h("p", {}, project.teams.length > 1
+        ? `${team.name} has no stops yet. Search a place, or switch on Edit and tap a stop of another team to start there.`
+        : "No stops yet. Search a place above, or switch on Edit and tap the map."),
+      project.teams.length === 1 && !project.stops.length
+        ? h("button", { type: "button", class: "button button-light", on: { click: actions.loadExample } }, "✦ Load an example race")
+        : null));
+    return;
+  }
   let number = 0;
   const items: HTMLElement[] = [];
   stops.forEach((stop, i) => {
     if (stop.showMarker) number += 1;
-    items.push(stopItem(stop, i, stops.length, number, actions));
-    if (legs[i]) items.push(legItem(legs[i], i, states, actions));
+    items.push(stopItem(project, team, stop, i, number, actions));
+    if (team.legs[i]) items.push(legItem(team, team.legs[i], i, states, actions));
   });
-  for (const index of [...openLegs]) if (index >= legs.length) openLegs.delete(index);
+  const join = joinControl(team, actions);
+  if (join) items.push(join);
   list.replaceChildren(...items);
-  renderSummary(summary, project);
+}
+
+/** "Meet Team 2 at Linz" / "Ride with Team 2 to Wien" at the end of a team's route. */
+function joinControl(team: Team, actions: ItineraryActions) {
+  const options = actions.joinOptions();
+  if (!options.length) return null;
+  const select = h("select", { "aria-label": `Join another team after ${team.name}'s last stop` },
+    ...options.map((option, i) => h("option", { value: String(i) }, option.label)));
+  return h("li", { class: "join" },
+    h("span", { class: "join-icon", "aria-hidden": "true" }, "⇄"),
+    h("div", { class: "join-body" },
+      h("span", { class: "field-label" }, "Join another team"),
+      h("div", { class: "inline-form" }, select,
+        h("button", { type: "button", class: "button button-small", on: { click: () => actions.join(options[Number(select.value)]) } }, "Add")),
+      h("span", { class: "hint" }, "Meet: go there on your own. Ride: follow their stops and legs from a stop you share, drawn as one line.")));
 }
 
 /** Updates only the leg notes, so typing in the list isn't interrupted while routes come in. */
@@ -173,11 +236,103 @@ export function updateLegNotes(list: HTMLElement, legs: Leg[], states: LegStates
 }
 
 /** "3 stops · 0:24" above the list. */
-export function renderSummary(summary: HTMLElement, { stops, legs }: Project) {
-  const total = legs.reduce((sum, leg) => sum + leg.duration + leg.hold, 0);
-  summary.textContent = stops.length
-    ? `${stops.length} stop${stops.length === 1 ? "" : "s"} · ${formatTime(total)}`
-    : "No stops yet";
+export function renderSummary(summary: HTMLElement, project: Project, team: Team) {
+  const stops = team.stopIds.length;
+  const total = project.teams.length > 1 ? projectDuration(project) : totalDuration(team.legs);
+  summary.textContent = stops ? `${stops} stop${stops === 1 ? "" : "s"} · ${formatTime(total)}` : "No stops yet";
+}
+
+// --- Teams ---------------------------------------------------------------------
+
+export interface TeamActions {
+  select(index: number): void;
+  /** Adds a team that starts with the active team's first `shared` stops (0 = its own route). */
+  add(shared: number): void;
+  remove(index: number): void;
+  changed(redraw: boolean): void;
+  chooseImage(team: Team): void;
+}
+
+const openTeam = new Set<string>();
+
+/** Team chips above the itinerary, the active team's settings, and "add team". */
+export function renderTeams(root: HTMLElement, project: Project, active: number, enabled: boolean, actions: TeamActions) {
+  const team = project.teams[active];
+  const chips = project.teams.map((other, index) => h("button", {
+    type: "button", class: "team-chip", role: "tab", "aria-selected": String(index === active), style: `--team-color: ${other.color}`,
+    on: { click: () => actions.select(index) },
+  }, other.image ? h("span", { class: "team-dot team-dot-image", style: `background-image: url("${other.image}")` }) : h("span", { class: "team-dot" }), other.name));
+
+  const name = h("input", { value: team.name, maxLength: 40, "aria-label": "Team name",
+    on: { change: () => { team.name = name.value.trim() || team.name; name.value = team.name; actions.changed(true); } } });
+  const color = h("input", { type: "color", value: team.color, "aria-label": "Team color",
+    on: { change: () => { team.color = color.value; actions.changed(true); } } });
+
+  const stops = teamStops(project, team);
+  const shareSelect = h("select", { "aria-label": "Where the new team starts" },
+    h("option", { value: "0" }, "Its own route"),
+    ...stops.map((stop, i) => h("option", { value: String(i + 1), selected: i === 0 }, i === 0 ? `Together from ${stop.name}` : `Together until ${stop.name}`)));
+  const addForm = h("div", { class: "inline-form" },
+    shareSelect,
+    h("button", { type: "button", class: "button button-small", on: { click: () => actions.add(Number(shareSelect.value)) } }, "Add team"));
+
+  const settings = remembered(openTeam, "team", !enabled ? "Moving marker" : project.teams.length > 1 ? `${team.name}: marker & settings` : "Moving marker & teams",
+    h("div", { class: "team-settings" },
+      enabled ? field("Name", name) : null,
+      enabled ? field("Color", color) : null,
+      h("div", { class: "field field-wide" },
+        h("span", { class: "field-label" }, "Moving marker"),
+        h("div", { class: "inline-form" },
+          team.image ? h("span", { class: "team-dot team-dot-image team-dot-large", style: `background-image: url("${team.image}")` }) : null,
+          h("button", { type: "button", class: "button button-small", on: { click: () => actions.chooseImage(team) } }, team.image ? "Change picture" : "Use a picture"),
+          team.image ? h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => { team.image = null; actions.changed(true); } } }, "Remove") : null,
+          h("span", { class: "hint" }, team.image ? "The picture replaces each leg's emoji." : "Without a picture, each leg's emoji is shown."))),
+      enabled && project.teams.length < MAX_TEAMS ? h("div", { class: "field field-wide" },
+        h("span", { class: "field-label" }, "Another team"),
+        addForm,
+        h("span", { class: "hint" }, "Teams run at the same time, each with its own marker. Shared stops make the route split and join.")) : null,
+      project.teams.length > 1 ? h("button", { type: "button", class: "button button-small button-ghost field-wide danger", on: { click: () => actions.remove(active) } }, `Delete ${team.name}`) : null,
+    ));
+  settings.classList.add("team-more");
+  const quickAdd = project.teams.length < MAX_TEAMS ? h("button", {
+    type: "button", class: "team-chip team-add", title: `New team, starting together with ${team.name}`,
+    on: { click: () => actions.add(Math.min(1, team.stopIds.length)) },
+  }, "＋ Team") : null;
+  root.replaceChildren(
+    enabled ? h("div", { class: "team-chips", "aria-label": "Teams" }, ...chips, quickAdd) : "",
+    settings,
+  );
+}
+
+// --- Pictures on the map --------------------------------------------------------
+
+export interface PictureActions {
+  add(): void;
+  remove(index: number): void;
+  changed(redraw: boolean): void;
+}
+
+export function renderPictures(root: HTMLElement, pictures: MapPicture[], actions: PictureActions) {
+  const items = pictures.map((picture, index) => {
+    const label = h("input", { value: picture.label, maxLength: 60, placeholder: "Caption", "aria-label": `Caption of picture ${index + 1}`,
+      on: { change: () => { picture.label = label.value.trim(); actions.changed(false); } } });
+    return h("li", { class: "picture" },
+      h("span", { class: "picture-thumb", style: `background-image: url("${picture.image}")`, "aria-hidden": "true" }),
+      h("div", { class: "picture-fields" },
+        label,
+        h("div", { class: "picture-row" },
+          h("label", { class: "mini-field" }, "Size", stepper({ value: picture.size, min: 0.5, max: 3, step: 0.25, label: "Picture size", onChange: (value) => { picture.size = value; actions.changed(true); } })),
+          h("label", { class: "mini-field" }, "Appears at", stepper({ value: picture.appearAt, min: 0, max: 600, step: 0.5, unit: "s", label: "Second the picture appears", onChange: (value) => { picture.appearAt = value; actions.changed(false); } })))),
+      h("button", { type: "button", class: "icon-button", title: "Remove picture", "aria-label": `Remove picture ${index + 1}`, on: { click: () => actions.remove(index) } }, "×"),
+    );
+  });
+  root.replaceChildren(
+    h("ul", { class: "pictures" }, ...items),
+    h("button", { type: "button", class: "button button-light button-small", on: { click: actions.add } }, "＋ Add a picture to the map"),
+    h("p", { class: "hint" }, pictures.length
+      ? "Drag pictures on the map in edit mode. \"Appears at\" 0 shows it from the start."
+      : "Highlight sights or meeting points with your own pictures. New pictures land in the middle of the map."),
+  );
 }
 
 export { formatTime };

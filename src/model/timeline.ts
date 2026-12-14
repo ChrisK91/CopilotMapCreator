@@ -1,6 +1,6 @@
 import { easedProgress } from "./geo";
 import type { Route } from "./Route";
-import type { Leg } from "./types";
+import type { Leg, Project } from "./types";
 
 /** Where the animation stands at a given time. */
 export interface Moment {
@@ -23,6 +23,9 @@ const smooth = (t: number) => {
 };
 
 export const totalDuration = (legs: Leg[]) => legs.reduce((sum, leg) => sum + leg.duration + leg.hold, 0);
+
+/** Teams travel at the same time; the video lasts as long as the slowest team. */
+export const projectDuration = (project: Project) => Math.max(0, ...project.teams.map((team) => totalDuration(team.legs)));
 
 export function momentAt(time: number, legs: Leg[], route: Route): Moment {
   let start = 0;

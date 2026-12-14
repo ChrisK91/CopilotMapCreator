@@ -24,6 +24,7 @@ export function defaultTheme(): MapTheme {
   return {
     preset: "atlas",
     colors: { ...PRESETS.atlas.colors },
-    show: { labels: true, roads: true, rail: false, borders: true, parks: true, hillshade: false },
+    show: { labels: true, roads: true, rail: false, borders: true, parks: true, hillshade: false, streetNames: false, districtNames: false },
+    labelZoom: { streets: 14, districts: 11 },
   };
 }

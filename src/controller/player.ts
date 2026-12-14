@@ -1,5 +1,5 @@
-import { onChange, store } from "../model/store";
-import { totalDuration } from "../model/timeline";
+import { notify, onChange, store } from "../model/store";
+import { projectDuration } from "../model/timeline";
 import { $, download } from "../view/dom";
 import { formatTime } from "../view/itinerary";
 import { describeFrame, frameSize } from "../view/scene";
@@ -21,7 +21,7 @@ export function setupPlayer() {
   let playing = false;
   let frameRequest = 0;
   let exporting: AbortController | null = null;
-  const duration = () => totalDuration(store.project.legs);
+  const duration = () => projectDuration(store.project);
   const filename = (extension: string) => `waypoint-${new Date().toISOString().slice(0, 10)}.${extension}`;
 
   /** Fits the frame into the available space; the map keeps its own size, only the view is scaled. */
@@ -38,9 +38,11 @@ export function setupPlayer() {
 
   function show(at: number) {
     time = Math.max(0, Math.min(duration(), at));
-    stage.render(describeFrame(store.project, store.route, time));
+    const frame = describeFrame(store.project, store.routes, time);
+    stage.render(frame);
     scrubber.value = String(duration() ? Math.round((time / duration()) * 1000) : 0);
     $("#time").textContent = `${formatTime(time)} / ${formatTime(duration())}`;
+    $("#camera-zoom").textContent = `Zoom ${frame.camera.zoom.toFixed(1)}`;
   }
 
   function pause() {
@@ -64,8 +66,22 @@ export function setupPlayer() {
     frameRequest = requestAnimationFrame(tick);
   }
 
+  /** Quick "follow" switch in the player, for trips with several teams. */
+  const follow = $<HTMLSelectElement>("#player-follow");
+  function renderFollow() {
+    const { teams, video } = store.project;
+    follow.hidden = teams.length < 2;
+    follow.replaceChildren(new Option("Follow: everyone", "all"), ...teams.map((team) => new Option(`Follow: ${team.name}`, team.id)));
+    follow.value = teams.some((team) => team.id === video.follow) ? video.follow : "all";
+  }
+  follow.addEventListener("change", () => {
+    store.project.video.follow = follow.value;
+    notify("look");
+  });
+
   function open() {
     player.hidden = false;
+    renderFollow();
     stage.setLook(store.project.theme, store.project.video.view);
     layout();
     show(0);
@@ -93,7 +109,7 @@ export function setupPlayer() {
     pause();
     exporting = new AbortController();
     exportButton.textContent = "Cancel";
-    for (const control of [playButton, stillButton, scrubber]) control.disabled = true;
+    for (const control of [playButton, stillButton, scrubber, follow]) control.disabled = true;
     const started = performance.now();
     try {
       const blob = await exportVideo(stage, (share) => {
@@ -108,7 +124,7 @@ export function setupPlayer() {
     } finally {
       exporting = null;
       exportButton.textContent = "Export MP4";
-      for (const control of [playButton, stillButton, scrubber]) control.disabled = false;
+      for (const control of [playButton, stillButton, scrubber, follow]) control.disabled = false;
       layout();
       show(time);
     }
@@ -144,11 +160,11 @@ export function setupPlayer() {
   new ResizeObserver(() => { if (!player.hidden) layout(); }).observe(screen);
 
   onChange((change) => {
-    const ready = store.project.legs.length > 0 && !store.route.isEmpty;
+    const ready = store.project.teams.some((team, t) => team.legs.length > 0 && store.routes[t] && !store.routes[t].isEmpty);
     $<HTMLButtonElement>("#preview-button").disabled = !ready;
     if (player.hidden || exporting) return;
     if (!ready) return close();
-    if (change === "look" || change === "load") stage.setLook(store.project.theme, store.project.video.view);
+    if (change === "look" || change === "load" || change === "history") stage.setLook(store.project.theme, store.project.video.view);
     layout();
     if (!playing) show(time);
   });

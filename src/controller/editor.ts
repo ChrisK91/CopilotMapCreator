@@ -1,49 +1,85 @@
+import { exampleProject } from "../model/example";
 import { parseGpx, MAX_GPX_BYTES } from "../model/gpx";
 import { changeMode, defaultLeg } from "../model/modes";
-import { createStop, MAX_STOPS } from "../model/project";
-import { notify, onChange, store } from "../model/store";
+import { createStop, createTeam, joinOptions, joinTeam, legKey, MAX_PICTURES, MAX_STOPS, newId, pruneStops, stopById, syncSharedLeg, teamStops } from "../model/project";
+import { activeTeam, allRoutePoints, notify, onChange, store, teamsEnabled } from "../model/store";
 import { PRESETS } from "../model/themes";
-import type { Leg, LegMode } from "../model/types";
+import type { Leg, LegMode, Stop, Team } from "../model/types";
 import { lookupPlace } from "../services/geocoding";
 import { $, bindForms, h, setBusy, setStatus } from "../view/dom";
 import { EditorMap } from "../view/EditorMap";
-import { renderItinerary, renderSummary, updateLegNotes, type ItineraryActions } from "../view/itinerary";
+import { pickImage } from "../view/images";
+import { renderItinerary, renderPictures, renderSummary, renderTeams, updateLegNotes, type ItineraryActions, type PictureActions, type TeamActions } from "../view/itinerary";
 import { routeData } from "../view/mapStyle";
-import { failedLegs, pendingLegs, scheduleRouting } from "./routing";
+import { renderTimeline } from "../view/timelineBar";
+import { legStates, scheduleRouting } from "./routing";
 
 const project = () => store.project;
 
-// --- Stops and legs ---------------------------------------------------------
+// --- Stops and legs of the active team -------------------------------------------
+
+/** New legs follow the previous leg's mode; with several teams they take the team color. */
+function newLeg(team: Team): Leg {
+  const leg = defaultLeg(team.legs[team.legs.length - 1]?.mode ?? "road");
+  if (project().teams.length > 1) leg.color = team.color;
+  return leg;
+}
+
+function appendStop(team: Team, stop: Stop) {
+  team.stopIds.push(stop.id);
+  if (team.stopIds.length > 1) team.legs.push(newLeg(team));
+}
 
 function addStop(name: string, lat: number, lng: number) {
-  const { stops, legs } = project();
-  if (stops.length >= MAX_STOPS) {
-    setStatus(`A route can have up to ${MAX_STOPS} stops.`);
+  if (project().stops.length >= MAX_STOPS) {
+    setStatus(`A trip can have up to ${MAX_STOPS} stops.`);
     return;
   }
-  stops.push(createStop(name, lat, lng));
-  if (stops.length > 1) legs.push(defaultLeg(legs[legs.length - 1]?.mode ?? "road"));
+  const stop = createStop(name, lat, lng);
+  project().stops.push(stop);
+  appendStop(activeTeam(), stop);
   notify("route");
 }
 
-/** Splits a leg with a hidden shaping point; both halves keep the leg's settings. */
-function insertStop(legIndex: number, lat: number, lng: number) {
-  const { stops, legs } = project();
-  const leg = legs[legIndex];
-  if (leg.mode === "gpx") {
+/** The active team also goes to another team's stop (e.g. to meet again). */
+function joinStop(stopId: string) {
+  const team = activeTeam();
+  if (team.stopIds.at(-1) === stopId) return;
+  appendStop(team, stopById(project(), stopId)!);
+  setStatus(`${team.name} now also goes to ${stopById(project(), stopId)!.name}.`);
+  notify("route");
+}
+
+/**
+ * Splits a leg with a hidden shaping point; both halves keep the leg's settings.
+ * Teams that share the leg get the same point, so they stay on one line.
+ */
+function insertStop(teamIndex: number, legIndex: number, lat: number, lng: number) {
+  const clicked = project().teams[teamIndex];
+  if (!clicked?.legs[legIndex]) return;
+  if (clicked.legs[legIndex].mode === "gpx") {
     setStatus("GPX legs follow their track and can't be split.");
     return;
   }
-  if (stops.length >= MAX_STOPS) return;
-  const second: Leg = { ...structuredClone(leg), duration: Math.max(1, Math.round(leg.duration / 2)) };
-  leg.duration = Math.max(1, leg.duration - second.duration);
-  stops.splice(legIndex + 1, 0, createStop("Shaping point", lat, lng, false));
-  legs.splice(legIndex + 1, 0, second);
+  if (project().stops.length >= MAX_STOPS) return;
+  const key = legKey(clicked, legIndex);
+  const point = createStop("Shaping point", lat, lng, false);
+  project().stops.push(point);
+  for (const team of project().teams) {
+    const index = team.legs.findIndex((_, i) => legKey(team, i) === key);
+    if (index < 0) continue;
+    const leg = team.legs[index];
+    const second: Leg = { ...structuredClone(leg), duration: Math.max(1, Math.round(leg.duration / 2)) };
+    leg.duration = Math.max(1, leg.duration - second.duration);
+    team.stopIds.splice(index + 1, 0, point.id);
+    team.legs.splice(index + 1, 0, second);
+  }
   notify("route");
 }
 
-function dropStop(index: number, lat: number, lng: number) {
-  const stop = project().stops[index];
+function dropStop(stopId: string, lat: number, lng: number) {
+  const stop = stopById(project(), stopId);
+  if (!stop) return;
   stop.lat = lat;
   stop.lng = lng;
   notify("route");
@@ -53,10 +89,12 @@ async function loadLegGpx(legIndex: number, file: File) {
   try {
     if (file.size > MAX_GPX_BYTES) throw new Error("GPX files can be up to 5 MB.");
     const { points } = parseGpx(await file.text());
-    const { stops, legs } = project();
-    const leg = legs[legIndex];
+    const team = activeTeam();
+    const stops = teamStops(project(), team);
+    const leg = team.legs[legIndex];
     changeMode(leg, "gpx");
     leg.track = points;
+    syncSharedLeg(project(), team, legIndex);
     // The stops move to the ends of the track so the route stays connected.
     [stops[legIndex].lat, stops[legIndex].lng] = points[0];
     [stops[legIndex + 1].lat, stops[legIndex + 1].lng] = points[points.length - 1];
@@ -67,20 +105,21 @@ async function loadLegGpx(legIndex: number, file: File) {
   }
 }
 
-/** Adds a GPX file as new stops at the end of the trip, joined by a GPX leg. */
+/** Adds a GPX file as new stops at the end of the active team's trip, joined by a GPX leg. */
 async function importTrip(file: File) {
   try {
     if (file.size > MAX_GPX_BYTES) throw new Error("GPX files can be up to 5 MB.");
     const { name, points } = parseGpx(await file.text());
-    const { stops, legs } = project();
-    if (stops.length + 2 > MAX_STOPS) throw new Error(`A route can have up to ${MAX_STOPS} stops.`);
+    if (project().stops.length + 2 > MAX_STOPS) throw new Error(`A trip can have up to ${MAX_STOPS} stops.`);
+    const team = activeTeam();
     const start = createStop(`${name} start`, ...points[0]);
     const end = createStop(`${name} end`, ...points[points.length - 1]);
-    if (stops.length) legs.push(defaultLeg("line"));
-    stops.push(start, end);
+    project().stops.push(start, end);
+    if (team.stopIds.length) team.legs.push(defaultLeg("line"));
+    team.stopIds.push(start.id, end.id);
     const leg = defaultLeg("gpx", 12);
     leg.track = points;
-    legs.push(leg);
+    team.legs.push(leg);
     setStatus(`Imported “${name}” (${points.length} points).`);
     fitNext = true;
     notify("route");
@@ -89,34 +128,23 @@ async function importTrip(file: File) {
   }
 }
 
-const actions: ItineraryActions = {
-  stopChanged: (_, redraw) => notify(redraw ? "stops" : "look"),
-  moveStop(index, step) {
-    const { stops } = project();
-    [stops[index], stops[index + step]] = [stops[index + step], stops[index]];
-    notify("route");
-  },
-  removeStop(index) {
-    const { stops, legs } = project();
-    stops.splice(index, 1);
-    legs.splice(Math.max(0, index - 1), 1);
-    notify("route");
-  },
-  setMode(index: number, mode: LegMode) {
-    changeMode(project().legs[index], mode);
-    notify("route");
-  },
-  legChanged: (_, route) => notify(route ? "route" : "look"),
-  loadGpx: loadLegGpx,
-  findPlace: lookupPlace,
-};
+async function choosePicture(apply: (image: string) => void) {
+  try {
+    const image = await pickImage();
+    if (!image) return;
+    apply(image);
+    notify("stops");
+  } catch (error) {
+    setStatus((error as Error).message);
+  }
+}
 
 // --- Wiring -----------------------------------------------------------------
 
 let fitNext = true;
 
 function setupTabs() {
-  const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('.tabs [role="tab"]'));
   const select = (tab: HTMLButtonElement) => {
     for (const other of tabs) {
       const selected = other === tab;
@@ -135,6 +163,7 @@ function setupTabs() {
       next.focus();
     });
   });
+  return () => select(tabs[0]);
 }
 
 function renderPresets(refreshForms: () => void) {
@@ -155,12 +184,33 @@ function renderPresets(refreshForms: () => void) {
   preset.label)));
 }
 
+/** "Camera follows" in the video tab; only useful with several teams. */
+function renderFollow() {
+  const { teams, video } = project();
+  const select = $<HTMLSelectElement>("#follow-select");
+  select.replaceChildren(
+    h("option", { value: "all" }, "All teams (keep everyone in view)"),
+    ...teams.map((team) => h("option", { value: team.id }, team.name)));
+  if (video.follow !== "all" && !teams.some((team) => team.id === video.follow)) video.follow = "all";
+  select.value = video.follow;
+  $("#follow-field").hidden = teams.length < 2;
+}
+
 export function setupEditor() {
   const editorMap = new EditorMap($("#editor-map"), {
-    addStop: (lat, lng) => addStop(`Point ${project().stops.length + 1}`, lat, lng),
+    addStop: (lat, lng) => addStop(`Point ${teamStops(project(), activeTeam()).length + 1}`, lat, lng),
+    joinStop,
     insertStop,
     moveStop: dropStop,
-  });
+    movePicture: (id, lat, lng) => {
+      const picture = project().pictures.find((candidate) => candidate.id === id);
+      if (!picture) return;
+      picture.lat = lat;
+      picture.lng = lng;
+      notify("look");
+    },
+  }, $("#zoom-readout"));
+
   let editing = false;
   const editButton = $("#edit-button");
   editButton.addEventListener("click", () => {
@@ -169,9 +219,12 @@ export function setupEditor() {
     $("#map-hint").hidden = !editing;
     editorMap.setEditing(editing);
   });
-  $("#fit-button").addEventListener("click", () => editorMap.fit(store.route.points.length ? store.route.points : project().stops.map((s) => [s.lat, s.lng])));
+  $("#fit-button").addEventListener("click", () => {
+    const points = allRoutePoints();
+    editorMap.fit(points.length ? points : project().stops.map((stop) => [stop.lat, stop.lng]));
+  });
 
-  setupTabs();
+  const showRouteTab = setupTabs();
   const refreshForms = bindForms($(".panel"), project, (path) => {
     if (path.startsWith("theme.colors")) {
       project().theme.preset = "custom";
@@ -206,44 +259,180 @@ export function setupEditor() {
     if (file) importTrip(file);
   });
 
-  const drawItinerary = () => renderItinerary($("#itinerary"), $("#summary"), project(), { pending: pendingLegs, failed: failedLegs }, actions);
-  const drawRoute = () => editorMap.setRoute(routeData(project().legs, store.route, null, "show"));
+  // --- Actions for the views ---
+
+  const actions: ItineraryActions = {
+    stopChanged: (redraw) => notify(redraw ? "stops" : "look"),
+    moveStop(index, step) {
+      const ids = activeTeam().stopIds;
+      [ids[index], ids[index + step]] = [ids[index + step], ids[index]];
+      notify("route");
+    },
+    removeStop(index) {
+      const team = activeTeam();
+      team.stopIds.splice(index, 1);
+      team.legs.splice(Math.max(0, index - 1), 1);
+      pruneStops(project());
+      notify("route");
+    },
+    chooseStopImage: (stop) => choosePicture((image) => { stop.image = image; }),
+    setMode(index: number, mode: LegMode) {
+      changeMode(activeTeam().legs[index], mode);
+      syncSharedLeg(project(), activeTeam(), index);
+      notify("route");
+    },
+    legChanged: (index, route) => {
+      syncSharedLeg(project(), activeTeam(), index);
+      notify(route ? "route" : "look");
+    },
+    joinOptions: () => (teamsEnabled() ? joinOptions(project(), activeTeam()) : []),
+    join(option) {
+      const team = activeTeam();
+      joinTeam(team, option, () => newLeg(team));
+      setStatus(option.kind === "ride" ? `${team.name} rides with ${option.team.name}.` : `${team.name} meets ${option.team.name}.`);
+      notify("route");
+    },
+    loadGpx: loadLegGpx,
+    findPlace: lookupPlace,
+    mapZoom: () => editorMap.zoom,
+    loadExample() {
+      store.project = exampleProject();
+      store.activeTeam = 0;
+      notify("load");
+      setStatus("Loaded an example race. Press Preview to watch it, or change anything you like.");
+    },
+  };
+
+  const teamActions: TeamActions = {
+    select(index) {
+      store.activeTeam = index;
+      notify("team");
+    },
+    add(shared) {
+      const source = activeTeam();
+      const team = createTeam(project().teams.length);
+      team.stopIds = source.stopIds.slice(0, shared);
+      // Shared legs keep their mode so both teams use (and draw) the same stretch.
+      team.legs = structuredClone(source.legs.slice(0, Math.max(0, shared - 1)));
+      project().teams.push(team);
+      store.activeTeam = project().teams.length - 1;
+      setStatus(shared ? `${team.name} starts together with ${source.name}. Add its own stops from there.` : `${team.name} added. Search places to build its route.`);
+      notify("route");
+    },
+    remove(index) {
+      const [removed] = project().teams.splice(index, 1);
+      pruneStops(project());
+      store.activeTeam = Math.max(0, Math.min(store.activeTeam, project().teams.length - 1));
+      setStatus(`${removed.name} deleted. Undo brings it back.`);
+      notify("route");
+    },
+    changed: (redraw) => notify(redraw ? "stops" : "look"),
+    chooseImage: (team) => choosePicture((image) => { team.image = image; }),
+  };
+
+  const pictureActions: PictureActions = {
+    add: () => {
+      if (project().pictures.length >= MAX_PICTURES) {
+        setStatus(`A trip can have up to ${MAX_PICTURES} pictures.`);
+        return;
+      }
+      choosePicture((image) => {
+        const [lat, lng] = editorMap.center();
+        project().pictures.push({ id: newId(), lat, lng, image, label: "", size: 1, appearAt: 0 });
+        setStatus("Picture added in the middle of the map. Switch on Edit to drag it into place.");
+      });
+    },
+    remove: (index) => {
+      project().pictures.splice(index, 1);
+      notify("stops");
+    },
+    // Size changes redraw the map pins only, so the − and + buttons keep their focus.
+    changed: (redraw) => {
+      if (redraw) editorMap.setMarkers(project(), store.activeTeam);
+      notify("look");
+    },
+  };
+
+  // --- Drawing ---
+
+  const list = $("#itinerary");
+  const drawList = () => {
+    renderItinerary(list, project(), activeTeam(), legStates(activeTeam()), actions);
+    renderSummary($("#summary"), project(), activeTeam());
+  };
+  const drawTeams = () => renderTeams($("#teams"), project(), store.activeTeam, teamsEnabled(), teamActions);
+  const drawPictures = () => renderPictures($("#pictures"), project().pictures, pictureActions);
+  const drawTimeline = () => renderTimeline($("#timeline"), project(), store.activeTeam, {
+    select(teamIndex, legIndex) {
+      showRouteTab();
+      if (teamIndex !== store.activeTeam) teamActions.select(teamIndex);
+      const details = list.querySelector<HTMLDetailsElement>(`[data-leg="${legIndex}"] details`);
+      if (!details) return;
+      details.open = true;
+      details.closest("li")!.scrollIntoView({ behavior: "smooth", block: "center" });
+    },
+    changed() {
+      drawList();
+      notify("look");
+    },
+  });
+  const drawRoute = () => editorMap.setData({
+    route: routeData(project(), store.routes, null, "show", project().teams.length > 1 ? store.activeTeam : null),
+  });
   const applyLook = () => {
     editorMap.setLook(project().theme, project().video.view);
     drawRoute();
+  };
+  const drawEverything = () => {
+    drawTeams();
+    drawList();
+    drawPictures();
+    drawTimeline();
+    renderFollow();
+    editorMap.setMarkers(project(), store.activeTeam);
   };
 
   onChange((change) => {
     switch (change) {
       case "load":
+        fitNext = true;
+      // falls through
+      case "history":
+        store.activeTeam = Math.min(store.activeTeam, project().teams.length - 1);
+        renderFollow();
         refreshForms();
         renderPresets(refreshForms);
         applyLook();
-        fitNext = true;
-      // falls through
+        drawEverything();
+        scheduleRouting();
+        break;
       case "route":
-        drawItinerary();
-        editorMap.setStops(project().stops);
+        drawEverything();
         scheduleRouting();
         break;
       case "stops":
-        drawItinerary();
-        editorMap.setStops(project().stops);
+      case "team":
+        drawEverything();
+        drawRoute();
         break;
       case "notes":
-        updateLegNotes($("#itinerary"), project().legs, { pending: pendingLegs, failed: failedLegs });
+        updateLegNotes(list, activeTeam().legs, legStates(activeTeam()));
         break;
       case "look":
         applyLook();
-        renderSummary($("#summary"), project());
+        renderFollow();
+        drawTimeline();
+        renderSummary($("#summary"), project(), activeTeam());
         break;
-      case "geometry":
+      case "geometry": {
         drawRoute();
-        if (fitNext && store.route.points.length) {
-          editorMap.fit(store.route.points);
+        const points = allRoutePoints();
+        if (fitNext && points.length) {
+          editorMap.fit(points);
           fitNext = false;
         }
         break;
+      }
     }
   });
 }

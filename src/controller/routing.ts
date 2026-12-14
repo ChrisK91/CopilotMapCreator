@@ -1,23 +1,28 @@
 import { greatCirclePath } from "../model/geo";
 import { MODES } from "../model/modes";
+import { teamStops } from "../model/project";
 import { Route } from "../model/Route";
 import { notify, store } from "../model/store";
-import type { LatLng, LegMode } from "../model/types";
+import type { LatLng, LegMode, Team } from "../model/types";
 import { knownPath, MAX_STOPS_PER_REQUEST, routeLegs } from "../services/routing";
 import { setBusy, setStatus } from "../view/dom";
 
-/** Legs whose routing failed and that are drawn as straight lines. */
-export const failedLegs = new Set<number>();
-/** Legs waiting for a routing server. */
-export const pendingLegs = new Set<number>();
+/** Routing state per team: legs waiting for a server, and legs drawn straight because routing failed. */
+const pending = new Map<string, Set<number>>();
+const failed = new Map<string, Set<number>>();
+
+export const legStates = (team: Team) => ({
+  pending: pending.get(team.id) ?? new Set<number>(),
+  failed: failed.get(team.id) ?? new Set<number>(),
+});
 
 let run = 0;
 let timer = 0;
 let controller: AbortController | null = null;
 
-function publish(paths: LatLng[][]) {
+function publish(paths: LatLng[][][]) {
   store.paths = paths;
-  store.route = new Route(paths);
+  store.routes = paths.map((teamPaths) => new Route(teamPaths));
   notify("geometry");
 }
 
@@ -38,58 +43,72 @@ function groupLegs(todo: number[], modes: LegMode[]): number[][] {
   return groups;
 }
 
+const waitingCount = () => [...pending.values()].reduce((sum, set) => sum + set.size, 0);
+const showBusy = () => {
+  const count = waitingCount();
+  setBusy("routing", count ? `Routing ${count} leg${count > 1 ? "s" : ""}…` : "");
+};
+
 async function recalculate() {
   const id = ++run;
   controller?.abort();
   controller = new AbortController();
   const { signal } = controller;
-  const { stops, legs } = store.project;
-  const points = stops.map((stop): LatLng => [stop.lat, stop.lng]);
+  const project = store.project;
+  pending.clear();
+  failed.clear();
 
   // Draw known paths right away; legs still waiting for a server get a straight placeholder.
-  const todo: number[] = [];
-  const paths = legs.map((leg, i) => {
-    if (leg.mode === "gpx") return leg.track ?? greatCirclePath([points[i], points[i + 1]]);
-    const known = knownPath(leg.mode, points[i], points[i + 1]);
-    if (known) return known;
-    todo.push(i);
-    return greatCirclePath([points[i], points[i + 1]]);
+  // Teams that share a stretch share the cached path, so it is only requested once.
+  const jobs: { team: Team; t: number; points: LatLng[]; snap: boolean[]; group: number[] }[] = [];
+  const paths = project.teams.map((team, t) => {
+    const stops = teamStops(project, team);
+    const points = stops.map((stop): LatLng => [stop.lat, stop.lng]);
+    const todo: number[] = [];
+    const teamPaths = team.legs.map((leg, i) => {
+      if (leg.mode === "gpx") return leg.track ?? greatCirclePath([points[i], points[i + 1]]);
+      const known = knownPath(leg.mode, points[i], points[i + 1]);
+      if (known) return known;
+      todo.push(i);
+      return greatCirclePath([points[i], points[i + 1]]);
+    });
+    pending.set(team.id, new Set(todo));
+    failed.set(team.id, new Set());
+    for (const group of groupLegs(todo, team.legs.map((leg) => leg.mode))) {
+      const first = group[0];
+      jobs.push({
+        team, t, group,
+        points: points.slice(first, first + group.length + 1),
+        snap: stops.slice(first, first + group.length + 1).map((stop) => stop.showMarker),
+      });
+    }
+    return teamPaths;
   });
-  failedLegs.clear();
-  pendingLegs.clear();
-  todo.forEach((i) => pendingLegs.add(i));
   publish(paths);
   notify("notes");
-  setBusy("routing", todo.length ? `Routing ${todo.length} leg${todo.length > 1 ? "s" : ""}…` : "");
-  if (!todo.length) {
-    if (legs.length) setStatus("Route ready.");
+  showBusy();
+  if (!jobs.length) {
+    if (project.teams.some((team) => team.legs.length)) setStatus("Route ready.");
     return;
   }
 
-  setStatus(`Routing ${todo.length} leg${todo.length > 1 ? "s" : ""}…`);
-  const modes = legs.map((leg) => leg.mode);
-  await Promise.all(groupLegs(todo, modes).map(async (group) => {
-    const first = group[0];
-    const groupStops = points.slice(first, first + group.length + 1);
-    const snap = stops.slice(first, first + group.length + 1).map((stop) => stop.showMarker);
+  setStatus(`Routing ${waitingCount()} leg${waitingCount() > 1 ? "s" : ""}…`);
+  await Promise.all(jobs.map(async ({ team, t, points, snap, group }) => {
     try {
-      const parts = await routeLegs(modes[first], groupStops, snap, signal);
-      parts.forEach((path, k) => (paths[first + k] = path));
+      const parts = await routeLegs(team.legs[group[0]].mode, points, snap, signal);
+      parts.forEach((path, k) => (paths[t][group[0] + k] = path));
     } catch {
       if (id !== run) return;
-      group.forEach((i) => failedLegs.add(i));
+      group.forEach((i) => failed.get(team.id)!.add(i));
     }
     if (id !== run) return;
-    group.forEach((i) => pendingLegs.delete(i));
-    publish(paths.slice());
+    group.forEach((i) => pending.get(team.id)!.delete(i));
+    publish(paths.map((teamPaths) => teamPaths.slice()));
     notify("notes");
-    setBusy("routing", pendingLegs.size ? `Routing ${pendingLegs.size} leg${pendingLegs.size > 1 ? "s" : ""}…` : "");
+    showBusy();
   }));
   if (id !== run) return;
-  if (failedLegs.size) {
-    const names = [...failedLegs].map((i) => `${i + 1} (${MODES[legs[i].mode].label.toLowerCase()})`).join(", ");
-    setStatus(`Routing failed for leg ${names}; drawn as a straight line.`);
-  } else {
-    setStatus("Route ready.");
-  }
+  const failures = project.teams.flatMap((team) => [...failed.get(team.id)!].map((i) =>
+    `${project.teams.length > 1 ? `${team.name} ` : ""}leg ${i + 1} (${MODES[team.legs[i].mode].label.toLowerCase()})`));
+  setStatus(failures.length ? `Routing failed for ${failures.join(", ")}; drawn as a straight line.` : "Route ready.");
 }
