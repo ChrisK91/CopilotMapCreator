@@ -52,6 +52,7 @@
     resolution: document.querySelector("#resolution"),
     duration: document.querySelector("#duration"),
     mapView: document.querySelector("#map-view"),
+    fullScreenExport: document.querySelector("#full-screen-export"),
     showExportHeadline: document.querySelector("#show-export-headline"),
     exportHeadline: document.querySelector("#export-headline"),
     showExportSubtitle: document.querySelector("#show-export-subtitle"),
@@ -1345,6 +1346,7 @@
         resolution: elements.resolution.value,
         duration: Number(elements.duration.value),
         mapView: elements.mapView.value,
+        fullScreenExport: elements.fullScreenExport.checked,
         showExportHeadline: elements.showExportHeadline.checked,
         exportHeadline: elements.exportHeadline.value,
         showExportSubtitle: elements.showExportSubtitle.checked,
@@ -1425,6 +1427,7 @@
       !["1280x720", "1920x1080", "3840x2160"].includes(video.resolution) ||
       !Number.isInteger(video.duration) || video.duration < 1 || video.duration > 60 ||
       !["2d", "3d"].includes(video.mapView) ||
+      (video.fullScreenExport !== undefined && typeof video.fullScreenExport !== "boolean") ||
       (video.showExportHeadline !== undefined && typeof video.showExportHeadline !== "boolean") ||
       (video.exportHeadline !== undefined && (typeof video.exportHeadline !== "string" || video.exportHeadline.length > 120)) ||
       (video.showExportSubtitle !== undefined && typeof video.showExportSubtitle !== "boolean") ||
@@ -1444,6 +1447,7 @@
       segments,
       video: {
         ...video,
+        fullScreenExport: video.fullScreenExport === true,
         showExportHeadline: video.showExportHeadline === true,
         exportHeadline: video.exportHeadline || "",
         showExportSubtitle: video.showExportSubtitle === true,
@@ -1506,6 +1510,7 @@
       elements.resolution.value = project.video.resolution;
       elements.duration.value = String(project.video.duration);
       elements.mapView.value = project.video.mapView;
+      elements.fullScreenExport.checked = project.video.fullScreenExport;
       elements.showExportHeadline.checked = project.video.showExportHeadline;
       elements.exportHeadline.value = project.video.exportHeadline;
       elements.showExportSubtitle.checked = project.video.showExportSubtitle;
@@ -1699,13 +1704,13 @@
     return texture;
   }
 
-  async function prepareVisibleMapTiles(camera, width, height, terrain) {
-    const left = width * 0.075;
+  async function prepareVisibleMapTiles(camera, width, height, terrain, fullScreen = elements.fullScreenExport.checked) {
+    const left = fullScreen ? 0 : width * 0.075;
     const hasHeader = (elements.showExportHeadline.checked && elements.exportHeadline.value.trim()) ||
       (elements.showExportSubtitle.checked && elements.exportSubtitle.value.trim());
-    const top = height * (hasHeader ? 0.21 : 0.06);
-    const mapWidth = width - left * 2;
-    const mapHeight = height * 0.85 - top;
+    const top = fullScreen ? 0 : height * (hasHeader ? 0.21 : 0.06);
+    const mapWidth = fullScreen ? width : width - left * 2;
+    const mapHeight = (fullScreen ? height : height * 0.85) - top;
     const tiles = visibleMapTiles(camera, left, top, mapWidth, mapHeight, terrain);
     await waitForTiles(tiles.map(({ entry }) => entry));
     return tiles.some(({ entry }) => Boolean(entry.image));
@@ -1781,17 +1786,26 @@
     return lines;
   }
 
-  function drawCanvasFrame(context, width, height, progress, view, camera, terrain = elements.terrainToggle.checked) {
+  function drawCanvasFrame(
+    context,
+    width,
+    height,
+    progress,
+    view,
+    camera,
+    terrain = elements.terrainToggle.checked,
+    fullScreen = elements.fullScreenExport.checked
+  ) {
     const background = context.createLinearGradient(0, 0, width, height);
     background.addColorStop(0, "#10262b");
     background.addColorStop(1, "#17202a");
     context.fillStyle = background;
     context.fillRect(0, 0, width, height);
 
-    const margin = width * 0.075;
-    const showHeadline = elements.showExportHeadline.checked && elements.exportHeadline.value.trim();
-    const showSubtitle = elements.showExportSubtitle.checked && elements.exportSubtitle.value.trim();
-    let headerBottom = height * 0.06;
+    const margin = fullScreen ? 0 : width * 0.075;
+    const showHeadline = !fullScreen && elements.showExportHeadline.checked && elements.exportHeadline.value.trim();
+    const showSubtitle = !fullScreen && elements.showExportSubtitle.checked && elements.exportSubtitle.value.trim();
+    let headerBottom = fullScreen ? 0 : height * 0.06;
     if (showHeadline || showSubtitle) {
       let textY = height * 0.085;
       if (showHeadline) {
@@ -1811,10 +1825,10 @@
       headerBottom = Math.max(height * 0.21, textY + height * 0.025);
     }
 
-    const left = margin;
-    const top = headerBottom;
-    const right = width - margin;
-    const bottom = height * 0.85;
+    const left = fullScreen ? 0 : margin;
+    const top = fullScreen ? 0 : headerBottom;
+    const right = fullScreen ? width : width - margin;
+    const bottom = fullScreen ? height : height * 0.85;
     const mapWidth = right - left;
     const mapHeight = bottom - top;
     let project;
@@ -1824,7 +1838,9 @@
     if (view === "3d") {
       const cx = width / 2;
       const cy = top + mapHeight / 2;
-      globeRadius = Math.min(mapWidth * 0.49, mapHeight * 0.7) * 1.12 ** ((camera ? camera.zoom : 4) - 4);
+      globeRadius = fullScreen
+        ? (Math.hypot(width, height) / 2 + 2) * 1.12 ** ((camera ? camera.zoom : 4) - 2)
+        : Math.min(mapWidth * 0.49, mapHeight * 0.7) * 1.12 ** ((camera ? camera.zoom : 4) - 4);
       const center = camera ? camera.center : routeCoordinates[Math.floor(routeCoordinates.length / 2)] || [0, 0];
       const lat0 = center[0] * Math.PI / 180;
       const lon0 = center[1] * Math.PI / 180;
@@ -1940,7 +1956,7 @@
       }
       const tileLayout = visibleMapTiles(camera || { center: mapCenter, zoom }, left, top, mapWidth, mapHeight, terrain);
       tileLayout.forEach(({ entry, x, y, size }) => {
-        if (entry.image) context.drawImage(entry.image, x, y, size, size);
+        if (entry.image) context.drawImage(entry.image, x - 1, y - 1, size + 2, size + 2);
       });
       context.restore();
       visible = project;
@@ -1991,7 +2007,7 @@
       context.strokeStyle = "#e8eee9";
       context.lineWidth = Math.max(2, width * 0.0013);
       context.stroke();
-      if (elements.showExportStopLabels.checked) {
+      if (!fullScreen && elements.showExportStopLabels.checked) {
         context.fillStyle = "#e8eee9";
         context.font = `500 ${Math.max(12, width * 0.009)}px sans-serif`;
         context.fillText(`${stop.icon}  ${(stop.label || stop.name).slice(0, 24)}`, point[0] + radius * 1.6, point[1] - radius * 1.3);
@@ -2028,17 +2044,33 @@
     }
     if (view === "2d") context.restore();
 
-    const barY = height * 0.91;
-    context.fillStyle = "#a9ecce28";
-    context.fillRect(margin, barY, width - margin * 2, Math.max(3, height * 0.003));
-    context.fillStyle = "#a9ecce";
-    context.fillRect(margin, barY, (width - margin * 2) * progress, Math.max(3, height * 0.003));
-    context.fillStyle = "#dce5df";
-    context.font = `400 ${Math.max(8, width * 0.005)}px sans-serif`;
     const attribution = terrain
       ? "Map data © OpenStreetMap contributors, SRTM | Map style © OpenTopoMap (CC-BY-SA)"
       : "Map data © OpenStreetMap contributors";
-    context.fillText(attribution, margin, height * 0.98, width - margin * 2);
+    if (fullScreen) {
+      const fontSize = Math.max(8, width * 0.0035);
+      const padding = Math.max(3, fontSize * 0.45);
+      const maxWidth = width * 0.7;
+      context.font = `400 ${fontSize}px sans-serif`;
+      const textWidth = Math.min(context.measureText(attribution).width, maxWidth);
+      const creditWidth = textWidth + padding * 2;
+      const creditHeight = fontSize + padding * 2;
+      context.fillStyle = "#101a22cc";
+      context.fillRect(width - creditWidth, height - creditHeight, creditWidth, creditHeight);
+      context.fillStyle = "#e8eee9";
+      context.textAlign = "right";
+      context.fillText(attribution, width - padding, height - padding, maxWidth);
+      context.textAlign = "left";
+    } else {
+      const barY = height * 0.91;
+      context.fillStyle = "#a9ecce28";
+      context.fillRect(margin, barY, width - margin * 2, Math.max(3, height * 0.003));
+      context.fillStyle = "#a9ecce";
+      context.fillRect(margin, barY, (width - margin * 2) * progress, Math.max(3, height * 0.003));
+      context.fillStyle = "#dce5df";
+      context.font = `400 ${Math.max(8, width * 0.005)}px sans-serif`;
+      context.fillText(attribution, margin, height * 0.98, width - margin * 2);
+    }
   }
 
   async function exportVideo() {
@@ -2055,6 +2087,7 @@
     const [width, height] = elements.resolution.value.split("x").map(Number);
     const exportView = elements.mapView.value;
     const exportTerrain = elements.terrainToggle.checked;
+    const exportFullScreen = elements.fullScreenExport.checked;
     const timeline = animationTimeline();
     const durationSeconds = timeline ? timeline.duration : Math.max(1, Math.min(60, Number(elements.duration.value) || 15));
     const firstCamera = cameraForProgress(0);
@@ -2065,7 +2098,7 @@
       if (exportView === "3d") {
         mapImageryReady = Boolean(await prepareGlobeTexture(exportTerrain));
       } else {
-        mapImageryReady = await prepareVisibleMapTiles(firstCamera, width, height, exportTerrain);
+        mapImageryReady = await prepareVisibleMapTiles(firstCamera, width, height, exportTerrain, exportFullScreen);
       }
     } catch (error) {
       elements.exportStatus.textContent = `Map imagery failed to load: ${error.message || "using the fallback map"}`;
@@ -2128,7 +2161,7 @@
     const render = (now) => {
       const elapsedSeconds = Math.min(durationSeconds, (now - start) / 1000);
       const progress = routeProgressAtTime(elapsedSeconds, timeline);
-      drawCanvasFrame(context, width, height, progress, exportView, cameraForProgress(progress), exportTerrain);
+      drawCanvasFrame(context, width, height, progress, exportView, cameraForProgress(progress), exportTerrain, exportFullScreen);
       if (timelinePlayhead && timeline) timelinePlayhead.value = String(Math.round(elapsedSeconds / durationSeconds * 1000));
       const elapsedProgress = elapsedSeconds / durationSeconds;
       elements.exportStatus.textContent = `Recording your route… ${Math.round(elapsedProgress * 100)}%`;
