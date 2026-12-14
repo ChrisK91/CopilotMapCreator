@@ -4,9 +4,9 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#101a22">
-    <meta name="description" content="Create and export animated travel route videos.">
+    <meta name="description" content="A playful, rough-around-the-edges route animation sketchpad.">
     <link rel="icon" href="data:,">
-    <title>Waypoint — Travel route animator</title>
+    <title>Waypoint Slop — Route animator</title>
     <link rel="preconnect" href="https://unpkg.com">
     <link rel="preconnect" href="https://tile.openstreetmap.org">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
@@ -18,18 +18,18 @@
     <header class="topbar">
       <a class="brand" href="./" aria-label="Waypoint home">
         <span class="brand-mark" aria-hidden="true">↗</span>
-        <span>waypoint<span class="brand-dot">.</span></span>
+        <span>waypoint<span class="brand-dot">.</span> slop</span>
       </a>
-      <p class="topbar-note">TRAVEL ROUTE STUDIO</p>
+      <p class="topbar-note">ROUTE SLOP STUDIO</p>
       <a class="help-link" href="https://github.com/ChrisK91/CopilotMapCreator" target="_blank" rel="noreferrer">About this project <span aria-hidden="true">↗</span></a>
     </header>
 
     <main class="workspace">
       <aside class="sidebar" aria-label="Route and video settings">
         <section class="intro">
-          <p class="eyebrow">YOUR NEXT JOURNEY</p>
+          <p class="eyebrow">ROUGH ROUTES, GOOD STORIES</p>
           <h1>Make the<br>route the story.</h1>
-          <p class="intro-copy">Build a route, set the pace, and export a travel film.</p>
+          <p class="intro-copy">A scrappy little sketchpad for routes that look the part.</p>
         </section>
 
         <section class="panel route-panel" aria-labelledby="route-heading">
@@ -46,6 +46,17 @@
             <input id="place-search" name="place" type="search" placeholder="Search a city or place" autocomplete="off" required>
             <button type="submit" aria-label="Add place">+</button>
           </form>
+          <label class="route-mode-setting" for="route-mode">
+            <span class="field-label">How to draw the route</span>
+            <select id="route-mode">
+              <option value="straight">Straight lines</option>
+              <option value="manual">Draw it yourself</option>
+              <option value="road" selected>Snap to roads</option>
+              <option value="cycle">Snap to cycling routes</option>
+              <option value="rail">Snap stops to train tracks</option>
+            </select>
+          </label>
+          <p class="fine-print" id="route-mode-hint">Road routing uses the public OSRM demo service.</p>
           <div class="stop-options">
             <label class="field-label" for="stop-mode">Travel marker</label>
             <select id="stop-mode" aria-label="Travel marker">
@@ -66,7 +77,7 @@
             <span aria-hidden="true">⇧</span> Import a GPX route
             <input id="gpx-file" type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml">
           </label>
-          <p class="fine-print">Importing GPX replaces the current route. Search uses OpenStreetMap.</p>
+          <p class="fine-print">In draw-it-yourself mode, click the map to add route points. Importing GPX replaces the current route.</p>
         </section>
 
         <section class="panel camera-panel" aria-labelledby="camera-heading">

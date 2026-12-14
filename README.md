@@ -1,6 +1,6 @@
-# Waypoint — Travel Route Studio
+# Waypoint Slop — Route Animation Sketchpad
 
-A no-build, static web app for planning a travel route and exporting an animated route film. The app can be hosted on GitHub Pages and does not need an account, API key, or paid service.
+A playful, rough-around-the-edges route animation sketchpad. This no-build static app makes illustrative travel routes and animated films; it is a creative prototype, not a navigation tool. Host it on GitHub Pages without an account or API key.
 
 ## Try it locally
 
@@ -15,13 +15,14 @@ Then visit `http://localhost:8000`.
 ## Create a route
 
 1. Search for a city, town, airport, or other place to add it as a stop. Search deliberately rather than on every keystroke.
-2. Select a travel marker and optional label before adding each stop. Reorder by removing and re-adding stops.
+2. Select a travel marker and optional label before adding each stop. Open **Edit label and marker** to revise its label, emoji, or color.
 3. Optionally import a `.gpx` file. Import replaces the current route; up to 10,000 source points are read and simplified for display.
-4. Choose video resolution, default section duration, transition, map/globe view, and camera zoom. Set an individual duration for each route section in **Camera motion**; section durations add up to the preview and export length.
-5. In **Camera motion**, set each leg to follow the route or hold on a searched country/place. A fixed camera without a selected center holds midway between that leg's stops. Enable **Move stop markers along the route** to animate the stop indicators as each section plays.
-6. Preview the route on the map or globe, or export a WebM video. Video recording runs in the browser; keep the tab open until the download starts. Use a current browser with `MediaRecorder` support.
+4. Choose how to draw the route: direct straight lines, map-clicked manual points, road routing, cycling routing, or snapping stops to nearby railway geometry. In manual mode, click the map to add route points. Railway mode only snaps each stop to a nearby mapped track; route sections between stops remain straight.
+5. In **Camera motion**, set each section's duration, camera movement, line color, line style, and thickness. Set a default section duration in **Video settings**; the individual section durations add up to the preview and export length.
+6. Enable **Move stop markers along the route** to animate the stop indicators as each section plays.
+7. Preview the route on the map or globe, or export a WebM video. Video recording runs in the browser; keep the tab open until the download starts. Use a current browser with `MediaRecorder` support.
 
-The interactive map uses Leaflet and OpenStreetMap tiles; its optional terrain layer uses OpenTopoMap. Place lookup uses the public OpenStreetMap Nominatim service; road geometry uses the public OSRM demo server, which snaps route stops to routable roads. These community endpoints require no key, but are rate-limited and are not guaranteed production services. If routing is unavailable, the route is shown as direct lines between stops. Do not use this app for high-volume geocoding or routing. The exported video uses a stylized, map-like background rather than embedding third-party map tiles.
+The interactive map uses Leaflet and OpenStreetMap tiles; its optional terrain layer uses OpenTopoMap. Place lookup uses the public OpenStreetMap Nominatim service, road geometry uses the public OSRM demo server, cycling uses the community FOSSGIS bike router, and nearby railway snapping queries the public Overpass API. These community services require no key, are rate-limited, and have no availability guarantees. Requests are made only when you search, add/remove stops, or select a route mode. If routing or railway data is unavailable, the route falls back to direct lines between the original stops. Do not use this app for navigation or high-volume requests. The exported video uses a stylized map-like background rather than third-party map tiles.
 
 ## GitHub Pages
 

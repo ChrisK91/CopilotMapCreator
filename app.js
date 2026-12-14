@@ -2,11 +2,12 @@
   "use strict";
 
   const MAX_STOPS = 50;
+  const MAX_ROUTED_STOPS = 25;
   const MAX_GPX_POINTS = 10000;
   const MAX_GPX_BYTES = 5 * 1024 * 1024;
   const stops = [];
   let map;
-  let routeLine;
+  let routeLines = [];
   let routeMarkers = [];
   let movingMarker;
   let routeCoordinates = [];
@@ -37,6 +38,8 @@
     stopList: document.querySelector("#stop-list"),
     stopCount: document.querySelector("#stop-count"),
     routeStatus: document.querySelector("#route-status"),
+    routeMode: document.querySelector("#route-mode"),
+    routeModeHint: document.querySelector("#route-mode-hint"),
     gpxInput: document.querySelector("#gpx-file"),
     resolution: document.querySelector("#resolution"),
     duration: document.querySelector("#duration"),
@@ -77,10 +80,13 @@
     }
   }
 
-  function makeMarkerIcon(emoji, isMoving) {
+  function makeMarkerIcon(emoji, isMoving, color = "#a9ecce") {
+    const marker = document.createElement("span");
+    marker.textContent = emoji;
+    marker.style.setProperty("--marker-color", color);
     return L.divIcon({
       className: isMoving ? "moving-route-marker" : "route-stop-marker",
-      html: `<span>${emoji}</span>`,
+      html: marker,
       iconSize: isMoving ? [38, 38] : [30, 30],
       iconAnchor: isMoving ? [19, 19] : [15, 15]
     });
@@ -111,6 +117,13 @@
     L.control.zoom({ position: "bottomright" }).addTo(map);
     map.whenReady(() => requestAnimationFrame(() => map.invalidateSize({ pan: false })));
     window.addEventListener("resize", () => map.invalidateSize({ pan: false }));
+    map.on("click", (event) => {
+      if (elements.routeMode.value !== "manual") return;
+      const { lat, lng } = event.latlng;
+      if (!validPoint(lat, lng)) return;
+      addStop({ name: `Manual point ${stops.length + 1}`, lat, lng, icon: "📍" });
+      setRouteMessage("Manual route point added.");
+    });
   }
 
   function renderStops() {
@@ -124,6 +137,7 @@
       marker.className = "stop-marker";
       marker.textContent = stop.icon;
       marker.setAttribute("aria-hidden", "true");
+      marker.style.backgroundColor = stop.color || "#a9ecce";
 
       const description = document.createElement("div");
       const name = document.createElement("div");
@@ -143,7 +157,48 @@
       remove.setAttribute("aria-label", `Remove ${stop.name}`);
       remove.addEventListener("click", () => removeStop(stop.id));
 
-      item.append(marker, description, remove);
+      const edit = document.createElement("details");
+      edit.className = "stop-edit";
+      const editSummary = document.createElement("summary");
+      editSummary.textContent = "Edit label and marker";
+      const editFields = document.createElement("form");
+      editFields.className = "stop-edit-fields";
+      const labelInput = document.createElement("input");
+      labelInput.type = "text";
+      labelInput.maxLength = 40;
+      labelInput.value = stop.label;
+      labelInput.placeholder = "Label";
+      labelInput.setAttribute("aria-label", `Label for ${stop.name}`);
+      const iconInput = document.createElement("input");
+      iconInput.type = "text";
+      iconInput.maxLength = 8;
+      iconInput.value = stop.icon;
+      iconInput.setAttribute("aria-label", `Marker icon for ${stop.name}`);
+      const colorInput = document.createElement("input");
+      colorInput.type = "color";
+      colorInput.value = stop.color || "#a9ecce";
+      colorInput.setAttribute("aria-label", `Marker color for ${stop.name}`);
+      const save = document.createElement("button");
+      save.type = "submit";
+      save.textContent = "Save";
+      editFields.append(labelInput, iconInput, colorInput, save);
+      editFields.addEventListener("submit", (event) => {
+        event.preventDefault();
+        stop.label = labelInput.value.trim();
+        stop.icon = iconInput.value.trim() || "📍";
+        stop.color = colorInput.value;
+        const markerLayer = routeMarkers[index];
+        if (markerLayer) {
+          markerLayer.setIcon(makeMarkerIcon(stop.icon, false, stop.color));
+          const tooltip = document.createElement("span");
+          tooltip.textContent = stop.label ? `${stop.name} · ${stop.label}` : stop.name;
+          markerLayer.setTooltipContent(tooltip);
+        }
+        renderStops();
+      });
+      edit.append(editSummary, editFields);
+
+      item.append(marker, description, remove, edit);
       elements.stopList.append(item);
     });
 
@@ -185,7 +240,10 @@
           lat: null,
           lng: null,
           duration: Number(elements.duration.value) || 15,
-          defaultDuration: true
+          defaultDuration: true,
+          color: "#e89562",
+          lineStyle: "solid",
+          weight: 4
         });
       }
       const settings = cameraPlan.get(key);
@@ -252,6 +310,35 @@
         settings.defaultDuration = false;
         durationInput.value = String(duration);
       });
+      const styleControls = document.createElement("div");
+      styleControls.className = "route-style-controls";
+      const colorInput = document.createElement("input");
+      colorInput.type = "color";
+      colorInput.value = settings.color || "#e89562";
+      colorInput.setAttribute("aria-label", `Route color from ${from.name} to ${to.name}`);
+      const lineStyle = document.createElement("select");
+      lineStyle.setAttribute("aria-label", `Line style from ${from.name} to ${to.name}`);
+      lineStyle.innerHTML = '<option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option>';
+      lineStyle.value = settings.lineStyle || "solid";
+      const weightInput = document.createElement("input");
+      weightInput.type = "number";
+      weightInput.min = "1";
+      weightInput.max = "12";
+      weightInput.step = "1";
+      weightInput.value = String(settings.weight || 4);
+      weightInput.setAttribute("aria-label", `Line thickness from ${from.name} to ${to.name}`);
+      styleControls.append(colorInput, lineStyle, weightInput);
+      leg.append(styleControls);
+      const updateStyle = () => {
+        settings.color = colorInput.value;
+        settings.lineStyle = lineStyle.value;
+        settings.weight = Math.max(1, Math.min(12, Number(weightInput.value) || 4));
+        weightInput.value = String(settings.weight);
+        drawRouteLines();
+      };
+      colorInput.addEventListener("input", updateStyle);
+      lineStyle.addEventListener("change", updateStyle);
+      weightInput.addEventListener("change", updateStyle);
       placeForm.addEventListener("submit", async (event) => {
         event.preventDefault();
         const query = placeInput.value.trim();
@@ -288,6 +375,7 @@
       lat: place.lat,
       lng: place.lng,
       icon: place.icon || elements.mode.value,
+      color: place.color || "#a9ecce",
       label: place.label || ""
     });
     elements.label.value = "";
@@ -302,6 +390,59 @@
     importedTrack = null;
     renderStops();
     refreshRoute();
+  }
+
+  async function snapStopsToRail(waypoints) {
+    const aroundQueries = stops.map((stop) =>
+      `way(around:300,${stop.lat},${stop.lng})["railway"~"^(rail|light_rail|subway|tram|narrow_gauge)$"];`
+    );
+    const query = `[out:json][timeout:25];(${aroundQueries.join("")});out geom;`;
+    const response = await fetch("https://overpass-api.de/api/interpreter", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+      body: `data=${encodeURIComponent(query)}`
+    });
+    if (!response.ok) throw new Error("Rail data is unavailable.");
+    const responseText = await response.text();
+    if (responseText.length > 5 * 1024 * 1024) throw new Error("Rail data response was too large.");
+    const data = JSON.parse(responseText);
+    const railWays = (data.elements || []).filter((element) => element.geometry && element.geometry.length > 1);
+    if (!railWays.length) throw new Error("No nearby rail tracks were found.");
+    return waypoints.map(([lat, lng]) => {
+      let closest = null;
+      let closestDistance = Infinity;
+      railWays.forEach((way) => {
+        way.geometry.slice(1).forEach((point, index) => {
+          const first = way.geometry[index];
+          const meanLat = (lat + first.lat + point.lat) / 3;
+          const scaleLng = Math.cos(meanLat * Math.PI / 180);
+          const dx = (point.lon - first.lon) * scaleLng;
+          const dy = point.lat - first.lat;
+          const denominator = dx * dx + dy * dy;
+          const ratio = denominator ? Math.max(0, Math.min(1, (((lng - first.lon) * scaleLng * dx) + ((lat - first.lat) * dy)) / denominator)) : 0;
+          const snappedLat = first.lat + (point.lat - first.lat) * ratio;
+          const snappedLng = first.lon + (point.lon - first.lon) * ratio;
+          const distance = Math.hypot((snappedLat - lat), (snappedLng - lng) * scaleLng);
+          if (distance < closestDistance) {
+            closestDistance = distance;
+            closest = [snappedLat, snappedLng];
+          }
+        });
+      });
+      if (!closest || closestDistance > 0.003) throw new Error("A stop is too far from a mapped rail track to snap safely.");
+      return closest;
+    });
+  }
+
+  function setRouteModeHint() {
+    const hints = {
+      straight: "Connects stops with direct straight lines; no route service is used.",
+      manual: "Click the map to add route points; each click adds a stop along your hand-drawn path.",
+      road: "Road routing uses the public OSRM demo service.",
+      cycle: "Cycling routes use a community routing service and may be unavailable.",
+      rail: "Snaps each stop to a nearby mapped railway; lines between stops remain straight."
+    };
+    elements.routeModeHint.textContent = hints[elements.routeMode.value];
   }
 
   async function lookupPlace(query) {
@@ -340,9 +481,53 @@
     }
   }
 
+  function displayStopPosition(stop, index) {
+    if (elements.routeMode.value === "rail" && routeCoordinates.length === stops.length) return routeCoordinates[index];
+    return [stop.lat, stop.lng];
+  }
+
+  function routeCoordinatesBetween(startProgress, endProgress) {
+    if (routeCoordinates.length < 2) return routeCoordinates.slice();
+    ensureRouteMetrics();
+    const startDistance = cachedRouteLength * startProgress;
+    const endDistance = cachedRouteLength * endProgress;
+    const coordinates = [pointOnRoute(startProgress)];
+    cachedCumulativeLengths.forEach((distance, index) => {
+      if (distance > startDistance && distance < endDistance) coordinates.push(routeCoordinates[index + 1]);
+    });
+    coordinates.push(pointOnRoute(endProgress));
+    return coordinates;
+  }
+
+  function lineDashForStyle(style, weight = 4) {
+    if (style === "dashed") return `${weight * 3} ${weight * 2}`;
+    if (style === "dotted") return `1 ${weight * 2}`;
+    return null;
+  }
+
+  function drawRouteLines() {
+    if (!map) return;
+    routeLines.forEach((line) => map.removeLayer(line));
+    routeLines = [];
+    if (routeCoordinates.length < 2) return;
+    const fractions = stopRouteFractions();
+    for (let i = 0; i < fractions.length - 1; i += 1) {
+      const settings = cameraPlan.get(cameraKey(stops[i], stops[i + 1])) || {};
+      const weight = Math.max(1, Math.min(12, Number(settings.weight) || 4));
+      const line = L.polyline(routeCoordinatesBetween(fractions[i], fractions[i + 1]), {
+        color: settings.color || "#e89562",
+        weight,
+        opacity: 0.9,
+        dashArray: lineDashForStyle(settings.lineStyle, weight),
+        lineCap: settings.lineStyle === "dotted" ? "round" : "butt",
+        lineJoin: "round"
+      }).addTo(map);
+      routeLines.push(line);
+    }
+  }
+
   function drawRoute() {
     if (!map) return;
-    if (routeLine) map.removeLayer(routeLine);
     routeMarkers.forEach((marker) => map.removeLayer(marker));
     routeMarkers = [];
     if (movingMarker) {
@@ -350,15 +535,11 @@
       movingMarker = null;
     }
 
-    if (routeCoordinates.length > 1) {
-      routeLine = L.polyline(routeCoordinates, { color: "#e89562", weight: 4, opacity: 0.9, lineCap: "round", lineJoin: "round" }).addTo(map);
-    } else {
-      routeLine = null;
-    }
-    stops.forEach((stop) => {
+    drawRouteLines();
+    stops.forEach((stop, index) => {
       const tooltip = document.createElement("span");
       tooltip.textContent = stop.label ? `${stop.name} · ${stop.label}` : stop.name;
-      const marker = L.marker([stop.lat, stop.lng], { icon: makeMarkerIcon(stop.icon, false) })
+      const marker = L.marker(displayStopPosition(stop, index), { icon: makeMarkerIcon(stop.icon, false, stop.color) })
         .bindTooltip(tooltip, { direction: "top", offset: [0, -9] })
         .addTo(map);
       routeMarkers.push(marker);
@@ -369,6 +550,7 @@
 
   async function refreshRoute() {
     const requestId = ++routeRequest;
+    cachedStopFractions = null;
     stopPreview();
     elements.exportStatus.textContent = "";
     if (importedTrack) {
@@ -385,23 +567,47 @@
       return;
     }
 
-    setRouteMessage("Finding a road route…");
+    const routeMode = elements.routeMode.value;
+    if (routeMode === "straight" || routeMode === "manual") {
+      routeCoordinates = waypoints;
+      drawRoute();
+      setRouteMessage(routeMode === "manual"
+        ? "Manual route ready. Click the map to add route points."
+        : "Straight-line route ready.");
+      return;
+    }
+
+    setRouteMessage(routeMode === "rail" ? "Finding nearby train tracks…" : routeMode === "cycle" ? "Finding a cycling route…" : "Finding a road route…");
     try {
-      if (waypoints.length > 25) throw new Error("Too many stops for public routing.");
+      if (waypoints.length > MAX_ROUTED_STOPS) throw new Error(`Public routing supports up to ${MAX_ROUTED_STOPS} stops at a time.`);
+      if (routeMode === "rail") {
+        const snappedPoints = await snapStopsToRail(waypoints);
+        if (requestId !== routeRequest) return;
+        routeCoordinates = snappedPoints;
+        drawRoute();
+        setRouteMessage("Stops snapped to nearby rail tracks. Sections between them are straight lines.");
+        return;
+      }
       const path = stops.map((stop) => `${stop.lng},${stop.lat}`).join(";");
-      const response = await fetch(`https://router.project-osrm.org/route/v1/driving/${path}?overview=full&geometries=geojson&steps=false`);
-      if (!response.ok) throw new Error("Road routing is unavailable.");
+      const router = routeMode === "cycle"
+        ? "https://routing.openstreetmap.de/routed-bike/route/v1/driving"
+        : "https://router.project-osrm.org/route/v1/driving";
+      const response = await fetch(`${router}/${path}?overview=full&geometries=geojson&steps=false`);
+      if (!response.ok) throw new Error(routeMode === "cycle" ? "Cycling routing is unavailable." : "Road routing is unavailable.");
       const data = await response.json();
-      if (data.code !== "Ok" || !data.routes || !data.routes[0]) throw new Error("No road route was found.");
+      if (data.code !== "Ok" || !data.routes || !data.routes[0]) {
+        throw new Error(routeMode === "cycle" ? "No cycling route was found." : "No road route was found.");
+      }
       if (requestId !== routeRequest) return;
       routeCoordinates = data.routes[0].geometry.coordinates.map(([lng, lat]) => [lat, lng]);
       drawRoute();
-      setRouteMessage("Road route ready. Travel markers are editable in the list.");
-    } catch (_error) {
+      setRouteMessage(routeMode === "cycle" ? "Cycling route ready." : "Road route ready.");
+    } catch (error) {
       if (requestId !== routeRequest) return;
       routeCoordinates = waypoints;
       drawRoute();
-      setRouteMessage("Road routing unavailable; showing a direct line between stops.");
+      const fallback = routeMode === "cycle" ? "Cycling route unavailable" : routeMode === "rail" ? "Train-track snapping unavailable" : "Road routing unavailable";
+      setRouteMessage(`${fallback} (${error.message || "request failed"}); showing direct lines between stops.`);
     }
   }
 
@@ -506,7 +712,7 @@
 
   function stopMarkerPositions(progress) {
     if (!elements.followStopMarkers.checked || stops.length < 2 || routeCoordinates.length < 2) {
-      return stops.map((stop) => [stop.lat, stop.lng]);
+      return stops.map(displayStopPosition);
     }
     const fractions = stopRouteFractions();
     const activeLeg = routeLegIndexForProgress(progress, fractions);
@@ -558,7 +764,7 @@
     if (movingMarker && map) map.removeLayer(movingMarker);
     movingMarker = null;
     routeMarkers.forEach((marker, index) => {
-      if (stops[index]) marker.setLatLng([stops[index].lat, stops[index].lng]);
+      if (stops[index]) marker.setLatLng(displayStopPosition(stops[index], index));
     });
     if (updateLabel) elements.previewButton.innerHTML = '<span aria-hidden="true">▶</span> Preview route';
   }
@@ -884,42 +1090,32 @@
       context.rect(left, top, mapWidth, mapHeight);
       context.clip();
     }
-    const points = routeCoordinates.map(visible);
-    context.beginPath();
-    let penDown = false;
-    points.forEach((point) => {
-      if (!point) { penDown = false; return; }
-      if (!penDown) { context.moveTo(...point); penDown = true; } else context.lineTo(...point);
-    });
-    context.strokeStyle = "#f4a36a38";
-    context.lineWidth = Math.max(6, width * 0.006);
-    context.lineCap = "round";
-    context.lineJoin = "round";
-    context.stroke();
-    context.strokeStyle = "#f4a36a";
-    context.lineWidth = Math.max(2, width * 0.0018);
-    context.setLineDash([width * 0.008, width * 0.006]);
-    context.stroke();
-    context.setLineDash([]);
-
     ensureRouteMetrics();
-    const distance = cachedRouteLength * progress;
-    let segmentIndex = cachedCumulativeLengths.findIndex((length) => length >= distance);
-    if (segmentIndex < 0) segmentIndex = cachedCumulativeLengths.length - 1;
-    const drawnCoordinates = routeCoordinates.slice(0, segmentIndex + 1);
-    if (progress > 0) drawnCoordinates.push(pointOnRoute(progress));
-    const drawnPoints = drawnCoordinates.map(visible);
-    context.beginPath();
-    penDown = false;
-    drawnPoints.forEach((point) => {
-      if (!point) { penDown = false; return; }
-      if (!penDown) { context.moveTo(...point); penDown = true; } else context.lineTo(...point);
-    });
-    context.strokeStyle = "#ffc38f";
-    context.lineWidth = Math.max(3, width * 0.0026);
-    context.lineCap = "round";
-    context.lineJoin = "round";
-    context.stroke();
+    const fractions = stopRouteFractions();
+    const strokePath = (coordinates, color, thickness, dash = []) => {
+      context.beginPath();
+      let penDown = false;
+      coordinates.map(visible).forEach((point) => {
+        if (!point) { penDown = false; return; }
+        if (!penDown) { context.moveTo(...point); penDown = true; } else context.lineTo(...point);
+      });
+      context.strokeStyle = color;
+      context.lineWidth = thickness;
+      context.lineCap = "round";
+      context.lineJoin = "round";
+      context.setLineDash(dash);
+      context.stroke();
+      context.setLineDash([]);
+    };
+    for (let i = 0; i < fractions.length - 1; i += 1) {
+      const settings = cameraPlan.get(cameraKey(stops[i], stops[i + 1])) || {};
+      const thickness = Math.max(2, width * 0.0018) * (Math.max(1, Math.min(12, Number(settings.weight) || 4)) / 4);
+      const dash = settings.lineStyle === "dashed"
+        ? [thickness * 3, thickness * 2]
+        : settings.lineStyle === "dotted" ? [1, thickness * 2] : [];
+      strokePath(routeCoordinatesBetween(fractions[i], fractions[i + 1]), settings.color || "#e89562", thickness, dash);
+    }
+    if (progress > 0) strokePath(routeCoordinatesBetween(0, progress), "#ffc38f", Math.max(3, width * 0.0026));
 
     const markerPositions = stopMarkerPositions(progress);
     stops.forEach((stop, index) => {
@@ -928,9 +1124,9 @@
       const radius = Math.max(7, width * 0.006);
       context.beginPath();
       context.arc(point[0], point[1], radius, 0, Math.PI * 2);
-      context.fillStyle = "#12232a";
+      context.fillStyle = stop.color || "#a9ecce";
       context.fill();
-      context.strokeStyle = "#a9ecce";
+      context.strokeStyle = "#e8eee9";
       context.lineWidth = Math.max(2, width * 0.0013);
       context.stroke();
       context.fillStyle = "#e8eee9";
@@ -1058,6 +1254,10 @@
     const query = elements.searchInput.value.trim();
     if (query) searchPlace(query);
   });
+  elements.routeMode.addEventListener("change", () => {
+    setRouteModeHint();
+    refreshRoute();
+  });
   elements.gpxInput.addEventListener("change", () => importGpx(elements.gpxInput.files[0]));
   elements.previewButton.addEventListener("click", previewRoute);
   elements.exportButton.addEventListener("click", exportVideo);
@@ -1089,7 +1289,7 @@
   elements.followStopMarkers.addEventListener("change", () => {
     if (!elements.followStopMarkers.checked) {
       routeMarkers.forEach((marker, index) => {
-        if (stops[index]) marker.setLatLng([stops[index].lat, stops[index].lng]);
+        if (stops[index]) marker.setLatLng(displayStopPosition(stops[index], index));
       });
     }
   });
@@ -1098,6 +1298,7 @@
     elements.cameraZoomValue.textContent = elements.cameraZoom.value;
   });
 
+  setRouteModeHint();
   initMap();
   renderStops();
 })();
