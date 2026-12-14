@@ -2,7 +2,7 @@
 
 ## Project structure
 
-This is a static browser app. Keep the entry point at the repository root so GitHub Pages can serve it without a build step. The app is implemented in `index.html`, `styles.css`, and `app.js`; avoid adding a framework or build system unless the project requirements change.
+Static browser app built with Vite and TypeScript. Follow `ARCHITECTURE.md`.
 
 ## Services and privacy
 
@@ -16,5 +16,5 @@ This is a static browser app. Keep the entry point at the repository root so Git
 
 - Keep UI controls keyboard accessible and usable on narrow screens.
 - Validate imported GPX coordinates and input sizes before using them.
-- Preserve the no-build workflow. For local manual checks run `python3 -m http.server 8000` and open `http://localhost:8000`.
+- Run `npm run build` before committing; use `npm run dev` for manual checks.
 - When changing the map or export behavior, manually verify route creation, route rendering, camera movement, and the affected export path in a modern browser.
