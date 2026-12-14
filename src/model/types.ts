@@ -75,6 +75,8 @@ export interface VideoSettings {
   progressBar: boolean;
   legCaption: boolean;
   stopNames: boolean;
+  /** Map data credits in the corner. Only for strictly private videos may they be turned off. */
+  credits: boolean;
   /** How the part of the route that lies ahead is drawn. */
   routeAhead: "show" | "faint" | "hide";
   traveler: { show: boolean; size: number };

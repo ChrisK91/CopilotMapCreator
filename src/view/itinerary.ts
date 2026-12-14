@@ -106,7 +106,20 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
   );
 }
 
-function legItem(leg: Leg, index: number, failed: boolean, actions: ItineraryActions) {
+/** Routing state of each leg, shown as the note under its mode picker. */
+export interface LegStates {
+  pending: Set<number>;
+  failed: Set<number>;
+}
+
+function legNote(leg: Leg, index: number, states: LegStates): [text: string, kind: string] {
+  if (states.pending.has(index)) return ["Waiting for the routing server…", "hint hint-busy"];
+  if (states.failed.has(index)) return ["Routing failed, drawn as a straight line. Try again later or pick another mode.", "hint hint-warn"];
+  if (leg.mode === "gpx" && !leg.track) return ["Load a GPX track below.", "hint"];
+  return [MODES[leg.mode].hint, "hint"];
+}
+
+function legItem(leg: Leg, index: number, states: LegStates, actions: ItineraryActions) {
   const modes = h("div", { class: "modes", role: "radiogroup", "aria-label": `Travel mode for leg ${index + 1}` },
     ...MODE_ORDER.map((mode) => h("button", {
       type: "button", role: "radio", class: "mode", title: MODES[mode].label,
@@ -121,33 +134,42 @@ function legItem(leg: Leg, index: number, failed: boolean, actions: ItineraryAct
     class: "leg-more", open: openLegs.has(index),
     on: { toggle: () => (details.open ? openLegs.add(index) : openLegs.delete(index)) },
   }, h("summary", {}, "Style, camera & timing"), legDetails(leg, index, actions));
-  const note = failed
-    ? "Routing failed, drawn as a straight line. Try again later or pick another mode."
-    : leg.mode === "gpx" && !leg.track ? "Load a GPX track below." : MODES[leg.mode].hint;
+  const [note, noteClass] = legNote(leg, index, states);
   return h("li", { class: "leg", style: `--leg-color: ${leg.color}` },
     h("span", { class: `leg-line leg-line-${leg.line}`, "aria-hidden": "true" }),
     h("div", { class: "leg-body" },
       modes,
       h("div", { class: "leg-info" },
-        h("p", { class: failed ? "hint hint-warn" : "hint" }, note),
+        h("p", { class: noteClass, "data-leg-note": index, role: "status" }, note),
         h("label", { class: "leg-time" }, duration, "s")),
       details,
     ),
   );
 }
 
-export function renderItinerary(list: HTMLElement, summary: HTMLElement, project: Project, failedLegs: Set<number>, actions: ItineraryActions) {
+export function renderItinerary(list: HTMLElement, summary: HTMLElement, project: Project, states: LegStates, actions: ItineraryActions) {
   const { stops, legs } = project;
   let number = 0;
   const items: HTMLElement[] = [];
   stops.forEach((stop, i) => {
     if (stop.showMarker) number += 1;
     items.push(stopItem(stop, i, stops.length, number, actions));
-    if (legs[i]) items.push(legItem(legs[i], i, failedLegs.has(i), actions));
+    if (legs[i]) items.push(legItem(legs[i], i, states, actions));
   });
   for (const index of [...openLegs]) if (index >= legs.length) openLegs.delete(index);
   list.replaceChildren(...items);
   renderSummary(summary, project);
+}
+
+/** Updates only the leg notes, so typing in the list isn't interrupted while routes come in. */
+export function updateLegNotes(list: HTMLElement, legs: Leg[], states: LegStates) {
+  list.querySelectorAll<HTMLElement>("[data-leg-note]").forEach((element) => {
+    const index = Number(element.dataset.legNote);
+    if (!legs[index]) return;
+    const [text, kind] = legNote(legs[index], index, states);
+    element.textContent = text;
+    element.className = kind;
+  });
 }
 
 /** "3 stops · 0:24" above the list. */

@@ -37,9 +37,15 @@ All are free community services without keys, rate limits apply and nothing is g
 | Place search | OpenStreetMap Nominatim |
 | Road routing | OSRM demo server |
 | Bike and walking routing | routing.openstreetmap.de (FOSSGIS), BRouter as bike fallback |
-| Rail routing | BRouter `rail` profile |
+| Rail routing | BRouter `rail` profile; stops first move to the nearest train station via Overpass |
 
-If routing fails, the leg is drawn as a straight line and the itinerary says so. Videos and still images always include the map attribution.
+If routing fails, the leg is drawn as a straight line and the itinerary says so. A chip on the map shows while the app waits for a server.
+
+Videos and still images include the map credits. They can be switched off in the Video tab, but only for strictly private use: the map data licences require them whenever a video is shared.
+
+**Share** creates a link that contains the whole trip after the `#`, so it never reaches a server. Trips too big for a link (long GPX tracks) are shared or saved as a file instead.
+
+Export on phones may fail or come out gray at 1080p and 4K; 720p works best there.
 
 ## GitHub Pages
 

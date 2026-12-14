@@ -49,7 +49,7 @@ export function describeFrame(project: Project, route: Route, time: number): Fra
       subtitle: video.subtitle.trim(),
       progress: video.progressBar && duration ? Math.min(1, time / duration) : null,
       caption: video.legCaption && leg && from && to ? { icon: leg.icon, text: `${from.name} → ${to.name}`, color: leg.color } : null,
-      attribution: attributionFor(theme),
+      attribution: video.credits ? attributionFor(theme) : "",
     },
     space: theme.colors.space,
   };

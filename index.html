@@ -20,7 +20,7 @@
         <div class="file-actions">
           <button class="button button-ghost" id="open-project" type="button">Open</button>
           <button class="button button-ghost" id="save-project" type="button">Save</button>
-          <button class="button button-ghost" id="share-project" type="button" hidden>Share</button>
+          <button class="button button-ghost" id="share-project" type="button" title="Share a link to this trip">Share</button>
           <input id="project-file" type="file" accept=".json,application/json" hidden>
         </div>
       </header>
@@ -93,6 +93,7 @@
               <option value="2160">4K · slow</option>
             </select>
           </label>
+          <p class="hint hint-note">On phones, export may fail or record a gray video at 1080p and 4K. Use 720p there, or export on a computer.</p>
           <h2>Text</h2>
           <label class="field"><span class="field-label">Headline</span><input type="text" maxlength="120" placeholder="e.g. Race to the Alps" data-bind="video.headline"></label>
           <label class="field"><span class="field-label">Subtitle</span><input type="text" maxlength="200" placeholder="e.g. Day 2 · Team blue" data-bind="video.subtitle"></label>
@@ -102,7 +103,9 @@
             <label class="switch"><input type="checkbox" data-bind="video.progressBar"><span>Progress bar</span></label>
             <label class="switch"><input type="checkbox" data-bind="video.stopNames"><span>Stop names</span></label>
             <label class="switch"><input type="checkbox" data-bind="video.traveler.show"><span>Moving marker</span></label>
+            <label class="switch"><input type="checkbox" data-bind="video.credits"><span>Map credits</span></label>
           </div>
+          <p class="hint">Map credits are required by the map data licences whenever you share or publish the video. Turn them off only for strictly private use.</p>
           <label class="field field-row"><span class="field-label">Marker size</span><input type="range" min="0.5" max="2" step="0.1" data-bind="video.traveler.size"></label>
           <h2>Route ahead of the marker</h2>
           <div class="segmented" role="radiogroup" aria-label="Route ahead of the marker">
@@ -115,17 +118,18 @@
 
       <main class="map-area" aria-label="Map">
         <div id="editor-map" class="editor-map"></div>
+        <p class="map-busy" id="map-busy" role="status" aria-live="polite" hidden><span class="spinner" aria-hidden="true"></span><span id="map-busy-text"></span></p>
         <div class="map-tools">
           <button class="button button-light" id="edit-button" type="button" aria-pressed="false">✎ Edit on map</button>
           <button class="button button-light" id="fit-button" type="button">⤢ Fit</button>
-          <button class="button button-primary" id="preview-button" type="button" disabled>▶ Preview &amp; export</button>
+          <button class="button button-primary" id="preview-button" type="button" disabled>▶︎ Preview &amp; export</button>
         </div>
         <p class="map-hint" id="map-hint" hidden>Tap the map to add a stop. Tap the route to add a hidden shaping point. Drag pins to move them.</p>
 
         <div class="player" id="player" hidden role="dialog" aria-modal="true" aria-label="Preview and export">
           <div class="player-screen" id="player-screen"><div class="stage" id="stage"></div></div>
           <div class="player-bar">
-            <button class="button button-round" id="play-button" type="button" aria-label="Play">▶</button>
+            <button class="button button-round" id="play-button" type="button" aria-label="Play">▶︎</button>
             <input class="scrubber" id="scrubber" type="range" min="0" max="1000" value="0" aria-label="Position">
             <span class="time" id="time">0:00 / 0:00</span>
             <button class="button button-light" id="still-button" type="button">Save image</button>

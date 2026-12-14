@@ -69,3 +69,43 @@ export function easedProgress(progress: number, easing = "ease"): number {
   return value * value * (3 - 2 * value);
 }
 
+
+/** Rough squared distance, good enough to compare nearby points. */
+function nearness([lat1, lng1]: LatLng, [lat2, lng2]: LatLng): number {
+  const dx = wrappedLongitudeDelta(lng1, lng2) * Math.cos(((lat1 + lat2) / 2) * (Math.PI / 180));
+  const dy = lat2 - lat1;
+  return dx * dx + dy * dy;
+}
+
+/**
+ * Cuts one routed path into legs at the given in-between waypoints (in order).
+ * Used when several legs were routed with a single request.
+ */
+export function splitAtWaypoints(path: LatLng[], cuts: LatLng[]): LatLng[][] {
+  const parts: LatLng[][] = [];
+  let start = 0;
+  for (const cut of cuts) {
+    let best = start;
+    let bestDistance = Infinity;
+    for (let j = start; j < path.length; j++) {
+      const distance = nearness(path[j], cut);
+      if (distance < bestDistance) [best, bestDistance] = [j, distance];
+    }
+    parts.push(path.slice(start, best + 1));
+    start = best;
+  }
+  parts.push(path.slice(start));
+  return parts;
+}
+
+/** Index of the closest point, or -1 if none is within `maxKm`. */
+export function closestWithin(points: LatLng[], target: LatLng, maxKm: number): number {
+  const limit = (maxKm / 111.32) ** 2;
+  let best = -1;
+  let bestDistance = limit;
+  points.forEach((point, index) => {
+    const distance = nearness(point, target);
+    if (distance < bestDistance) [best, bestDistance] = [index, distance];
+  });
+  return best;
+}

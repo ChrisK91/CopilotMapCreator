@@ -276,6 +276,20 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
   box-shadow: 0 2px 6px #0006;
   cursor: pointer;
 }
+/* Icons in buttons: center the glyph box itself; emoji fonts add uneven space around glyphs. */
+.mode, .icon-button, .button-round { display: inline-grid; place-items: center; line-height: 1; font-family: var(--font), "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; }
+.pin, .stop-badge { line-height: 1; font-variant-numeric: tabular-nums; }
+
+/* "Working…" chip over the map while a server is busy. */
+.map-busy { position: absolute; top: 12px; left: 12px; z-index: 3; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 24px); margin: 0; padding: 7px 12px 7px 10px; border-radius: 999px; background: var(--ink); color: #fff; font-size: 13px; font-weight: 600; box-shadow: 0 2px 8px #0004; }
+.map-busy[hidden] { display: none; }
+.spinner { flex: none; width: 14px; height: 14px; border: 2px solid #fff5; border-top-color: #fff; border-radius: 50%; animation: spin 0.8s linear infinite; }
+.hint-busy { display: flex; align-items: center; gap: 6px; color: var(--ink); font-weight: 600; }
+.hint-busy::before { content: ""; flex: none; width: 10px; height: 10px; border: 2px solid var(--line, #cfc6b6); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+.hint-note { padding: 8px 10px; border-radius: 8px; background: var(--card); border: 1px solid #e5dccb; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner, .hint-busy::before { animation-duration: 2.4s; } }
+
 .pin-hidden { width: 14px; height: 14px; border: 3px solid var(--ink); background: #fff; }
 .maplibregl-ctrl-attrib { font-family: var(--font); }
 
@@ -300,7 +314,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
   .map-area { order: 1; }
   .panel { order: 2; }
   .topbar { position: sticky; top: 0; z-index: 5; padding: 8px 12px; }
-  .logo { font-size: 19px; }
+  .logo { font-size: 19px; min-width: 0; }
+  .file-actions { gap: 0; }
+  .file-actions .button { padding: 0 8px; }
   .map-area { height: 46vh; height: 46svh; border-bottom: 2px solid var(--ink); }
   .panel { border-right: 0; }
   .tabs { position: sticky; top: 54px; z-index: 4; background: var(--paper); }
@@ -308,6 +324,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
   .map-tools { top: 8px; right: 8px; left: 8px; }
   .map-tools .button { min-height: 38px; padding: 0 12px; font-size: 13px; }
   .map-hint { bottom: 8px; left: 8px; }
+  .map-busy { top: 56px; left: 8px; }
   /* The preview takes the whole screen on phones. */
   .player { position: fixed; z-index: 50; }
   .player-bar { flex-wrap: wrap; gap: 8px; padding: 10px 12px; }

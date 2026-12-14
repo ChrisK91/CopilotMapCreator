@@ -48,9 +48,20 @@ routing.ts: new leg paths ──► notify("geometry")  editor.ts / player.ts re
 | `view/Stage.ts`, `view/scene.ts`, `view/overlay.ts` | Video frame: map, what to show at time t, title/caption/progress/attribution |
 | `view/itinerary.ts` | Stop cards and leg rows |
 | `controller/editor.ts` | Editing stops and legs, tabs, forms |
-| `controller/routing.ts` | Recalculates leg paths with straight-line placeholders and fallback |
+| `controller/routing.ts` | Recalculates leg paths with straight-line placeholders and fallback; tracks waiting and failed legs |
 | `controller/player.ts`, `controller/exporter.ts` | Preview, still image, MP4 export |
-| `controller/files.ts` | Save, open, share project files |
+| `controller/files.ts` | Save and open project files; share links with the trip compressed after `#` |
+
+## Routing
+
+The public routers are slow and rate-limited, so `services/routing.ts` keeps requests few:
+
+- **One request per run of legs.** Neighbouring legs with the same mode go to the server together (up to 20 stops). The answer is cut into legs at the snapped stops (`splitAtWaypoints` in `model/geo.ts`).
+- **One request per second per server**, with one retry when the server is busy (429/5xx).
+- **Shared and cached.** Identical requests share one fetch, and a new edit only stops *waiting* for an older request; its result still lands in the cache. Switching a leg's mode back and forth therefore costs no new requests.
+- **Rail** first moves each visible stop to the nearest train station within 4 km (one Overpass request), because BRouter only finds a route when a waypoint lies next to a track. Hidden shaping points stay where they are. BRouter gets up to 65 s, matching its own one-minute limit for long routes.
+
+While a leg waits, its note in the itinerary says so and a chip on the map shows; the notes update in place so typing in the list isn't interrupted.
 
 ## Camera
 

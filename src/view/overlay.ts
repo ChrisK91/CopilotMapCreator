@@ -1,3 +1,4 @@
+import { fillCentered } from "./mapStyle";
 /** What is drawn on top of the map in every frame. */
 export interface OverlayInfo {
   headline: string;
@@ -85,11 +86,10 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
     context.beginPath();
     context.arc(pad + u(4) + chip / 2, y + u(4) + chip / 2, chip / 2, 0, Math.PI * 2);
     context.fill();
-    context.textAlign = "center";
-    context.textBaseline = "middle";
     context.font = `${u(17)}px ${EMOJI}`;
-    context.fillText(info.caption.icon, pad + u(4) + chip / 2, y + u(5) + chip / 2);
+    fillCentered(context, info.caption.icon, pad + u(4) + chip / 2, y + u(4) + chip / 2);
     context.textAlign = "left";
+    context.textBaseline = "middle";
     context.font = `700 ${u(15)}px ${FONT}`;
     context.fillStyle = "#ffffff";
     context.fillText(info.caption.text, pad + chip + u(12), y + u(4) + chip / 2, textWidth);
@@ -105,7 +105,11 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
     context.fillRect(0, height - barHeight, width * info.progress, barHeight);
   }
 
-  // Attribution is required by the map data licences, so it is always drawn.
+  // The map data licences require credits whenever the video is shared; see the "Map credits" switch.
+  if (!info.attribution) {
+    context.restore();
+    return;
+  }
   context.font = `500 ${u(8.5)}px ${FONT}`;
   const textWidth = Math.min(context.measureText(info.attribution).width, width - u(16));
   const boxHeight = u(15);

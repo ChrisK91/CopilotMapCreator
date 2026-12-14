@@ -27,6 +27,7 @@ export function defaultVideo(): VideoSettings {
     progressBar: true,
     legCaption: true,
     stopNames: true,
+    credits: true,
     routeAhead: "faint",
     traveler: { show: true, size: 1 },
   };
@@ -132,6 +133,7 @@ function readVersion2(data: any): Project {
       progressBar: bool(v.progressBar, video.progressBar),
       legCaption: bool(v.legCaption, video.legCaption),
       stopNames: bool(v.stopNames, video.stopNames),
+      credits: bool(v.credits, video.credits),
       routeAhead: oneOf(v.routeAhead, ["show", "faint", "hide"] as const, video.routeAhead),
       traveler: { show: bool(v.traveler?.show, true), size: number(v.traveler?.size, 0.5, 2, 1) },
     },

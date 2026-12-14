@@ -46,7 +46,7 @@ export function setupPlayer() {
   function pause() {
     playing = false;
     cancelAnimationFrame(frameRequest);
-    playButton.textContent = "▶";
+    playButton.textContent = "▶\uFE0E";
     playButton.setAttribute("aria-label", "Play");
   }
 
@@ -71,6 +71,11 @@ export function setupPlayer() {
     show(0);
     play();
     playButton.focus();
+    // Phones often run out of graphics memory at high resolutions and record a gray video.
+    const phone = navigator.maxTouchPoints > 0 && Math.min(window.screen.width, window.screen.height) < 820;
+    status.textContent = phone && store.project.video.quality > 720
+      ? "Tip: on phones, export at 1080p or 4K may fail or come out gray. Pick 720p in the Video tab, or export on a computer."
+      : "";
   }
 
   function close() {
