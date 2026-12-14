@@ -1,101 +1,185 @@
-import { validPoint } from "../model/geo";
-import type { LatLng, Stop } from "./types";
+import { validPoint } from "./geo";
+import { MODES, defaultLeg } from "./modes";
+import { PRESETS, defaultTheme } from "./themes";
+import type { Aspect, Leg, LatLng, LegMode, MapColors, Project, Stop, VideoSettings } from "./types";
 
+export const FORMAT = "waypoint-slop-project";
 export const MAX_STOPS = 50;
-export const MAX_GPX_POINTS = 10000;
+export const MAX_TRACK_POINTS = 10000;
 
-export function normalizeProjectData(data: any, icons: string[]) {
-  const invalid = (): never => { throw new Error("This is not a valid Waypoint Slop project file."); };
-  if (!data || typeof data !== "object" || data.format !== "waypoint-slop-project" || data.version !== 1) invalid();
-  if (!Array.isArray(data.stops) || data.stops.length > MAX_STOPS) invalid();
-  const ids = new Set();
-  const importedStops: Stop[] = data.stops.map((stop: any) => {
-    if (!stop || typeof stop !== "object" ||
-      typeof stop.id !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(stop.id) || ids.has(stop.id) ||
-      typeof stop.name !== "string" || !stop.name.trim() || stop.name.length > 200 ||
-      typeof stop.icon !== "string" || stop.icon.length > 8 ||
-      typeof (stop.label || "") !== "string" || (stop.label || "").length > 40 ||
-      !validPoint(stop.lat, stop.lng) ||
-      (stop.color !== undefined && !/^#[0-9a-f]{6}$/i.test(stop.color))) invalid();
-    ids.add(stop.id);
-    return {
-      id: stop.id,
-      name: stop.name.trim(),
-      lat: stop.lat,
-      lng: stop.lng,
-      icon: stop.icon || "📍",
-      color: stop.color || "#a9ecce",
-      label: stop.label || ""
-    };
-  });
-  const newStop = data.newStop;
-  if (!newStop || typeof newStop.icon !== "string" ||
-    !icons.includes(newStop.icon) ||
-    typeof newStop.label !== "string" || newStop.label.length > 40) invalid();
-  const routeModes = ["straight", "manual", "road", "cycle", "rail"];
-  if (!routeModes.includes(data.routeMode)) invalid();
-  let track: LatLng[] | null = null;
-  if (data.importedTrack !== null) {
-    if (!Array.isArray(data.importedTrack) || data.importedTrack.length < 2 || data.importedTrack.length > MAX_GPX_POINTS ||
-      importedStops.length !== 2 ||
-      data.importedTrack.some((point: any) => !Array.isArray(point) || point.length !== 2 || !validPoint(point[0], point[1]))) invalid();
-    track = data.importedTrack.map((point: LatLng) => point.slice() as LatLng);
-  }
+const ASPECTS: Aspect[] = ["16:9", "9:16", "1:1", "4:5"];
+const QUALITIES = [720, 1080, 2160];
 
-  if (!Array.isArray(data.segments) || data.segments.length > Math.max(0, importedStops.length - 1)) invalid();
-  const adjacentPairs = new Set(importedStops.slice(0, -1).map((stop, index) => `${stop.id}|${importedStops[index + 1].id}`));
-  const seenPairs = new Set();
-  const segments = data.segments.map((segment: any) => {
-    const settings = segment && segment.settings;
-    const pair = segment && `${segment.from}|${segment.to}`;
-    if (!segment || !adjacentPairs.has(pair) || seenPairs.has(pair) || !settings ||
-      !["follow", "fixed"].includes(settings.mode) ||
-      typeof settings.place !== "string" || settings.place.length > 100 ||
-      !Number.isInteger(settings.duration) || settings.duration < 1 || settings.duration > 60 ||
-      typeof settings.defaultDuration !== "boolean" ||
-      !Number.isInteger(settings.zoom) || settings.zoom < 2 || settings.zoom > 12 ||
-      !["ease", "linear", "ease-in", "ease-out"].includes(settings.easing) ||
-      !["none", "hold", "camera"].includes(settings.freezeMode) ||
-      !Number.isInteger(settings.freezeDuration) || settings.freezeDuration < 0 || settings.freezeDuration > 30 ||
-      !/^#[0-9a-f]{6}$/i.test(settings.color) ||
-      !["solid", "dashed", "dotted"].includes(settings.lineStyle) ||
-      !Number.isInteger(settings.weight) || settings.weight < 1 || settings.weight > 12 ||
-      !((settings.lat === null && settings.lng === null) || validPoint(settings.lat, settings.lng))) invalid();
-    seenPairs.add(pair);
-    return { from: segment.from, to: segment.to, settings: { ...settings } };
-  });
-  const video = data.video;
-  if (!video || typeof video !== "object" ||
-    !["1280x720", "1920x1080", "3840x2160"].includes(video.resolution) ||
-    !Number.isInteger(video.duration) || video.duration < 1 || video.duration > 60 ||
-    !["2d", "3d"].includes(video.mapView) ||
-    (video.fullScreenExport !== undefined && typeof video.fullScreenExport !== "boolean") ||
-    (video.showExportHeadline !== undefined && typeof video.showExportHeadline !== "boolean") ||
-    (video.exportHeadline !== undefined && (typeof video.exportHeadline !== "string" || video.exportHeadline.length > 120)) ||
-    (video.showExportSubtitle !== undefined && typeof video.showExportSubtitle !== "boolean") ||
-    (video.exportSubtitle !== undefined && (typeof video.exportSubtitle !== "string" || video.exportSubtitle.length > 200)) ||
-    (video.showExportStopLabels !== undefined && typeof video.showExportStopLabels !== "boolean") ||
-    typeof video.followStopMarkers !== "boolean" || typeof video.showFollowMarker !== "boolean" ||
-    typeof video.followMarkerIcon !== "string" || video.followMarkerIcon.length > 8 ||
-    !/^#[0-9a-f]{6}$/i.test(video.followMarkerColor) ||
-    !Number.isInteger(video.followMarkerSize) || video.followMarkerSize < 24 || video.followMarkerSize > 64 ||
-    typeof video.terrain !== "boolean") invalid();
+let nextId = 0;
+export const newId = () => `s${Date.now().toString(36)}${(nextId++).toString(36)}`;
 
+export function createStop(name: string, lat: number, lng: number, showMarker = true): Stop {
+  return { id: newId(), name, lat, lng, label: "", showMarker };
+}
+
+export function defaultVideo(): VideoSettings {
   return {
-    stops: importedStops,
-    newStop: { icon: newStop.icon, label: newStop.label },
-    routeMode: data.routeMode,
-    importedTrack: track,
-    segments,
-    video: {
-      ...video,
-      fullScreenExport: video.fullScreenExport === true,
-      showExportHeadline: video.showExportHeadline === true,
-      exportHeadline: video.exportHeadline || "",
-      showExportSubtitle: video.showExportSubtitle === true,
-      exportSubtitle: video.exportSubtitle || "",
-      showExportStopLabels: video.showExportStopLabels === true
-    }
+    aspect: "16:9",
+    quality: 1080,
+    view: "flat",
+    headline: "",
+    subtitle: "",
+    progressBar: true,
+    legCaption: true,
+    stopNames: true,
+    routeAhead: "faint",
+    traveler: { show: true, size: 1 },
   };
 }
 
+export function emptyProject(): Project {
+  return { stops: [], legs: [], theme: defaultTheme(), video: defaultVideo() };
+}
+
+export function serializeProject(project: Project) {
+  return { format: FORMAT, version: 2, ...structuredClone(project) };
+}
+
+// --- Reading files -------------------------------------------------------
+// Everything from a file is checked. Unknown or broken values fall back to defaults
+// so that an older or hand-edited file still opens.
+
+class InvalidProject extends Error {
+  constructor() { super("This is not a valid Waypoint Slop project file."); }
+}
+
+const isColor = (value: unknown): value is string => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
+const text = (value: unknown, max: number, fallback = "") => typeof value === "string" ? value.slice(0, max) : fallback;
+const number = (value: unknown, min: number, max: number, fallback: number) =>
+  typeof value === "number" && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
+const oneOf = <T>(value: unknown, options: readonly T[], fallback: T): T => options.includes(value as T) ? value as T : fallback;
+const bool = (value: unknown, fallback: boolean) => typeof value === "boolean" ? value : fallback;
+
+function track(value: unknown): LatLng[] | null {
+  if (value == null) return null;
+  if (!Array.isArray(value) || value.length < 2 || value.length > MAX_TRACK_POINTS) throw new InvalidProject();
+  return value.map((point) => {
+    if (!Array.isArray(point) || !validPoint(point[0], point[1])) throw new InvalidProject();
+    return [point[0], point[1]] as LatLng;
+  });
+}
+
+function readStop(raw: any): Stop {
+  if (!raw || typeof raw.name !== "string" || !raw.name.trim() || !validPoint(raw.lat, raw.lng)) throw new InvalidProject();
+  return {
+    id: newId(),
+    name: raw.name.trim().slice(0, 200),
+    lat: raw.lat,
+    lng: raw.lng,
+    label: text(raw.label, 40),
+    showMarker: bool(raw.showMarker, true),
+  };
+}
+
+function readLeg(raw: any): Leg {
+  const mode = oneOf<LegMode>(raw?.mode, Object.keys(MODES) as LegMode[], "line");
+  const leg = defaultLeg(mode);
+  if (!raw || typeof raw !== "object") return leg;
+  const fixed = raw.fixed && validPoint(raw.fixed.lat, raw.fixed.lng)
+    ? { name: text(raw.fixed.name, 100), lat: raw.fixed.lat, lng: raw.fixed.lng }
+    : null;
+  return {
+    mode,
+    icon: text(raw.icon, 8, leg.icon) || leg.icon,
+    color: isColor(raw.color) ? raw.color : leg.color,
+    line: oneOf(raw.line, ["solid", "dashed", "dotted"] as const, leg.line),
+    width: number(raw.width, 1, 12, leg.width),
+    duration: number(raw.duration, 1, 60, leg.duration),
+    hold: number(raw.hold, 0, 30, 0),
+    easing: oneOf(raw.easing, ["ease", "linear", "ease-in", "ease-out"] as const, "ease"),
+    camera: oneOf(raw.camera, ["follow", "overview", "fixed"] as const, "follow"),
+    zoom: number(raw.zoom, 1, 16, leg.zoom),
+    fixed,
+    track: mode === "gpx" ? track(raw.track) : null,
+  };
+}
+
+function readColors(raw: any): MapColors {
+  const base = { ...PRESETS.atlas.colors };
+  if (raw && typeof raw === "object") {
+    for (const key of Object.keys(base) as (keyof MapColors)[]) if (isColor(raw[key])) base[key] = raw[key];
+  }
+  return base;
+}
+
+function readVersion2(data: any): Project {
+  if (!Array.isArray(data.stops) || data.stops.length > MAX_STOPS) throw new InvalidProject();
+  const stops = data.stops.map(readStop);
+  const legs = stops.slice(1).map((_: Stop, i: number) => readLeg(data.legs?.[i]));
+  const theme = defaultTheme();
+  theme.preset = oneOf(data.theme?.preset, [...Object.keys(PRESETS), "custom"], theme.preset);
+  theme.colors = readColors(data.theme?.colors);
+  for (const key of Object.keys(theme.show) as (keyof typeof theme.show)[]) {
+    theme.show[key] = bool(data.theme?.show?.[key], theme.show[key]);
+  }
+  const v = data.video ?? {};
+  const video = defaultVideo();
+  return {
+    stops,
+    legs,
+    theme,
+    video: {
+      aspect: oneOf(v.aspect, ASPECTS, video.aspect),
+      quality: oneOf(v.quality, QUALITIES, video.quality),
+      view: oneOf(v.view, ["flat", "globe"] as const, video.view),
+      headline: text(v.headline, 120),
+      subtitle: text(v.subtitle, 200),
+      progressBar: bool(v.progressBar, video.progressBar),
+      legCaption: bool(v.legCaption, video.legCaption),
+      stopNames: bool(v.stopNames, video.stopNames),
+      routeAhead: oneOf(v.routeAhead, ["show", "faint", "hide"] as const, video.routeAhead),
+      traveler: { show: bool(v.traveler?.show, true), size: number(v.traveler?.size, 0.5, 2, 1) },
+    },
+  };
+}
+
+/** Converts a file from the first version (one route mode for the whole trip). */
+function readVersion1(data: any): Project {
+  if (!Array.isArray(data.stops) || data.stops.length > MAX_STOPS) throw new InvalidProject();
+  const oldMode: Record<string, LegMode> = { road: "road", cycle: "bike", rail: "rail", straight: "flight", manual: "line" };
+  const gpxTrack = track(data.importedTrack);
+  const mode: LegMode = gpxTrack ? "gpx" : oldMode[data.routeMode] ?? "line";
+  const stops: Stop[] = data.stops.map(readStop);
+  const segments = Array.isArray(data.segments) ? data.segments : [];
+  const legs = stops.slice(1).map((_, i) => {
+    const old = segments[i]?.settings ?? {};
+    const leg = readLeg({
+      mode,
+      color: old.color,
+      line: old.lineStyle,
+      width: old.weight,
+      duration: old.duration,
+      hold: old.freezeMode === "hold" ? old.freezeDuration : 0,
+      easing: old.easing,
+      camera: old.mode,
+      zoom: old.zoom,
+      fixed: old.mode === "fixed" && old.lat != null ? { name: old.place, lat: old.lat, lng: old.lng } : null,
+      track: mode === "gpx" ? gpxTrack : null,
+    });
+    return leg;
+  });
+  const v = data.video ?? {};
+  const project = readVersion2({ stops: [], legs: [], video: {
+    quality: { "1280x720": 720, "1920x1080": 1080, "3840x2160": 2160 }[v.resolution as string],
+    view: v.mapView === "3d" ? "globe" : "flat",
+    headline: v.showExportHeadline ? v.exportHeadline : "",
+    subtitle: v.showExportSubtitle ? v.exportSubtitle : "",
+    progressBar: !v.fullScreenExport,
+    stopNames: v.showExportStopLabels,
+    traveler: { show: v.showFollowMarker },
+  } });
+  project.theme.show.hillshade = v.terrain === true;
+  return { ...project, stops, legs };
+}
+
+export function readProject(data: any): Project {
+  if (!data || typeof data !== "object" || data.format !== FORMAT) throw new InvalidProject();
+  if (data.version === 1) return readVersion1(data);
+  if (data.version === 2) return readVersion2(data);
+  throw new InvalidProject();
+}

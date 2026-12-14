@@ -1,25 +1,44 @@
 import { normalizeLongitude, wrappedLongitudeDelta } from "./geo";
-import type { LatLng, Stop } from "./types";
+import type { LatLng } from "./types";
 
-/** Eine Polylinie, adressiert über den Fortschritt 0..1. */
+/**
+ * The whole trip as one polyline, addressed by progress 0..1 (share of the length).
+ * `legStarts[i]` is the progress at which leg i begins; the last entry is 1.
+ */
 export class Route {
-  /** Strecke (in Grad) vom Start bis zu jedem Punkt. */
-  private readonly distances: number[] = [0];
+  readonly points: LatLng[] = [];
+  readonly legStarts: number[] = [];
+  /** Distance (in degrees) from the start to each point. */
+  private readonly distances: number[] = [];
   private readonly length: number;
 
-  constructor(readonly points: LatLng[]) {
+  constructor(legPaths: LatLng[][]) {
+    const legEnds: number[] = [];
     let total = 0;
-    for (let i = 1; i < points.length; i += 1) {
-      const [lat1, lng1] = points[i - 1];
-      const [lat2, lng2] = points[i];
-      total += Math.hypot(lat2 - lat1, wrappedLongitudeDelta(lng1, lng2) * Math.cos((lat1 + lat2) * Math.PI / 360));
-      this.distances.push(total);
+    for (const path of legPaths) {
+      legEnds.push(this.points.length);
+      for (const point of path) {
+        const previous = this.points[this.points.length - 1];
+        if (previous) {
+          const [lat1, lng1] = previous;
+          const [lat2, lng2] = point;
+          total += Math.hypot(lat2 - lat1, wrappedLongitudeDelta(lng1, lng2) * Math.cos((lat1 + lat2) * Math.PI / 360));
+        }
+        this.points.push(point);
+        this.distances.push(total);
+      }
     }
     this.length = total;
+    this.legStarts = legEnds.map((index) => (total ? this.distances[index] / total : 0));
+    this.legStarts.push(1);
+  }
+
+  get isEmpty() {
+    return this.points.length < 2;
   }
 
   pointAt(progress: number): LatLng {
-    if (this.points.length < 2) return this.points[0];
+    if (this.points.length < 2) return this.points[0] ?? [0, 0];
     const target = this.length * Math.max(0, Math.min(1, progress));
     let low = 1;
     let high = this.points.length - 1;
@@ -36,12 +55,12 @@ export class Route {
   }
 
   /**
-   * Kameraposition: gewichtetes Mittel der Route rund um den Fortschritt.
-   * Kleine Zacken verschwinden. Das Fenster hängt vom Zoom ab (radiusPx Bildschirmpixel)
-   * und schrumpft an Start und Ziel, damit die Fahrt dort exakt beginnt und endet.
+   * Camera position: weighted average of the route around `progress`, so small zigzags
+   * don't shake the camera. The window is `radiusPx` screen pixels at the given zoom and
+   * shrinks near the start and end so the camera starts and stops exactly on the route.
    */
   smoothedPointAt(progress: number, zoom: number, radiusPx = 120): LatLng {
-    const radius = (radiusPx * 360) / (256 * 2 ** zoom);
+    const radius = (radiusPx * 360) / (512 * 2 ** zoom);
     const half = Math.min(radius / this.length, progress, 1 - progress);
     if (!(half > 0)) return this.pointAt(progress);
     const [, referenceLng] = this.pointAt(progress);
@@ -58,28 +77,12 @@ export class Route {
     return [lat / weights, normalizeLongitude(referenceLng + lng / weights)];
   }
 
+  /** The points between two progress values, with exact end points. */
   between(from: number, to: number): LatLng[] {
-    if (this.points.length < 2) return this.points.slice();
-    const inner = this.points.filter((_, i) => this.distances[i] > this.length * from && this.distances[i] < this.length * to);
+    if (this.points.length < 2 || to <= from) return [];
+    const start = this.length * from;
+    const end = this.length * to;
+    const inner = this.points.filter((_, i) => this.distances[i] > start && this.distances[i] < end);
     return [this.pointAt(from), ...inner, this.pointAt(to)];
-  }
-
-  /** Fortschritt, bei dem die Route jeden Stopp erreicht. */
-  stopFractions(stops: Stop[]): number[] {
-    if (stops.length < 2 || !this.length) return [0, 1];
-    let previous = 0;
-    const inner = stops.slice(1, -1).map((stop) => {
-      let best = Infinity;
-      for (let i = previous; i < this.points.length; i += 1) {
-        const [lat, lng] = this.points[i];
-        const distance = Math.hypot(lat - stop.lat, wrappedLongitudeDelta(stop.lng, lng) * Math.cos((stop.lat * Math.PI) / 180));
-        if (distance < best) {
-          best = distance;
-          previous = i;
-        }
-      }
-      return this.distances[previous] / this.length;
-    });
-    return [0, ...inner, 1];
   }
 }

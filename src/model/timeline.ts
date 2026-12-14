@@ -1,49 +1,50 @@
 import { easedProgress } from "./geo";
-import type { SectionSettings } from "./types";
+import type { Route } from "./Route";
+import type { Leg } from "./types";
 
-export interface Leg {
-  startTime: number;
-  duration: number;
-  freezeDuration: number;
-  easing: string;
-  startProgress: number;
-  endProgress: number;
+/** Where the animation stands at a given time. */
+export interface Moment {
+  time: number;
+  legIndex: number;
+  /** Eased travel progress within the leg, 0..1. */
+  legT: number;
+  /** Progress along the whole route, 0..1. */
+  progress: number;
+  /** 0..1 while the camera moves on to the next leg's view. */
+  blend: number;
 }
 
-export interface Timeline {
-  legs: Leg[];
-  duration: number;
-}
+/** Share of a leg's travel time used to move the camera on when the leg has no hold. */
+const BLEND_SHARE = 0.2;
 
-const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+const smooth = (t: number) => {
+  const x = Math.max(0, Math.min(1, t));
+  return x * x * (3 - 2 * x);
+};
 
-export function buildTimeline(fractions: number[], sections: (SectionSettings | undefined)[], fallback: number): Timeline {
-  let time = 0;
-  const legs = sections.map((section, i) => {
-    const duration = clamp(Number(section?.duration) || fallback, 1, 60);
-    const freezeDuration = section?.freezeMode === "hold" ? clamp(Number(section.freezeDuration) || 0, 0, 30) : 0;
-    const leg: Leg = {
-      startTime: time,
-      duration,
-      freezeDuration,
-      easing: section?.easing || "ease",
-      startProgress: fractions[i],
-      endProgress: fractions[i + 1],
-    };
-    time += duration + freezeDuration;
-    return leg;
-  });
-  return { legs, duration: time };
-}
+export const totalDuration = (legs: Leg[]) => legs.reduce((sum, leg) => sum + leg.duration + leg.hold, 0);
 
-export function progressAtTime(seconds: number, timeline: Timeline | null, fallback: number): number {
-  if (!timeline?.legs.length) return easedProgress(seconds / Math.max(1, fallback));
-  const leg = timeline.legs.find((l) => seconds < l.startTime + l.duration + l.freezeDuration) ?? timeline.legs[timeline.legs.length - 1];
-  const local = easedProgress((seconds - leg.startTime) / leg.duration, leg.easing);
-  return leg.startProgress + (leg.endProgress - leg.startProgress) * local;
-}
-
-export function legIndexAt(progress: number, fractions: number[]): number {
-  const index = fractions.slice(1).findIndex((end) => progress <= end);
-  return index === -1 ? Math.max(0, fractions.length - 2) : index;
+export function momentAt(time: number, legs: Leg[], route: Route): Moment {
+  let start = 0;
+  for (let i = 0; i < legs.length; i += 1) {
+    const leg = legs[i];
+    const end = start + leg.duration + leg.hold;
+    const isLast = i === legs.length - 1;
+    if (time < end || isLast) {
+      const local = Math.max(0, time - start);
+      const rawT = Math.min(1, local / leg.duration);
+      const legT = easedProgress(rawT, leg.easing);
+      const from = route.legStarts[i] ?? 0;
+      const to = route.legStarts[i + 1] ?? 1;
+      let blend = 0;
+      if (!isLast) {
+        blend = leg.hold > 0
+          ? smooth((local - leg.duration) / leg.hold)
+          : smooth((rawT - (1 - BLEND_SHARE)) / BLEND_SHARE);
+      }
+      return { time, legIndex: i, legT, progress: from + (to - from) * legT, blend };
+    }
+    start = end;
+  }
+  return { time, legIndex: 0, legT: 0, progress: 0, blend: 0 };
 }

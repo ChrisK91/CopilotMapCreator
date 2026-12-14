@@ -2,19 +2,18 @@
 
 ## Project structure
 
-Static browser app built with Vite and TypeScript. Follow `ARCHITECTURE.md`.
+Static browser app built with Vite, TypeScript and MapLibre GL JS. Follow `ARCHITECTURE.md`.
 
 ## Services and privacy
 
-- Use OpenStreetMap data with visible attribution; retain attribution for any optional map layers.
-- The app has no backend and stores route state only in memory. Place searches send the search text to Nominatim; road, bicycle, and railway-snap requests use public community endpoints.
-- Keep requests user-initiated and modest. The free public endpoints are rate-limited and have no availability guarantees. Preserve a direct-line fallback if external routing or rail data is unavailable.
-- Railway mode only snaps each stop to a nearby mapped rail segment; it does not calculate a rail-network path. Make this limitation clear in the UI and docs.
+- Use OpenStreetMap data with visible attribution, in the app and in every exported video or image; keep attribution for any optional layers (e.g. hill shading).
+- The app has no backend and keeps the project in memory; users save it as a JSON file themselves. Place searches send the search text to Nominatim; routing requests send stop coordinates to public community routers.
+- Keep requests user-initiated and modest. The free public endpoints are rate-limited and have no availability guarantees. Keep the straight-line fallback when routing fails, and show the user which legs fell back.
 - Never add API keys or secrets. Do not describe community demo endpoints as production-grade services.
 
 ## Changes and checks
 
-- Keep UI controls keyboard accessible and usable on narrow screens.
-- Validate imported GPX coordinates and input sizes before using them.
-- Run `npm run build` before committing; use `npm run dev` for manual checks.
-- When changing the map or export behavior, manually verify route creation, route rendering, camera movement, and the affected export path in a modern browser.
+- Keep UI controls keyboard accessible and usable on narrow screens (the preview must stay usable full screen on phones).
+- Validate imported GPX and project files (sizes, coordinates) before using them.
+- Run `npm run build` (includes the type check) before committing; use `npm run dev` for manual checks.
+- When changing the map, camera or export, check route creation, rendering, camera movement and an MP4 export in a modern browser.

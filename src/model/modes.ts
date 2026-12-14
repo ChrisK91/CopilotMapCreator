@@ -1,0 +1,52 @@
+import type { Leg, LegMode, LineStyle } from "./types";
+
+interface ModeInfo {
+  label: string;
+  icon: string;
+  color: string;
+  line: LineStyle;
+  /** Short note shown under the mode picker. */
+  hint: string;
+}
+
+/** Travel modes. Changing a leg's mode also changes icon, color and line style if they were still the defaults. */
+export const MODES: Record<LegMode, ModeInfo> = {
+  road: { label: "Road", icon: "🚗", color: "#e4572e", line: "solid", hint: "Follows roads (public OSRM demo server)." },
+  bike: { label: "Bike", icon: "🚲", color: "#2a9d4b", line: "solid", hint: "Follows cycle routes (community server)." },
+  walk: { label: "Walk", icon: "🚶", color: "#8b5cf6", line: "dotted", hint: "Follows footpaths (community server)." },
+  rail: { label: "Rail", icon: "🚆", color: "#2563eb", line: "solid", hint: "Follows train tracks (BRouter rail profile, community server)." },
+  flight: { label: "Flight", icon: "✈️", color: "#f59e0b", line: "dashed", hint: "Great-circle arc between the stops." },
+  boat: { label: "Boat", icon: "⛴️", color: "#0891b2", line: "dashed", hint: "Straight line over water." },
+  line: { label: "Free", icon: "✦", color: "#db2777", line: "solid", hint: "Straight line. Add hidden stops on the map to shape it." },
+  gpx: { label: "GPX", icon: "📍", color: "#be185d", line: "solid", hint: "Uses a GPX track you load for this leg." },
+};
+
+export const MODE_ORDER = Object.keys(MODES) as LegMode[];
+
+export function defaultLeg(mode: LegMode = "road", duration = 6): Leg {
+  const info = MODES[mode];
+  return {
+    mode,
+    icon: info.icon,
+    color: info.color,
+    line: info.line,
+    width: 5,
+    duration,
+    hold: 0,
+    easing: "ease",
+    camera: "follow",
+    zoom: 6,
+    fixed: null,
+    track: null,
+  };
+}
+
+/** Switches the mode and carries over every setting the user changed. */
+export function changeMode(leg: Leg, mode: LegMode): void {
+  const before = MODES[leg.mode];
+  const after = MODES[mode];
+  if (leg.icon === before.icon) leg.icon = after.icon;
+  if (leg.color === before.color) leg.color = after.color;
+  if (leg.line === before.line) leg.line = after.line;
+  leg.mode = mode;
+}

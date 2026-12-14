@@ -2,198 +2,139 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#101a22">
-    <meta name="description" content="A playful, rough-around-the-edges route animation sketchpad.">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#f4efe6">
+    <meta name="description" content="Animate trips on a map, game-show style, and export them as MP4.">
     <link rel="icon" href="data:,">
     <title>Waypoint Slop — Route animator</title>
-    <link rel="preconnect" href="https://unpkg.com">
-    <link rel="preconnect" href="https://tile.openstreetmap.org">
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=IBM+Plex+Mono:wght@500&display=swap">
     <link rel="stylesheet" href="./styles.css">
-    <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script type="module" src="./src/main.ts"></script>
   </head>
   <body>
-    <header class="topbar">
-      <a class="brand" href="./" aria-label="Waypoint home">
-        <span class="brand-mark" aria-hidden="true">↗</span>
-        <span>waypoint<span class="brand-dot">.</span> slop</span>
-      </a>
-      <p class="topbar-note">ROUTE SLOP STUDIO</p>
-      <a class="help-link" href="https://github.com/ChrisK91/CopilotMapCreator" target="_blank" rel="noreferrer">About this project <span aria-hidden="true">↗</span></a>
-    </header>
+    <div class="app">
+      <header class="topbar">
+        <a class="logo" href="./"><span class="logo-mark" aria-hidden="true"></span>waypoint<span>slop</span></a>
+        <div class="file-actions">
+          <button class="button button-ghost" id="open-project" type="button">Open</button>
+          <button class="button button-ghost" id="save-project" type="button">Save</button>
+          <button class="button button-ghost" id="share-project" type="button" hidden>Share</button>
+          <input id="project-file" type="file" accept=".json,application/json" hidden>
+        </div>
+      </header>
 
-    <main class="workspace">
-      <aside class="sidebar" aria-label="Route and video settings">
-        <section class="intro">
-          <p class="eyebrow">ROUGH ROUTES, GOOD STORIES</p>
-          <h1>Make the<br>route the story.</h1>
-          <p class="intro-copy">A scrappy little sketchpad for routes that look the part.</p>
-        </section>
+      <aside class="panel" aria-label="Editor">
+        <div class="tabs" role="tablist" aria-label="Editor sections">
+          <button class="tab" role="tab" id="tab-route" aria-controls="panel-route" aria-selected="true">Route</button>
+          <button class="tab" role="tab" id="tab-style" aria-controls="panel-style" aria-selected="false" tabindex="-1">Map style</button>
+          <button class="tab" role="tab" id="tab-video" aria-controls="panel-video" aria-selected="false" tabindex="-1">Video</button>
+        </div>
 
-        <section class="panel route-panel" aria-labelledby="route-heading">
-          <div class="section-heading">
-            <div>
-              <p class="eyebrow">01 / ROUTE</p>
-              <h2 id="route-heading">Your stops</h2>
-            </div>
-            <span class="count-pill" id="stop-count">0 stops</span>
-          </div>
-          <form id="search-form" class="search-form">
-            <label class="sr-only" for="place-search">Search for a place</label>
-            <span class="search-icon" aria-hidden="true">⌕</span>
-            <input id="place-search" name="place" type="search" placeholder="Search a city or place" autocomplete="off" required>
-            <button type="submit" aria-label="Add place">+</button>
+        <section class="tab-panel" id="panel-route" role="tabpanel" aria-labelledby="tab-route">
+          <form id="search-form" class="search">
+            <label class="sr-only" for="search-input">Add a place</label>
+            <input id="search-input" type="search" placeholder="Add a city, station or place…" autocomplete="off" required>
+            <button class="button button-primary" type="submit">Add</button>
           </form>
-          <label class="route-mode-setting" for="route-mode">
-            <span class="field-label">How to draw the route</span>
-            <select id="route-mode">
-              <option value="straight">Straight lines</option>
-              <option value="manual">Draw it yourself</option>
-              <option value="road" selected>Snap to roads</option>
-              <option value="cycle">Snap to cycling routes</option>
-              <option value="rail">Snap stops to train tracks</option>
-            </select>
+          <p class="status" id="status" role="status" aria-live="polite">Search a place, or switch on Edit and tap the map.</p>
+          <div class="list-head"><h2>Itinerary</h2><span class="pill" id="summary">No stops yet</span></div>
+          <ol class="itinerary" id="itinerary" aria-label="Stops and legs"></ol>
+          <label class="file-button">
+            <input id="gpx-trip" class="sr-only" type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml">
+            Import a whole trip from GPX
           </label>
-          <p class="fine-print" id="route-mode-hint">Road routing uses the public OSRM demo service.</p>
-          <div class="stop-options">
-            <label class="field-label" for="stop-mode">Travel marker</label>
-            <select id="stop-mode" aria-label="Travel marker">
-              <option value="✈️">✈️ Flight</option>
-              <option value="🚆">🚆 Train</option>
-              <option value="🚗">🚗 Drive</option>
-              <option value="🚶">🚶 Walk</option>
-              <option value="🚢">🚢 Ferry</option>
-            </select>
-          </div>
-          <label class="custom-label" for="stop-label">
-            <span class="field-label">Optional marker label</span>
-            <input id="stop-label" type="text" maxlength="40" placeholder="e.g. Team A, Night train">
-          </label>
-          <p class="hint" id="route-status" role="status">Search for a place to add your first stop.</p>
-          <ol id="stop-list" class="stop-list" aria-label="Route stops"></ol>
-          <div id="timeline-control" class="timeline-control" aria-label="Route playback timeline"></div>
-          <label class="upload-button" for="gpx-file">
-            <span aria-hidden="true">⇧</span> Import a GPX route
-            <input id="gpx-file" type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml">
-          </label>
-          <p class="fine-print">Enable Edit route to click the map to add stops or drag existing stops. Importing GPX replaces the current route.</p>
+          <p class="fine-print">Between two stops, pick how the marker travels. Rail follows mapped tracks; flights draw an arc. Tap ○ to hide a stop's marker and use it as a shaping point.</p>
         </section>
 
-        <section class="panel settings-panel" aria-labelledby="settings-heading">
-          <div class="section-heading">
-            <div>
-              <p class="eyebrow">02 / FILM</p>
-              <h2 id="settings-heading">Video settings</h2>
-            </div>
+        <section class="tab-panel" id="panel-style" role="tabpanel" aria-labelledby="tab-style" hidden>
+          <h2>Look</h2>
+          <div class="presets" id="presets" role="radiogroup" aria-label="Map look"></div>
+          <h2>Colors</h2>
+          <div class="colors">
+            <label class="color"><input type="color" data-bind="theme.colors.land"><span>Land</span></label>
+            <label class="color"><input type="color" data-bind="theme.colors.water"><span>Water</span></label>
+            <label class="color"><input type="color" data-bind="theme.colors.park"><span>Parks</span></label>
+            <label class="color"><input type="color" data-bind="theme.colors.road"><span>Roads</span></label>
+            <label class="color"><input type="color" data-bind="theme.colors.rail"><span>Rail</span></label>
+            <label class="color"><input type="color" data-bind="theme.colors.border"><span>Borders</span></label>
+            <label class="color"><input type="color" data-bind="theme.colors.label"><span>Text</span></label>
+            <label class="color"><input type="color" data-bind="theme.colors.space"><span>Space</span></label>
           </div>
-          <div class="settings-grid">
-            <label class="setting">
-              <span class="field-label">Resolution</span>
-              <select id="resolution">
-                <option value="1280x720">720p · HD</option>
-                <option value="1920x1080" selected>1080p · Full HD</option>
-                <option value="3840x2160">4K · Ultra HD</option>
-              </select>
-            </label>
-            <label class="setting">
-              <span class="field-label">Default section duration</span>
-              <span class="input-with-suffix"><input id="duration" type="number" min="1" max="60" step="1" value="15"><span>sec</span></span>
-            </label>
-            <label class="setting">
-              <span class="field-label">Map view</span>
-              <select id="map-view">
-                <option value="2d">2D map</option>
-                <option value="3d">3D globe</option>
-              </select>
-            </label>
-            <label class="setting setting-toggle">
-              <input id="full-screen-export" type="checkbox">
-              <span>Full-screen map only (hide text and progress)</span>
-            </label>
-            <label class="setting setting-toggle">
-              <input id="show-export-headline" type="checkbox">
-              <span>Show headline</span>
-            </label>
-            <label class="setting video-text-setting">
-              <span class="field-label">Headline text</span>
-              <input id="export-headline" type="text" maxlength="120" placeholder="Optional video headline">
-            </label>
-            <label class="setting setting-toggle">
-              <input id="show-export-subtitle" type="checkbox">
-              <span>Show secondary text</span>
-            </label>
-            <label class="setting video-text-setting">
-              <span class="field-label">Secondary text</span>
-              <input id="export-subtitle" type="text" maxlength="200" placeholder="Optional supporting text">
-            </label>
-            <label class="setting setting-toggle">
-              <input id="show-export-stop-labels" type="checkbox">
-              <span>Show stop labels</span>
-            </label>
-            <label class="setting setting-toggle">
-              <input id="follow-stop-markers" type="checkbox">
-              <span>Move stop markers along the route</span>
-            </label>
-            <label class="setting setting-toggle">
-              <input id="show-follow-marker" type="checkbox" checked>
-              <span>Show follow marker</span>
-            </label>
-            <label class="setting marker-setting">
-              <span class="field-label">Follow marker icon</span>
-              <input id="follow-marker-icon" type="text" maxlength="8" value="✦" aria-label="Follow marker icon">
-            </label>
-            <label class="setting marker-setting">
-              <span class="field-label">Follow marker color</span>
-              <input id="follow-marker-color" type="color" value="#ffc38f" aria-label="Follow marker color">
-            </label>
-            <label class="setting marker-setting">
-              <span class="field-label">Follow marker size <output id="follow-marker-size-value">38</output> px</span>
-              <input id="follow-marker-size" type="range" min="24" max="64" value="38" step="2">
-            </label>
+          <h2>Show on the map</h2>
+          <div class="switches">
+            <label class="switch"><input type="checkbox" data-bind="theme.show.labels"><span>Place names</span></label>
+            <label class="switch"><input type="checkbox" data-bind="theme.show.borders"><span>Borders</span></label>
+            <label class="switch"><input type="checkbox" data-bind="theme.show.roads"><span>Roads</span></label>
+            <label class="switch"><input type="checkbox" data-bind="theme.show.rail"><span>Railways</span></label>
+            <label class="switch"><input type="checkbox" data-bind="theme.show.parks"><span>Parks &amp; forests</span></label>
+            <label class="switch"><input type="checkbox" data-bind="theme.show.hillshade"><span>Hill shading</span></label>
           </div>
-          <p class="fine-print">Section durations and traveler holds add up to the total preview and export length. New sections use the default duration.</p>
-          <p class="fine-print">Full-screen exports fill the frame with the selected map view; required map attribution remains visible.</p>
+          <h2>Projection</h2>
+          <div class="segmented" role="radiogroup" aria-label="Projection">
+            <label><input type="radio" name="view" value="flat" data-bind="video.view"><span>Flat map</span></label>
+            <label><input type="radio" name="view" value="globe" data-bind="video.view"><span>Globe</span></label>
+          </div>
         </section>
 
-        <div class="actions">
-          <button class="button button-secondary" id="preview-button" type="button" disabled><span aria-hidden="true">▶</span> Preview route</button>
-          <button class="button button-primary" id="export-button" type="button" disabled><span aria-hidden="true">↗</span> Export video</button>
-          <p class="export-status" id="export-status" role="status" aria-live="polite"></p>
-        </div>
-        <div class="project-actions" aria-label="Route settings">
-          <button class="button button-secondary" id="export-settings-button" type="button"><span aria-hidden="true">⇩</span> Export settings</button>
-          <button class="button button-secondary" id="import-settings-button" type="button"><span aria-hidden="true">⇧</span> Import settings</button>
-          <button class="button button-secondary" id="share-settings-button" type="button"><span aria-hidden="true">↗</span> Share settings</button>
-          <input id="settings-file" type="file" accept=".json,application/json" hidden>
-          <p class="export-status" id="settings-status" role="status" aria-live="polite"></p>
-        </div>
-        <p class="sidebar-footer">Your route stays in this browser. No account needed.</p>
+        <section class="tab-panel" id="panel-video" role="tabpanel" aria-labelledby="tab-video" hidden>
+          <h2>Format</h2>
+          <div class="formats" role="radiogroup" aria-label="Video format">
+            <label><input type="radio" name="aspect" value="16:9" data-bind="video.aspect"><span class="ratio r-16-9"></span><b>16:9</b><small>YouTube</small></label>
+            <label><input type="radio" name="aspect" value="9:16" data-bind="video.aspect"><span class="ratio r-9-16"></span><b>9:16</b><small>Reels, TikTok, Status</small></label>
+            <label><input type="radio" name="aspect" value="1:1" data-bind="video.aspect"><span class="ratio r-1-1"></span><b>1:1</b><small>Square</small></label>
+            <label><input type="radio" name="aspect" value="4:5" data-bind="video.aspect"><span class="ratio r-4-5"></span><b>4:5</b><small>Instagram feed</small></label>
+          </div>
+          <label class="field field-row"><span class="field-label">Quality</span>
+            <select data-bind="video.quality" data-type="number">
+              <option value="720">720p · small file</option>
+              <option value="1080">1080p · recommended</option>
+              <option value="2160">4K · slow</option>
+            </select>
+          </label>
+          <h2>Text</h2>
+          <label class="field"><span class="field-label">Headline</span><input type="text" maxlength="120" placeholder="e.g. Race to the Alps" data-bind="video.headline"></label>
+          <label class="field"><span class="field-label">Subtitle</span><input type="text" maxlength="200" placeholder="e.g. Day 2 · Team blue" data-bind="video.subtitle"></label>
+          <h2>On screen</h2>
+          <div class="switches">
+            <label class="switch"><input type="checkbox" data-bind="video.legCaption"><span>Current leg caption</span></label>
+            <label class="switch"><input type="checkbox" data-bind="video.progressBar"><span>Progress bar</span></label>
+            <label class="switch"><input type="checkbox" data-bind="video.stopNames"><span>Stop names</span></label>
+            <label class="switch"><input type="checkbox" data-bind="video.traveler.show"><span>Moving marker</span></label>
+          </div>
+          <label class="field field-row"><span class="field-label">Marker size</span><input type="range" min="0.5" max="2" step="0.1" data-bind="video.traveler.size"></label>
+          <h2>Route ahead of the marker</h2>
+          <div class="segmented" role="radiogroup" aria-label="Route ahead of the marker">
+            <label><input type="radio" name="ahead" value="show" data-bind="video.routeAhead"><span>Show</span></label>
+            <label><input type="radio" name="ahead" value="faint" data-bind="video.routeAhead"><span>Faint</span></label>
+            <label><input type="radio" name="ahead" value="hide" data-bind="video.routeAhead"><span>Draw as it goes</span></label>
+          </div>
+        </section>
       </aside>
 
-      <section class="map-section" aria-label="Route map">
-        <div class="map-toolbar">
-          <div class="map-heading"><span class="live-dot" aria-hidden="true"></span><span id="map-title">ROUTE PREVIEW</span></div>
-          <div class="map-tools">
-            <label class="terrain-toggle"><input id="terrain-toggle" type="checkbox"><span>Terrain</span></label>
-            <button id="edit-map-button" class="map-action" type="button" aria-pressed="false"><span aria-hidden="true">✎</span> Edit route</button>
-            <button id="fit-button" class="map-action" type="button" disabled><span aria-hidden="true">⌗</span> Fit route</button>
+      <main class="map-area" aria-label="Map">
+        <div id="editor-map" class="editor-map"></div>
+        <div class="map-tools">
+          <button class="button button-light" id="edit-button" type="button" aria-pressed="false">✎ Edit on map</button>
+          <button class="button button-light" id="fit-button" type="button">⤢ Fit</button>
+          <button class="button button-primary" id="preview-button" type="button" disabled>▶ Preview &amp; export</button>
+        </div>
+        <p class="map-hint" id="map-hint" hidden>Tap the map to add a stop. Tap the route to add a hidden shaping point. Drag pins to move them.</p>
+
+        <div class="player" id="player" hidden role="dialog" aria-modal="true" aria-label="Preview and export">
+          <div class="player-screen" id="player-screen"><div class="stage" id="stage"></div></div>
+          <div class="player-bar">
+            <button class="button button-round" id="play-button" type="button" aria-label="Play">▶</button>
+            <input class="scrubber" id="scrubber" type="range" min="0" max="1000" value="0" aria-label="Position">
+            <span class="time" id="time">0:00 / 0:00</span>
+            <button class="button button-light" id="still-button" type="button">Save image</button>
+            <button class="button button-primary" id="export-button" type="button">Export MP4</button>
+            <button class="button button-round button-close" id="close-player" type="button" aria-label="Close preview">×</button>
           </div>
+          <p class="export-status" id="export-status" role="status" aria-live="polite"></p>
         </div>
-        <div id="map" role="application" tabindex="0" aria-label="Interactive OpenStreetMap route map. Enable Edit route, then press Enter to add a stop at the map center."></div>
-        <div id="preview-stage" class="preview-stage" hidden>
-          <canvas id="preview-canvas" aria-label="Animated route preview"></canvas>
-          <span class="preview-caption">Globe preview · click Stop preview to return to the map</span>
-        </div>
-        <div class="map-attribution" id="map-attribution">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a></div>
-        <div class="map-empty" id="map-empty">
-          <span class="empty-orbit" aria-hidden="true"><span>↗</span></span>
-          <p>Every great journey starts somewhere.</p>
-          <span>Add a place to plot your route</span>
-        </div>
-      </section>
-    </main>
-    <canvas id="export-canvas" class="export-canvas" aria-hidden="true"></canvas>
+      </main>
+    </div>
   </body>
 </html>
