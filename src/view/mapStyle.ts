@@ -184,12 +184,29 @@ export function enableTravelerImages(map: maplibregl.Map) {
     context.strokeStyle = "#ffffff";
     context.stroke();
     context.font = `${size * 0.48}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
-    context.textAlign = "center";
-    context.textBaseline = "middle";
     context.fillStyle = "#ffffff";
-    context.fillText(icon, size / 2, size / 2 + size * 0.03);
+    fillCentered(context, icon, size / 2, size / 2);
     map.addImage(id, context.getImageData(0, 0, size, size), { pixelRatio: 2 });
   });
+}
+
+/**
+ * Draws text centered on its visible shape. Emoji fonts differ a lot in where they put the glyph
+ * inside the text box, so "middle"/"center" alone leaves icons off center on some devices.
+ */
+export function fillCentered(context: CanvasRenderingContext2D, text: string, x: number, y: number) {
+  context.textAlign = "left";
+  context.textBaseline = "alphabetic";
+  const box = context.measureText(text);
+  const width = box.actualBoundingBoxLeft + box.actualBoundingBoxRight;
+  const height = box.actualBoundingBoxAscent + box.actualBoundingBoxDescent;
+  if (!width || !height) {
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillText(text, x, y);
+    return;
+  }
+  context.fillText(text, x - width / 2 + box.actualBoundingBoxLeft, y + height / 2 - box.actualBoundingBoxDescent);
 }
 
 /** Text for the attribution line in the video. */

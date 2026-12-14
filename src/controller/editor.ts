@@ -5,11 +5,11 @@ import { notify, onChange, store } from "../model/store";
 import { PRESETS } from "../model/themes";
 import type { Leg, LegMode } from "../model/types";
 import { lookupPlace } from "../services/geocoding";
-import { $, bindForms, h, setStatus } from "../view/dom";
+import { $, bindForms, h, setBusy, setStatus } from "../view/dom";
 import { EditorMap } from "../view/EditorMap";
-import { renderItinerary, renderSummary, type ItineraryActions } from "../view/itinerary";
+import { renderItinerary, renderSummary, updateLegNotes, type ItineraryActions } from "../view/itinerary";
 import { routeData } from "../view/mapStyle";
-import { failedLegs, scheduleRouting } from "./routing";
+import { failedLegs, pendingLegs, scheduleRouting } from "./routing";
 
 const project = () => store.project;
 
@@ -186,6 +186,7 @@ export function setupEditor() {
     const query = input.value.trim();
     if (!query) return;
     setStatus("Searching…");
+    setBusy("search", `Searching “${query.slice(0, 40)}”…`);
     try {
       const place = await lookupPlace(query);
       input.value = "";
@@ -194,6 +195,8 @@ export function setupEditor() {
       setStatus(`Added ${place.name}.`);
     } catch (error) {
       setStatus((error as Error).message);
+    } finally {
+      setBusy("search", "");
     }
   });
   const tripInput = $<HTMLInputElement>("#gpx-trip");
@@ -203,7 +206,7 @@ export function setupEditor() {
     if (file) importTrip(file);
   });
 
-  const drawItinerary = () => renderItinerary($("#itinerary"), $("#summary"), project(), failedLegs, actions);
+  const drawItinerary = () => renderItinerary($("#itinerary"), $("#summary"), project(), { pending: pendingLegs, failed: failedLegs }, actions);
   const drawRoute = () => editorMap.setRoute(routeData(project().legs, store.route, null, "show"));
   const applyLook = () => {
     editorMap.setLook(project().theme, project().video.view);
@@ -228,7 +231,7 @@ export function setupEditor() {
         editorMap.setStops(project().stops);
         break;
       case "notes":
-        drawItinerary();
+        updateLegNotes($("#itinerary"), project().legs, { pending: pendingLegs, failed: failedLegs });
         break;
       case "look":
         applyLook();

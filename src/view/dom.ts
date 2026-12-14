@@ -34,6 +34,19 @@ export function setStatus(message: string, selector = "#status") {
   $(selector).textContent = message;
 }
 
+/**
+ * The small "working…" chip over the map. Each kind of background work (routing, search)
+ * sets its own label; the chip shows while any label is set.
+ */
+const busyLabels = new Map<string, string>();
+export function setBusy(kind: string, label: string) {
+  if (label) busyLabels.set(kind, label);
+  else busyLabels.delete(kind);
+  const chip = $("#map-busy");
+  chip.hidden = !busyLabels.size;
+  $("#map-busy-text").textContent = [...busyLabels.values()].join(" · ");
+}
+
 export function download(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   h("a", { href: url, download: filename }).click();
