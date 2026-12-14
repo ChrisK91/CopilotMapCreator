@@ -1,6 +1,6 @@
 import { notify, onChange, store } from "../model/store";
 import { buildTimeline } from "../model/clock";
-import { $, download } from "../view/dom";
+import { $, download, isPhone } from "../view/dom";
 import { formatTime } from "../view/itinerary";
 import { describeFrame, frameSize } from "../view/scene";
 import { Stage } from "../view/Stage";
@@ -88,7 +88,7 @@ export function setupPlayer() {
     play();
     playButton.focus();
     // Phones often run out of graphics memory at high resolutions and record a gray video.
-    const phone = navigator.maxTouchPoints > 0 && Math.min(window.screen.width, window.screen.height) < 820;
+    const phone = isPhone();
     status.textContent = phone && store.project.video.quality > 720
       ? "Tip: on phones, export at 1080p or 4K may fail or come out gray. Pick 720p in the Video tab, or export on a computer."
       : "";
@@ -101,7 +101,24 @@ export function setupPlayer() {
     $("#preview-button").focus();
   }
 
+  /** On phones the finished video can go straight to WhatsApp, Instagram and co. */
+  const shareButton = $<HTMLButtonElement>("#share-video");
+  let shareFile: File | null = null;
+  function offerShare(file: File) {
+    shareFile = navigator.canShare?.({ files: [file] }) ? file : null;
+    shareButton.hidden = !shareFile;
+  }
+  shareButton.addEventListener("click", async () => {
+    if (!shareFile) return;
+    try {
+      await navigator.share({ files: [shareFile], title: store.project.video.headline || "Trip video" });
+    } catch (error) {
+      if ((error as Error).name !== "AbortError") status.textContent = "Sharing didn't work here; the video was downloaded instead.";
+    }
+  });
+
   async function runExport() {
+    shareButton.hidden = true;
     if (exporting) {
       exporting.abort();
       return;
@@ -117,6 +134,7 @@ export function setupPlayer() {
         scrubber.value = String(Math.round(share * 1000));
       }, exporting.signal);
       download(blob, filename("mp4"));
+      offerShare(new File([blob], filename("mp4"), { type: "video/mp4" }));
       const seconds = Math.round((performance.now() - started) / 1000);
       status.textContent = `Done in ${seconds}s · ${(blob.size / 1e6).toFixed(1)} MB MP4.`;
     } catch (error) {

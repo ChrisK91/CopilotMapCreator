@@ -7,7 +7,7 @@ import { setupFiles } from "./controller/files";
 import { savedProject, setupHistory } from "./controller/history";
 import { setupPlayer } from "./controller/player";
 import { notify, store } from "./model/store";
-import { setStatus } from "./view/dom";
+import { isPhone, setStatus } from "./view/dom";
 
 // MapLibre runs tile decoding in a web worker; Vite copies the worker file and gives us its URL.
 maplibregl.setWorkerUrl(workerUrl);
@@ -23,5 +23,8 @@ const saved = location.hash.startsWith("#trip=") ? null : savedProject();
 if (saved?.stops.length) {
   store.project = saved;
   setStatus("Welcome back! Your last trip is restored. Start over from the ⋯ menu.");
+} else if (isPhone()) {
+  // Phones often fail to export 1080p, so new trips start at 720p there.
+  store.project.video.quality = 720;
 }
 notify("load");

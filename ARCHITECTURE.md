@@ -57,7 +57,9 @@ routing.ts: new leg paths ──► notify("geometry")  editor.ts / player.ts re
 | `view/itinerary.ts` | Team chips and settings, stop cards, leg rows, "join another team", pictures list |
 | `view/dom.ts` | Element helper, − / + steppers, form binding, busy chip |
 | `controller/editor.ts` | Editing stops, legs, teams and pictures; tabs and forms |
-| `controller/history.ts` | Undo, redo, autosave |
+| `controller/history.ts` | Undo, redo, autosave (and "Undo" in status messages) |
+| `controller/search.ts` | Search box: result list, lists of places, finding the right place for a stop |
+| `model/pace.ts` | Automatic leg seconds from distance |
 | `controller/chrome.ts` | Light/dark appearance, taglines, ⋯ menu, teams switch |
 | `controller/routing.ts` | Recalculates leg paths with straight-line placeholders and fallback; tracks waiting and failed legs |
 | `controller/player.ts`, `controller/exporter.ts` | Preview, still image, MP4 export |
@@ -72,6 +74,15 @@ Teams are optional (⋯ menu → Teams). A trip always has at least one team; wi
 - **Shared stretches** are legs with the same start, end and mode (`legKey`). They are drawn once; the travelled part is the furthest team's progress. Changing the mode, GPX track or line of a shared leg changes it for every team on it (`syncSharedLeg`), so the line never splits by accident. Timing, camera and marker icon stay per team, because teams can reach the same place at different times.
 - **Shaping points** added on a shared stretch go into every team that uses it.
 - **Video:** all teams move at once; the video lasts as long as the slowest team. The camera follows one team or keeps everyone in view (`video.follow`, also switchable in the preview). Markers that would overlap are placed side by side; with several teams each marker ring has the team color, and the leg caption turns into a team legend.
+
+## Easy start, extras on demand
+
+The default app is a single traveller with seconds per leg; teams, the trip clock and arrival photos are switched on when needed (⋯ menu or Video → Timing) and turn on by themselves for trips that already use them.
+
+- **Search** (`controller/search.ts`, `services/geocoding.ts`): results appear after submitting, never while typing (Nominatim's usage policy), and requests are queued one per second. Lists separated by `;`, new lines or arrows become several stops; a comma list is offered as "Add n stops" next to the normal results, because "Paris, Texas" is one place. "Find the right place" reuses the search box to move a stop.
+- **Auto pace** (`model/pace.ts`): legs with `autoDuration` get their seconds from the routed distance (logarithmic, about 3 s for 5 km to 10 s for 1,500 km) or a fixed 6 s, times a factor. It runs whenever paths arrive or pace settings change. Setting a leg's seconds by hand (stepper or timeline) clears `autoDuration`. Files from before this feature keep their durations.
+- **Opening and ending** wrap the trip timeline (`buildTimeline` in `model/clock.ts`): during the opening everyone waits at the start and the camera blends from the whole trip to the first leg; during the ending everyone has arrived and the camera blends back out, leaving room for the distance card. Files from before keep no opening or ending.
+- **Arrival photos** (`stop.photo`): `timeline.arrivals` gives when each team reaches each stop; the overlay shows the photo for `video.photoSeconds` or the whole pause.
 
 ## Trip clock
 

@@ -3,11 +3,13 @@ import { exampleProject } from "../model/example";
 import { parseGpx, MAX_GPX_BYTES } from "../model/gpx";
 import { changeMode, defaultLeg } from "../model/modes";
 import { createStop, createTeam, joinOptions, joinTeam, legKey, MAX_PICTURES, MAX_STOPS, newId, pruneStops, stopById, syncSharedLeg, teamStops } from "../model/project";
-import { activeTeam, allRoutePoints, notify, onChange, store, teamsEnabled } from "../model/store";
+import { activeTeam, allRoutePoints, notify, onChange, photosEnabled, store, teamsEnabled } from "../model/store";
 import { PRESETS } from "../model/themes";
 import type { Leg, LegMode, Stop, Team } from "../model/types";
 import { lookupPlace } from "../services/geocoding";
-import { $, bindForms, h, setBusy, setStatus } from "../view/dom";
+import { applyPace } from "../model/pace";
+import { setupSearch } from "./search";
+import { $, bindForms, h, isPhone, setStatus } from "../view/dom";
 import { EditorMap } from "../view/EditorMap";
 import { pickImage } from "../view/images";
 import { renderItinerary, renderPictures, renderSummary, renderTeams, updateClockChips, updateLegNotes, type ItineraryActions, type PictureActions, type TeamActions } from "../view/itinerary";
@@ -241,24 +243,16 @@ export function setupEditor() {
     notify(path === "timing.mode" ? "stops" : "look");
   });
 
-  $<HTMLFormElement>("#search-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const input = $<HTMLInputElement>("#search-input");
-    const query = input.value.trim();
-    if (!query) return;
-    setStatus("Searching…");
-    setBusy("search", `Searching “${query.slice(0, 40)}”…`);
-    try {
-      const place = await lookupPlace(query);
-      input.value = "";
+  const search = setupSearch({
+    add(place) {
       fitNext = true;
       addStop(place.name, place.lat, place.lng);
-      setStatus(`Added ${place.name}.`);
-    } catch (error) {
-      setStatus((error as Error).message);
-    } finally {
-      setBusy("search", "");
-    }
+    },
+    replace(stop, place) {
+      Object.assign(stop, { name: place.name, lat: place.lat, lng: place.lng });
+      fitNext = true;
+      notify("route");
+    },
   });
   const tripInput = $<HTMLInputElement>("#gpx-trip");
   tripInput.addEventListener("change", () => {
@@ -271,18 +265,24 @@ export function setupEditor() {
 
   const actions: ItineraryActions = {
     stopChanged: (redraw) => notify(redraw ? "stops" : "look"),
-    moveStop(index, step) {
+    moveStop(from, to) {
       const ids = activeTeam().stopIds;
-      [ids[index], ids[index + step]] = [ids[index + step], ids[index]];
+      ids.splice(to, 0, ...ids.splice(from, 1));
       notify("route");
     },
     removeStop(index) {
       const team = activeTeam();
+      const name = stopById(project(), team.stopIds[index])?.name ?? "Stop";
       team.stopIds.splice(index, 1);
       team.legs.splice(Math.max(0, index - 1), 1);
       pruneStops(project());
       notify("route");
+      setStatus(`Removed ${name}.`, true);
     },
+    findAgain: (stop) => search.replaceStop(stop),
+    choosePhoto: (stop) => choosePicture((image) => { stop.photo = image; }),
+    photosEnabled,
+    teamsEnabled,
     chooseStopImage: (stop) => choosePicture((image) => { stop.image = image; }),
     setMode(index: number, mode: LegMode) {
       changeMode(activeTeam().legs[index], mode);
@@ -301,15 +301,19 @@ export function setupEditor() {
       notify("route");
     },
     loadGpx: loadLegGpx,
-    findPlace: lookupPlace,
+    findPlace: async (query) => {
+      const { name, lat, lng } = await lookupPlace(query);
+      return { name, lat, lng };
+    },
     mapZoom: () => editorMap.zoom,
     schedule: activeSchedule,
     departures: (index) => departuresFrom(project(), schedules() ?? [], activeTeam(), index),
-    loadExample() {
-      store.project = exampleProject();
+    loadExample(kind) {
+      store.project = exampleProject(kind);
+      if (isPhone()) store.project.video.quality = 720;
       store.activeTeam = 0;
       notify("load");
-      setStatus("Loaded an example race. Press Preview to watch it, or change anything you like.");
+      setStatus(`Loaded an example ${kind === "solo" ? "trip" : "race"}. Press Preview to watch it, or change anything you like.`);
     },
   };
 
@@ -333,7 +337,7 @@ export function setupEditor() {
       const [removed] = project().teams.splice(index, 1);
       pruneStops(project());
       store.activeTeam = Math.max(0, Math.min(store.activeTeam, project().teams.length - 1));
-      setStatus(`${removed.name} deleted. Undo brings it back.`);
+      setStatus(`${removed.name} deleted.`, true);
       notify("route");
     },
     changed: (redraw) => notify(redraw ? "stops" : "look"),
@@ -420,6 +424,9 @@ export function setupEditor() {
         renderPresets(refreshForms);
         applyLook();
         drawEverything();
+        $("#clock-settings").hidden = !clockMode();
+        $("#pace-section").hidden = clockMode();
+        $("#photo-seconds-field").hidden = !photosEnabled();
         scheduleRouting();
         break;
       case "route":
@@ -430,20 +437,29 @@ export function setupEditor() {
       case "team":
         drawEverything();
         drawRoute();
+        $("#photo-seconds-field").hidden = !photosEnabled();
         $("#clock-settings").hidden = !clockMode();
+        $("#pace-section").hidden = clockMode();
         break;
       case "notes":
         updateLegNotes(list, activeTeam().legs, legStates(activeTeam()));
         break;
       case "look":
+        if (applyPace(project(), store.paths)) drawList();
         applyLook();
         renderFollow();
         drawTimeline();
         renderSummary($("#summary"), project(), activeTeam(), activeSchedule());
         updateClockChips(list, activeSchedule());
         $("#clock-settings").hidden = !clockMode();
+        $("#pace-section").hidden = clockMode();
         break;
       case "geometry": {
+        // Automatic durations follow the routed distances.
+        if (applyPace(project(), store.paths)) {
+          drawList();
+          drawTimeline();
+        }
         drawRoute();
         // Estimated times depend on the routed distances.
         if (clockMode()) {

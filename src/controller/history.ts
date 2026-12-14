@@ -1,6 +1,6 @@
 import { readProject, serializeProject } from "../model/project";
 import { notify, onChange, store } from "../model/store";
-import { $, setStatus } from "../view/dom";
+import { $, setStatus, setUndoHandler } from "../view/dom";
 
 // Undo/redo and autosave. Both work with snapshots of the whole project (as saved to a file),
 // taken shortly after each edit. Autosave keeps the latest snapshot in this browser only.
@@ -90,6 +90,7 @@ export function setupHistory() {
     else record();
     $<HTMLButtonElement>("#undo-button").disabled = false;
   });
+  setUndoHandler(undo);
   $("#undo-button").addEventListener("click", undo);
   $("#redo-button").addEventListener("click", redo);
   document.addEventListener("keydown", (event) => {

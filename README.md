@@ -13,13 +13,15 @@ npm run dev
 
 ## How it works
 
-1. **Route** — Search places to add stops. Between two stops, pick how the marker travels:
+1. **Route** — Search places to add stops. If a name is ambiguous, pick the right place from a short list; type or paste several at once ("Berlin; Prague; Vienna", or one per line). A stop in the wrong place can be fixed under its **More** → *Find the right place*. Drag ⠿ to reorder stops. Between two stops, pick how the marker travels:
    - 🚗 Road, 🚲 Bike, 🚶 Walk: follow the street network.
    - 🚆 Rail: follows mapped train tracks.
    - ✈️ Flight: a great-circle arc. ⛴️ Boat and ✦ Free: straight lines.
    - 📍 GPX: follows a track you load for that leg. *Import a whole trip from GPX* adds a GPX file as new stops at the end.
 
    Switch on **Edit on map** to tap the map to add stops, drag pins, or tap the route to add a hidden shaping point (for free-form paths). Tap ○ on a stop to hide its marker. Under **Style, camera & timing** each leg has its own marker emoji, color, line style, camera (follow the marker, show the whole leg, or look at a fixed place), zoom, pause and motion.
+   **Pace:** legs last longer the further they go (automatic, marked "auto"), or all the same; a factor makes the whole video slower or faster. Changing a leg's seconds fixes them; ↺ makes it automatic again. **Opening & ending:** the video starts on the whole trip, flies to the first leg and ends on the whole trip with a distance card (each configurable or off). **Arrival photos** (switch on in the ⋯ menu): a photo per stop pops up when the marker arrives.
+
    The **timeline** under the map shows every leg as a segment; drag a segment's right edge to make the leg longer or shorter. Every number has − / + buttons. **Pictures on the map** puts your own images on the map (they can fade in at a set second), and each stop and moving marker can use a picture instead of a dot or emoji.
 
    **Timing** (Video tab): by default every leg lasts a number of seconds. Switch to the **trip clock** to give legs real times of day instead (🕘 on each leg; empty times are estimated). Teams can then start late, wait, take detours and meet when their times match; "Leave with Team X" copies another team's departure. Choose how many video seconds one trip hour takes, skip quiet parts where nobody moves, and show a clock, waiting badges and meet-up flashes in the video.
@@ -50,7 +52,7 @@ Videos and still images include the map credits. They can be switched off in the
 
 **Share** creates a link that contains the whole trip after the `#`, so it never reaches a server. Trips too big for a link (long GPX tracks) are shared or saved as a file instead.
 
-Export on phones may fail or come out gray at 1080p and 4K; 720p works best there.
+Export on phones may fail or come out gray at 1080p and 4K, so new trips start at 720p on phones. After exporting on a phone, **Share video…** sends it straight to WhatsApp, Instagram and other apps.
 
 ## GitHub Pages
 

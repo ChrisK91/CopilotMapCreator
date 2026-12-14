@@ -8,7 +8,12 @@ import { h, stepper } from "./dom";
 export interface ItineraryActions {
   /** `redraw` = pins or markers changed, otherwise only text. */
   stopChanged(redraw: boolean): void;
-  moveStop(index: number, step: -1 | 1): void;
+  moveStop(from: number, to: number): void;
+  /** Search again for a stop that landed in the wrong place. */
+  findAgain(stop: Stop): void;
+  choosePhoto(stop: Stop): void;
+  /** The arrival photo feature is switched on (⋯ menu). */
+  photosEnabled(): boolean;
   removeStop(index: number): void;
   chooseStopImage(stop: Stop): void;
   setMode(legIndex: number, mode: LegMode): void;
@@ -18,7 +23,9 @@ export interface ItineraryActions {
   findPlace(query: string): Promise<{ name: string; lat: number; lng: number }>;
   /** Zoom of the editor map, for "use the map's zoom". */
   mapZoom(): number;
-  loadExample(): void;
+  loadExample(kind: "solo" | "race"): void;
+  /** Teams are switched on, so the race example is offered too. */
+  teamsEnabled(): boolean;
   /** Ways to meet or ride along with another team from the end of this route. */
   joinOptions(): JoinOption[];
   join(option: JoinOption): void;
@@ -69,11 +76,22 @@ function stopItem(project: Project, team: Team, stop: Stop, index: number, numbe
     badge.classList.add("stop-badge-image");
     badge.style.backgroundImage = `url("${stop.image}")`;
   }
-  const details = remembered(openStops, stop.id, "Marker picture",
-    h("div", { class: "inline-form" },
-      h("button", { type: "button", class: "button button-small", on: { click: () => actions.chooseStopImage(stop) } }, stop.image ? "Change picture" : "Choose picture"),
-      stop.image ? h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => { stop.image = null; actions.stopChanged(true); } } }, "Remove") : null,
-      h("span", { class: "hint" }, "Shown instead of the numbered dot, in the editor and the video."),
+  const showPhoto = actions.photosEnabled() || Boolean(stop.photo);
+  const details = remembered(openStops, stop.id, "More",
+    h("div", { class: "stop-options" },
+      h("div", { class: "inline-form" },
+        h("button", { type: "button", class: "button button-small", on: { click: () => actions.findAgain(stop) } }, "📍 Find the right place"),
+        h("span", { class: "hint" }, "Wrong town? Search again; the stop moves there.")),
+      h("div", { class: "inline-form" },
+        h("span", { class: "field-label" }, "Marker"),
+        h("button", { type: "button", class: "button button-small", on: { click: () => actions.chooseStopImage(stop) } }, stop.image ? "Change picture" : "Use a picture"),
+        stop.image ? h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => { stop.image = null; actions.stopChanged(true); } } }, "Remove") : null),
+      showPhoto ? h("div", { class: "inline-form" },
+        h("span", { class: "field-label" }, "Arrival photo"),
+        stop.photo ? h("span", { class: "photo-thumb", style: `background-image: url("${stop.photo}")`, "aria-hidden": "true" }) : null,
+        h("button", { type: "button", class: "button button-small", on: { click: () => actions.choosePhoto(stop) } }, stop.photo ? "Change photo" : "Add a photo"),
+        stop.photo ? h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => { stop.photo = null; actions.stopChanged(true); } } }, "Remove") : null,
+        h("span", { class: "hint" }, "Pops up in the video when the marker arrives here.")) : null,
     ));
   return h("li", { class: stop.showMarker ? "stop" : "stop stop-hidden" },
     badge,
@@ -83,12 +101,60 @@ function stopItem(project: Project, team: Team, stop: Stop, index: number, numbe
       shared.length ? h("span", { class: "stop-shared" }, `Shared with ${shared.map((other) => other.name).join(", ")}`) : null),
     h("div", { class: "stop-tools" },
       iconButton(stop.showMarker ? "◉" : "○", "Show marker", () => { stop.showMarker = !stop.showMarker; actions.stopChanged(true); }, false, stop.showMarker),
-      iconButton("↑", "Move up", () => actions.moveStop(index, -1), index === 0),
-      iconButton("↓", "Move down", () => actions.moveStop(index, 1), index === count - 1),
       iconButton("×", "Remove", () => actions.removeStop(index)),
+      dragHandle(stop, index, count, actions),
     ),
     stop.showMarker ? h("div", { class: "stop-more" }, details) : null,
   );
+}
+
+/**
+ * The ⠿ handle: drag it to move the stop (mouse or touch); with the keyboard, arrow up/down.
+ * While dragging, a line shows where the stop will land.
+ */
+function dragHandle(stop: Stop, index: number, count: number, actions: ItineraryActions) {
+  const handle = h("button", {
+    type: "button", class: "icon-button drag-handle", title: "Drag to reorder", "aria-label": `Move ${stop.name} (arrow keys)`,
+    on: {
+      keydown: (event: KeyboardEvent) => {
+        const step = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
+        if (!step || index + step < 0 || index + step >= count) return;
+        event.preventDefault();
+        actions.moveStop(index, index + step);
+        requestAnimationFrame(() => document.querySelectorAll<HTMLButtonElement>(".drag-handle")[index + step]?.focus());
+      },
+      pointerdown: (event: PointerEvent) => {
+        event.preventDefault();
+        handle.setPointerCapture(event.pointerId);
+        const item = handle.closest("li")!;
+        const stops = Array.from(item.parentElement!.querySelectorAll<HTMLElement>(":scope > .stop"));
+        item.classList.add("is-dragging");
+        let target = index;
+        const move = (moveEvent: PointerEvent) => {
+          // The stop whose middle is nearest decides the new place.
+          target = stops.reduce((best, element, i) => {
+            const box = element.getBoundingClientRect();
+            const distance = Math.abs(moveEvent.clientY - (box.top + box.height / 2));
+            const bestBox = stops[best].getBoundingClientRect();
+            return distance < Math.abs(moveEvent.clientY - (bestBox.top + bestBox.height / 2)) ? i : best;
+          }, target);
+          stops.forEach((element, i) => {
+            element.classList.toggle("drop-before", i === target && target < index);
+            element.classList.toggle("drop-after", i === target && target > index);
+          });
+        };
+        const end = () => {
+          handle.removeEventListener("pointermove", move);
+          stops.forEach((element) => element.classList.remove("drop-before", "drop-after", "is-dragging"));
+          if (target !== index) actions.moveStop(index, target);
+        };
+        handle.addEventListener("pointermove", move);
+        handle.addEventListener("pointerup", end, { once: true });
+        handle.addEventListener("pointercancel", end, { once: true });
+      },
+    },
+  }, "⠿");
+  return handle;
 }
 
 function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
@@ -171,11 +237,7 @@ function legItem(team: Team, leg: Leg, index: number, states: LegStates, actions
       on: { click: () => actions.setMode(index, mode) },
     }, MODES[mode].icon)));
   const times = actions.schedule();
-  const duration = times ? clockPanel(team, leg, index, times, actions) : stepper({
-    value: leg.duration, min: 1, max: 60, step: 0.5, unit: "s", label: `Duration of leg ${index + 1} in seconds`,
-    onChange: (value) => { leg.duration = value; actions.legChanged(index, false); },
-  });
-  if (!times) duration.classList.add("leg-duration");
+  const duration = times ? clockPanel(team, leg, index, times, actions) : legDuration(leg, index, actions);
   const details = remembered(openLegs, `${team.id}:${index}`, "Style, camera & timing", legDetails(leg, index, actions));
   details.classList.add("leg-more");
   const [note, noteClass] = legNote(leg, index, states);
@@ -199,7 +261,12 @@ export function renderItinerary(list: HTMLElement, project: Project, team: Team,
         ? `${team.name} has no stops yet. Search a place, or switch on Edit and tap a stop of another team to start there.`
         : "No stops yet. Search a place above, or switch on Edit and tap the map."),
       project.teams.length === 1 && !project.stops.length
-        ? h("button", { type: "button", class: "button button-light", on: { click: actions.loadExample } }, "✦ Load an example race")
+        ? h("div", { class: "examples" },
+          h("button", { type: "button", class: "button button-light", on: { click: () => actions.loadExample("solo") } }, "✦ Try an example trip"),
+          actions.teamsEnabled() ? h("button", { type: "button", class: "button button-light", on: { click: () => actions.loadExample("race") } }, "Team race example") : null)
+        : null,
+      project.teams.length === 1 && !project.stops.length
+        ? h("p", { class: "hint" }, "Tip: type several places at once, like “Berlin; Prague; Vienna”, or paste a list.")
         : null));
     return;
   }
@@ -228,6 +295,27 @@ function joinControl(team: Team, actions: ItineraryActions) {
       h("div", { class: "inline-form" }, select,
         h("button", { type: "button", class: "button button-small", on: { click: () => actions.join(options[Number(select.value)]) } }, "Add")),
       h("span", { class: "hint" }, "Meet: go there on your own. Ride: follow their stops and legs from a stop you share, drawn as one line.")));
+}
+
+/** Seconds for a leg. "auto" means it follows the distance; changing it fixes it, ↺ goes back to auto. */
+function legDuration(leg: Leg, index: number, actions: ItineraryActions) {
+  const field = stepper({
+    value: leg.duration, min: 1, max: 60, step: 0.5, unit: leg.autoDuration ? "s auto" : "s", label: `Duration of leg ${index + 1} in seconds`,
+    onChange: (value) => {
+      leg.duration = value;
+      leg.autoDuration = false;
+      field.querySelector(".stepper-unit")!.textContent = "s";
+      actions.legChanged(index, false);
+    },
+  });
+  field.classList.add("leg-duration");
+  if (!leg.autoDuration) {
+    field.append(h("button", {
+      type: "button", class: "stepper-button stepper-reset", title: "Back to automatic (by distance)", "aria-label": `Automatic duration for leg ${index + 1}`,
+      on: { click: () => { leg.autoDuration = true; actions.legChanged(index, true); } },
+    }, "↺"));
+  }
+  return field;
 }
 
 // --- Trip clock -------------------------------------------------------------------

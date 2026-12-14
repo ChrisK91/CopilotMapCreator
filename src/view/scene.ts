@@ -1,4 +1,6 @@
-import { sceneCamera, type Camera, type FrameSize, type TeamState } from "../model/camera";
+import { fitPoints, mix, sceneCamera, type Camera, type FrameSize, type TeamState } from "../model/camera";
+import { pathKm } from "../model/geo";
+import { MODES } from "../model/modes";
 import { legKey } from "../model/project";
 import { Route } from "../model/Route";
 import { buildTimeline, formatClock, formatWait } from "../model/clock";
@@ -57,7 +59,16 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     travelled.set(key, Math.max(travelled.get(key) ?? 0, share));
   }));
 
-  const camera = sceneCamera(states, video.follow, frame);
+  // Opening: the whole trip, then the camera flies to the first leg. Ending: back out to the whole trip.
+  const phase = timeline.phase(time);
+  const ease = (t: number) => { const x = Math.max(0, Math.min(1, t)); return x * x * (3 - 2 * x); };
+  const tripCamera = sceneCamera(states, video.follow, frame);
+  const overview = (insetBottom = 0) => fitPoints(routes.flatMap((route) => route.points), frame, 14, insetBottom);
+  const camera = phase.intro !== null ? mix(overview(), tripCamera, ease((phase.intro - 0.35) / 0.65), frame)
+    // The ending keeps the lower part free for the distance card.
+    : phase.outro !== null ? mix(tripCamera, overview(video.stats ? 0.24 : 0), ease(phase.outro / 0.6), frame)
+    : tripCamera;
+  const quiet = phase.intro !== null || phase.outro !== null;
   const moving = states.filter((state) => state.point);
   const marks = video.traveler.show
     ? moving.map(({ team, moment, point }) => {
@@ -74,13 +85,13 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   // Caption: the followed team's leg; with several teams in view, a small legend instead.
   const followed = moving.length === 1 ? moving[0] : moving.find((state) => state.team.id === video.follow);
   let caption: OverlayInfo["caption"] = null;
-  if (video.legCaption && followed) {
+  if (video.legCaption && followed && !quiet) {
     const t = teams.indexOf(followed.team);
     const leg = followed.team.legs[followed.moment.legIndex];
     const [from, to] = legEnds(project, t, followed.moment.legIndex);
     if (leg && from && to) caption = { icon: leg.icon, text: `${from.name} → ${to.name}`, color: leg.color };
   }
-  const legend = video.legCaption && !followed && moving.length > 1
+  const legend = video.legCaption && !followed && !quiet && moving.length > 1
     ? moving.map(({ team, moment }) => ({ icon: team.legs[moment.legIndex].icon, text: team.name, color: team.color }))
     : null;
 
@@ -104,7 +115,47 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   }
   const clock = clockMode && timing.showClock ? timeline.clockAt(time) : null;
 
+  // Ending card: distance (shared stretches once) and stops, split by travel mode.
+  let stats: OverlayInfo["stats"] = null;
+  if (phase.outro !== null && video.stats) {
+    const byMode = new Map<string, number>();
+    const seen = new Set<string>();
+    teams.forEach((team, t) => team.legs.forEach((leg, i) => {
+      const key = legKey(team, i);
+      if (seen.has(key)) return;
+      seen.add(key);
+      byMode.set(leg.mode, (byMode.get(leg.mode) ?? 0) + pathKm(paths[t]?.[i] ?? []));
+    }));
+    const total = [...byMode.values()].reduce((sum, km) => sum + km, 0);
+    const km = (value: number) => `${Math.round(value).toLocaleString("en")} km`;
+    const stops = project.stops.filter((stop) => stop.showMarker).length;
+    const modes = [...byMode.entries()].filter(([, value]) => value >= 1).sort((a, b) => b[1] - a[1]);
+    stats = {
+      big: km(total),
+      small: [
+        `${stops} stop${stops === 1 ? "" : "s"}`,
+        // With one travel mode the split would only repeat the total; show its icon instead.
+        ...(modes.length > 1
+          ? modes.slice(0, 4).map(([mode, value]) => `${MODES[mode as keyof typeof MODES].icon} ${km(value)}`)
+          : modes.map(([mode]) => `by ${MODES[mode as keyof typeof MODES].label.toLowerCase()} ${MODES[mode as keyof typeof MODES].icon}`)),
+      ].join("  ·  "),
+      opacity: ease((phase.outro - 0.3) / 0.3),
+    };
+  }
+
+  // Arrival photo: shown for a few seconds (or the whole pause) after a marker reaches a stop with a photo.
+  let photo: OverlayInfo["photo"] = null;
+  for (const arrival of timeline.arrivals) {
+    const stop = stopById(project, arrival.stopId);
+    if (!stop?.photo) continue;
+    const age = time - arrival.at;
+    const length = Math.max(video.photoSeconds, arrival.hold);
+    if (age < 0 || age > length) continue;
+    photo = { image: stop.photo, title: stop.label ? `${stop.name} · ${stop.label}` : stop.name, opacity: Math.min(1, age / 0.35, (length - age) / 0.35) };
+  }
+
   const images = [
+    ...project.stops.flatMap((stop) => (stop.photo ? [stop.photo] : [])),
     ...project.stops.flatMap((stop) => (stop.image ? [stop.image] : [])),
     ...project.pictures.map((picture) => picture.image),
     ...teams.flatMap((team) => (team.image ? [team.image] : [])),
@@ -124,6 +175,8 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       progress: video.progressBar && duration ? Math.min(1, time / duration) : null,
       caption,
       legend,
+      stats,
+      photo,
       clock: clock === null ? null : formatClock(clock),
       toast,
       attribution: video.credits ? attributionFor(theme) : "",

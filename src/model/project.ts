@@ -22,7 +22,7 @@ let nextId = 0;
 export const newId = () => `i${Date.now().toString(36)}${(nextId++).toString(36)}`;
 
 export function createStop(name: string, lat: number, lng: number, showMarker = true): Stop {
-  return { id: newId(), name, lat, lng, label: "", showMarker, image: null };
+  return { id: newId(), name, lat, lng, label: "", showMarker, image: null, photo: null };
 }
 
 /** Color for the n-th team: the fixed palette first, then evenly spread hues. */
@@ -57,11 +57,15 @@ export function defaultVideo(): VideoSettings {
     routeAhead: "faint",
     traveler: { show: true, size: 1 },
     follow: "all",
+    intro: 2,
+    outro: 3,
+    stats: true,
+    photoSeconds: 2.5,
   };
 }
 
 export function defaultTiming(): TimingSettings {
-  return { mode: "seconds", scale: 8, skipQuiet: true, showClock: true, showWaiting: true, showMeetups: true };
+  return { mode: "seconds", pace: "distance", paceFactor: 1, scale: 8, skipQuiet: true, showClock: true, showWaiting: true, showMeetups: true };
 }
 
 export function emptyProject(): Project {
@@ -109,6 +113,7 @@ function readStop(raw: any): Stop {
     label: text(raw.label, 40),
     showMarker: bool(raw.showMarker, true),
     image: image(raw.image),
+    photo: image(raw.photo),
   };
 }
 
@@ -126,6 +131,8 @@ function readLeg(raw: any): Leg {
     line: oneOf(raw.line, ["solid", "dashed", "dotted"] as const, leg.line),
     width: number(raw.width, 1, 12, leg.width),
     duration: number(raw.duration, 1, 60, leg.duration),
+    // Files from before auto pace keep their durations.
+    autoDuration: bool(raw.autoDuration, false),
     hold: number(raw.hold, 0, 30, 0),
     easing: oneOf(raw.easing, ["ease", "linear", "ease-in", "ease-out"] as const, "ease"),
     camera: oneOf(raw.camera, ["follow", "overview", "fixed"] as const, "follow"),
@@ -141,6 +148,8 @@ function readTiming(raw: any): TimingSettings {
   const timing = defaultTiming();
   return {
     mode: oneOf(raw?.mode, ["seconds", "clock"] as const, timing.mode),
+    pace: oneOf(raw?.pace, ["distance", "even"] as const, timing.pace),
+    paceFactor: number(raw?.paceFactor, 0.25, 4, timing.paceFactor),
     scale: number(raw?.scale, 1, 120, timing.scale),
     skipQuiet: bool(raw?.skipQuiet, timing.skipQuiet),
     showClock: bool(raw?.showClock, timing.showClock),
@@ -186,6 +195,11 @@ function readVideo(v: any = {}): VideoSettings {
     routeAhead: oneOf(v.routeAhead, ["show", "faint", "hide"] as const, video.routeAhead),
     traveler: { show: bool(v.traveler?.show, true), size: number(v.traveler?.size, 0.5, 2, 1) },
     follow: text(v.follow, 40, "all") || "all",
+    // Older files had no opening or ending; keep them that way.
+    intro: number(v.intro, 0, 10, 0),
+    outro: number(v.outro, 0, 10, 0),
+    stats: bool(v.stats, video.stats),
+    photoSeconds: number(v.photoSeconds, 1, 10, video.photoSeconds),
   };
 }
 
