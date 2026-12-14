@@ -1,5 +1,6 @@
 import { MODES, MODE_ORDER } from "../model/modes";
 import { MAX_TEAMS, sharedWith, teamStops, type JoinOption } from "../model/project";
+import { formatClock, type LegTimes } from "../model/clock";
 import { projectDuration, totalDuration } from "../model/timeline";
 import type { Leg, LegMode, MapPicture, Project, Stop, Team } from "../model/types";
 import { h, stepper } from "./dom";
@@ -21,6 +22,10 @@ export interface ItineraryActions {
   /** Ways to meet or ride along with another team from the end of this route. */
   joinOptions(): JoinOption[];
   join(option: JoinOption): void;
+  /** Trip clock: the active team's leg times, or null in seconds mode. */
+  schedule(): LegTimes[] | null;
+  /** Trip clock: when other teams leave the stop where leg `index` starts. */
+  departures(index: number): { team: Team; minutes: number }[];
 }
 
 /** Routing state of each leg, shown as the note under its mode picker. */
@@ -146,7 +151,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
       () => { placeForm.hidden = leg.camera !== "fixed"; })),
     h("div", { class: "field" }, h("span", { class: "field-label" }, "Zoom"), zoom, useMapZoom),
     placeForm,
-    field("Pause at end", number("hold", "Pause at end", 0, 30, 0.5, "s")),
+    actions.schedule() ? null : field("Pause at end", number("hold", "Pause at end", 0, 30, 0.5, "s")),
     field("Motion", select("easing", [["ease", "Smooth"], ["linear", "Steady"], ["ease-in", "Speed up"], ["ease-out", "Slow down"]])),
   );
 }
@@ -165,11 +170,12 @@ function legItem(team: Team, leg: Leg, index: number, states: LegStates, actions
       "aria-checked": String(leg.mode === mode), "aria-label": MODES[mode].label,
       on: { click: () => actions.setMode(index, mode) },
     }, MODES[mode].icon)));
-  const duration = stepper({
+  const times = actions.schedule();
+  const duration = times ? clockPanel(team, leg, index, times, actions) : stepper({
     value: leg.duration, min: 1, max: 60, step: 0.5, unit: "s", label: `Duration of leg ${index + 1} in seconds`,
     onChange: (value) => { leg.duration = value; actions.legChanged(index, false); },
   });
-  duration.classList.add("leg-duration");
+  if (!times) duration.classList.add("leg-duration");
   const details = remembered(openLegs, `${team.id}:${index}`, "Style, camera & timing", legDetails(leg, index, actions));
   details.classList.add("leg-more");
   const [note, noteClass] = legNote(leg, index, states);
@@ -224,6 +230,57 @@ function joinControl(team: Team, actions: ItineraryActions) {
       h("span", { class: "hint" }, "Meet: go there on your own. Ride: follow their stops and legs from a stop you share, drawn as one line.")));
 }
 
+// --- Trip clock -------------------------------------------------------------------
+
+const toInput = (minutes: number | null) =>
+  minutes === null ? "" : `${String(Math.floor(minutes / 60) % 24).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+const fromInput = (value: string) => {
+  const match = /^(\d{1,2}):(\d{2})/.exec(value);
+  return match ? (Number(match[1]) % 24) * 60 + Number(match[2]) : null;
+};
+const clockSummary = (times: LegTimes) =>
+  `${times.conflict ? "⚠ " : ""}${times.departEstimated ? "~" : ""}${formatClock(times.depart)} → ${times.arriveEstimated ? "~" : ""}${formatClock(times.arrive)}`;
+
+/** "🕘 09:00 → ~10:25": opens the leg's leave and arrive times (empty = estimated). */
+function clockPanel(team: Team, leg: Leg, index: number, schedule: LegTimes[], actions: ItineraryActions) {
+  const key = `${team.id}:${index}`;
+  const times = schedule[index];
+  const summary = h("summary", { class: "clock-chip", "data-clock": index }, `🕘 ${clockSummary(times)}`);
+  const timeField = (key: "depart" | "arrive", label: string) => {
+    const input = h("input", { type: "time", value: toInput(leg[key]), "aria-label": `${label}, leg ${index + 1}` });
+    input.addEventListener("change", () => {
+      leg[key] = fromInput(input.value);
+      actions.legChanged(index, false);
+    });
+    return h("label", { class: "mini-field" }, label, input);
+  };
+  const together = actions.departures(index).map(({ team, minutes }) => h("button", {
+    type: "button", class: "button button-small button-ghost",
+    on: { click: () => { leg.depart = minutes % (24 * 60); actions.legChanged(index, true); } },
+  }, `⇄ Leave with ${team.name} (${formatClock(minutes)})`));
+  const details = h("details", { class: "leg-clock", open: openClocks.has(key) },
+    summary,
+    h("div", { class: "clock-fields" },
+      timeField("depart", "Leaves"),
+      timeField("arrive", "Arrives"),
+      times.conflict ? h("span", { class: "hint hint-warn" }, "⚠ A time was earlier than possible (e.g. leaving before arriving) and was moved later.") : null,
+      ...together,
+      h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => { leg.depart = null; leg.arrive = null; actions.legChanged(index, true); } } }, "Use estimates"),
+      h("span", { class: "hint" }, "Empty times are estimated (~) from distance and mode. A later \"leaves\" than the arrival before means waiting there.")));
+  details.addEventListener("toggle", () => (details.open ? openClocks.add(key) : openClocks.delete(key)));
+  return details;
+}
+const openClocks = new Set<string>();
+
+/** Updates the 🕘 summaries in place (estimates change when an earlier leg changes). */
+export function updateClockChips(list: HTMLElement, schedule: LegTimes[] | null) {
+  if (!schedule) return;
+  list.querySelectorAll<HTMLElement>("[data-clock]").forEach((element) => {
+    const times = schedule[Number(element.dataset.clock)];
+    if (times) element.textContent = `🕘 ${clockSummary(times)}`;
+  });
+}
+
 /** Updates only the leg notes, so typing in the list isn't interrupted while routes come in. */
 export function updateLegNotes(list: HTMLElement, legs: Leg[], states: LegStates) {
   list.querySelectorAll<HTMLElement>("[data-leg-note]").forEach((element) => {
@@ -236,10 +293,12 @@ export function updateLegNotes(list: HTMLElement, legs: Leg[], states: LegStates
 }
 
 /** "3 stops · 0:24" above the list. */
-export function renderSummary(summary: HTMLElement, project: Project, team: Team) {
+export function renderSummary(summary: HTMLElement, project: Project, team: Team, schedule: LegTimes[] | null) {
   const stops = team.stopIds.length;
-  const total = project.teams.length > 1 ? projectDuration(project) : totalDuration(team.legs);
-  summary.textContent = stops ? `${stops} stop${stops === 1 ? "" : "s"} · ${formatTime(total)}` : "No stops yet";
+  const label = `${stops} stop${stops === 1 ? "" : "s"}`;
+  if (!stops) summary.textContent = "No stops yet";
+  else if (schedule?.length) summary.textContent = `${label} · ${formatClock(schedule[0].depart)}–${formatClock(schedule[schedule.length - 1].arrive)}`;
+  else summary.textContent = `${label} · ${formatTime(project.teams.length > 1 ? projectDuration(project) : totalDuration(team.legs))}`;
 }
 
 // --- Teams ---------------------------------------------------------------------
@@ -251,6 +310,8 @@ export interface TeamActions {
   remove(index: number): void;
   changed(redraw: boolean): void;
   chooseImage(team: Team): void;
+  /** Shows the timing settings (trip clock) in the video tab. */
+  openTiming(): void;
 }
 
 const openTeam = new Set<string>();
@@ -291,6 +352,11 @@ export function renderTeams(root: HTMLElement, project: Project, active: number,
         h("span", { class: "field-label" }, "Another team"),
         addForm,
         h("span", { class: "hint" }, "Teams run at the same time, each with its own marker. Shared stops make the route split and join.")) : null,
+      enabled ? h("div", { class: "field field-wide" },
+        h("span", { class: "field-label" }, "Timing"),
+        h("div", { class: "inline-form" },
+          h("button", { type: "button", class: "button button-small", on: { click: actions.openTiming } }, project.timing.mode === "clock" ? "⏱ Trip clock is on · settings" : "⏱ Different start times & waits…")),
+        h("span", { class: "hint" }, "With the trip clock, legs leave and arrive at times of day. Teams can start late, wait, take detours and meet when their times match.")) : null,
       project.teams.length > 1 ? h("button", { type: "button", class: "button button-small button-ghost field-wide danger", on: { click: () => actions.remove(active) } }, `Delete ${team.name}`) : null,
     ));
   settings.classList.add("team-more");

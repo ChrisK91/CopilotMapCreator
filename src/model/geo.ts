@@ -109,3 +109,17 @@ export function closestWithin(points: LatLng[], target: LatLng, maxKm: number): 
   });
   return best;
 }
+
+/** Length of a path in kilometres (haversine). */
+export function pathKm(path: LatLng[]): number {
+  let km = 0;
+  for (let i = 1; i < path.length; i += 1) {
+    const [lat1, lng1] = path[i - 1];
+    const [lat2, lng2] = path[i];
+    const dLat = ((lat2 - lat1) * Math.PI) / 180;
+    const dLng = (wrappedLongitudeDelta(lng1, lng2) * Math.PI) / 180;
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+    km += 12742 * Math.asin(Math.min(1, Math.sqrt(a)));
+  }
+  return km;
+}

@@ -44,7 +44,8 @@ routing.ts: new leg paths ──► notify("geometry")  editor.ts / player.ts re
 | `model/project.ts` | New project, save, open (checks, migration from versions 1 and 2), team helpers: shared stops, joining, syncing shared legs |
 | `model/example.ts` | The example race offered on an empty trip |
 | `model/Route.ts` | The whole trip as one polyline, addressed by progress 0..1, with smoothing for the camera |
-| `model/timeline.ts` | Time → leg, progress and camera blend |
+| `model/timeline.ts` | Seconds mode: time → leg, progress and camera blend |
+| `model/clock.ts` | Trip clock: schedules, estimates, trip ↔ video time, meet-ups; `buildTimeline` for both modes |
 | `model/camera.ts` | Follow / whole leg / fixed camera, "all teams" framing, blends between legs, zooms out on long jumps, keeps markers in view |
 | `model/gpx.ts` | GPX parsing |
 | `services/routing.ts`, `services/geocoding.ts` | OSRM, BRouter and Nominatim |
@@ -71,6 +72,17 @@ Teams are optional (⋯ menu → Teams). A trip always has at least one team; wi
 - **Shared stretches** are legs with the same start, end and mode (`legKey`). They are drawn once; the travelled part is the furthest team's progress. Changing the mode, GPX track or line of a shared leg changes it for every team on it (`syncSharedLeg`), so the line never splits by accident. Timing, camera and marker icon stay per team, because teams can reach the same place at different times.
 - **Shaping points** added on a shared stretch go into every team that uses it.
 - **Video:** all teams move at once; the video lasts as long as the slowest team. The camera follows one team or keeps everyone in view (`video.follow`, also switchable in the preview). Markers that would overlap are placed side by side; with several teams each marker ring has the team color, and the leg caption turns into a team legend.
+
+## Trip clock
+
+`project.timing.mode` is `"seconds"` (default: every leg lasts its own seconds, all teams start together) or `"clock"` (Video tab → Timing). In clock mode (`model/clock.ts`):
+
+- **Times live on the legs** (`leg.depart`, `leg.arrive`, minutes after midnight, `null` = estimated). Legs already move correctly through every edit, split, join and ride-along, so no extra bookkeeping is needed. Splitting a leg with a shaping point gives the first half the departure and the second half the arrival.
+- **Schedule:** `teamSchedule` walks a team's legs. An empty departure means "right after arriving", an empty arrival is estimated from the routed distance and an average speed per mode. Teams start at 9:00 by default. A time earlier than the one before it counts as the same day if it is at most six hours earlier; such a conflict (e.g. leaving before arriving) is pulled forward and flagged with ⚠. Anything earlier counts as the next day.
+- **Waiting, late starts, detours and meet-ups need no extra rules:** they follow from the times. Two teams meet when one arrives at a stop while the other is there (`findMeetUps`). "Leave with Team X" copies the other team's departure from the same stop.
+- **Trip time → video time:** a piecewise linear `TimeMap`. Stretches where any team moves run at the chosen scale (seconds of video per trip hour). Quiet stretches (nobody moving) run at the same scale, or, with "skip quiet parts", take at most 0.8 s.
+- `buildTimeline` gives both modes one interface (`duration`, `team(index, time)`, `clockAt`, `meetUps`), so the scene, camera, preview and export don't care which mode is on. A waiting team's camera moves on to the next leg during the wait.
+- Video extras, each switchable: the trip clock (top right), waiting badges above markers, and a meet-up ring on the map with a short note.
 
 ## Routing
 

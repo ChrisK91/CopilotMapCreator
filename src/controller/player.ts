@@ -1,5 +1,5 @@
 import { notify, onChange, store } from "../model/store";
-import { projectDuration } from "../model/timeline";
+import { buildTimeline } from "../model/clock";
 import { $, download } from "../view/dom";
 import { formatTime } from "../view/itinerary";
 import { describeFrame, frameSize } from "../view/scene";
@@ -21,7 +21,7 @@ export function setupPlayer() {
   let playing = false;
   let frameRequest = 0;
   let exporting: AbortController | null = null;
-  const duration = () => projectDuration(store.project);
+  const duration = () => buildTimeline(store.project, store.routes, store.paths).duration;
   const filename = (extension: string) => `waypoint-${new Date().toISOString().slice(0, 10)}.${extension}`;
 
   /** Fits the frame into the available space; the map keeps its own size, only the view is scaled. */
@@ -38,7 +38,7 @@ export function setupPlayer() {
 
   function show(at: number) {
     time = Math.max(0, Math.min(duration(), at));
-    const frame = describeFrame(store.project, store.routes, time);
+    const frame = describeFrame(store.project, store.routes, store.paths, time);
     stage.render(frame);
     scrubber.value = String(duration() ? Math.round((time / duration()) * 1000) : 0);
     $("#time").textContent = `${formatTime(time)} / ${formatTime(duration())}`;

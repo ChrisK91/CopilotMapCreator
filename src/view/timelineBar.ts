@@ -1,3 +1,4 @@
+import { formatClock, type LegTimes } from "../model/clock";
 import { legKey } from "../model/project";
 import { totalDuration, projectDuration } from "../model/timeline";
 import type { Project } from "../model/types";
@@ -17,7 +18,11 @@ const clamp = (value: number) => Math.max(1, Math.min(60, Math.round(value / STE
  * One bar per team with a segment per leg, sized by its time. The right edge of each
  * segment can be dragged (or moved with the arrow keys) to change how long the leg takes.
  */
-export function renderTimeline(root: HTMLElement, project: Project, active: number, actions: TimelineActions) {
+export function renderTimeline(root: HTMLElement, project: Project, active: number, schedules: LegTimes[][] | null, actions: TimelineActions) {
+  if (schedules) {
+    renderClockTimeline(root, project, active, schedules, actions);
+    return;
+  }
   const longest = projectDuration(project);
   if (!longest) {
     root.hidden = true;
@@ -95,6 +100,49 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
       several ? h("span", { class: "timeline-team", title: team.name }, team.name) : null,
       track,
       h("span", { class: "timeline-total" }, `${Math.floor(total / 60)}:${String(Math.round(total % 60)).padStart(2, "0")}`));
+  });
+  root.replaceChildren(...rows);
+}
+
+/**
+ * Trip clock: every team on one time axis, so waits (gaps), late starts and meet-ups line up.
+ * Times are edited in the itinerary; here a tap jumps to the leg.
+ */
+function renderClockTimeline(root: HTMLElement, project: Project, active: number, schedules: LegTimes[][], actions: TimelineActions) {
+  const all = schedules.flat();
+  if (!all.length) {
+    root.hidden = true;
+    return;
+  }
+  root.hidden = false;
+  const start = Math.min(...all.map((times) => times.depart));
+  const end = Math.max(...all.map((times) => times.arrive));
+  const span = Math.max(1, end - start);
+  const at = (minutes: number) => `${((minutes - start) / span) * 100}%`;
+  const several = project.teams.length > 1;
+  const rows = project.teams.map((team, t) => {
+    const track = h("div", { class: "timeline-track timeline-clock" });
+    schedules[t].forEach((times, i) => {
+      const leg = team.legs[i];
+      const next = schedules[t][i + 1];
+      track.append(h("div", {
+        class: "segment segment-at", style: `--leg-color: ${leg.color}; left: ${at(times.depart)}; width: calc(${at(times.arrive)} - ${at(times.depart)})`,
+        title: `Leg ${i + 1}: ${formatClock(times.depart)} → ${formatClock(times.arrive)}`,
+        on: { click: () => actions.select(t, i) },
+      }, h("span", { class: "segment-travel" }, h("span", { class: "segment-label" }, leg.icon))));
+      if (next && next.depart > times.arrive) {
+        track.append(h("div", {
+          class: "segment-wait", style: `left: ${at(times.arrive)}; width: calc(${at(next.depart)} - ${at(times.arrive)})`,
+          title: `Waits ${Math.round(next.depart - times.arrive)} min`,
+        }));
+      }
+    });
+    const first = schedules[t][0];
+    const last = schedules[t].at(-1);
+    return h("div", { class: t === active ? "timeline-row is-active" : "timeline-row", style: `--team-color: ${team.color}` },
+      several ? h("span", { class: "timeline-team", title: team.name }, team.name) : null,
+      track,
+      h("span", { class: "timeline-total" }, first && last ? `${formatClock(first.depart)}–${formatClock(last.arrive)}` : ""));
   });
   root.replaceChildren(...rows);
 }

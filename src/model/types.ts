@@ -38,6 +38,9 @@ export interface Leg {
   fixed: { name: string; lat: number; lng: number } | null;
   /** Track for `mode: "gpx"`. */
   track: LatLng[] | null;
+  /** Trip clock only: time of day (minutes after midnight) the leg leaves and arrives; null = estimated. */
+  depart: number | null;
+  arrive: number | null;
 }
 
 /**
@@ -118,11 +121,28 @@ export interface VideoSettings {
   follow: string;
 }
 
+/**
+ * How the video is timed. "seconds": every leg lasts its own number of seconds, teams start together.
+ * "clock": legs leave and arrive at times of day, like a timetable, and trip time is scaled to video time.
+ */
+export interface TimingSettings {
+  mode: "seconds" | "clock";
+  /** Clock mode: seconds of video per hour of trip. */
+  scale: number;
+  /** Clock mode: hurry through stretches where no team moves. */
+  skipQuiet: boolean;
+  /** Clock mode extras in the video. */
+  showClock: boolean;
+  showWaiting: boolean;
+  showMeetups: boolean;
+}
+
 export interface Project {
   /** All stops of all teams; teams refer to them by id. */
   stops: Stop[];
   teams: Team[];
   pictures: MapPicture[];
+  timing: TimingSettings;
   theme: MapTheme;
   video: VideoSettings;
 }

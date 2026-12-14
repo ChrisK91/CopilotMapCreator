@@ -139,13 +139,23 @@ function tripLayers(theme: MapTheme): LayerSpecification[] {
       },
       paint: { "icon-opacity": ["get", "opacity"], "text-opacity": ["get", "opacity"], "text-color": theme.colors.label, "text-halo-color": theme.colors.land, "text-halo-width": 2 },
     },
-    { id: "traveler", type: "symbol", source: "traveler", layout: { "icon-image": ["get", "image"], "icon-size": ["get", "size"], "icon-offset": ["get", "offset"], ...always } },
+    { id: "pulses", type: "circle", source: "pulses", paint: { "circle-radius": ["get", "radius"], "circle-opacity": 0, "circle-stroke-width": 5, "circle-stroke-color": ["get", "color"], "circle-stroke-opacity": ["get", "opacity"] } },
+    {
+      id: "traveler", type: "symbol", source: "traveler",
+      layout: {
+        "icon-image": ["get", "image"], "icon-size": ["get", "size"], "icon-offset": ["get", "offset"], ...always,
+        // Waiting badge above the marker ("⏸ 25 min"), trip clock only.
+        "text-field": ["get", "badge"], "text-font": BOLD, "text-size": 12, "text-anchor": "bottom",
+        "text-offset": ["literal", [0, -2.2]], "text-allow-overlap": true, "text-ignore-placement": true,
+      },
+      paint: { "text-color": "#ffffff", "text-halo-color": "#161512", "text-halo-width": 3 },
+    },
   ];
 }
 
 const emptyCollection = (): GeoJSON.FeatureCollection => ({ type: "FeatureCollection", features: [] });
 
-export type SourceId = "route" | "stops" | "traveler" | "pictures";
+export type SourceId = "route" | "stops" | "traveler" | "pictures" | "pulses";
 export type TripData = Partial<Record<SourceId, GeoJSON.FeatureCollection>>;
 
 /**
@@ -165,6 +175,7 @@ export function buildStyle(theme: MapTheme, view: "flat" | "globe", data: TripDa
       stops: { type: "geojson", data: data.stops ?? emptyCollection() },
       pictures: { type: "geojson", data: data.pictures ?? emptyCollection() },
       traveler: { type: "geojson", data: data.traveler ?? emptyCollection() },
+      pulses: { type: "geojson", data: data.pulses ?? emptyCollection() },
     },
     layers: [...baseLayers(theme), ...tripLayers(theme)],
   };
@@ -245,6 +256,8 @@ export interface TravelerMark {
   icon: string;
   color: string;
   image: string | null;
+  /** Small text above the marker, e.g. how long the team waits. */
+  badge?: string;
 }
 
 /**
@@ -277,6 +290,7 @@ export function travelerData(marks: TravelerMark[], size: number, camera: Camera
       image: travelerIcon(mark.icon, mark.color, mark.image),
       size,
       offset: [offsets.get(i) ?? 0, 0],
+      badge: mark.badge ?? "",
     })),
   };
 }

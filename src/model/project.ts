@@ -1,7 +1,7 @@
 import { validPoint } from "./geo";
 import { MODES, defaultLeg } from "./modes";
 import { PRESETS, defaultTheme } from "./themes";
-import type { Aspect, Leg, LatLng, LegMode, MapColors, MapPicture, MapTheme, Project, Stop, Team, VideoSettings } from "./types";
+import type { Aspect, Leg, LatLng, LegMode, MapColors, MapPicture, MapTheme, Project, Stop, Team, TimingSettings, VideoSettings } from "./types";
 
 export const FORMAT = "waypoint-slop-project";
 export const VERSION = 3;
@@ -60,8 +60,12 @@ export function defaultVideo(): VideoSettings {
   };
 }
 
+export function defaultTiming(): TimingSettings {
+  return { mode: "seconds", scale: 8, skipQuiet: true, showClock: true, showWaiting: true, showMeetups: true };
+}
+
 export function emptyProject(): Project {
-  return { stops: [], teams: [createTeam(0)], pictures: [], theme: defaultTheme(), video: defaultVideo() };
+  return { stops: [], teams: [createTeam(0)], pictures: [], timing: defaultTiming(), theme: defaultTheme(), video: defaultVideo() };
 }
 
 export function serializeProject(project: Project) {
@@ -128,6 +132,20 @@ function readLeg(raw: any): Leg {
     zoom: number(raw.zoom, 1, 18, leg.zoom),
     fixed,
     track: mode === "gpx" ? track(raw.track) : null,
+    depart: raw.depart == null ? null : number(raw.depart, 0, 1439, 0),
+    arrive: raw.arrive == null ? null : number(raw.arrive, 0, 1439, 0),
+  };
+}
+
+function readTiming(raw: any): TimingSettings {
+  const timing = defaultTiming();
+  return {
+    mode: oneOf(raw?.mode, ["seconds", "clock"] as const, timing.mode),
+    scale: number(raw?.scale, 1, 120, timing.scale),
+    skipQuiet: bool(raw?.skipQuiet, timing.skipQuiet),
+    showClock: bool(raw?.showClock, timing.showClock),
+    showWaiting: bool(raw?.showWaiting, timing.showWaiting),
+    showMeetups: bool(raw?.showMeetups, timing.showMeetups),
   };
 }
 
@@ -209,7 +227,7 @@ function readVersion3(data: any): Project {
     };
   });
   const pictures = Array.isArray(data.pictures) ? data.pictures.slice(0, MAX_PICTURES).map(readPicture).filter(Boolean) as MapPicture[] : [];
-  const project: Project = { stops, teams, pictures, theme: readTheme(data.theme), video: readVideo(data.video) };
+  const project: Project = { stops, teams, pictures, timing: readTiming(data.timing), theme: readTheme(data.theme), video: readVideo(data.video) };
   if (project.video.follow !== "all" && !teams.some((team: Team) => team.id === project.video.follow)) project.video.follow = "all";
   return pruneStops(project);
 }
@@ -219,7 +237,7 @@ function singleRoute(stops: Stop[], legs: Leg[], theme: MapTheme, video: VideoSe
   const team = createTeam(0);
   team.stopIds = stops.map((stop) => stop.id);
   team.legs = legs;
-  return { stops, teams: [team], pictures: [], theme, video };
+  return { stops, teams: [team], pictures: [], timing: defaultTiming(), theme, video };
 }
 
 function readVersion2(data: any): Project {

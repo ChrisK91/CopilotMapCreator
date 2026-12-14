@@ -156,6 +156,31 @@
           </div>
           <p class="hint">Map credits are required by the map data licences whenever you share or publish the video. Turn them off only for strictly private use.</p>
           <label class="field field-row"><span class="field-label">Marker size</span><input type="range" min="0.5" max="2" step="0.1" data-bind="video.traveler.size"></label>
+          <details class="more more-section" id="timing-section">
+            <summary>Timing</summary>
+            <div class="segmented" role="radiogroup" aria-label="Timing">
+              <label><input type="radio" name="timing" value="seconds" data-bind="timing.mode"><span>Seconds per leg</span></label>
+              <label><input type="radio" name="timing" value="clock" data-bind="timing.mode"><span>Trip clock</span></label>
+            </div>
+            <p class="hint">Seconds per leg: every leg lasts as many seconds as you set, all teams start together. Trip clock: legs leave and arrive at times of day, like a timetable, so teams can start late, wait and meet; set the times under 🕘 on each leg.</p>
+            <div id="clock-settings" hidden>
+              <label class="field field-row"><span class="field-label">Video speed</span>
+                <span class="stepper">
+                  <button class="stepper-button" type="button" data-step="-1" aria-label="Slower">−</button>
+                  <input class="stepper-input" type="number" inputmode="decimal" min="1" max="120" step="1" data-bind="timing.scale" aria-label="Seconds of video per hour of trip">
+                  <button class="stepper-button" type="button" data-step="1" aria-label="Faster">+</button>
+                  <span class="stepper-unit">s per trip hour</span>
+                </span>
+              </label>
+              <div class="switches">
+                <label class="switch"><input type="checkbox" data-bind="timing.skipQuiet"><span>Skip quiet parts</span></label>
+                <label class="switch"><input type="checkbox" data-bind="timing.showClock"><span>Clock in the video</span></label>
+                <label class="switch"><input type="checkbox" data-bind="timing.showWaiting"><span>Waiting badges</span></label>
+                <label class="switch"><input type="checkbox" data-bind="timing.showMeetups"><span>Meet-up flash</span></label>
+              </div>
+              <p class="hint">"Skip quiet parts" hurries through times when no team is moving, so a long wait doesn't stall the video.</p>
+            </div>
+          </details>
           <h2>Route ahead of the marker</h2>
           <div class="segmented" role="radiogroup" aria-label="Route ahead of the marker">
             <label><input type="radio" name="ahead" value="show" data-bind="video.routeAhead"><span>Show</span></label>

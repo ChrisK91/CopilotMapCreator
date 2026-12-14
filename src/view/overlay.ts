@@ -15,10 +15,15 @@ export interface OverlayInfo {
   caption: Chip | null;
   /** With several teams in view: one chip per team instead of the caption. */
   legend: Chip[] | null;
+  /** Trip clock, e.g. "09:40" (trip clock mode). */
+  clock: string | null;
+  /** Short note at the top, e.g. a meet-up. */
+  toast: { text: string; opacity: number } | null;
   attribution: string;
 }
 
 const FONT = '"Archivo", "Helvetica Neue", Arial, sans-serif';
+const MONO = '"IBM Plex Mono", ui-monospace, monospace';
 const EMOJI = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
 
 /** Breaks text into at most `maxLines` lines that fit `maxWidth`. */
@@ -59,7 +64,8 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
 
   // Title card, top left.
   if (info.headline || info.subtitle) {
-    const maxWidth = Math.min(width - pad * 2, u(460));
+    // Leave room for the trip clock on the right.
+    const maxWidth = Math.min(width - pad * 2 - (info.clock ? u(120) : 0), u(460));
     context.font = `800 ${u(26)}px ${FONT}`;
     const headLines = info.headline ? wrap(context, info.headline, maxWidth - u(28), 2) : [];
     context.font = `500 ${u(14)}px ${FONT}`;
@@ -78,6 +84,33 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
     context.fillStyle = "#d8d3c8";
     context.font = `500 ${u(14)}px ${FONT}`;
     for (const line of subLines) { context.fillText(line, pad + u(14), y); y += u(19); }
+  }
+
+  // Trip clock, top right, and the meet-up note below it.
+  let right = pad;
+  if (info.clock) {
+    context.font = `600 ${u(20)}px ${MONO}`;
+    const width_ = context.measureText(info.clock).width + u(24);
+    context.fillStyle = "rgba(17, 17, 17, 0.88)";
+    roundedRect(context, width - pad - width_, pad, width_, u(36), u(8));
+    context.fillStyle = "#ffffff";
+    context.textBaseline = "middle";
+    context.fillText(info.clock, width - pad - width_ + u(12), pad + u(18));
+    context.textBaseline = "top";
+    right = pad + u(44);
+  }
+  if (info.toast && info.toast.opacity > 0) {
+    context.save();
+    context.globalAlpha = info.toast.opacity;
+    context.font = `700 ${u(14)}px ${FONT}`;
+    const text = `🤝 ${info.toast.text}`;
+    const textWidth = Math.min(context.measureText(text).width, width - pad * 2 - u(24));
+    context.fillStyle = "rgba(228, 87, 46, 0.95)";
+    roundedRect(context, width - pad - textWidth - u(24), right, textWidth + u(24), u(32), u(16));
+    context.fillStyle = "#ffffff";
+    context.textBaseline = "middle";
+    context.fillText(text, width - pad - textWidth - u(12), right + u(16), textWidth);
+    context.restore();
   }
 
   // Leg caption, bottom left: "🚆 Berlin → Paris". With several teams: a row of team chips.

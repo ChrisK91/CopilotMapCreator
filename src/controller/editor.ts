@@ -1,3 +1,4 @@
+import { departuresFrom, teamSchedule } from "../model/clock";
 import { exampleProject } from "../model/example";
 import { parseGpx, MAX_GPX_BYTES } from "../model/gpx";
 import { changeMode, defaultLeg } from "../model/modes";
@@ -9,12 +10,16 @@ import { lookupPlace } from "../services/geocoding";
 import { $, bindForms, h, setBusy, setStatus } from "../view/dom";
 import { EditorMap } from "../view/EditorMap";
 import { pickImage } from "../view/images";
-import { renderItinerary, renderPictures, renderSummary, renderTeams, updateLegNotes, type ItineraryActions, type PictureActions, type TeamActions } from "../view/itinerary";
+import { renderItinerary, renderPictures, renderSummary, renderTeams, updateClockChips, updateLegNotes, type ItineraryActions, type PictureActions, type TeamActions } from "../view/itinerary";
 import { routeData } from "../view/mapStyle";
 import { renderTimeline } from "../view/timelineBar";
 import { legStates, scheduleRouting } from "./routing";
 
 const project = () => store.project;
+const clockMode = () => project().timing.mode === "clock";
+/** Trip clock times of every team (null in seconds mode). */
+const schedules = () => (clockMode() ? project().teams.map((team, t) => teamSchedule(team, store.paths[t])) : null);
+const activeSchedule = () => schedules()?.[store.activeTeam] ?? null;
 
 // --- Stops and legs of the active team -------------------------------------------
 
@@ -69,8 +74,10 @@ function insertStop(teamIndex: number, legIndex: number, lat: number, lng: numbe
     const index = team.legs.findIndex((_, i) => legKey(team, i) === key);
     if (index < 0) continue;
     const leg = team.legs[index];
-    const second: Leg = { ...structuredClone(leg), duration: Math.max(1, Math.round(leg.duration / 2)) };
+    // The halves share the leg: the first keeps its departure, the second its arrival.
+    const second: Leg = { ...structuredClone(leg), duration: Math.max(1, Math.round(leg.duration / 2)), depart: null };
     leg.duration = Math.max(1, leg.duration - second.duration);
+    leg.arrive = null;
     team.stopIds.splice(index + 1, 0, point.id);
     team.legs.splice(index + 1, 0, second);
   }
@@ -230,7 +237,8 @@ export function setupEditor() {
       project().theme.preset = "custom";
       renderPresets(refreshForms);
     }
-    notify("look");
+    // Switching timing changes what the itinerary shows (seconds or times).
+    notify(path === "timing.mode" ? "stops" : "look");
   });
 
   $<HTMLFormElement>("#search-form").addEventListener("submit", async (event) => {
@@ -295,6 +303,8 @@ export function setupEditor() {
     loadGpx: loadLegGpx,
     findPlace: lookupPlace,
     mapZoom: () => editorMap.zoom,
+    schedule: activeSchedule,
+    departures: (index) => departuresFrom(project(), schedules() ?? [], activeTeam(), index),
     loadExample() {
       store.project = exampleProject();
       store.activeTeam = 0;
@@ -328,6 +338,12 @@ export function setupEditor() {
     },
     changed: (redraw) => notify(redraw ? "stops" : "look"),
     chooseImage: (team) => choosePicture((image) => { team.image = image; }),
+    openTiming() {
+      $("#tab-video").click();
+      const section = $<HTMLDetailsElement>("#timing-section");
+      section.open = true;
+      section.scrollIntoView({ behavior: "smooth", block: "start" });
+    },
   };
 
   const pictureActions: PictureActions = {
@@ -358,11 +374,11 @@ export function setupEditor() {
   const list = $("#itinerary");
   const drawList = () => {
     renderItinerary(list, project(), activeTeam(), legStates(activeTeam()), actions);
-    renderSummary($("#summary"), project(), activeTeam());
+    renderSummary($("#summary"), project(), activeTeam(), activeSchedule());
   };
   const drawTeams = () => renderTeams($("#teams"), project(), store.activeTeam, teamsEnabled(), teamActions);
   const drawPictures = () => renderPictures($("#pictures"), project().pictures, pictureActions);
-  const drawTimeline = () => renderTimeline($("#timeline"), project(), store.activeTeam, {
+  const drawTimeline = () => renderTimeline($("#timeline"), project(), store.activeTeam, schedules(), {
     select(teamIndex, legIndex) {
       showRouteTab();
       if (teamIndex !== store.activeTeam) teamActions.select(teamIndex);
@@ -414,6 +430,7 @@ export function setupEditor() {
       case "team":
         drawEverything();
         drawRoute();
+        $("#clock-settings").hidden = !clockMode();
         break;
       case "notes":
         updateLegNotes(list, activeTeam().legs, legStates(activeTeam()));
@@ -422,10 +439,18 @@ export function setupEditor() {
         applyLook();
         renderFollow();
         drawTimeline();
-        renderSummary($("#summary"), project(), activeTeam());
+        renderSummary($("#summary"), project(), activeTeam(), activeSchedule());
+        updateClockChips(list, activeSchedule());
+        $("#clock-settings").hidden = !clockMode();
         break;
       case "geometry": {
         drawRoute();
+        // Estimated times depend on the routed distances.
+        if (clockMode()) {
+          drawTimeline();
+          renderSummary($("#summary"), project(), activeTeam(), activeSchedule());
+          updateClockChips(list, activeSchedule());
+        }
         const points = allRoutePoints();
         if (fitNext && points.length) {
           editorMap.fit(points);
