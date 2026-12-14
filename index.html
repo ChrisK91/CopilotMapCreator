@@ -73,6 +73,7 @@
           </label>
           <p class="hint" id="route-status" role="status">Search for a place to add your first stop.</p>
           <ol id="stop-list" class="stop-list" aria-label="Route stops"></ol>
+          <div id="timeline-control" class="timeline-control" aria-label="Route playback timeline"></div>
           <label class="upload-button" for="gpx-file">
             <span aria-hidden="true">⇧</span> Import a GPX route
             <input id="gpx-file" type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml">
@@ -80,24 +81,10 @@
           <p class="fine-print">Enable Edit route to click the map to add stops or drag existing stops. Importing GPX replaces the current route.</p>
         </section>
 
-        <section class="panel camera-panel" aria-labelledby="camera-heading">
-          <div class="section-heading">
-            <div>
-              <p class="eyebrow">02 / CAMERA</p>
-              <h2 id="camera-heading">Camera motion</h2>
-            </div>
-          </div>
-          <div id="timeline-control" class="timeline-control" aria-label="Route playback timeline"></div>
-          <div id="camera-segments" class="camera-segments">
-            <p class="hint">Add two stops to set how the camera moves between them.</p>
-          </div>
-          <p class="fine-print">Set each section’s camera zoom, transition, freeze, and line style. Use the timeline arrows to adjust section length.</p>
-        </section>
-
         <section class="panel settings-panel" aria-labelledby="settings-heading">
           <div class="section-heading">
             <div>
-              <p class="eyebrow">03 / FILM</p>
+              <p class="eyebrow">02 / FILM</p>
               <h2 id="settings-heading">Video settings</h2>
             </div>
           </div>
@@ -149,6 +136,13 @@
           <button class="button button-secondary" id="preview-button" type="button" disabled><span aria-hidden="true">▶</span> Preview route</button>
           <button class="button button-primary" id="export-button" type="button" disabled><span aria-hidden="true">↗</span> Export video</button>
           <p class="export-status" id="export-status" role="status" aria-live="polite"></p>
+        </div>
+        <div class="project-actions" aria-label="Route settings">
+          <button class="button button-secondary" id="export-settings-button" type="button"><span aria-hidden="true">⇩</span> Export settings</button>
+          <button class="button button-secondary" id="import-settings-button" type="button"><span aria-hidden="true">⇧</span> Import settings</button>
+          <button class="button button-secondary" id="share-settings-button" type="button"><span aria-hidden="true">↗</span> Share settings</button>
+          <input id="settings-file" type="file" accept=".json,application/json" hidden>
+          <p class="export-status" id="settings-status" role="status" aria-live="polite"></p>
         </div>
         <p class="sidebar-footer">Your route stays in this browser. No account needed.</p>
       </aside>

@@ -5,6 +5,7 @@
   const MAX_ROUTED_STOPS = 25;
   const MAX_GPX_POINTS = 10000;
   const MAX_GPX_BYTES = 5 * 1024 * 1024;
+  const MAX_SETTINGS_BYTES = 5 * 1024 * 1024;
   const stops = [];
   let map;
   let routeLines = [];
@@ -26,6 +27,7 @@
   let cachedRouteLength = 0;
   let cachedCumulativeLengths = [];
   let cachedStopFractions = null;
+  let draggedStopId = null;
   const cameraPlan = new Map();
   let terrainLayer;
   let streetLayer;
@@ -36,7 +38,6 @@
     mode: document.querySelector("#stop-mode"),
     label: document.querySelector("#stop-label"),
     timelineControl: document.querySelector("#timeline-control"),
-    cameraSegments: document.querySelector("#camera-segments"),
     stopList: document.querySelector("#stop-list"),
     stopCount: document.querySelector("#stop-count"),
     routeStatus: document.querySelector("#route-status"),
@@ -53,6 +54,11 @@
     followMarkerColor: document.querySelector("#follow-marker-color"),
     followMarkerSize: document.querySelector("#follow-marker-size"),
     followMarkerSizeValue: document.querySelector("#follow-marker-size-value"),
+    exportSettingsButton: document.querySelector("#export-settings-button"),
+    importSettingsButton: document.querySelector("#import-settings-button"),
+    shareSettingsButton: document.querySelector("#share-settings-button"),
+    settingsInput: document.querySelector("#settings-file"),
+    settingsStatus: document.querySelector("#settings-status"),
     previewButton: document.querySelector("#preview-button"),
     exportButton: document.querySelector("#export-button"),
     exportStatus: document.querySelector("#export-status"),
@@ -164,6 +170,48 @@
     stops.forEach((stop, index) => {
       const item = document.createElement("li");
       item.className = "stop-item";
+      item.dataset.stopId = stop.id;
+
+      const dragHandle = document.createElement("button");
+      dragHandle.type = "button";
+      dragHandle.className = "stop-drag";
+      dragHandle.textContent = "⠿";
+      dragHandle.draggable = true;
+      dragHandle.setAttribute("aria-label", `Drag to reorder ${stop.name}`);
+      dragHandle.title = "Drag to reorder";
+      dragHandle.addEventListener("dragstart", (event) => {
+        draggedStopId = stop.id;
+        item.classList.add("dragging");
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", stop.id);
+      });
+      dragHandle.addEventListener("dragend", () => {
+        draggedStopId = null;
+        item.classList.remove("dragging");
+        elements.stopList.querySelectorAll(".drag-over").forEach((row) => row.classList.remove("drag-over"));
+      });
+      item.addEventListener("dragover", (event) => {
+        if (!draggedStopId || draggedStopId === stop.id) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        item.classList.add("drag-over");
+      });
+      item.addEventListener("dragleave", (event) => {
+        if (!item.contains(event.relatedTarget)) item.classList.remove("drag-over");
+      });
+      item.addEventListener("drop", (event) => {
+        event.preventDefault();
+        item.classList.remove("drag-over");
+        const sourceId = event.dataTransfer.getData("text/plain") || draggedStopId;
+        const sourceIndex = stops.findIndex((entry) => entry.id === sourceId);
+        const targetIndex = stops.findIndex((entry) => entry.id === stop.id);
+        if (sourceIndex === -1 || targetIndex === -1 || sourceIndex === targetIndex) return;
+        const rowBounds = item.getBoundingClientRect();
+        const insertAfter = event.clientY > rowBounds.top + rowBounds.height / 2;
+        let insertionIndex = targetIndex + (insertAfter ? 1 : 0);
+        if (sourceIndex < insertionIndex) insertionIndex -= 1;
+        moveStop(sourceIndex, insertionIndex);
+      });
 
       const marker = document.createElement("span");
       marker.className = "stop-marker";
@@ -192,7 +240,7 @@
       const edit = document.createElement("details");
       edit.className = "stop-edit";
       const editSummary = document.createElement("summary");
-      editSummary.textContent = "Edit label and marker";
+      editSummary.textContent = index < stops.length - 1 ? "Waypoint & section settings" : "Waypoint details";
       const editFields = document.createElement("form");
       editFields.className = "stop-edit-fields";
       const labelInput = document.createElement("input");
@@ -228,9 +276,26 @@
         }
         renderStops();
       });
-      edit.append(editSummary, editFields);
+      const reorder = document.createElement("div");
+      reorder.className = "stop-reorder";
+      const moveUp = document.createElement("button");
+      moveUp.type = "button";
+      moveUp.textContent = "Move up";
+      moveUp.setAttribute("aria-label", `Move ${stop.name} up`);
+      moveUp.disabled = index === 0;
+      moveUp.addEventListener("click", () => moveStop(index, index - 1));
+      const moveDown = document.createElement("button");
+      moveDown.type = "button";
+      moveDown.textContent = "Move down";
+      moveDown.setAttribute("aria-label", `Move ${stop.name} down`);
+      moveDown.disabled = index === stops.length - 1;
+      moveDown.addEventListener("click", () => moveStop(index, index + 1));
+      reorder.append(moveUp, moveDown);
 
-      item.append(marker, description, remove, edit);
+      const cameraSettings = document.createElement("div");
+      cameraSettings.className = "stop-camera";
+      edit.append(editSummary, editFields, cameraSettings);
+      item.append(dragHandle, marker, description, remove, edit, reorder);
       elements.stopList.append(item);
     });
 
@@ -249,22 +314,17 @@
   }
 
   function cameraKey(from, to) {
-    return `${from.id}|${to.id}`;
+    return [from.id, to.id].sort().join("|");
   }
 
   function renderCameraSegments() {
-    elements.cameraSegments.replaceChildren();
-    if (stops.length < 2) {
-      const hint = document.createElement("p");
-      hint.className = "hint";
-      hint.textContent = "Add two stops to set how the camera moves between them.";
-      elements.cameraSegments.append(hint);
-      return;
-    }
-
     for (let i = 0; i < stops.length - 1; i += 1) {
       const from = stops[i];
       const to = stops[i + 1];
+      const stopItem = elements.stopList.children[i];
+      if (!stopItem) continue;
+      const cameraSettings = stopItem.querySelector(".stop-camera");
+      cameraSettings.replaceChildren();
       const key = cameraKey(from, to);
       if (!cameraPlan.has(key)) {
         cameraPlan.set(key, {
@@ -284,6 +344,11 @@
         });
       }
       const settings = cameraPlan.get(key);
+      const section = document.createElement("details");
+      section.className = "stop-section-settings";
+      const sectionSummary = document.createElement("summary");
+      sectionSummary.textContent = `Section settings → ${to.name}`;
+      section.append(sectionSummary);
       const leg = document.createElement("div");
       leg.className = "camera-leg";
 
@@ -461,9 +526,9 @@
         }
       });
 
-      elements.cameraSegments.append(leg);
+      section.append(leg);
+      cameraSettings.append(section);
     }
-    renderTimeline();
   }
 
   function renderTimeline() {
@@ -522,7 +587,7 @@
     if (!settings) return;
     settings.duration = Math.max(1, Math.min(60, settings.duration + amount));
     settings.defaultDuration = false;
-    renderCameraSegments();
+    renderTimeline();
   }
 
   function previewCameraSection(index, zoom) {
@@ -571,6 +636,16 @@
     importedTrack = null;
     renderStops();
     refreshRoute();
+  }
+
+  function moveStop(fromIndex, toIndex) {
+    if (fromIndex < 0 || fromIndex >= stops.length || toIndex < 0 || toIndex >= stops.length || fromIndex === toIndex) return;
+    const [stop] = stops.splice(fromIndex, 1);
+    stops.splice(toIndex, 0, stop);
+    if (importedTrack && stops.length === 2) importedTrack.reverse();
+    renderStops();
+    refreshRoute();
+    setRouteMessage(`${stop.name} moved to position ${toIndex + 1}.`);
   }
 
   async function snapStopsToRail(waypoints) {
@@ -1235,6 +1310,189 @@
     return sampled;
   }
 
+  function projectData() {
+    return {
+      format: "waypoint-slop-project",
+      version: 1,
+      stops: stops.map((stop) => ({ ...stop })),
+      newStop: { icon: elements.mode.value, label: elements.label.value },
+      routeMode: elements.routeMode.value,
+      importedTrack: importedTrack ? importedTrack.map((point) => point.slice()) : null,
+      segments: stops.slice(0, -1).flatMap((from, index) => {
+        const to = stops[index + 1];
+        const settings = cameraPlan.get(cameraKey(from, to));
+        return settings ? [{ from: from.id, to: to.id, settings: { ...settings } }] : [];
+      }),
+      video: {
+        resolution: elements.resolution.value,
+        duration: Number(elements.duration.value),
+        mapView: elements.mapView.value,
+        followStopMarkers: elements.followStopMarkers.checked,
+        showFollowMarker: elements.showFollowMarker.checked,
+        followMarkerIcon: elements.followMarkerIcon.value,
+        followMarkerColor: elements.followMarkerColor.value,
+        followMarkerSize: Number(elements.followMarkerSize.value),
+        terrain: elements.terrainToggle.checked
+      }
+    };
+  }
+
+  function normalizeProjectData(data) {
+    const invalid = () => { throw new Error("This is not a valid Waypoint Slop project file."); };
+    if (!data || typeof data !== "object" || data.format !== "waypoint-slop-project" || data.version !== 1) invalid();
+    if (!Array.isArray(data.stops) || data.stops.length > MAX_STOPS) invalid();
+    const ids = new Set();
+    const importedStops = data.stops.map((stop) => {
+      if (!stop || typeof stop !== "object" ||
+        typeof stop.id !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(stop.id) || ids.has(stop.id) ||
+        typeof stop.name !== "string" || !stop.name.trim() || stop.name.length > 200 ||
+        typeof stop.icon !== "string" || stop.icon.length > 8 ||
+        typeof (stop.label || "") !== "string" || (stop.label || "").length > 40 ||
+        !validPoint(stop.lat, stop.lng) ||
+        (stop.color !== undefined && !/^#[0-9a-f]{6}$/i.test(stop.color))) invalid();
+      ids.add(stop.id);
+      return {
+        id: stop.id,
+        name: stop.name.trim(),
+        lat: stop.lat,
+        lng: stop.lng,
+        icon: stop.icon || "📍",
+        color: stop.color || "#a9ecce",
+        label: stop.label || ""
+      };
+    });
+    const newStop = data.newStop;
+    if (!newStop || typeof newStop.icon !== "string" ||
+      !Array.from(elements.mode.options).some((option) => option.value === newStop.icon) ||
+      typeof newStop.label !== "string" || newStop.label.length > 40) invalid();
+    const routeModes = ["straight", "manual", "road", "cycle", "rail"];
+    if (!routeModes.includes(data.routeMode)) invalid();
+    let track = null;
+    if (data.importedTrack !== null) {
+      if (!Array.isArray(data.importedTrack) || data.importedTrack.length < 2 || data.importedTrack.length > MAX_GPX_POINTS ||
+        importedStops.length !== 2 ||
+        data.importedTrack.some((point) => !Array.isArray(point) || point.length !== 2 || !validPoint(point[0], point[1]))) invalid();
+      track = data.importedTrack.map((point) => point.slice());
+    }
+
+    if (!Array.isArray(data.segments) || data.segments.length > Math.max(0, importedStops.length - 1)) invalid();
+    const adjacentPairs = new Set(importedStops.slice(0, -1).map((stop, index) => `${stop.id}|${importedStops[index + 1].id}`));
+    const seenPairs = new Set();
+    const segments = data.segments.map((segment) => {
+      const settings = segment && segment.settings;
+      const pair = segment && `${segment.from}|${segment.to}`;
+      if (!segment || !adjacentPairs.has(pair) || seenPairs.has(pair) || !settings ||
+        !["follow", "fixed"].includes(settings.mode) ||
+        typeof settings.place !== "string" || settings.place.length > 100 ||
+        !Number.isInteger(settings.duration) || settings.duration < 1 || settings.duration > 60 ||
+        typeof settings.defaultDuration !== "boolean" ||
+        !Number.isInteger(settings.zoom) || settings.zoom < 2 || settings.zoom > 12 ||
+        !["ease", "linear", "ease-in", "ease-out"].includes(settings.easing) ||
+        !["none", "hold", "camera"].includes(settings.freezeMode) ||
+        !Number.isInteger(settings.freezeDuration) || settings.freezeDuration < 0 || settings.freezeDuration > 30 ||
+        !/^#[0-9a-f]{6}$/i.test(settings.color) ||
+        !["solid", "dashed", "dotted"].includes(settings.lineStyle) ||
+        !Number.isInteger(settings.weight) || settings.weight < 1 || settings.weight > 12 ||
+        !((settings.lat === null && settings.lng === null) || validPoint(settings.lat, settings.lng))) invalid();
+      seenPairs.add(pair);
+      return { from: segment.from, to: segment.to, settings: { ...settings } };
+    });
+    const video = data.video;
+    if (!video || typeof video !== "object" ||
+      !["1280x720", "1920x1080", "3840x2160"].includes(video.resolution) ||
+      !Number.isInteger(video.duration) || video.duration < 1 || video.duration > 60 ||
+      !["2d", "3d"].includes(video.mapView) ||
+      typeof video.followStopMarkers !== "boolean" || typeof video.showFollowMarker !== "boolean" ||
+      typeof video.followMarkerIcon !== "string" || video.followMarkerIcon.length > 8 ||
+      !/^#[0-9a-f]{6}$/i.test(video.followMarkerColor) ||
+      !Number.isInteger(video.followMarkerSize) || video.followMarkerSize < 24 || video.followMarkerSize > 64 ||
+      typeof video.terrain !== "boolean") invalid();
+
+    return {
+      stops: importedStops,
+      newStop: { icon: newStop.icon, label: newStop.label },
+      routeMode: data.routeMode,
+      importedTrack: track,
+      segments,
+      video: { ...video }
+    };
+  }
+
+  function downloadProject() {
+    const contents = JSON.stringify(projectData(), null, 2);
+    const blob = new Blob([contents], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `waypoint-project-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    elements.settingsStatus.textContent = "Project settings downloaded as JSON.";
+  }
+
+  async function shareProject() {
+    try {
+      const contents = JSON.stringify(projectData(), null, 2);
+      const file = new File([contents], `waypoint-project-${new Date().toISOString().slice(0, 10)}.json`, { type: "application/json" });
+      if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ title: "Waypoint Slop project", files: [file] });
+        elements.settingsStatus.textContent = "Project settings shared.";
+        return;
+      }
+      if (!navigator.clipboard || !navigator.clipboard.writeText) {
+        elements.settingsStatus.textContent = "Sharing is unavailable here. Use Export settings to download the project JSON.";
+        return;
+      }
+      await navigator.clipboard.writeText(contents);
+      elements.settingsStatus.textContent = "Project settings copied as JSON.";
+    } catch (error) {
+      elements.settingsStatus.textContent = error.name === "AbortError"
+        ? "Sharing cancelled."
+        : `Could not share project settings: ${error.message || "sharing failed"}`;
+    }
+  }
+
+  async function importProject(file) {
+    if (!file) return;
+    if (file.size > MAX_SETTINGS_BYTES) {
+      elements.settingsStatus.textContent = "Project files must be 5 MB or smaller.";
+      elements.settingsInput.value = "";
+      return;
+    }
+    try {
+      const project = normalizeProjectData(JSON.parse(await file.text()));
+      stops.splice(0, stops.length, ...project.stops);
+      elements.mode.value = project.newStop.icon;
+      elements.label.value = project.newStop.label;
+      importedTrack = project.importedTrack;
+      cameraPlan.clear();
+      project.segments.forEach((segment) => cameraPlan.set(cameraKey({ id: segment.from }, { id: segment.to }), segment.settings));
+      elements.routeMode.value = project.routeMode;
+      elements.resolution.value = project.video.resolution;
+      elements.duration.value = String(project.video.duration);
+      elements.mapView.value = project.video.mapView;
+      elements.followStopMarkers.checked = project.video.followStopMarkers;
+      elements.showFollowMarker.checked = project.video.showFollowMarker;
+      elements.followMarkerIcon.value = project.video.followMarkerIcon;
+      elements.followMarkerColor.value = project.video.followMarkerColor;
+      elements.followMarkerSize.value = String(project.video.followMarkerSize);
+      elements.followMarkerSizeValue.value = String(project.video.followMarkerSize);
+      elements.followMarkerSizeValue.textContent = String(project.video.followMarkerSize);
+      elements.terrainToggle.checked = project.video.terrain;
+      elements.terrainToggle.dispatchEvent(new Event("change"));
+      setRouteModeHint();
+      renderStops();
+      await refreshRoute();
+      elements.settingsStatus.textContent = "Project settings loaded.";
+    } catch (error) {
+      elements.settingsStatus.textContent = error instanceof SyntaxError
+        ? "This file is not valid JSON."
+        : error.message || "Could not load project settings.";
+    } finally {
+      elements.settingsInput.value = "";
+    }
+  }
+
   async function importGpx(file) {
     if (!file) return;
     if (file.size > MAX_GPX_BYTES) {
@@ -1634,6 +1892,16 @@
     refreshRoute();
   });
   elements.gpxInput.addEventListener("change", () => importGpx(elements.gpxInput.files[0]));
+  elements.exportSettingsButton.addEventListener("click", () => {
+    try {
+      downloadProject();
+    } catch (error) {
+      elements.settingsStatus.textContent = `Could not export project settings: ${error.message || "download failed"}`;
+    }
+  });
+  elements.importSettingsButton.addEventListener("click", () => elements.settingsInput.click());
+  elements.settingsInput.addEventListener("change", () => importProject(elements.settingsInput.files[0]));
+  elements.shareSettingsButton.addEventListener("click", shareProject);
   elements.previewButton.addEventListener("click", previewRoute);
   elements.exportButton.addEventListener("click", exportVideo);
   elements.fitButton.addEventListener("click", () => fitRoute());
@@ -1661,6 +1929,7 @@
       if (settings.defaultDuration) settings.duration = duration;
     });
     renderCameraSegments();
+    renderTimeline();
   });
   elements.followStopMarkers.addEventListener("change", () => {
     if (elements.followStopMarkers.checked) {
