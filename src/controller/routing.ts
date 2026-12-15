@@ -18,6 +18,9 @@ export const legStates = (team: Team) => ({
 
 let run = 0;
 let timer = 0;
+/** Failed legs get one more automatic attempt a little later (servers are often only busy). */
+const AUTO_RETRY_MS = 20000;
+let autoRetries = 1;
 let controller: AbortController | null = null;
 
 function publish(paths: LatLng[][][]) {
@@ -29,7 +32,15 @@ function publish(paths: LatLng[][][]) {
 /** Recalculates leg paths shortly after the last change (typing, dragging). */
 export function scheduleRouting() {
   clearTimeout(timer);
+  autoRetries = 1;
   timer = window.setTimeout(recalculate, 250);
+}
+
+/** "Try again" on a failed leg: failed legs aren't cached, so they are requested again. */
+export function retryRouting() {
+  clearTimeout(timer);
+  autoRetries = 0;
+  recalculate();
 }
 
 /** Groups neighbouring legs that still need routing and share a mode, so each group is one request. */
@@ -96,7 +107,11 @@ async function recalculate() {
   await Promise.all(jobs.map(async ({ team, t, points, snap, group }) => {
     try {
       const parts = await routeLegs(team.legs[group[0]].mode, points, snap, signal);
-      parts.forEach((path, k) => (paths[t][group[0] + k] = path));
+      if (id !== run) return;
+      parts.forEach((path, k) => {
+        if (path) paths[t][group[0] + k] = path;
+        else failed.get(team.id)?.add(group[0] + k);
+      });
     } catch {
       if (id !== run) return;
       group.forEach((i) => failed.get(team.id)!.add(i));
@@ -110,5 +125,13 @@ async function recalculate() {
   if (id !== run) return;
   const failures = project.teams.flatMap((team) => [...failed.get(team.id)!].map((i) =>
     `${project.teams.length > 1 ? `${team.name} ` : ""}leg ${i + 1} (${MODES[team.legs[i].mode].label.toLowerCase()})`));
-  setStatus(failures.length ? `Routing failed for ${failures.join(", ")}; drawn as a straight line.` : "Route ready.");
+  if (!failures.length) {
+    setStatus("Route ready.");
+  } else if (autoRetries > 0) {
+    autoRetries -= 1;
+    timer = window.setTimeout(recalculate, AUTO_RETRY_MS);
+    setStatus(`Routing failed for ${failures.join(", ")}; drawn straight for now. Trying again in ${AUTO_RETRY_MS / 1000} s…`);
+  } else {
+    setStatus(`Routing failed for ${failures.join(", ")}; drawn as a straight line. Use “Try again” on the leg, or pick another mode.`);
+  }
 }

@@ -15,7 +15,7 @@ import { pickImage } from "../view/images";
 import { renderItinerary, renderPictures, renderSummary, renderTeams, updateClockChips, updateLegNotes, type ItineraryActions, type PictureActions, type TeamActions } from "../view/itinerary";
 import { routeData } from "../view/mapStyle";
 import { renderTimeline } from "../view/timelineBar";
-import { legStates, scheduleRouting } from "./routing";
+import { legStates, retryRouting, scheduleRouting } from "./routing";
 
 const project = () => store.project;
 const clockMode = () => project().timing.mode === "clock";
@@ -203,6 +203,8 @@ function renderFollow() {
   if (video.follow !== "all" && !teams.some((team) => team.id === video.follow)) video.follow = "all";
   select.value = video.follow;
   $("#follow-field").hidden = teams.length < 2;
+  $("#overlap-field").hidden = teams.length < 2;
+  $("#overlap-hint").hidden = teams.length < 2;
 }
 
 export function setupEditor() {
@@ -376,6 +378,9 @@ export function setupEditor() {
   // --- Drawing ---
 
   const list = $("#itinerary");
+  list.addEventListener("click", (event) => {
+    if ((event.target as HTMLElement).closest("[data-retry]")) retryRouting();
+  });
   const drawList = () => {
     renderItinerary(list, project(), activeTeam(), legStates(activeTeam()), actions);
     renderSummary($("#summary"), project(), activeTeam(), activeSchedule());

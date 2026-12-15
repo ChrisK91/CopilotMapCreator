@@ -146,6 +146,14 @@
           <label class="field field-row" id="follow-field" hidden><span class="field-label">Camera follows</span>
             <select id="follow-select" data-bind="video.follow"></select>
           </label>
+          <div class="field field-row" id="overlap-field" hidden><span class="field-label">Teams close together</span>
+            <div class="segmented segmented-small" role="radiogroup" aria-label="Markers of teams close together">
+              <label><input type="radio" name="overlap" value="group" data-bind="video.overlap"><span>Group</span></label>
+              <label><input type="radio" name="overlap" value="side" data-bind="video.overlap"><span>Side by side</span></label>
+              <label><input type="radio" name="overlap" value="combine" data-bind="video.overlap"><span>Combined</span></label>
+            </div>
+          </div>
+          <p class="hint" id="overlap-hint" hidden>Group: markers slide into one with “+1”. Side by side: they travel next to each other. Combined: one marker with a slice per team. Each leg can choose its own under “Style, camera &amp; timing”.</p>
           <h2>Text</h2>
           <label class="field"><span class="field-label">Headline</span><input type="text" maxlength="120" placeholder="e.g. Race to the Alps" data-bind="video.headline"></label>
           <label class="field"><span class="field-label">Subtitle</span><input type="text" maxlength="200" placeholder="e.g. Day 2 · Team blue" data-bind="video.subtitle"></label>

@@ -161,7 +161,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
   const look = () => actions.legChanged(index, false);
   const number = (key: "hold" | "width" | "zoom", label: string, min: number, max: number, step = 1, unit?: string) =>
     stepper({ value: leg[key], min, max, step, label, unit, onChange: (value) => { leg[key] = value; look(); } });
-  const select = <K extends "line" | "easing" | "camera">(key: K, options: [Leg[K], string][], after?: () => void) => {
+  const select = <K extends "line" | "easing" | "camera" | "overlap">(key: K, options: [Leg[K], string][], after?: () => void) => {
     const element = h("select", { on: { change: () => { (leg as any)[key] = element.value; after?.(); look(); } } },
       ...options.map(([value, text]) => h("option", { value, selected: leg[key] === value }, text)));
     return element;
@@ -219,12 +219,13 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
     placeForm,
     actions.schedule() ? null : field("Pause at end", number("hold", "Pause at end", 0, 30, 0.5, "s")),
     field("Motion", select("easing", [["ease", "Smooth"], ["linear", "Steady"], ["ease-in", "Speed up"], ["ease-out", "Slow down"]])),
+    actions.teamsEnabled() ? field("Teams close together", select("overlap", [["auto", "Video setting"], ["group", "Group (+1)"], ["side", "Side by side"], ["combine", "Combined marker"]])) : null,
   );
 }
 
 function legNote(leg: Leg, index: number, states: LegStates): [text: string, kind: string] {
   if (states.pending.has(index)) return ["Waiting for the routing server…", "hint hint-busy"];
-  if (states.failed.has(index)) return ["Routing failed, drawn as a straight line. Try again later or pick another mode.", "hint hint-warn"];
+  if (states.failed.has(index)) return ["Routing failed, drawn as a straight line.", "hint hint-warn"];
   if (leg.mode === "gpx" && !leg.track) return ["Load a GPX track below.", "hint"];
   return [MODES[leg.mode].hint, "hint"];
 }
@@ -246,7 +247,7 @@ function legItem(team: Team, leg: Leg, index: number, states: LegStates, actions
     h("div", { class: "leg-body" },
       modes,
       h("div", { class: "leg-info" },
-        h("p", { class: noteClass, "data-leg-note": index, role: "status" }, note),
+        h("p", { class: noteClass, "data-leg-note": index, role: "status" }, note, states.failed.has(index) ? " " : null, states.failed.has(index) ? retryButton() : null),
         duration),
       details,
     ),
@@ -369,14 +370,18 @@ export function updateClockChips(list: HTMLElement, schedule: LegTimes[] | null)
   });
 }
 
+/** "Try again" after a failed leg; handled by the editor (`data-retry`). */
+const retryButton = () => h("button", { type: "button", class: "link-button", "data-retry": "" }, "Try again");
+
 /** Updates only the leg notes, so typing in the list isn't interrupted while routes come in. */
 export function updateLegNotes(list: HTMLElement, legs: Leg[], states: LegStates) {
   list.querySelectorAll<HTMLElement>("[data-leg-note]").forEach((element) => {
     const index = Number(element.dataset.legNote);
     if (!legs[index]) return;
     const [text, kind] = legNote(legs[index], index, states);
-    element.textContent = text;
     element.className = kind;
+    element.replaceChildren(text);
+    if (states.failed.has(index)) element.append(" ", retryButton());
   });
 }
 

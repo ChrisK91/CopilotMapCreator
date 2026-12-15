@@ -2,8 +2,8 @@ import type { ExpressionSpecification, FilterSpecification, LayerSpecification, 
 import type { Camera } from "../model/camera";
 import { legKey, stopById } from "../model/project";
 import type { Route } from "../model/Route";
-import type { LatLng, MapPicture, MapTheme, Project } from "../model/types";
-import { pictureIcon, stopIcon, travelerIcon } from "./images";
+import type { LatLng, MapPicture, MapTheme, Overlap, Project } from "../model/types";
+import { combinedIcon, pictureIcon, stopIcon, travelerIcon } from "./images";
 
 // Free vector tiles (OpenMapTiles schema), no key needed. See https://openfreemap.org
 const TILES = "https://tiles.openfreemap.org/planet";
@@ -143,12 +143,13 @@ function tripLayers(theme: MapTheme): LayerSpecification[] {
     {
       id: "traveler", type: "symbol", source: "traveler",
       layout: {
-        "icon-image": ["get", "image"], "icon-size": ["get", "size"], "icon-offset": ["get", "offset"], ...always,
+        "icon-image": ["get", "image"], "icon-size": ["get", "size"], ...always,
+        "symbol-sort-key": ["get", "order"],
         // Waiting badge above the marker ("⏸ 25 min"), trip clock only.
         "text-field": ["get", "badge"], "text-font": BOLD, "text-size": 12, "text-anchor": "bottom",
         "text-offset": ["literal", [0, -2.2]], "text-allow-overlap": true, "text-ignore-placement": true,
       },
-      paint: { "text-color": "#ffffff", "text-halo-color": "#161512", "text-halo-width": 3 },
+      paint: { "icon-opacity": ["get", "opacity"], "text-opacity": ["get", "opacity"], "text-color": "#ffffff", "text-halo-color": "#161512", "text-halo-width": 3 },
     },
   ];
 }
@@ -258,41 +259,117 @@ export interface TravelerMark {
   image: string | null;
   /** Small text above the marker, e.g. how long the team waits. */
   badge?: string;
+  /** The team's current leg setting for meeting other markers. */
+  overlap?: Overlap | "auto";
 }
 
+const smoothstep = (x: number) => {
+  const t = Math.max(0, Math.min(1, x));
+  return t * t * (3 - 2 * t);
+};
+
 /**
- * Moving markers. Markers that would sit on top of each other (teams travelling together)
- * are spread out side by side, so every team stays visible.
+ * Moving markers. When teams come close, their markers change smoothly with the distance on
+ * screen, so they never jump. Per pair of teams, the earlier team's leg setting decides (unless it
+ * is "auto"), then the later team's, then the video setting:
+ * - "group": the later marker slides into the earlier one and fades; the leader shows "+n".
+ * - "side": the markers glide apart and travel next to each other.
+ * - "combine": the markers slide together and melt into one round marker with a slice per team;
+ *   a team's slice grows as it comes closer.
+ * The order is fixed by team, so markers never swap places.
  */
-export function travelerData(marks: TravelerMark[], size: number, camera: Camera | null): GeoJSON.FeatureCollection {
-  const iconPx = 48 * size;
+export function travelerData(marks: TravelerMark[], size: number, camera: Camera | null, overlap: Overlap = "side"): GeoJSON.FeatureCollection {
+  const spacing = 44 * size;
   const scale = camera ? 512 * 2 ** camera.zoom : 0;
-  const pixel = ([lat, lng]: LatLng) => {
+  const toPixel = ([lat, lng]: LatLng): [number, number] => {
     const sin = Math.sin((lat * Math.PI) / 180);
     return [((lng + 180) / 360) * scale, (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * scale];
   };
-  // Group marks closer than one marker; each group is laid out in a row.
-  const groups: number[][] = [];
-  marks.forEach((mark, i) => {
-    const [x, y] = pixel(mark.point);
-    const group = camera ? groups.find((members) => {
-      const [gx, gy] = pixel(marks[members[0]].point);
-      return Math.hypot(gx - x, gy - y) < iconPx * 0.8;
-    }) : undefined;
-    if (group) group.push(i);
-    else groups.push([i]);
-  });
-  const offsets = new Map<number, number>();
-  for (const members of groups) members.forEach((index, k) => offsets.set(index, (k - (members.length - 1) / 2) * 44));
-  return {
-    type: "FeatureCollection",
-    features: marks.map((mark, i) => point(mark.point, {
-      image: travelerIcon(mark.icon, mark.color, mark.image),
-      size,
-      offset: [offsets.get(i) ?? 0, 0],
-      badge: mark.badge ?? "",
-    })),
+  const toLatLng = ([x, y]: [number, number]): LatLng => {
+    const n = Math.PI - (2 * Math.PI * y) / scale;
+    return [(180 / Math.PI) * Math.atan(Math.sinh(n)), (x / scale) * 360 - 180];
   };
+  const count = marks.length;
+  const pixels = marks.map((mark) => toPixel(mark.point));
+  // How strongly two markers interact: 0 when far apart, 1 when on top of each other.
+  const closeness = (i: number, j: number) =>
+    camera ? smoothstep(1 - Math.hypot(pixels[i][0] - pixels[j][0], pixels[i][1] - pixels[j][1]) / (spacing * 1.6)) : 0;
+  const modeOf = (i: number, j: number): Overlap => {
+    const [a, b] = i < j ? [marks[i], marks[j]] : [marks[j], marks[i]];
+    return (a.overlap && a.overlap !== "auto" ? a.overlap : b.overlap && b.overlap !== "auto" ? b.overlap : overlap);
+  };
+
+  const position = pixels.map(([x, y]) => [x, y] as [number, number]);
+  const opacity = marks.map(() => 1);
+  const grouped = marks.map(() => 0);
+
+  // Side by side: each close pair pushes the earlier team left and the later one right.
+  for (let i = 0; i < count; i += 1) {
+    for (let j = 0; j < count; j += 1) {
+      if (i !== j && modeOf(i, j) === "side") position[i][0] += (j < i ? 1 : -1) * (spacing / 2) * closeness(i, j);
+    }
+  }
+
+  // Group: later markers slide into the earliest close marker and fade out.
+  for (let i = 0; i < count; i += 1) {
+    for (let j = 0; j < i; j += 1) {
+      if (modeOf(i, j) !== "group") continue;
+      const w = closeness(i, j);
+      if (w <= 0) continue;
+      position[i][0] += (pixels[j][0] - position[i][0]) * w;
+      position[i][1] += (pixels[j][1] - position[i][1]) * w;
+      opacity[i] = Math.min(opacity[i], 1 - w);
+      if (w > 0.5) grouped[j] += 1;
+    }
+  }
+
+  // Combine: clusters of close markers melt into one marker at their weighted middle.
+  const weight = marks.map(() => 0);
+  const parent = marks.map((_, i) => i);
+  const root = (i: number): number => (parent[i] === i ? i : (parent[i] = root(parent[i])));
+  for (let i = 0; i < count; i += 1) {
+    for (let j = i + 1; j < count; j += 1) {
+      if (modeOf(i, j) !== "combine") continue;
+      const w = closeness(i, j);
+      if (w <= 0) continue;
+      weight[i] = Math.max(weight[i], w);
+      weight[j] = Math.max(weight[j], w);
+      parent[root(j)] = root(i);
+    }
+  }
+  const combined: GeoJSON.Feature[] = [];
+  const clusters = new Map<number, number[]>();
+  marks.forEach((_, i) => { if (weight[i] > 0) clusters.set(root(i), [...(clusters.get(root(i)) ?? []), i]); });
+  for (const members of clusters.values()) {
+    const total = members.reduce((sum, i) => sum + weight[i], 0);
+    const middle: [number, number] = [
+      members.reduce((sum, i) => sum + pixels[i][0] * weight[i], 0) / total,
+      members.reduce((sum, i) => sum + pixels[i][1] * weight[i], 0) / total,
+    ];
+    for (const i of members) {
+      position[i][0] += (middle[0] - position[i][0]) * weight[i];
+      position[i][1] += (middle[1] - position[i][1]) * weight[i];
+      opacity[i] = Math.min(opacity[i], 1 - weight[i]);
+    }
+    const strength = Math.max(...members.map((i) => weight[i]));
+    combined.push(point(toLatLng(middle), {
+      image: combinedIcon(members.map((i) => ({ ...marks[i], share: weight[i] }))),
+      size,
+      opacity: strength,
+      badge: members.map((i) => marks[i].badge).filter(Boolean).join("  "),
+      order: 2 + strength,
+    }));
+  }
+
+  const features = marks.map((mark, i) => point(camera ? toLatLng(position[i]) : mark.point, {
+    image: travelerIcon(mark.icon, mark.color, mark.image),
+    size,
+    opacity: opacity[i],
+    badge: [mark.badge, grouped[i] ? `+${grouped[i]}` : ""].filter(Boolean).join("  "),
+    // Fading markers sink below the ones they join.
+    order: opacity[i],
+  }));
+  return { type: "FeatureCollection", features: [...features, ...combined] };
 }
 
 /** The stop at the start and end of a team's leg, for captions. */
