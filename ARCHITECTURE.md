@@ -74,6 +74,7 @@ routing.ts: new leg paths ──► notify("geometry")  editor.ts / player.ts re
 | `controller/chrome.ts` | Light/dark appearance, taglines, ⋯ menu, teams switch |
 | `controller/routing.ts` | Recalculates leg paths with straight-line placeholders and fallback; tracks waiting and failed legs |
 | `controller/player.ts`, `controller/exporter.ts` | Preview, still image, MP4 export (whole video or parts) |
+| `services/photos.ts`, `model/photoTrip.ts`, `view/photoImport.ts`, `controller/photos.ts` | Trip from photos: reading location and time, grouping into places, the review, adding |
 | `model/parts.ts`, `view/partsPanel.ts` | Export in parts: cutting at stops, automatic split, the parts dialog |
 | `controller/files.ts` | Save and open project files; share links with the trip compressed after `#` |
 
@@ -108,6 +109,13 @@ The default app is a single traveller with seconds per leg; teams, the trip cloc
 - **Hints** (`view/tips.ts`): one at a time, chosen by the state of the trip, dismissed for good (localStorage); doing what a hint says also dismisses it.
 - **Phones** (`controller/sheet.ts`): the layout becomes a grid of top bar, map and a sheet whose height is a CSS variable (peek, half, full). The editor map's `ResizeObserver` resizes and redraws MapLibre in the same frame while the sheet moves: resizing clears the canvas, and drawing a frame later showed empty frames (flicker).
 - **Shortcuts** (`controller/shortcuts.ts`): single keys, ignored while typing, in the preview, or when a menu or control handles the key itself.
+
+## Trip from photos
+
+- **Reading** (`services/photos.ts`): exifr's small bundle (JPEG and HEIC) reads GPS and `DateTimeOriginal` in the browser, loaded only when needed. The wall-clock time is kept as "local" (for times of day), and the real moment when the photo says its time zone (for order and speeds). Photos without location or time are counted and left out; messengers strip them.
+- **Grouping** (`model/photoTrip.ts`): in time order, a photo more than 5 km from the current place's middle starts the next place. Revisits are new stops, as on a route. A place with one or two photos and under 20 minutes between two others is marked "on the way?" and starts unticked. Modes are guessed from straight-line distance and speed (walk < 2.5 km, flight > 700 km or fast, rail when fast over land, else road) and guessed again when places are (un)ticked, unless the person chose one.
+- **Review first** (`view/photoImport.ts`, `controller/photos.ts`): nothing is added before "Add". Names come from one Nominatim reverse lookup per place (the same polite queue as searches); previews are made one after another (HEIC without browser support falls back to the embedded thumbnail, else a 📷).
+- **Times**: legs arrive with the first photo at a place and leave as long before as the trip probably took (`travelMinutes`, straight line +30 %), but not before the last photo at the place before. So an overnight stay is a wait (shortened by "skip quiet parts"), not an 18-hour drive. Times are minutes after midnight of the first day; the trip clock takes values beyond 24 h as already dated (up to `MAX_DAYS`).
 
 ## Export in parts
 

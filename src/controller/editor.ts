@@ -1,4 +1,4 @@
-import { buildTimeline, departuresFrom, teamSchedule } from "../model/clock";
+import { buildTimeline, departuresFrom, teamSchedule, travelMinutes } from "../model/clock";
 import { checkTrip, type Issue } from "../model/check";
 import { exampleProject } from "../model/example";
 import { parseGpx, MAX_GPX_BYTES } from "../model/gpx";
@@ -11,6 +11,7 @@ import type { Airport } from "../services/flights";
 import { pathKm } from "../model/geo";
 import { applyPace } from "../model/pace";
 import { setupSearch } from "./search";
+import { setupPhotos, type PhotoPlan } from "./photos";
 import { ensureSheet, setupSheet } from "./sheet";
 import { setupShortcuts } from "./shortcuts";
 import { setupStyle } from "./style";
@@ -326,6 +327,44 @@ export function setupEditor() {
     search.showInsert(inMiddle ? stop!.name : null);
     $("#itinerary").querySelectorAll(".stop").forEach((element, k) => element.classList.toggle("is-insert-point", inMiddle && k === insertAfter));
   };
+  /** Adds the places from photos to the active team: stops, legs with guessed modes, times and photos. */
+  function applyPhotos(plan: PhotoPlan) {
+    const team = activeTeam();
+    setInsertAfter(null);
+    if (plan.replace) {
+      team.stopIds = [];
+      team.legs = [];
+      pruneStops(project());
+    }
+    const planned = plan.stops.slice(0, Math.max(0, MAX_STOPS - project().stops.length));
+    planned.forEach((place, k) => {
+      const stop = createStop(place.name, place.lat, place.lng);
+      stop.label = place.label;
+      stop.photo = place.photo;
+      project().stops.push(stop);
+      team.stopIds.push(stop.id);
+      if (team.stopIds.length < 2) return;
+      const leg = defaultLeg(place.mode);
+      if (project().teams.length > 1) leg.color = team.color;
+      // Arrives with the first photo here. Photos only show when someone was somewhere, so it
+      // leaves as long before as the trip probably took (not before the last photo there):
+      // an overnight stay is a wait, not an 18-hour drive.
+      if (plan.useClock && k > 0) {
+        const before = planned[k - 1];
+        const travel = travelMinutes(place.mode, pathKm([[before.lat, before.lng], [place.lat, place.lng]]));
+        leg.arrive = place.arrive;
+        leg.depart = Math.min(place.arrive - 1, Math.max(before.depart, place.arrive - travel));
+      }
+      team.legs.push(leg);
+    });
+    if (plan.useClock) project().timing.mode = "clock";
+    // "load" redraws everything, fits the map and refreshes the forms (timing may have changed).
+    notify("load");
+    setStatus(`Added ${planned.length} place${planned.length === 1 ? "" : "s"} from your photos${planned.length < plan.stops.length ? ` (a trip can have up to ${MAX_STOPS} stops)` : ""}. Check the travel modes on the legs.`, true);
+  }
+  const photos = setupPhotos({ hasTrip: () => activeTeam().stopIds.length > 0, apply: applyPhotos });
+  $("#photos-item").addEventListener("click", () => photos.choose());
+
   const tripInput = $<HTMLInputElement>("#gpx-trip");
   tripInput.addEventListener("change", () => {
     const file = tripInput.files?.[0];
@@ -347,6 +386,7 @@ export function setupEditor() {
       $("#search-input").focus();
     },
     importGpx: () => $("#gpx-trip").click(),
+    fromPhotos: () => photos.choose(),
     stopChanged: (redraw) => notify(redraw ? "stops" : "look"),
     moveStop(from, to) {
       const ids = activeTeam().stopIds;

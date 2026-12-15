@@ -1,3 +1,4 @@
+import { MAX_DAYS } from "./clock";
 import { validPoint } from "./geo";
 import { MODES, defaultLeg } from "./modes";
 import { LAYERS, LAYER_IDS, PRESETS, defaultTheme, themeFromPreset, type LayerId } from "./themes";
@@ -146,8 +147,9 @@ function readLeg(raw: any): Leg {
     zoom: number(raw.zoom, 1, 18, leg.zoom),
     fixed,
     track: mode === "gpx" ? track(raw.track) : null,
-    depart: raw.depart == null ? null : number(raw.depart, 0, 1439, 0),
-    arrive: raw.arrive == null ? null : number(raw.arrive, 0, 1439, 0),
+    // Minutes after midnight of the first day; later days are possible (trips from photos).
+    depart: raw.depart == null ? null : number(raw.depart, 0, MAX_DAYS * 1440 - 1, 0),
+    arrive: raw.arrive == null ? null : number(raw.arrive, 0, MAX_DAYS * 1440 - 1, 0),
   };
 }
 
