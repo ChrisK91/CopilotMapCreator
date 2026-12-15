@@ -222,7 +222,12 @@ function view3dSection(video: VideoSettings) {
     h("p", { class: "hint", "data-show": "tilt" }, `Leans the map back by ${TILT_PITCH}°, north up. Pan and zoom as usual.`),
     h("p", { class: "hint", "data-show": "free" }, "Tilt and turn freely: with the sliders, or on the map itself (two fingers, the compass, or Shift + arrow keys). The video uses the angle the map shows. Opening and ending tilt less, so the whole trip stays readable."),
     slider("pitch", "Tilt", 0, MAX_PITCH, 1, "°"),
+    h("div", { class: "segmented segmented-small", role: "radiogroup", "aria-label": "Camera turn", "data-show": "free" },
+      ...([["fixed", "Fixed turn"], ["route", "Turn with the route"]] as const).map(([value, label]) => h("label", {},
+        h("input", { type: "radio", name: "view3d-turn", value, checked: v.turn === value, "data-bind": "video.view3d.turn" }),
+        h("span", {}, label)))),
     slider("bearing", "Turn", -180, 180, 1, "°"),
+    h("p", { class: "hint", "data-show": "route" }, "The camera faces the way the marker travels on legs that follow it. The turn above is used for the opening, the ending, whole-leg and fixed views. Each leg can also have its own angle (Style, camera & more)."),
     h("div", { class: "switches", "data-show": "3d" },
       h("label", { class: "switch" }, h("input", { type: "checkbox", checked: v.terrain, "data-bind": "video.view3d.terrain" }), h("span", {}, "Terrain")),
       h("label", { class: "switch" }, h("input", { type: "checkbox", checked: v.buildings, "data-bind": "video.view3d.buildings" }), h("span", {}, "3D buildings"))),
@@ -241,6 +246,7 @@ function view3dSection(video: VideoSettings) {
       const key = element.dataset.show;
       element.hidden = !(key === mode
         || (key === "3d" && mode !== "2d")
+        || (key === "route" && mode === "free" && video.view3d.turn === "route")
         || (key === "terrain" && mode !== "2d" && video.view3d.terrain && video.view !== "globe")
         || (key === "globe-terrain" && mode !== "2d" && video.view3d.terrain && video.view === "globe"));
     });

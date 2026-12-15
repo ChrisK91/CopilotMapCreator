@@ -1,5 +1,5 @@
 import { fitPoints, mix, overviewFrame, sceneCamera, teamsZoomLimit, type Camera, type FrameSize, type TeamState } from "../model/camera";
-import { cameraAngle, terrainOn } from "../model/view3d";
+import { cameraAngle, isFree, terrainOn } from "../model/view3d";
 import { pathKm } from "../model/geo";
 import { MODES } from "../model/modes";
 import { legKey } from "../model/project";
@@ -23,7 +23,8 @@ const ASPECT_SIZE: Record<Aspect, [number, number]> = {
 export function frameSize(project: Project): FrameSize {
   const [width, height] = ASPECT_SIZE[project.video.aspect];
   const hasTitle = Boolean(project.video.headline || project.video.subtitle);
-  return { width, height, insetTop: hasTitle ? 0.18 : 0, ...cameraAngle(project.video) };
+  const free = isFree(project.video);
+  return { width, height, insetTop: hasTitle ? 0.18 : 0, ...cameraAngle(project.video), free, turnWithRoute: free && project.video.view3d.turn === "route" };
 }
 
 /** Everything needed to draw one video frame. */

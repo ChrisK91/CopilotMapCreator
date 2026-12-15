@@ -15,6 +15,8 @@ export interface View3D {
   /** How much higher than real the terrain is drawn. */
   exaggeration: number;
   buildings: boolean;
+  /** Free 3D: keep the turn, or face the way the marker travels (on legs that follow it). */
+  turn: "fixed" | "route";
 }
 
 /** The fixed tilt of "Tilted". */
@@ -25,7 +27,10 @@ export const MAX_PITCH = 70;
 export const OVERVIEW_PITCH = 40;
 export const EXAGGERATION_RANGE: [number, number] = [0.5, 3];
 
-export const defaultView3D = (): View3D => ({ mode: "2d", pitch: 50, bearing: 0, terrain: true, exaggeration: 1.5, buildings: false });
+export const defaultView3D = (): View3D => ({ mode: "2d", pitch: 50, bearing: 0, terrain: true, exaggeration: 1.5, buildings: false, turn: "fixed" });
+
+/** Free 3D: legs may have their own angle and the camera may turn with the route. */
+export const isFree = (video: Pick<VideoSettings, "view3d">) => video.view3d.mode === "free";
 
 /** The tilt and turn the video and the editor map use. */
 export function cameraAngle(video: Pick<VideoSettings, "view3d">): { pitch: number; bearing: number } {

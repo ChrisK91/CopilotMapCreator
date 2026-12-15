@@ -4,6 +4,7 @@ import { formatClock, type LegTimes } from "../model/clock";
 import { projectDuration, totalDuration } from "../model/timeline";
 import type { Leg, LegMode, MapPicture, Project, Stop, Team } from "../model/types";
 import { h, stepper } from "./dom";
+import { MAX_PITCH } from "../model/view3d";
 import { showMenu } from "./popover";
 
 /** The stop or leg that is open in the list (and highlighted on the map). */
@@ -31,6 +32,10 @@ export interface ItineraryActions {
   findPlace(query: string): Promise<{ name: string; lat: number; lng: number }>;
   /** Zoom of the editor map, for "use the map's zoom". */
   mapZoom(): number;
+  /** Free 3D is on, so legs can have their own angle. */
+  freeView(): boolean;
+  /** Tilt and turn of the editor map, for "use the map's angle". */
+  mapAngle(): { pitch: number; bearing: number };
   loadExample(kind: "solo" | "race"): void;
   /** Empty trip: start by typing a place, or from a GPX file. */
   focusSearch(): void;
@@ -294,8 +299,50 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
     placeForm,
     actions.schedule() ? null : field("Pause at end", number("hold", "Pause at end", 0, 30, 0.5, "s")),
     field("Motion", select("easing", [["ease", "Smooth"], ["linear", "Steady"], ["ease-in", "Speed up"], ["ease-out", "Slow down"]])),
+    actions.freeView() ? angleFields(leg, index, actions) : null,
     actions.teamsEnabled() ? field("Teams close together", select("overlap", [["auto", "Video setting"], ["group", "Group (+1)"], ["side", "Side by side"], ["combine", "Combined marker"]]), true) : null,
   );
+}
+
+/**
+ * Free 3D: the leg's own tilt and turn, or the video's. While a leg with its own angle is open,
+ * the editor map shows it and tilting or turning the map changes it.
+ */
+function angleFields(leg: Leg, index: number, actions: ItineraryActions) {
+  const changed = () => actions.legChanged(index, false);
+  const which = h("select", { "aria-label": "Camera angle of this leg" },
+    h("option", { value: "video", selected: !leg.angle }, "Video setting"),
+    h("option", { value: "own", selected: Boolean(leg.angle) }, "Own angle"));
+  const own = h("div", { class: "angle-fields field-wide", hidden: !leg.angle });
+  const draw = () => {
+    const angle = leg.angle;
+    if (!angle) { own.replaceChildren(); return; }
+    const turnKind = h("select", { "aria-label": "Turn of this leg" },
+      h("option", { value: "fixed", selected: angle.bearing !== "route" }, "Fixed turn"),
+      h("option", { value: "route", selected: angle.bearing === "route" }, "With the route"));
+    turnKind.addEventListener("change", () => {
+      angle.bearing = turnKind.value === "route" ? "route" : actions.mapAngle().bearing;
+      draw();
+      changed();
+    });
+    own.replaceChildren(
+      h("label", { class: "mini-field" }, "Tilt", stepper({ value: angle.pitch, min: 0, max: MAX_PITCH, step: 5, unit: "°", label: "Tilt of this leg", onChange: (value) => { angle.pitch = value; changed(); } })),
+      h("label", { class: "mini-field" }, "Turn", turnKind),
+      angle.bearing !== "route"
+        ? h("label", { class: "mini-field" }, "Degrees", stepper({ value: angle.bearing, min: -180, max: 180, step: 5, unit: "°", label: "Turn of this leg", onChange: (value) => { angle.bearing = value; changed(); } }))
+        : "",
+      h("button", { type: "button", class: "button button-small button-ghost", title: "Take the tilt and turn the map shows now",
+        on: { click: () => { const map = actions.mapAngle(); angle.pitch = map.pitch; if (angle.bearing !== "route") angle.bearing = map.bearing; draw(); changed(); } } }, "⌖ Use the map's angle"),
+      h("span", { class: "hint" }, "While this leg is open, the map shows its angle; tilt or turn the map to change it. “With the route” faces the way the marker travels."));
+  };
+  which.addEventListener("change", () => {
+    leg.angle = which.value === "own" ? { ...actions.mapAngle() } : null;
+    own.hidden = !leg.angle;
+    draw();
+    changed();
+  });
+  draw();
+  return h("div", { class: "field field-wide" }, h("span", { class: "field-label" }, "Camera angle"), which, own);
 }
 
 function legNote(leg: Leg, index: number, states: LegStates): [text: string, kind: string] {

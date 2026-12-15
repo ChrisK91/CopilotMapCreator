@@ -22,6 +22,10 @@ export interface FrameSize {
   insetTop: number;
   pitch: number;
   bearing: number;
+  /** Free 3D: legs may use their own angle. */
+  free?: boolean;
+  /** Free 3D: legs that follow the marker face the way it travels. */
+  turnWithRoute?: boolean;
 }
 
 /** Overviews tilt less, so a whole leg or trip stays readable. */
@@ -169,23 +173,49 @@ function fitTilted(start: Camera, points: LatLng[], frame: FrameSize, maxZoom: n
 
 const overviewCache = new WeakMap<Route, Map<string, Camera>>();
 
+/**
+ * Direction of travel (a bearing, 0 = north) around `progress`: the chord across about
+ * `radiusPx` screen pixels of route each way, so zigzags don't make the camera swing.
+ * Null where the route doesn't move (e.g. a leg to the same place).
+ */
+export function headingAt(route: Route, progress: number, zoom: number, radiusPx = 260): number | null {
+  const length = route.lengthDegrees;
+  if (!(length > 0)) return null;
+  const half = (radiusPx * 360) / (512 * 2 ** zoom) / length;
+  // Near the ends the window slides inwards instead of shrinking, so the heading stays steady.
+  const from = Math.max(0, Math.min(progress - half, 1 - 2 * half));
+  const to = Math.min(1, Math.max(progress + half, 2 * half));
+  const [ax, ay] = toWorld(route.pointAt(from));
+  const b = route.pointAt(to);
+  const [bx, by] = toWorld([b[0], route.pointAt(from)[1] + wrappedLongitudeDelta(route.pointAt(from)[1], b[1])]);
+  if (Math.hypot(bx - ax, by - ay) < 1e-12) return null;
+  return (Math.atan2(bx - ax, -(by - ay)) * 180) / Math.PI;
+}
+
 function legCamera(index: number, progress: number, legs: Leg[], route: Route, frame: FrameSize): Camera {
   const leg = legs[index];
   const from = route.legStarts[index];
   const to = route.legStarts[index + 1];
+  // A leg's own angle (free 3D) wins over the video's.
+  const own = frame.free ? leg.angle : null;
+  const pitch = own ? own.pitch : frame.pitch;
+  const turn = own ? own.bearing : frame.turnWithRoute ? "route" : frame.bearing;
+  // Overviews and fixed views don't travel, so "with the route" keeps the video's turn there.
+  const bearing = typeof turn === "number" ? turn : frame.bearing;
   if (leg.camera === "overview") {
-    const key = `${index}|${frame.width}|${frame.height}|${frame.insetTop}|${frame.pitch}|${frame.bearing}`;
+    const view = own ? { ...frame, pitch, bearing } : overviewFrame({ ...frame, bearing });
+    const key = `${index}|${view.width}|${view.height}|${view.insetTop}|${view.pitch}|${view.bearing}`;
     let cache = overviewCache.get(route);
     if (!cache) overviewCache.set(route, (cache = new Map()));
-    if (!cache.has(key)) cache.set(key, fitPoints(route.between(from, to), overviewFrame(frame)));
+    if (!cache.has(key)) cache.set(key, fitPoints(route.between(from, to), view));
     return cache.get(key)!;
   }
-  const { pitch, bearing } = frame;
   if (leg.camera === "fixed") {
     const center: LatLng = leg.fixed ? [leg.fixed.lat, leg.fixed.lng] : route.pointAt((from + to) / 2);
     return { center, zoom: leg.zoom, pitch, bearing };
   }
-  return { center: route.smoothedPointAt(progress, leg.zoom), zoom: leg.zoom, pitch, bearing };
+  const heading = turn === "route" ? headingAt(route, progress, leg.zoom) : null;
+  return { center: route.smoothedPointAt(progress, leg.zoom), zoom: leg.zoom, pitch, bearing: heading ?? bearing };
 }
 
 /**

@@ -1,6 +1,6 @@
 import { buildTimeline, departuresFrom, teamSchedule, travelMinutes } from "../model/clock";
 import { checkTrip, type Issue } from "../model/check";
-import { MAX_PITCH, normalizeBearing } from "../model/view3d";
+import { cameraAngle, isFree, MAX_PITCH, normalizeBearing } from "../model/view3d";
 import { VIEW3D_EVENT } from "../view/stylePanel";
 import { exampleProject } from "../model/example";
 import { parseGpx, MAX_GPX_BYTES } from "../model/gpx";
@@ -272,6 +272,16 @@ export function setupEditor() {
     select: (target) => selectOnMap(target),
     menu: (lat, lng, screen, near) => mapMenu(lat, lng, screen, near),
     angleChanged(pitch, bearing) {
+      // A tilt or turn by hand edits what the map shows: the open leg's own angle, or the video's.
+      const leg = angleLeg();
+      if (leg?.angle) {
+        if (leg.angle.pitch === pitch && leg.angle.bearing === bearing) return;
+        leg.angle.pitch = Math.min(MAX_PITCH, pitch);
+        if (leg.angle.bearing !== "route") leg.angle.bearing = normalizeBearing(bearing);
+        drawList();
+        notify("look");
+        return;
+      }
       const view3d = project().video.view3d;
       if (view3d.pitch === pitch && view3d.bearing === bearing) return;
       view3d.pitch = Math.min(MAX_PITCH, pitch);
@@ -444,6 +454,8 @@ export function setupEditor() {
       return { name, lat, lng };
     },
     mapZoom: () => editorMap.zoom,
+    freeView: () => isFree(project().video),
+    mapAngle: () => editorMap.angle,
     schedule: activeSchedule,
     departures: (index) => departuresFrom(project(), schedules() ?? [], activeTeam(), index),
     loadExample(kind) {
@@ -546,8 +558,22 @@ export function setupEditor() {
     route: routeData(project(), store.routes, null, "show", project().teams.length > 1 ? store.activeTeam : null,
       selected?.kind === "leg" && activeTeam().legs[selected.index] ? legKey(activeTeam(), selected.index) : null),
   });
+  /** The open leg, if it has its own angle in free 3D: the map shows and edits that angle. */
+  function angleLeg() {
+    if (!isFree(project().video) || selected?.kind !== "leg") return null;
+    const leg = activeTeam().legs[selected.index];
+    return leg?.angle ? leg : null;
+  }
+  /** Puts the editor map at the angle of what is being edited. */
+  function showEditorAngle() {
+    const video = project().video;
+    const own = angleLeg()?.angle;
+    const { pitch, bearing } = own ? { pitch: own.pitch, bearing: typeof own.bearing === "number" ? own.bearing : video.view3d.bearing } : cameraAngle(video);
+    editorMap.showAngle(video.view3d.mode, pitch, bearing);
+  }
   const applyLook = () => {
     editorMap.setLook(project().theme, project().video);
+    showEditorAngle();
     drawRoute();
   };
   // --- Selection: the open stop or leg, highlighted on the map ---
@@ -561,6 +587,7 @@ export function setupEditor() {
     const key = JSON.stringify([team.id, selected]);
     const stops = teamStops(project(), team);
     editorMap.selectStop(selected?.kind === "stop" ? team.stopIds[selected.index] ?? null : null, reveal);
+    showEditorAngle();
     // The open leg is marked in the timeline too.
     document.querySelectorAll("#timeline .timeline-row.is-active .segment").forEach((segment, i) =>
       segment.classList.toggle("is-selected", selected?.kind === "leg" && selected.index === i));

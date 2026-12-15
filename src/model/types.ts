@@ -48,6 +48,13 @@ export interface Leg {
   /** Trip clock only: time of day (minutes after midnight) the leg leaves and arrives; null = estimated. */
   depart: number | null;
   arrive: number | null;
+  /** Free 3D only: this leg's own tilt and turn ("route" = face the way the marker travels); null = the video's. */
+  angle: LegAngle | null;
+}
+
+export interface LegAngle {
+  pitch: number;
+  bearing: number | "route";
 }
 
 /**

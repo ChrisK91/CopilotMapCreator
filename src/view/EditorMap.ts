@@ -1,7 +1,7 @@
 import * as maplibregl from "maplibre-gl";
 import { fitPoints, type Camera } from "../model/camera";
 import type { LatLng, MapPicture, MapTheme, Project, VideoSettings } from "../model/types";
-import { cameraAngle, MAX_PITCH, styleExtras, type View3DMode } from "../model/view3d";
+import { MAX_PITCH, styleExtras, type View3DMode } from "../model/view3d";
 import { enableMapImages } from "./images";
 import { ATTRIBUTION, buildStyle, type TripData } from "./mapStyle";
 
@@ -131,20 +131,23 @@ export class EditorMap {
   setLook(theme: MapTheme, video: VideoSettings) {
     cancelAnimationFrame(this.pendingLook);
     this.pendingLook = requestAnimationFrame(() => this.map.setStyle(buildStyle(theme, video.view, this.data, styleExtras(video)), { diff: true }));
-    this.setAngle(video);
   }
 
   private mode: View3DMode = "2d";
   private navigation: maplibregl.NavigationControl | null = null;
 
+  /** The map's tilt and turn right now (for "use the map's angle"). */
+  get angle() {
+    return { pitch: Math.round(this.map.getPitch()), bearing: Math.round(this.map.getBearing()) };
+  }
+
   /**
-   * The editor map shows the video's angle. 2D: flat and north up, no tilting or turning.
-   * Tilted: the fixed tilt, no turning. Free: tilt and turn by hand (kept in sync with the video).
+   * Shows an angle: the video's, or the open leg's own one. 2D: flat and north up, no tilting
+   * or turning. Tilted: the fixed tilt, no turning. Free: tilt and turn by hand (reported back).
    */
-  private setAngle(video: VideoSettings) {
-    const { pitch, bearing } = cameraAngle(video);
-    const modeChanged = video.view3d.mode !== this.mode;
-    if (modeChanged) this.applyMode(video.view3d.mode);
+  showAngle(mode: View3DMode, pitch: number, bearing: number) {
+    const modeChanged = mode !== this.mode;
+    if (modeChanged) this.applyMode(mode);
     const close = Math.abs(this.map.getPitch() - pitch) < 0.5 && Math.abs(((this.map.getBearing() - bearing + 540) % 360) - 180) < 0.5;
     if (close) return;
     this.map.easeTo({ pitch, bearing, duration: modeChanged ? 700 : 250 });
