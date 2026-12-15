@@ -1,0 +1,1200 @@
+"""Browser tests for Waypoint Slop, with fake tile, routing, search and elevation servers.
+Usage: python3 -I e2e.py <dist> <chrome executable> <screenshot dir>
+Needs: pip install playwright mapbox-vector-tile shapely numpy pillow"""
+import json, math, os, subprocess, sys, time
+import mapbox_vector_tile
+from shapely.geometry import LineString, Point, Polygon, box
+from shapely.ops import transform
+from playwright.sync_api import sync_playwright
+
+DIST, EXE, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
+HERE = os.path.dirname(os.path.abspath(__file__))
+os.makedirs(OUT, exist_ok=True)
+PORT = 8777
+srv = subprocess.Popen(["python3", "-m", "http.server", str(PORT), "-d", DIST], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+time.sleep(1)
+
+# ---- A small made-up world as vector tiles (OpenMapTiles layer names) ----
+R = 6378137.0
+def merc(lng, lat, z=None):
+    return (R * math.radians(lng), R * math.log(math.tan(math.pi / 4 + math.radians(max(-85, min(85, lat))) / 2)))
+def to_merc(geom):
+    return transform(lambda xs, ys, z=None: tuple(zip(*[merc(x, y) for x, y in zip(xs, ys)])) if False else _tm(xs, ys), geom)
+def _tm(xs, ys):
+    pts = [merc(x, y) for x, y in zip(xs, ys)]
+    return [p[0] for p in pts], [p[1] for p in pts]
+WORLD = {
+    "water": [box(-30, 35, -6, 62), box(-5, 53, 8.5, 61), box(3, 30, 20, 42.5), box(10.5, 54.3, 24, 61), box(12.5, 41, 19, 45.5)],
+    "landcover": [(box(11, 47, 14, 48.6), {"class": "wood"}), (box(14.5, 49.5, 16.5, 50.5), {"class": "grass"})],
+    "boundary": [(LineString([(6.5, 44), (6.5, 54)]), {"admin_level": 2, "maritime": 0}),
+                 (LineString([(6.5, 50.5), (12.5, 50.5), (15, 51), (19, 50)]), {"admin_level": 2, "maritime": 0}),
+                 (LineString([(13, 50.4), (13.5, 48.6), (17, 48.7)]), {"admin_level": 2, "maritime": 0}),
+                 (LineString([(9, 47.5), (13, 47.6), (16, 47)]), {"admin_level": 2, "maritime": 0})],
+    "transportation": [(LineString([(13.4, 52.5), (13.7, 51.0), (14.4, 50.1), (16.4, 48.2)]), {"class": "motorway"}),
+                       (LineString([(2.35, 48.85), (8.7, 50.1), (13.4, 52.5)]), {"class": "motorway"}),
+                       (LineString([(13.4, 52.5), (12.4, 51.3), (14.4, 50.1)]), {"class": "rail"}),
+                       (LineString([(14.4, 50.1), (15.5, 49.2), (16.4, 48.2)]), {"class": "rail"})],
+}
+def tile(z, x, y):
+    n = 2 ** z; size = 2 * 20037508.34 / n
+    minx = -20037508.34 + x * size; maxy = 20037508.34 - y * size
+    bounds = (minx, maxy - size, minx + size, maxy)
+    clip = box(*bounds).buffer(size * 0.05)
+    layers = []
+    for name, items in WORLD.items():
+        feats = []
+        for item in items:
+            geom, props = item if isinstance(item, tuple) else (item, {})
+            g = to_merc(geom).intersection(clip)
+            if not g.is_empty:
+                feats.append({"geometry": g, "properties": props})
+        if feats:
+            layers.append({"name": name, "features": feats})
+    if not layers:
+        return b""
+    return mapbox_vector_tile.encode(layers, default_options={"quantize_bounds": bounds, "extents": 4096})
+
+PLACES = {"berlin": (52.52, 13.405), "prague": (50.075, 14.437), "vienna": (48.208, 16.373), "paris": (48.857, 2.352)}
+errors, results, fail_routes, requests = [], [], set(), []
+rail_limit = {"km": None, "flaky": 0}
+def ok(name, cond, info=""):
+    results.append((name, bool(cond)))
+    print(("PASS" if cond else "FAIL"), name, info)
+
+def zigzag(a, b, n=120):
+    (x1, y1), (x2, y2) = a, b
+    return [[x1 + (x2 - x1) * i / n + 0.03 * math.sin(i), y1 + (y2 - y1) * i / n + 0.02 * math.cos(i * 1.7)] for i in range(n + 1)]
+
+CORS = {"access-control-allow-origin": "*"}
+def route(r):
+    u = r.request.url
+    if u.startswith(f"http://localhost:{PORT}"):
+        return r.continue_()
+    if u == "https://tiles.openfreemap.org/planet":
+        return r.fulfill(json={"tilejson": "3.0.0", "tiles": ["https://tiles.openfreemap.org/test/{z}/{x}/{y}.pbf"], "minzoom": 0, "maxzoom": 14}, headers=CORS)
+    if u.startswith("https://tiles.openfreemap.org/test/"):
+        z, x, y = map(int, u.split("/test/")[1].split(".")[0].split("/"))
+        return r.fulfill(body=tile(z, x, y), content_type="application/x-protobuf", headers=CORS)
+    if u.startswith("https://tiles.openfreemap.org/fonts/"):
+        return r.fulfill(body=b"", content_type="application/x-protobuf", headers=CORS)
+    if "elevation-tiles-prod/terrarium" in u:
+        z, x, y = map(int, u.split("/terrarium/")[1].split(".")[0].split("/"))
+        return r.fulfill(body=dem_tile(z, x, y), content_type="image/png", headers=CORS)
+    if "nominatim" in u and "/reverse" in u:
+        requests.append(u)
+        from urllib.parse import parse_qs, urlparse
+        q = parse_qs(urlparse(u).query); la, lo = float(q["lat"][0]), float(q["lon"][0])
+        near = [n for n, (a, b) in PLACES.items() if abs(a - la) < 0.3 and abs(b - lo) < 0.4]
+        name = near[0].title() if near else "Lakeside"
+        return r.fulfill(json={"name": name, "address": {"village": name}}, headers=CORS)
+    if "nominatim" in u:
+        requests.append(u)
+        from urllib.parse import unquote_plus
+        q = unquote_plus(u.split("q=")[1].split("&")[0]).lower()
+        if q == "springfield":
+            return r.fulfill(json=[{"lat": "39.78", "lon": "-89.65", "name": "Springfield", "display_name": "Springfield, Sangamon County, Illinois, United States"},
+                                   {"lat": "42.10", "lon": "-72.59", "name": "Springfield", "display_name": "Springfield, Hampden County, Massachusetts, United States"},
+                                   {"lat": "37.21", "lon": "-93.29", "name": "Springfield", "display_name": "Springfield, Greene County, Missouri, United States"}], headers=CORS)
+        if q == "wien hbf":
+            return r.fulfill(json=[
+                {"lat": "48.1849", "lon": "16.3772", "name": "Wien Hauptbahnhof", "display_name": "Wien Hauptbahnhof, Eingang Süd, Favoriten, Wien, Österreich", "category": "railway", "type": "subway_entrance"},
+                {"lat": "48.1852", "lon": "16.3766", "name": "Wien Hauptbahnhof", "display_name": "Wien Hauptbahnhof, Favoriten, Wien, Österreich", "category": "railway", "type": "station"},
+                {"lat": "48.1855", "lon": "16.3760", "name": "Wien Hauptbahnhof", "display_name": "Wien Hauptbahnhof, Bahnsteig 3, Wien, Österreich", "category": "public_transport", "type": "platform"},
+                {"lat": "47.0722", "lon": "15.4167", "name": "Graz Hauptbahnhof", "display_name": "Graz Hauptbahnhof, Graz, Steiermark, Österreich", "category": "railway", "type": "station"}], headers=CORS)
+        if q == "mallorca":
+            return r.fulfill(json=[{"lat": "39.61", "lon": "2.99", "name": "Mallorca", "display_name": "Mallorca, Illes Balears, España", "category": "place", "type": "island", "boundingbox": ["39.26", "39.96", "2.30", "3.48"]}], headers=CORS)
+        if q in ("fra airport", "jfk airport"):
+            code = q[:3].upper()
+            lat, lng = (50.0379, 8.5622) if code == "FRA" else (40.6413, -73.7781)
+            return r.fulfill(json=[{"lat": str(lat), "lon": str(lng), "name": f"{code} Airport", "display_name": f"{code} Airport", "category": "aeroway", "type": "aerodrome", "extratags": {"iata": code}}], headers=CORS)
+        lat, lng = PLACES.get(q, (50, 10))
+        return r.fulfill(json=[{"lat": str(lat), "lon": str(lng), "name": q.title(), "display_name": q.title()}], headers=CORS)
+    if "api.adsbdb.com" in u:
+        requests.append(u)
+        if u.endswith("/LH400"):
+            airport = lambda name, iata, lat, lng: {"name": name, "iata_code": iata, "icao_code": "X" + iata, "latitude": lat, "longitude": lng}
+            return r.fulfill(json={"response": {"flightroute": {"callsign": "DLH400", "callsign_iata": "LH400", "airline": {"name": "Lufthansa"},
+                "origin": airport("Frankfurt am Main Airport", "FRA", 50.0379, 8.5622), "destination": airport("John F Kennedy International Airport", "JFK", 40.6413, -73.7781)}}}, headers=CORS)
+        return r.fulfill(status=404, json={"response": "unknown callsign"}, headers=CORS)
+    if "/route/v1/driving/" in u:
+        requests.append(u)
+        pts = [tuple(map(float, p.split(","))) for p in u.split("/driving/")[1].split("?")[0].split(";")]
+        if any(k in u for k in fail_routes):
+            return r.fulfill(status=503, body="down", headers=CORS)
+        coords = []
+        for a, b in zip(pts, pts[1:]):
+            coords += zigzag(a, b)[(1 if coords else 0):]
+        return r.fulfill(json={"code": "Ok", "routes": [{"geometry": {"coordinates": coords}}], "waypoints": [{"location": list(p)} for p in pts]}, headers=CORS)
+    if "overpass" in u:
+        requests.append(u)
+        from urllib.parse import parse_qs, unquote_plus
+        body = unquote_plus(r.request.post_data or "")
+        import re
+        nodes = [{"type": "node", "id": i, "lat": float(la) + 0.01, "lon": float(lo) + 0.01, "tags": {"railway": "station"}} for i, (la, lo) in enumerate(re.findall(r"around:\d+,([-\d.]+),([-\d.]+)", body))]
+        return r.fulfill(json={"elements": nodes}, headers=CORS)
+    if "brouter.de/brouter" in u:
+        from urllib.parse import parse_qs, urlparse
+        q = parse_qs(urlparse(u).query)
+        requests.append(u)
+        pts = [tuple(map(float, p.split(","))) for p in q["lonlats"][0].split("|")]
+        import math
+        km = lambda a, b: 111 * math.hypot(a[1] - b[1], (a[0] - b[0]) * math.cos(math.radians(a[1])))
+        # Like the real server, refuse searches it can't finish (here: any stretch over the limit).
+        if rail_limit["flaky"] > 0:
+            rail_limit["flaky"] -= 1
+            return r.fulfill(status=400, body="operation killed by thread-priority-watchdog after 12 seconds\n", headers=CORS)
+        if rail_limit["km"] and any(km(a, b) > rail_limit["km"] for a, b in zip(pts, pts[1:])):
+            return r.fulfill(status=400, body="no track found at pass=0\n", headers=CORS)
+        coords = []
+        for a, b in zip(pts, pts[1:]):
+            coords += zigzag(a, b, 60)[(1 if coords else 0):]
+        return r.fulfill(json={"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"profile": q["profile"][0]}, "geometry": {"type": "LineString", "coordinates": coords}}]}, headers=CORS)
+    return r.abort()
+
+from PIL import Image as _I, ImageDraw as _D
+import numpy as _np
+_dem_cache = {}
+def dem_tile(z, x, y):
+    """Terrarium elevation tile: rolling hills up to ~1800 m (elevation = R*256 + G + B/256 - 32768)."""
+    key = (z, x, y)
+    if key not in _dem_cache:
+        n = 2 ** z
+        px = (x + (_np.arange(256) + 0.5) / 256) / n
+        py = (y + (_np.arange(256) + 0.5) / 256) / n
+        X, Y = _np.meshgrid(px, py)
+        e = 900 + 900 * _np.sin(X * 2 * _np.pi * 180) * _np.cos(Y * 2 * _np.pi * 140)
+        v = e + 32768
+        r = _np.floor(v / 256); g = _np.floor(v - r * 256); bb = _np.floor((v - _np.floor(v)) * 256)
+        im = _I.fromarray(_np.stack([r, g, bb], -1).astype(_np.uint8), "RGB")
+        buf = _io.BytesIO(); im.save(buf, "PNG"); _dem_cache[key] = buf.getvalue()
+    return _dem_cache[key]
+import io as _io
+def png(color):
+    im = _I.new("RGB", (400, 300), color); _D.Draw(im).ellipse((100, 50, 300, 250), fill="white")
+    b = _io.BytesIO(); im.save(b, "PNG"); return b.getvalue()
+
+def ffprobe(path):
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,width,height,nb_frames:format=duration", "-of", "json", path], capture_output=True, text=True).stdout
+    data = json.loads(out); s = data["streams"][0]
+    return s["codec_name"], s["width"], s["height"], float(data["format"]["duration"]), int(s.get("nb_frames", 0))
+
+GPX = '<gpx><trk><name>Alpine hike</name><trkseg>' + "".join(f'<trkpt lat="{47.3 + i * 0.004}" lon="{11.4 + i * 0.006 + 0.01 * math.sin(i / 4)}"/>' for i in range(80)) + "</trkseg></trk></gpx>"
+
+BUSY_WATCH = """
+window.__busySeen = [];
+document.addEventListener('DOMContentLoaded', () => {
+  const chip = document.querySelector('#map-busy');
+  new MutationObserver(() => { if (!chip.hidden) window.__busySeen.push(chip.textContent); }).observe(chip, { attributes: true, childList: true, subtree: true });
+});
+"""
+def watch(page):
+    page.on("pageerror", lambda e: errors.append("pageerror: " + str(e)))
+    page.on("console", lambda m: errors.append("console: " + m.text) if m.type == "error" and "ERR_FAILED" not in m.text and "net::" not in m.text and "503" not in m.text and "400 (Bad Request)" not in m.text else None)
+
+def open_leg(page, i):
+    leg = page.locator(".leg").nth(i)
+    if "is-open" not in (leg.get_attribute("class") or ""):
+        leg.locator(".leg-summary").click()
+    page.wait_for_timeout(50)
+    return leg
+
+def open_stop(page, i):
+    stop = page.locator(".stop").nth(i)
+    if "is-open" not in (stop.get_attribute("class") or ""):
+        stop.locator(".stop-badge").click()
+    page.wait_for_timeout(50)
+    return stop
+
+def stop_menu(page, i, label):
+    page.locator(".stop").nth(i).locator('button[title="More actions"]').click()
+    page.locator(".popover-item", has_text=label).first.click()
+    page.wait_for_timeout(100)
+
+def set_mode(page, i, mode, tap=False):
+    leg = open_leg(page, i)
+    button = leg.locator(f'.mode[aria-label="{mode}"]')
+    button.tap() if tap else button.click()
+
+def leg_mode(page, i):
+    return page.locator(".leg").nth(i).locator(".leg-mode").inner_text().strip()
+
+def leg_secs(page, i):
+    return float(page.locator(".leg").nth(i).locator(".leg-time").inner_text().split(" s")[0])
+
+def leg_auto(page, i):
+    return "✎" not in page.locator(".leg").nth(i).locator(".leg-time").inner_text()
+
+def add(page, name, expect):
+    page.fill("#search-input", name)
+    page.press("#search-input", "Enter")
+    page.wait_for_function(f"document.querySelectorAll('.stop').length === {expect}", timeout=5000)
+    page.wait_for_timeout(1100)  # search is rate limited to one per second
+
+with sync_playwright() as p:
+    browser = p.chromium.launch(executable_path=EXE, args=["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"])
+
+    # ---------------- Desktop ----------------
+    ctx = browser.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=2, accept_downloads=True, permissions=["clipboard-read", "clipboard-write"])
+    ctx.add_init_script(BUSY_WATCH)
+    ctx.route("**/*", route)
+    page = ctx.new_page(); watch(page)
+    page.goto(f"http://localhost:{PORT}/")
+    page.wait_for_selector("#editor-map canvas", state="attached")
+    ok("App starts without errors", not errors, str(errors[:3]))
+    ok("Empty trip offers four ways to start", page.locator(".start-option").count() == 4 and page.locator("text=Start from the demo").is_visible() and page.locator("text=team race demo").count() == 0)
+    page.locator(".start-option", has_text="Search a place").click()
+    ok("'Search a place' puts the cursor in the search box", page.evaluate("document.activeElement.id") == "search-input")
+    ok("A cheeky tagline shows", len(page.inner_text("#tagline")) > 5, page.inner_text("#tagline"))
+    ok("Teams are off by default", page.locator(".team-chips").count() == 0 and page.locator(".team-more summary").inner_text().strip().startswith("Moving marker"))
+    ok("Zoom readout on the map", page.inner_text("#zoom-readout").startswith("Zoom "), page.inner_text("#zoom-readout"))
+
+    # Search shows choices when a name is ambiguous.
+    page.fill("#search-input", "springfield"); page.press("#search-input", "Enter")
+    page.wait_for_selector(".result", timeout=5000)
+    ok("Ambiguous search offers a choice", page.locator(".result").count() == 3 and "Massachusetts" in page.locator(".result").nth(1).inner_text())
+    page.locator(".result").nth(1).click()
+    page.wait_for_function("document.querySelectorAll('.stop').length === 1", timeout=5000)
+    ok("Picking a result adds that place", page.locator(".search-results").is_hidden() and "Springfield" in page.locator(".stop-name").first.input_value())
+    # Wrong place? Find the right one.
+    stop_menu(page, 0, "Find the right place")
+    ok("Find the right place prefills the search", page.input_value("#search-input") == "Springfield" and "is-replacing" in page.get_attribute("#search-form", "class"))
+    page.fill("#search-input", "paris"); page.press("#search-input", "Enter")
+    page.wait_for_function("document.querySelector('.stop-name').value === 'Paris'", timeout=5000)
+    ok("The stop moves to the new place", page.locator(".stop").count() == 1)
+    page.wait_for_timeout(1100)
+    # Several places at once.
+    page.fill("#search-input", "berlin; prague; vienna"); page.press("#search-input", "Enter")
+    page.wait_for_function("document.querySelectorAll('.stop').length === 4", timeout=15000)
+    ok("A list of places adds several stops", [page.locator(".stop-name").nth(i).input_value() for i in range(4)] == ["Paris", "Berlin", "Prague", "Vienna"])
+    page.wait_for_timeout(1100)
+    page.fill("#search-input", "berlin, prague"); page.press("#search-input", "Enter")
+    page.wait_for_selector(".result-list", timeout=5000)
+    ok("Comma lists offer 'Add 2 stops'", "Add 2 stops" in page.inner_text(".result-list"))
+    page.keyboard.press("Escape")
+    # Drag to reorder: Paris (first) below Prague.
+    handle = page.locator(".drag-handle").first
+    hb = handle.bounding_box(); target = page.locator(".stop").nth(2).bounding_box()
+    page.mouse.move(hb["x"] + 10, hb["y"] + 10); page.mouse.down()
+    page.mouse.move(hb["x"] + 10, target["y"] + target["height"] / 2 + 5, steps=8); page.mouse.up()
+    page.wait_for_timeout(300)
+    ok("Dragging reorders stops", [page.locator(".stop-name").nth(i).input_value() for i in range(4)] == ["Berlin", "Prague", "Paris", "Vienna"],
+       str([page.locator(".stop-name").nth(i).input_value() for i in range(4)]))
+    # Remove with Undo in the status line.
+    stop_menu(page, 2, "Remove stop")
+    ok("Removing offers Undo", page.locator("#status .link-button").is_visible() and page.locator(".stop").count() == 3)
+    page.locator("#status .link-button").click(); page.wait_for_timeout(200)
+    ok("Undo from the status brings it back", page.locator(".stop").count() == 4)
+    stop_menu(page, 2, "Remove stop")
+    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=15000)
+    durs = [leg_secs(page, i) for i in range(2)]
+    ok("Auto pace: legs get seconds from their distance", all(leg_auto(page, i) for i in range(2)) and durs[0] != durs[1], str(durs))
+    # Stations: entrances and platforms fold into the station; real choices are listed with their kind.
+    page.wait_for_timeout(1100)
+    page.fill("#search-input", "wien hbf"); page.press("#search-input", "Enter")
+    page.wait_for_selector(".result", timeout=5000)
+    kinds = page.locator(".result .kind").all_inner_texts()
+    ok("Station search folds entrances and shows the kinds", kinds == ["Station", "Station"] and "incl. 2 entrances" in page.locator(".result").first.inner_text(), str(kinds))
+    page.locator(".result").nth(1).hover(); page.wait_for_timeout(600)
+    ok("Highlighting a result previews it on the map", page.locator(".pin-preview").count() == 1)
+    page.locator(".result").first.click()
+    page.wait_for_function("document.querySelectorAll('.stop').length === 4", timeout=5000)
+    ok("Picking it adds the station, preview cleared", page.locator(".stop-name").nth(3).input_value() == "Wien Hauptbahnhof" and page.locator(".pin-preview").count() == 0)
+    # Add after a chosen stop.
+    stop_menu(page, 0, "Add stops after this")
+    ok("'Add after' shows where new stops go", page.locator("#insert-chip").is_visible() and "Berlin" in page.inner_text("#insert-chip"))
+    page.wait_for_timeout(1100)
+    page.fill("#search-input", "paris"); page.press("#search-input", "Enter")
+    page.wait_for_function("document.querySelectorAll('.stop').length === 5", timeout=5000)
+    names = [page.locator(".stop-name").nth(i).input_value() for i in range(5)]
+    ok("The new stop goes in after the chosen one", names[:3] == ["Berlin", "Paris", "Prague"] and page.locator(".leg").count() == 4, str(names))
+    page.locator("#insert-chip button").click()
+    # Flights.
+    page.wait_for_timeout(1100)
+    page.fill("#search-input", "LH400"); page.press("#search-input", "Enter")
+    page.wait_for_selector(".result", timeout=8000)
+    ok("A flight number shows the flight", "LH400" in page.locator(".result").first.inner_text() and "FRA" in page.locator(".result").first.inner_text())
+    page.locator(".result").first.hover(); page.wait_for_timeout(300)
+    ok("The flight preview shows both airports", page.locator(".pin-preview").count() == 2)
+    page.locator(".result").first.click()
+    page.wait_for_function("document.querySelectorAll('.stop').length === 7", timeout=5000)
+    ok("A flight adds both airports and a flight leg", "(JFK)" in page.locator(".stop-name").nth(6).input_value()
+       and page.locator(".leg-mode").last.inner_text() == "Flight"
+       and page.locator(".stop").nth(6).locator(".stop-sub").inner_text() == "✈ LH400")
+    page.wait_for_timeout(1100)
+    page.fill("#search-input", "FRA - JFK"); page.press("#search-input", "Enter")
+    page.wait_for_selector(".result", timeout=8000)
+    ok("Two airport codes work too", "FRA–JFK" in page.locator(".result").first.inner_text())
+    page.keyboard.press("Escape"); page.wait_for_timeout(1100)
+    before = len([u for u in requests if "nominatim" in u])
+    page.fill("#search-input", "Neu-ulm"); page.press("#search-input", "Enter")
+    page.wait_for_function("[...document.querySelectorAll('.stop-name')].some(e => e.value === 'Neu-Ulm')", timeout=8000)
+    asked = [u for u in requests if "nominatim" in u][before:]
+    ok("A town like Neu-Ulm is a place, not two airport codes (one search)", len([u for u in asked if "search" in u]) == 1, str(asked))
+    page.keyboard.press("Escape")
+    page.click("#menu summary"); page.click("#new-project"); page.wait_for_timeout(300)
+    for i, name in enumerate(["berlin", "prague", "vienna"], 1):
+        add(page, name, i)
+    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=10000)
+    ok("3 stops, 2 legs, routed", page.locator(".leg").count() == 2, page.inner_text("#summary"))
+    seen = page.evaluate("window.__busySeen")
+    ok("Map shows a busy chip while waiting for servers", any("Routing" in t for t in seen) and any("Searching" in t for t in seen), str(seen[:4]))
+
+    set_mode(page, 1, "Rail")
+    page.wait_for_timeout(400)
+    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=10000)
+    ok("Rail leg uses its own mode", leg_mode(page, 1) == "Rail")
+    last_brouter = [u for u in requests if "brouter" in u][-1]
+    ok("Rail stops snap to nearby stations first", any("overpass" in u for u in requests) and "16.383" in last_brouter and "profile=rail" in last_brouter, last_brouter[-90:])
+    before = len(requests)
+    set_mode(page, 1, "Road")
+    page.wait_for_timeout(400)
+    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=10000)
+    set_mode(page, 1, "Rail")
+    page.wait_for_timeout(600)
+    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=10000)
+    ok("Switching modes back and forth reuses routed legs", len(requests) == before and page.locator(".hint-warn").count() == 0, f"{len(requests) - before} new requests")
+
+    # A rail leg the server can't route in one go is split at a station in the middle.
+    rail_limit["km"] = 150
+    rail_limit["flaky"] = 1  # and the busy server cuts the first search short
+    before = len(requests)
+    set_mode(page, 0, "Rail")
+    page.wait_for_timeout(400)
+    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready') || document.querySelector('#status').textContent.includes('failed')", timeout=30000)
+    brs = [u for u in requests[before:] if "brouter" in u]
+    ok("A search cut short is retried, a long leg is split at a middle station", page.locator(".hint-warn").count() == 0 and len(brs) >= 4 and brs[0] == brs[1] and "Route ready" in page.inner_text("#status"),
+       f"{len(brs)} BRouter requests, status: {page.inner_text('#status')}")
+    rail_limit["km"] = None
+    set_mode(page, 0, "Road"); page.wait_for_timeout(300)
+    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=10000)
+
+
+    stop_menu(page, 1, "Hide marker")
+    ok("Stop marker can be hidden", "stop-hidden" in page.locator(".stop").nth(1).get_attribute("class"))
+    stop_menu(page, 1, "Show marker")
+
+    fail_routes.add("routed-foot")  # walking routes are not cached yet, so this request fails
+    set_mode(page, 1, "Walk")
+    page.wait_for_selector(".hint-warn", timeout=30000)
+    ok("Failed routing falls back to a straight line with a note", "straight line" in page.inner_text(".hint-warn") and "Trying again" in page.inner_text("#status"), page.inner_text("#status"))
+    ok("The leg row and the trip check flag it", "straight" in page.locator(".leg").nth(1).locator(".leg-flag").inner_text() and page.locator("#trip-check.is-warn").is_visible())
+    page.click("#trip-check")
+    ok("The trip check names the leg", "Prague → Vienna is a straight line" in page.inner_text(".popover"), page.inner_text(".popover"))
+    page.keyboard.press("Escape")
+    fail_routes.discard("routed-foot")
+    page.locator(".hint-warn [data-retry]").click()
+    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=15000)
+    ok("“Try again” routes the failed leg", page.locator(".hint-warn").count() == 0)
+    fail_routes.add("routed-foot")
+    set_mode(page, 1, "Rail")
+    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=15000)
+    fail_routes.clear()
+    set_mode(page, 1, "Rail")
+    page.wait_for_timeout(400)
+    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=10000)
+
+    # ---- One open at a time, map selection, the map menu, shortcuts ----
+    open_leg(page, 1); open_stop(page, 0)
+    ok("Only one stop or leg is open at a time", page.locator(".itinerary > .is-open").count() == 1 and "is-open" in page.locator(".stop").nth(0).get_attribute("class"))
+    page.locator(".maplibregl-marker.pin:not(.pin-other)").nth(2).click(); page.wait_for_timeout(300)
+    ok("Clicking a pin opens that stop in the list", "is-open" in page.locator(".stop").nth(2).get_attribute("class") and page.locator(".pin.is-selected").count() == 1)
+    page.locator("#timeline .segment").nth(1).click(); page.wait_for_timeout(300)
+    ok("Clicking a timeline segment opens that leg", "is-open" in page.locator(".leg").nth(1).get_attribute("class") and page.locator("#timeline .segment.is-selected").count() == 1)
+    mbox = page.locator("#editor-map").bounding_box()
+    page.mouse.click(mbox["x"] + 60, mbox["y"] + mbox["height"] - 90, button="right"); page.wait_for_timeout(300)
+    items = page.locator(".popover-item").all_inner_texts()
+    ok("Right-click on the map offers to add a stop there", any("Add a stop here" in i for i in items), str(items))
+    page.locator(".popover-item", has_text="Add a stop here").click()
+    page.wait_for_function("document.querySelectorAll('.stop').length === 4", timeout=5000)
+    page.wait_for_function("[...document.querySelectorAll('.stop-name')].some(e => e.value === 'Lakeside')", timeout=5000)
+    ok("A stop put on the map gets the place's name", page.locator(".stop-name").nth(3).input_value() == "Lakeside" and any("/reverse" in u for u in requests))
+    stop_menu(page, 3, "Remove stop")
+    page.wait_for_function("document.querySelectorAll('.stop').length === 3", timeout=5000)
+    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=10000)
+    page.evaluate("document.activeElement && document.activeElement.blur()")
+    page.keyboard.press("Escape"); page.wait_for_timeout(100)
+    page.keyboard.press("j"); page.wait_for_timeout(150)
+    first = page.evaluate("[...document.querySelectorAll('.itinerary > .is-open')].map(e => e.dataset.kind + e.dataset.index).join()")
+    page.keyboard.press("j"); page.wait_for_timeout(150)
+    second = page.evaluate("[...document.querySelectorAll('.itinerary > .is-open')].map(e => e.dataset.kind + e.dataset.index).join()")
+    ok("J steps through stops and legs", first == "stop0" and second == "leg0", f"{first} {second}")
+    page.keyboard.press("?"); page.wait_for_timeout(150)
+    ok("? shows the keyboard shortcuts", page.evaluate("document.querySelector('#shortcuts').open") and page.locator("#shortcuts kbd").count() > 8)
+    page.keyboard.press("Escape"); page.wait_for_timeout(100)
+    page.keyboard.press("3"); page.wait_for_timeout(200)
+    ok("3 opens the video tab, which shows the video frame on the map", page.locator("#panel-video").is_visible() and page.locator("#frame-guide").is_visible() and "16:9" in page.inner_text("#frame-label"))
+    page.locator('input[data-bind="video.credits"]').uncheck(); page.wait_for_timeout(200)
+    page.click("#trip-check")
+    ok("The trip check notes that map credits are off", "Map credits are off" in page.inner_text(".popover"))
+    page.keyboard.press("Escape")
+    page.locator('input[data-bind="video.credits"]').check()
+    page.click("#tab-route")
+    ok("No frame outside the video tab", page.locator("#frame-guide").is_hidden())
+
+    open_leg(page, 0).locator(".leg-more summary").click()
+    details = page.locator(".leg").nth(0).locator(".leg-details")
+    details.locator("select").nth(1).select_option("overview")
+    details.locator('input[aria-label="Pause at end"]').fill("2"); details.locator('input[aria-label="Pause at end"]').blur()
+    ok("Leg details: camera and pause", page.locator(".leg").nth(0).locator(".leg-details").is_visible())
+    details.locator("text=Use map zoom").click()
+    map_zoom = float(page.inner_text("#zoom-readout").split()[1])
+    leg_zoom = float(details.locator('.stepper input').nth(1).input_value())
+    ok("Use map zoom copies the map's zoom", abs(leg_zoom - round(map_zoom * 2) / 2) < 0.01, f"map {map_zoom}, leg {leg_zoom}")
+    dur = page.locator(".leg-duration input").nth(0)
+    before_dur = float(dur.input_value())
+    page.locator(".leg-duration").nth(0).locator('button[aria-label^="More"]').click()
+    ok("Stepper + raises the duration", float(dur.input_value()) == before_dur + 0.5, f"{before_dur} -> {dur.input_value()}")
+    page.wait_for_timeout(700)
+    page.click("#undo-button"); page.wait_for_timeout(300)
+    ok("Undo restores the duration", float(page.locator(".leg-duration input").nth(0).input_value()) == before_dur, page.locator(".leg-duration input").nth(0).input_value())
+    page.click("#redo-button"); page.wait_for_timeout(300)
+    ok("Redo applies it again", float(page.locator(".leg-duration input").nth(0).input_value()) == before_dur + 0.5)
+    # Timeline: drag the first segment's edge to the right.
+    handle = page.locator(".segment-handle").first
+    hb = handle.bounding_box()
+    page.mouse.move(hb["x"] + hb["width"] / 2, hb["y"] + hb["height"] / 2); page.mouse.down()
+    page.mouse.move(hb["x"] + 80, hb["y"] + hb["height"] / 2, steps=6); page.mouse.up()
+    page.wait_for_timeout(300)
+    ok("Dragging a timeline segment lengthens the leg", float(page.locator(".leg-duration input").nth(0).input_value()) > before_dur + 1, page.locator(".leg-duration input").nth(0).input_value())
+    # Marker picture for a stop.
+    open_stop(page, 1)
+    with page.expect_file_chooser() as fc:
+        page.locator(".stop").nth(1).locator("text=Use a picture").click()
+    fc.value.set_files(files=[{"name": "me.png", "mimeType": "image/png", "buffer": png("#3a7")}])
+    page.wait_for_selector(".pin-image", timeout=5000)
+    ok("Stop gets a marker picture", page.locator(".stop-badge-image").count() == 1)
+
+    page.click("#edit-button")
+    box_ = page.locator("#editor-map").bounding_box()
+    page.mouse.click(box_["x"] + 140, box_["y"] + box_["height"] - 140)
+    page.wait_for_function("document.querySelectorAll('.stop').length === 4", timeout=5000)
+    ok("Tap on map adds a stop in edit mode", True)
+    page.click("#edit-button")
+    page.wait_for_timeout(1200)
+    page.screenshot(path=f"{OUT}/desktop-route.png")
+
+    page.click("#tab-style")
+    ok("Style gallery offers ten styles with previews", page.locator(".style-card").count() == 10 and page.locator(".style-card svg").count() == 10)
+    page.locator('[data-style="pop"]').click()
+    ok("Picking a style selects it", page.locator('[data-style="pop"]').get_attribute("aria-checked") == "true")
+    page.locator('input[name="detail"][value="detailed"]').check(force=True)
+    page.wait_for_timeout(200)
+    page.click("#fine-tune summary")
+    ok("Detail level switches layers on", page.locator('[data-layer="rail"] .layer-toggle input').is_checked() and page.locator('[data-layer="stationNames"] .layer-toggle input').is_checked())
+    page.locator('input[name="detail"][value="minimal"]').check(force=True)
+    page.wait_for_timeout(200)
+    ok("Minimal hides them again", not page.locator('[data-layer="rail"] .layer-toggle input').is_checked() and not page.locator('[data-layer="roadsMajor"] .layer-toggle input').is_checked())
+    page.locator('input[name="detail"][value="balanced"]').check(force=True)
+    page.wait_for_timeout(200)
+    page.locator('[data-layer="streetNames"] .layer-toggle input').check()
+    page.locator('[data-layer="streetNames"] .zoom-ruler').evaluate("r => { r.value = 14.5; r.dispatchEvent(new Event('input', { bubbles: true })); }")
+    page.locator('[data-layer="rail"] .layer-toggle input').check()
+    ok("Fine-tuning shows a 'Fine-tuned' mark and the zoom on the ruler", page.locator("#customized").is_visible() and page.locator('[data-layer="streetNames"] .zoom-value').inner_text() == "z14.5")
+    zoom_before = page.inner_text("#zoom-readout")
+    page.locator('[data-layer="streetNames"] .layer-more').click()
+    page.locator('[data-layer="streetNames"]').locator("text=Zoom map here").click()
+    page.wait_for_timeout(1300)
+    ok("'Zoom map here' takes the map to where the layer appears", float(page.inner_text("#zoom-readout").split()[1]) >= 15.5 and "is-hidden-here" not in page.get_attribute('[data-layer="streetNames"]', "class"), f"{zoom_before} -> {page.inner_text('#zoom-readout')}")
+    page.click("#fit-button"); page.wait_for_timeout(1200)
+    ok("Layers not visible at this zoom are dimmed", "is-hidden-here" in page.get_attribute('[data-layer="streetNames"]', "class"))
+    page.locator('input[name="language"][value="both"]').check(force=True)
+    page.once("dialog", lambda d: d.accept("My Pop"))
+    page.locator("text=Save as my style").click()
+    page.wait_for_timeout(300)
+    ok("A look can be saved as my own style", page.locator(".style-card", has_text="My Pop").count() == 1 and page.locator('[data-style="saved-0"]').get_attribute("aria-checked") == "true")
+    # Export the saved style, delete it, import the file again, and share it as a link.
+    with page.expect_download() as dl:
+        page.locator('[data-style="saved-0"]').locator("xpath=..").locator(".style-export").click()
+    dl.value.save_as(f"{OUT}/style.json")
+    exported = json.load(open(f"{OUT}/style.json"))
+    ok("A saved style exports as a style file", exported["format"] == "waypoint-slop-style" and exported["name"] == "My Pop" and exported["theme"]["layers"]["streetNames"]["minZoom"] == 14.5
+       and dl.value.suggested_filename == "my-pop.waypoint-style.json", dl.value.suggested_filename)
+    page.locator('[data-style="saved-0"]').locator("xpath=..").locator(".style-delete").click()
+    page.locator('[data-style="atlas"]').click()
+    with page.expect_file_chooser() as fc:
+        page.locator("text=Import style").click()
+    fc.value.set_files(f"{OUT}/style.json")
+    page.wait_for_selector('.style-card:has-text("My Pop")', timeout=5000)
+    ok("Importing a style file adds and applies it", page.locator('[data-style="saved-0"]').get_attribute("aria-checked") == "true"
+       and page.locator('[data-layer="streetNames"] .zoom-value').inner_text() == "z14.5")
+    with page.expect_file_chooser() as fc:
+        page.locator("text=Import style").click()
+    fc.value.set_files(files=[{"name": "x.json", "mimeType": "application/json", "buffer": b'{"format":"waypoint-slop-project","version":3}'}])
+    page.wait_for_timeout(300)
+    ok("A project file is not taken as a style", "not a Waypoint Slop style" in page.inner_text("#status"), page.inner_text("#status"))
+    page.locator("text=Share style").click()
+    page.wait_for_function("document.querySelector('#status').textContent.includes('copied')", timeout=5000)
+    style_link = page.evaluate("navigator.clipboard.readText()")
+    other = ctx.new_page(); watch(other)
+    other.goto(style_link)
+    other.wait_for_selector("#editor-map canvas", state="attached")
+    other.click("#tab-style")
+    other.wait_for_function("!location.hash", timeout=8000)
+    other.wait_for_timeout(300)
+    ok("A style link adds the style for the receiver", "#style=" not in other.url and other.locator('.style-card:has-text("My Pop")').count() == 1
+       and other.locator('[data-style="saved-0"]').get_attribute("aria-checked") == "true", f"{len(style_link)} chars")
+    other.close()
+    page.wait_for_timeout(800)
+    lines = page.evaluate("""(() => { const c = document.querySelector('#editor-map canvas'); const g = c.getContext('webgl2', {preserveDrawingBuffer: true}); return c.width; })()""")
+    route_pixels = page.locator("#editor-map").screenshot()
+    from PIL import Image; import io
+    img = Image.open(io.BytesIO(route_pixels)).convert("RGB")
+    blue = sum(1 for px in img.getdata() if px[2] > 180 and px[0] < 80 and px[1] < 120)
+    ok("Route still drawn after style change", blue > 200, f"{blue} route-colored pixels")
+    page.screenshot(path=f"{OUT}/desktop-style.png")
+
+    page.click("#tab-video")
+    page.locator('input[value="9:16"]').check(force=True)
+    page.fill('input[data-bind="video.headline"]', "Race to Vienna")
+    page.fill('input[data-bind="video.subtitle"]', "Day 2 · Team blue")
+    page.select_option('select[data-bind="video.quality"]', "720")
+    page.screenshot(path=f"{OUT}/desktop-video.png")
+    page.click("#tab-route")
+    page.locator("summary", has_text="Pictures on the map").click()
+    with page.expect_file_chooser() as fc:
+        page.locator("text=Add a picture to the map").click()
+    fc.value.set_files(files=[{"name": "castle.png", "mimeType": "image/png", "buffer": png("#c84")}])
+    page.wait_for_selector(".map-picture", timeout=5000)
+    page.locator(".picture input").first.fill("Castle"); page.locator(".picture input").first.blur()
+    ok("Picture placed on the map", page.locator(".map-picture").count() == 1 and page.locator(".picture").count() == 1)
+
+    # Shorter legs so the export test is quick.
+    page.click("#tab-route")
+    for i in range(page.locator(".leg").count()):
+        open_leg(page, i)
+        page.locator(".leg-duration input").first.fill("2"); page.locator(".leg-duration input").first.blur()
+
+    page.click("#preview-button")
+    page.wait_for_timeout(1500)
+    stage = page.evaluate("(() => { const s = document.querySelector('#stage'); return [s.style.width, s.style.height]; })()")
+    ok("Preview opens in 9:16", stage == ["540px", "960px"], str(stage))
+    page.click("#play-button") if page.get_attribute("#play-button", "aria-label") == "Play" else None
+    v1_ = int(page.input_value("#scrubber")); page.wait_for_timeout(700); v2_ = int(page.input_value("#scrubber"))
+    ok("Preview plays", v2_ > v1_, f"{v1_} -> {v2_}")
+    page.locator("#scrubber").fill("450"); page.wait_for_timeout(600)
+    page.screenshot(path=f"{OUT}/desktop-preview.png")
+
+    with page.expect_download(timeout=30000) as dl:
+        page.click("#still-button")
+    dl.value.save_as(f"{OUT}/still.png")
+    w, h = map(int, subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0", f"{OUT}/still.png"], capture_output=True, text=True).stdout.strip().split(","))
+    ok("Still image at export size", (w, h) == (720, 1280), f"{w}x{h}")
+
+    started = time.time()
+    with page.expect_download(timeout=240000) as dl:
+        page.click("#export-button")
+    dl.value.save_as(f"{OUT}/video.mp4")
+    codec, vw, vh, dur, frames = ffprobe(f"{OUT}/video.mp4")
+    expected = 2 + 2 + 2 + 2 + 2 + 3 + 1  # three 2 s legs, 2 s pause on leg 1, 2 s opening, 3 s ending, 1 s end pause
+    ok("MP4 export: H.264, 720x1280", (codec, vw, vh) == ("h264", 720, 1280), f"{codec} {vw}x{vh}")
+    ok("MP4 export: full length, no dropped frames", abs(dur - expected) < 0.2 and frames == expected * 30, f"{dur:.2f}s, {frames} frames, rendered in {time.time() - started:.0f}s")
+    ok("Status after export", "Done" in page.inner_text("#export-status"), page.inner_text("#export-status"))
+
+    page.click("#close-player")
+    with page.expect_download() as dl:
+        page.click("#menu summary"); page.click("#save-project")
+    dl.value.save_as(f"{OUT}/project.json")
+    saved = json.load(open(f"{OUT}/project.json"))
+    ok("Project saves as version 3 with pictures and names", saved["version"] == 3 and len(saved["stops"]) == 4 and saved["teams"][0]["legs"][1]["mode"] == "rail"
+       and len(saved["pictures"]) == 1 and saved["pictures"][0]["label"] == "Castle" and saved["theme"]["layers"]["streetNames"]["show"] and saved["theme"]["layers"]["streetNames"]["minZoom"] == 14.5 and saved["theme"]["labels"]["language"] == "both"
+       and sum(1 for x in saved["stops"] if x["image"]) == 1)
+
+    # Batching: a fresh 4-leg road trip is one request, not four.
+    trip = json.loads(json.dumps(saved))
+    trip["pictures"] = []
+    trip["stops"] = [dict(trip["stops"][0], id=f"s{i}", name=f"S{i}", lat=50 + i * 0.3, lng=8 + i * 0.4, showMarker=True, image=None) for i in range(5)]
+    trip["teams"] = [dict(trip["teams"][0], stopIds=[f"s{i}" for i in range(5)], legs=[dict(trip["teams"][0]["legs"][0], mode="road", track=None) for _ in range(4)])]
+    before = len(requests)
+    page.set_input_files("#project-file", {"name": "trip.json", "mimeType": "application/json", "buffer": json.dumps(trip).encode()})
+    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=15000)
+    new = [u for u in requests[before:] if "/route/v1/" in u]
+    ok("Neighbouring road legs are routed with one request", len(new) == 1 and new[0].count(";") == 4 and page.locator(".hint-warn").count() == 0, f"{len(new)} requests")
+
+    page.click("#share-project")
+    page.wait_for_function("document.querySelector('#status').textContent.includes('Link copied')", timeout=5000)
+    link = page.evaluate("navigator.clipboard.readText()")
+    other = ctx.new_page(); watch(other)
+    other.goto(link)
+    other.wait_for_function("document.querySelectorAll('.stop').length === 5", timeout=8000)
+    ok("Share link opens the same trip", "#trip=" not in other.url and other.locator(".stop-name").nth(4).input_value() == "S4", f"{len(link)} chars")
+    other.close()
+
+    # Teams: switch on, add one that starts together, give it its own stop.
+    page.click("#menu summary")
+    page.locator("#teams-switch").check()
+    page.keyboard.press("Escape")
+    ok("Teams switch shows the team row", page.locator(".team-chip").count() == 2, page.inner_text("#teams")[:60])
+    page.locator(".team-add").click()
+    ok("＋ Team adds a team that starts at the same stop", page.locator(".team-chip:not(.team-add)").count() == 2 and page.locator(".stop").count() == 1 and "Shared with" in page.inner_text(".stop"))
+    before = len(requests)
+    add(page, "vienna", 2)
+    page.wait_for_timeout(400)
+    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=10000)
+    ok("Second team routes its own leg", page.locator(".timeline-row").count() == 2 and page.locator(".leg").count() == 1, f"{page.locator('.timeline-row').count()} timeline rows")
+    page.locator(".team-add").click(); page.locator(".team-add").click()
+    ok("Number of teams is dynamic", page.locator(".team-chip:not(.team-add)").count() == 4)
+    page.locator(".team-chip", has_text="Team Red").click()
+    open_leg(page, 0)
+    if not page.locator(".leg").first.locator(".leg-more").evaluate("d => d.open"):
+        page.locator(".leg").first.locator(".leg-more summary").click()
+    sel = page.locator(".leg").first.locator("select", has=page.locator('option[value="combine"]'))
+    sel.select_option("combine")
+    page.wait_for_timeout(700)
+    page.click("#menu summary"); page.click("#save-project") if False else page.keyboard.press("Escape")
+    ok("Each leg can choose how teams' markers meet", sel.input_value() == "combine" and page.locator("#overlap-field").count() == 1)
+    page.locator(".team-chip", has_text="Team Purple").click()
+    names = [t.strip() for t in page.locator(".team-chip:not(.team-add)").all_inner_texts()]
+    ok("New teams get color names", names[:4] == ["Team Red", "Team Blue", "Team Green", "Team Purple"], str(names))
+    # Ride along: Team Purple starts at S0 (shared with Team Red) and rides with it to S2.
+    page.locator(".join select").select_option(label="Ride with Team Red to S2")
+    page.locator(".join button").click()
+    page.wait_for_timeout(500)
+    ok("Ride with another team copies its stops and legs", page.locator(".stop").count() == 3 and page.locator(".timeline-row.is-active .segment.is-together").count() == 2,
+       f"{page.locator('.stop').count()} stops, {page.locator('.timeline-row.is-active .segment.is-together').count()} together")
+    # Editing a shared stretch keeps it one line: Team Red's first leg follows.
+    set_mode(page, 0, "Walk")
+    page.wait_for_timeout(400)
+    page.locator(".team-chip", has_text="Team Red").click()
+    ok("Changing a shared leg changes it for every team on it", leg_mode(page, 0) == "Walk")
+    set_mode(page, 0, "Road")
+    page.wait_for_timeout(400)
+    # Meet: Team Blue (S0 → Vienna) meets Team Red at S4 afterwards.
+    page.locator(".team-chip", has_text="Team Blue").click()
+    page.locator(".join select").select_option(label="Meet Team Red at S4")
+    page.locator(".join button").click()
+    page.wait_for_timeout(500)
+    ok("Meet another team at its stop", page.locator(".stop").count() == 3 and "Shared with Team Red" in page.locator(".stop").nth(2).inner_text()
+       and page.locator(".timeline-row.is-active .segment.meets").count() >= 1)
+    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=15000)
+    page.locator(".team-chip", has_text="Team Purple").click()
+    # New teams open their settings; open them only if they were closed since.
+    if not page.evaluate("document.getElementById('team-settings').open"): page.locator(".team-more summary").click()
+    page.locator(".team-more button", has_text="Delete").click()
+    ok("A team can be deleted", page.locator(".team-chip:not(.team-add)").count() == 3)
+    page.click("#undo-button"); page.wait_for_timeout(300)
+    ok("Undo brings the team back", page.locator(".team-chip:not(.team-add)").count() == 4)
+    page.click("#tab-video")
+    ok("Camera can follow one team or all", page.locator("#follow-field").is_visible() and page.locator("#follow-select option").count() == 5)
+    page.click("#tab-route")
+    page.click("#preview-button"); page.wait_for_timeout(1500)
+    ok("Preview has a follow switch for teams", page.locator("#player-follow").is_visible() and page.locator("#player-follow option").count() == 5)
+    page.locator("#scrubber").fill("700"); page.wait_for_timeout(1500)
+    page.screenshot(path=f"{OUT}/desktop-teams-preview.png")
+    page.locator("#player-follow").select_option(label="Follow: Team Blue"); page.wait_for_timeout(1500)
+    page.screenshot(path=f"{OUT}/desktop-teams-follow.png")
+    page.locator("#player-follow").select_option(value="all")
+    with page.expect_download(timeout=30000) as dl:
+        page.click("#still-button")
+    dl.value.save_as(f"{OUT}/teams-still.png")
+    ok("Still image with several teams", os.path.getsize(f"{OUT}/teams-still.png") > 10000)
+    page.click("#close-player")
+
+    # Autosave: a reload keeps the trip.
+    page.reload(); page.wait_for_selector("#editor-map canvas", state="attached"); page.wait_for_timeout(800)
+    ok("Trip is restored after a reload", page.locator(".team-chip:not(.team-add)").count() == 4 and page.locator(".stop").count() >= 1, page.inner_text("#status"))
+    page.click("#menu summary"); page.click("#new-project")
+    page.wait_for_timeout(300)
+
+    # Dark appearance.
+    page.click("#menu summary")
+    page.locator('input[name="appearance"][value="dark"]').check(force=True)
+    page.keyboard.press("Escape")
+    bg = page.evaluate("getComputedStyle(document.body).backgroundColor")
+    ok("Dark appearance", page.evaluate("document.documentElement.dataset.theme") == "dark" and bg == "rgb(23, 22, 20)", bg)
+    page.click("text=Or start from the team race demo")
+    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=20000)
+    page.wait_for_timeout(1200)
+    page.screenshot(path=f"{OUT}/desktop-dark-example.png")
+    page.click("#menu summary")
+    page.locator('input[name="appearance"][value="light"]').check(force=True)
+    page.keyboard.press("Escape")
+
+    # ---- Trip clock on the example race ----
+    page.click("#tab-video")
+    page.locator("#timing-section summary").click()
+    page.locator('input[name="timing"][value="clock"]').check(force=True)
+    page.wait_for_timeout(300)
+    ok("Trip clock settings appear", page.locator("#clock-settings").is_visible())
+    page.click("#tab-route")
+    chips = page.locator(".leg-time")
+    ok("Legs show estimated times", chips.count() == 3 and chips.first.inner_text().startswith("~09:00 → ~"), chips.first.inner_text() if chips.count() else "none")
+    # Team Blue starts 45 min later, then leaves Prague together with nobody; Team Red waits 30 min in Salzburg.
+    open_leg(page, 1)
+    page.locator(".clock-fields input[type=time]").first.fill("10:00")
+    page.locator(".clock-fields input[type=time]").first.blur()
+    page.wait_for_timeout(400)
+    ok("Leaving before arriving is flagged", page.locator(".leg-time").nth(1).inner_text().startswith("⚠"), page.locator(".leg-time").nth(1).inner_text())
+    ok("The trip check lists it", page.locator("#trip-check.is-warn").is_visible())
+    page.locator(".clock-fields input[type=time]").first.fill("14:00")
+    page.locator(".clock-fields input[type=time]").first.blur()
+    page.wait_for_timeout(400)
+    ok("A later departure means waiting", page.locator(".leg-time").nth(1).inner_text().startswith("14:00") and page.locator(".timeline-row.is-active .segment-wait").count() == 1,
+       page.locator(".leg-time").nth(1).inner_text())
+    page.locator(".team-chip", has_text="Team Blue").click()
+    open_leg(page, 0)
+    page.locator(".clock-fields button", has_text="Leave with Team Red").click()
+    page.wait_for_timeout(300)
+    ok("Leave together copies the other team's departure", page.locator(".leg-time").first.inner_text().startswith("09:00"), page.locator(".leg-time").first.inner_text())
+    page.locator(".clock-fields input[type=time]").first.fill("09:45")
+    page.locator(".clock-fields input[type=time]").first.blur()
+    page.wait_for_timeout(300)
+    ok("Timeline uses one clock axis", page.locator(".timeline-clock").count() == 2 and "09:45" in page.locator(".timeline-row.is-active .timeline-total").inner_text(),
+       page.locator(".timeline-row.is-active .timeline-total").inner_text())
+    page.click("#preview-button"); page.wait_for_timeout(1500)
+    page.locator("#scrubber").fill("20"); page.wait_for_timeout(1200)
+    page.screenshot(path=f"{OUT}/clock-start.png")
+    still_start = page.locator("#stage canvas.stage-overlay")
+    page.locator("#scrubber").fill("450"); page.wait_for_timeout(1500)
+    page.screenshot(path=f"{OUT}/clock-mid.png")
+    dur_text = page.inner_text("#time")
+    page.click("#close-player")
+    ok("Clock-mode video length follows the scale", dur_text.split("/")[1].strip() not in ("0:15", "0:00"), dur_text)
+    # Short export to check the whole clock pipeline.
+    page.click("#tab-video")
+    page.locator('input[data-bind="timing.scale"]').fill("2"); page.locator('input[data-bind="timing.scale"]').blur()
+    page.select_option('select[data-bind="video.quality"]', "720")
+    page.click("#preview-button"); page.wait_for_timeout(1000)
+    with page.expect_download(timeout=240000) as dl:
+        page.click("#export-button")
+    dl.value.save_as(f"{OUT}/clock.mp4")
+    codec, vw, vh, dur, frames = ffprobe(f"{OUT}/clock.mp4")
+    ok("Trip clock video exports", codec == "h264" and dur > 3, f"{codec} {vw}x{vh} {dur:.1f}s {frames} frames")
+    page.click("#close-player")
+    page.locator('input[name="timing"][value="seconds"]').check(force=True)
+    page.wait_for_timeout(300)
+
+    # ---- Solo example with opening, ending and an arrival photo ----
+    page.click("#menu summary"); page.click("#new-project"); page.wait_for_timeout(300)
+    page.click("#tab-route")
+    page.click("text=Start from the demo")
+    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=20000)
+    page.wait_for_timeout(500)
+    ok("Solo example: one traveller, five stops, auto pace", page.locator(".stop").count() == 5 and page.locator(".team-chip:not(.team-add)").count() <= 1
+       and leg_auto(page, 0))
+    page.click("#menu summary"); page.locator("#photos-switch").check(); page.keyboard.press("Escape")
+    open_stop(page, 1)
+    with page.expect_file_chooser() as fc:
+        page.locator(".stop").nth(1).locator("text=Add a photo").click()
+    fc.value.set_files(files=[{"name": "berlin.png", "mimeType": "image/png", "buffer": png("#d5a")}])
+    page.wait_for_selector(".photo-thumb", timeout=5000)
+    ok("Arrival photo added to a stop", page.locator(".photo-thumb").count() == 1)
+    leg0 = leg_secs(page, 0)
+    legs_total = sum(leg_secs(page, i) for i in range(4))
+    page.click("#preview-button"); page.wait_for_timeout(1500)
+    total = 2 + legs_total + 3
+    shown = page.inner_text("#time").split("/")[1].strip()
+    ok("Video includes opening and ending", shown == f"{int(total // 60)}:{round(total % 60):02d}", f"{shown} vs {total}")
+    page.locator("#scrubber").fill(str(int(1000 * 0.3 / total))); page.wait_for_timeout(1200)
+    page.screenshot(path=f"{OUT}/solo-intro.png")
+    page.locator("#scrubber").fill(str(int(1000 * (2 + leg0 + 0.8) / total))); page.wait_for_timeout(1500)
+    page.screenshot(path=f"{OUT}/solo-photo.png")
+    page.locator("#scrubber").fill("995"); page.wait_for_timeout(1500)
+    page.screenshot(path=f"{OUT}/solo-end.png")
+    ok("No share button without phone sharing", page.locator("#share-video").is_hidden())
+    # ---- Export in parts ----
+    page.evaluate("(() => { const s = document.querySelector('select[data-bind=\"video.quality\"]'); s.value = '720'; s.dispatchEvent(new Event('change', { bubbles: true })); })()")
+    page.click("#parts-button"); page.wait_for_timeout(200)
+    page.locator("#parts-panel .stepper-input").fill("15"); page.locator("#parts-panel .stepper-input").blur()
+    page.locator("#parts-panel button", has_text="Split automatically").click(); page.wait_for_timeout(400)
+    lengths = [r.split("\n")[2] for r in page.locator(".part-row").all_inner_texts()]
+    ok("Parts: split automatically at stops, none too long", len(lengths) >= 3 and all(l <= "0:15" for l in lengths), str(lengths))
+    with page.expect_download(timeout=300000) as dl:
+        page.locator(".part-row").first.locator("button", has_text="Export").click()
+    dl.value.save_as(f"{OUT}/part1.mp4")
+    codec, w, h, secs, frames = ffprobe(f"{OUT}/part1.mp4")
+    expected = int(lengths[0].split(":")[0]) * 60 + int(lengths[0].split(":")[1])
+    ok("Parts: one part exports as its own short MP4", "part-1-of-" in dl.value.suggested_filename and abs(secs - expected - 1) < 1.2, f"{dl.value.suggested_filename} {secs:.1f}s vs {expected}s")
+    page.wait_for_function("document.querySelector('#export-status').textContent.startsWith('Done')", timeout=10000)
+    page.select_option("#part-select", "1"); page.wait_for_timeout(300)
+    ok("Parts: a part can be previewed on its own", page.inner_text("#time").endswith(lengths[1]) and "Export part 2" in page.inner_text("#export-button"), page.inner_text("#time"))
+    page.locator("#scrubber").fill("60"); page.wait_for_timeout(1200)
+    page.screenshot(path=f"{OUT}/part-label.png")
+    page.click("#parts-button"); page.locator("#parts-panel button", has_text="One video again").click(); page.wait_for_timeout(300)
+    page.keyboard.press("Escape")
+    ok("Parts: back to one video", page.locator("#part-select").is_hidden() and page.inner_text("#export-button") == "Export MP4")
+    page.click("#close-player")
+    page.click("#tab-video")
+    page.locator('input[name="pace"][value="even"]').check(force=True)
+    page.wait_for_timeout(300)
+    page.click("#tab-route")
+    ok("Even pace gives every auto leg the same time", len(set(leg_secs(page, i) for i in range(4))) == 1)
+    page.click("#menu summary"); page.locator("#photos-switch").uncheck(); page.keyboard.press("Escape")
+
+    page.click("#tab-video")
+    page.locator('input[data-bind="video.credits"]').uncheck()
+    with page.expect_download() as dl:
+        page.click("#menu summary"); page.click("#save-project")
+    dl.value.save_as(f"{OUT}/nocredits.json")
+    ok("Map credits can be switched off", json.load(open(f"{OUT}/nocredits.json"))["video"]["credits"] is False)
+    page.click("#tab-route")
+
+    page.set_input_files("#gpx-trip", {"name": "hike.gpx", "mimeType": "application/gpx+xml", "buffer": GPX.encode()})
+    page.wait_for_function("document.querySelectorAll('.stop').length === 7", timeout=5000)
+    ok("GPX trip appends stops and a GPX leg", page.locator(".leg-mode").last.inner_text() == "GPX")
+
+    page.set_input_files("#project-file", f"{OUT}/project.json")
+    page.wait_for_function("document.querySelectorAll('.stop').length === 4", timeout=5000)
+    ok("Saved project opens again", page.locator('input[data-bind="video.headline"]').input_value() == "Race to Vienna")
+
+    v1 = {"format": "waypoint-slop-project", "version": 1,
+          "stops": [{"id": "a", "name": "Paris", "lat": 48.857, "lng": 2.352, "icon": "🚆", "label": "", "color": "#a9ecce"},
+                    {"id": "b", "name": "Berlin", "lat": 52.52, "lng": 13.405, "icon": "🚆", "label": "Night train", "color": "#a9ecce"}],
+          "newStop": {"icon": "🚆", "label": ""}, "routeMode": "rail", "importedTrack": None,
+          "segments": [{"from": "a", "to": "b", "settings": {"mode": "follow", "place": "", "lat": None, "lng": None, "duration": 9, "defaultDuration": False, "zoom": 5, "easing": "linear", "freezeMode": "hold", "freezeDuration": 3, "color": "#123456", "lineStyle": "dashed", "weight": 6}}],
+          "video": {"resolution": "1920x1080", "duration": 15, "mapView": "3d", "showExportHeadline": True, "exportHeadline": "Old project", "followStopMarkers": False, "showFollowMarker": True, "followMarkerIcon": "✦", "followMarkerColor": "#ffc38f", "followMarkerSize": 38, "terrain": False}}
+    page.set_input_files("#project-file", {"name": "old.json", "mimeType": "application/json", "buffer": json.dumps(v1).encode()})
+    page.wait_for_function("document.querySelectorAll('.stop').length === 2", timeout=5000)
+    page.wait_for_timeout(500)
+    leg = page.evaluate("JSON.parse(JSON.stringify(window.__project ?? null))")
+    ok("Version 1 project opens (mode, timing, style kept)",
+       leg_mode(page, 0) == "Rail"
+       and leg_secs(page, 0) == 9
+       and page.locator('input[value="globe"]').is_checked()
+       and page.locator('input[data-bind="video.headline"]').input_value() == "Old project")
+    page.set_input_files("#project-file", {"name": "bad.json", "mimeType": "application/json", "buffer": b'{"format":"other"}'})
+    page.wait_for_timeout(400)
+    ok("Invalid project is rejected", "not a valid" in page.inner_text("#status"), page.inner_text("#status"))
+    page.wait_for_timeout(1500)
+    page.click("#preview-button"); page.wait_for_timeout(2500)
+    page.locator("#scrubber").fill("300"); page.wait_for_timeout(800)
+    page.screenshot(path=f"{OUT}/desktop-globe.png")
+    page.click("#close-player")
+    ok("No errors on desktop", not errors, str(errors[:3]))
+    ctx.close()
+
+    # ---------------- 3D view ----------------
+    tctx = browser.new_context(viewport={"width": 1440, "height": 900}, accept_downloads=True)
+    tctx.route("**/*", route)
+    page = tctx.new_page(); watch(page)
+    page.goto(f"http://localhost:{PORT}/")
+    page.wait_for_selector("#editor-map canvas", state="attached")
+    page.locator("text=Start from the demo").click(); page.wait_for_timeout(2500)
+    page.click("#tab-style")
+    section = page.locator("details.view3d")
+    ok("3D: an extra, closed, showing 2D", not section.evaluate("d => d.open") and "2D" in section.locator("summary").inner_text())
+    ok("3D: the editor map is flat in 2D", page.inner_text("#zoom-readout").count("·") == 0, page.inner_text("#zoom-readout"))
+    section.locator("summary").click()
+    page.locator('input[name="view3d"][value="tilt"]').check(force=True); page.wait_for_timeout(1200)
+    ok("3D: Tilted leans the editor map back", "tilt 45°" in page.inner_text("#zoom-readout") and "turn" not in page.inner_text("#zoom-readout"), page.inner_text("#zoom-readout"))
+    ok("3D: Tilted shows no tilt or turn sliders", page.locator('input[data-bind="video.view3d.pitch"]').is_hidden() and page.locator('input[data-bind="video.view3d.terrain"]').is_visible())
+    page.locator('input[name="view3d"][value="free"]').check(force=True); page.wait_for_timeout(1000)
+    page.locator('input[data-bind="video.view3d.bearing"]').fill("30"); page.wait_for_timeout(900)
+    ok("3D: Free 3D turns the editor map with the slider", "turn 30°" in page.inner_text("#zoom-readout") and "tilt 50°" in page.inner_text("#zoom-readout"), page.inner_text("#zoom-readout"))
+    ok("3D: the page itself doesn't scroll", page.evaluate("document.documentElement.scrollHeight <= innerHeight"))
+    page.click("#preview-button"); page.wait_for_timeout(1500)
+    page.locator("#scrubber").fill("0"); page.wait_for_timeout(600)
+    opening = page.inner_text("#camera-zoom")
+    page.locator("#scrubber").fill("400"); page.wait_for_timeout(1200)
+    leg = page.inner_text("#camera-zoom")
+    ok("3D: the video uses the angle; the opening tilts less", "tilt 40°" in opening and "tilt 50°" in leg and "turn 30°" in leg, f"{opening} | {leg}")
+    with page.expect_download(timeout=60000) as dl:
+        page.click("#still-button")
+    dl.value.save_as(f"{OUT}/3d-still.png")
+    from PIL import Image as _Im
+    still = _Im.open(f"{OUT}/3d-still.png")
+    ok("3D: a still image with terrain finishes loading", still.size == (1920, 1080) and "Image saved" in page.inner_text("#export-status"), str(still.size))
+    page.click("#close-player")
+    # Turn with the route: the camera faces the way the marker travels (Amsterdam → Berlin: east).
+    page.locator('input[name="view3d-turn"][value="route"]').check(force=True); page.wait_for_timeout(300)
+    page.click("#preview-button"); page.wait_for_timeout(1200)
+    page.locator("#scrubber").fill("150"); page.wait_for_timeout(800)
+    east = page.inner_text("#camera-zoom")
+    page.click("#close-player")
+    turned = int(east.split("turn ")[1].rstrip("°")) if "turn " in east else 0
+    ok("3D: 'turn with the route' faces the direction of travel", 60 <= turned <= 120, east)
+    page.locator('input[name="view3d-turn"][value="fixed"]').check(force=True); page.wait_for_timeout(300)
+    # A leg's own angle: shown on the map while the leg is open, edited by tilting the map.
+    page.click("#tab-route")
+    open_leg(page, 1).locator(".leg-more summary").click()
+    page.locator('select[aria-label="Camera angle of this leg"]').select_option("own"); page.wait_for_timeout(300)
+    tilt = page.locator('input[aria-label="Tilt of this leg"]')
+    tilt.fill("20"); tilt.blur(); page.wait_for_timeout(1000)
+    ok("3D: a leg's own angle shows on the map while it's open", "tilt 20°" in page.inner_text("#zoom-readout"), page.inner_text("#zoom-readout"))
+    page.focus("#editor-map canvas"); page.wait_for_timeout(200)
+    page.keyboard.press("Shift+ArrowLeft"); page.wait_for_timeout(1200)
+    leg_turn = page.locator('input[aria-label="Turn of this leg"]').input_value() if page.locator('input[aria-label="Turn of this leg"]').count() else "?"
+    video_turn = page.locator('input[data-bind="video.view3d.bearing"]').input_value()
+    ok("3D: turning the map while the leg is open changes the leg, not the video", leg_turn not in ("30", "?") and video_turn == "30", f"leg {leg_turn}, video {video_turn}")
+    page.keyboard.press("Escape"); page.wait_for_timeout(1200)
+    ok("3D: closing the leg brings back the video's angle", "tilt 50°" in page.inner_text("#zoom-readout") and "turn 30°" in page.inner_text("#zoom-readout"), page.inner_text("#zoom-readout"))
+    page.click("#preview-button"); page.wait_for_timeout(1200)
+    page.locator("#scrubber").fill("400"); page.wait_for_timeout(800)
+    ok("3D: the video uses the leg's own angle on that leg", "tilt 20°" in page.inner_text("#camera-zoom"), page.inner_text("#camera-zoom"))
+    page.click("#close-player")
+    page.click("#tab-style")
+    page.locator('input[name="view3d"][value="2d"]').check(force=True); page.wait_for_timeout(1200)
+    ok("3D: back to 2D makes the map flat and north up again", page.inner_text("#zoom-readout").count("·") == 0, page.inner_text("#zoom-readout"))
+    ok("No errors in 3D", not errors, str(errors[:3]))
+    tctx.close()
+
+    # ---------------- Review fixes: timing, camera steps, languages, parts, marker ----------------
+    import base64 as _b64
+    rctx = browser.new_context(viewport={"width": 1440, "height": 900}, accept_downloads=True)
+    rctx.route("**/*", route)
+    page = rctx.new_page(); watch(page)
+    page.goto(f"http://localhost:{PORT}/")
+    page.wait_for_selector("#editor-map canvas", state="attached")
+    page.locator("text=Start from the demo").click(); page.wait_for_timeout(2500)
+    leg0 = open_leg(page, 0)
+    leg0.locator(".leg-duration .stepper-button").last.click(); page.wait_for_timeout(200)
+    ok("Fixes: ↺ (back to automatic) shows right after changing a leg's seconds", leg0.locator(".stepper-reset").count() == 1)
+    page.click("#tab-video")
+    f = page.locator('input[data-bind="timing.paceFactor"]'); f.fill("2"); f.blur(); page.wait_for_timeout(500)
+    labels = page.locator("#timeline .segment-label").all_inner_texts()
+    ok("Fixes: the timeline marks legs that keep their seconds (✎)", labels[0].endswith("✎") and not labels[1].endswith("✎"), str(labels))
+    f.fill("1"); f.blur(); page.wait_for_timeout(300)
+    page.click("#tab-route")
+    # Map labels in another language.
+    page.click("#tab-style")
+    page.select_option('select[data-bind="theme.labels.lang"]', "de"); page.wait_for_timeout(300)
+    ok("Fixes: place names can be translated to another language", page.locator('input[name="language"][value="english"] + span').inner_text() == "German")
+    page.click("#tab-route")
+    # Camera steps: an area after arriving, and the zoom changing along a leg.
+    open_leg(page, 0)
+    more = page.locator(".leg").nth(0).locator(".leg-more")
+    if not more.evaluate("d => d.open"): more.locator("summary").click()
+    page.locator('.leg.is-open select[aria-label="Camera after arriving"]').select_option("area")
+    page.locator('.leg.is-open input[aria-label="Area to show"]').fill("mallorca")
+    page.locator('.leg.is-open .shot-field button', has_text="Set").click()
+    page.wait_for_function("document.querySelector('.leg [data-leg-flag=\"0\"]')?.textContent.includes('Mallorca')", timeout=8000)
+    ok("Fixes: a camera shot after arriving shows in the leg row, with a pause added", "📷 Mallorca" in page.locator(".leg").nth(0).locator(".leg-flag").inner_text() and "+ 3s pause" in (page.locator("#timeline .segment").first.get_attribute("title") or ""))
+    open_leg(page, 1)
+    more = page.locator(".leg").nth(1).locator(".leg-more")
+    if not more.evaluate("d => d.open"): more.locator("summary").click()
+    page.locator(".leg.is-open .zoom-change input[type=checkbox]").check(); page.wait_for_timeout(200)
+    ok("Fixes: the zoom can change along a leg", page.locator(".leg.is-open .zoom-end").is_visible())
+    page.click("#preview-button"); page.wait_for_timeout(1200)
+    total = page.inner_text("#time").split("/")[1].strip()
+    secs = lambda s: int(s.split(":")[0]) * 60 + int(s.split(":")[1])
+    zooms = []
+    for v in (2 + 8.5 + 1.5,):  # in the pause after leg 1 (Mallorca shot)
+        page.locator("#scrubber").fill(str(int(1000 * v / secs(total)))); page.wait_for_timeout(500)
+        zooms.append(page.inner_text("#camera-zoom"))
+    ok("Fixes: during the pause the camera shows the area", "Zoom 9" in zooms[0] or "Zoom 8" in zooms[0] or "Zoom 7" in zooms[0], str(zooms))
+    page.click("#close-player")
+    # Parts without their own opening and ending.
+    page.click("#preview-button"); page.wait_for_timeout(800)
+    page.click("#parts-button"); page.wait_for_timeout(200)
+    page.locator("#parts-panel .stepper-input").fill("15"); page.locator("#parts-panel .stepper-input").blur()
+    page.locator("#parts-panel button", has_text="Split automatically").click(); page.wait_for_timeout(300)
+    with_overview = [r.split("\n")[2] for r in page.locator(".part-row").all_inner_texts()]
+    page.locator("#parts-panel .switch", has_text="End each part").locator("input").uncheck(); page.wait_for_timeout(300)
+    page.locator("#parts-panel .switch", has_text="Start each part").locator("input").uncheck(); page.wait_for_timeout(300)
+    without = [r.split("\n")[2] for r in page.locator(".part-row").all_inner_texts()]
+    ok("Fixes: parts can start and end without their own overview", secs(without[1]) == secs(with_overview[1]) - 5, f"{with_overview} -> {without}")
+    page.locator("#parts-panel button", has_text="One video again").click()
+    page.keyboard.press("Escape"); page.click("#close-player")
+    rctx.close()
+
+    # The marker stays with the camera at high zoom (it used to lag and jump in the preview).
+    mctx = browser.new_context(viewport={"width": 1280, "height": 800}, accept_downloads=True)
+    mctx.route("**/*", route)
+    page = mctx.new_page(); watch(page)
+    page.goto(f"http://localhost:{PORT}/")
+    page.wait_for_selector("#editor-map canvas", state="attached")
+    page.locator("text=Start from the demo").click(); page.wait_for_timeout(2500)
+    with page.expect_download() as dl:
+        page.click("#menu summary"); page.click("#save-project")
+    dl.value.save_as(f"{OUT}/demo-z.json")
+    data = json.load(open(f"{OUT}/demo-z.json"))
+    _m = _I.new("RGB", (64, 64), (255, 0, 255)); _buf = _io.BytesIO(); _m.save(_buf, "PNG")
+    data["teams"][0]["image"] = "data:image/png;base64," + _b64.b64encode(_buf.getvalue()).decode()
+    for leg in data["teams"][0]["legs"]:
+        leg["camera"] = "follow"; leg["zoom"] = 15; leg["duration"] = 10; leg["autoDuration"] = False
+    data["video"]["headline"] = ""; data["video"]["subtitle"] = ""
+    page.set_input_files("#project-file", {"name": "f.json", "mimeType": "application/json", "buffer": json.dumps(data).encode()})
+    page.wait_for_timeout(2500)
+    page.click("#preview-button"); page.wait_for_timeout(500)
+    page.click("#play-button"); page.locator("#scrubber").fill("150"); page.wait_for_timeout(1200); page.click("#play-button")
+    track = page.evaluate("""() => new Promise(resolve => {
+      const canvas = document.querySelector('#stage canvas.stage-overlay');
+      const probe = document.createElement('canvas'); const ctx = probe.getContext('2d', { willReadFrequently: true });
+      const out = []; let n = 0;
+      const tick = () => {
+        probe.width = canvas.width / 4; probe.height = canvas.height / 4;
+        ctx.drawImage(canvas, 0, 0, probe.width, probe.height);
+        const d = ctx.getImageData(0, 0, probe.width, probe.height).data;
+        let sx = 0, sy = 0, c = 0;
+        for (let i = 0; i < d.length; i += 4) if (d[i] > 200 && d[i+1] < 80 && d[i+2] > 200) { const p = i / 4; sx += p % probe.width; sy += Math.floor(p / probe.width); c++; }
+        out.push(c ? [sx / c * 4, sy / c * 4] : null);
+        if (++n < 60) requestAnimationFrame(tick); else resolve(out);
+      };
+      requestAnimationFrame(tick);
+    })""")
+    seen = [q for q in track if q]
+    moves = [math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(seen, seen[1:])]
+    ok("Fixes: at zoom 15 the marker stays in view and steady in the preview", len(seen) == len(track) and max(moves) < 20, f"{len(seen)}/{len(track)} frames, max move {max(moves) if moves else 0:.0f}px")
+    ok("No errors in the review fixes", not errors, str(errors[:3]))
+    mctx.close()
+
+    # ---------------- Review: one marker identity, team settings, video sections, timeline ----------------
+    vctx = browser.new_context(viewport={"width": 1440, "height": 900}, accept_downloads=True)
+    vctx.route("**/*", route)
+    page = vctx.new_page(); watch(page)
+    page.goto(f"http://localhost:{PORT}/")
+    page.wait_for_selector("#editor-map canvas", state="attached")
+    page.click("#menu summary"); page.locator("#teams-switch").check(force=True); page.wait_for_timeout(300)
+    if page.evaluate("document.querySelector('#menu').open"): page.click("#menu summary")
+    page.click("#menu summary"); page.click("#new-project"); page.wait_for_timeout(500)
+    page.locator("text=Or start from the team race demo").click(); page.wait_for_timeout(3000)
+    ok("Review: team chips show each team's marker", page.locator(".team-chip .marker-preview").count() == 2)
+    ok("Review: the settings row names the team and its marker", "Team Red" in page.locator(".team-more summary").inner_text() and "each leg's emoji" in page.locator(".team-more summary").inner_text(), page.locator(".team-more summary").inner_text())
+    page.locator('.team-chip[aria-selected="true"]').click(); page.wait_for_timeout(300)
+    ok("Review: tapping the active team opens its settings", page.evaluate("document.getElementById('team-settings').open") and page.locator('.team-chip[aria-expanded="true"]').count() == 1)
+    mark = page.locator(".mark-input"); mark.fill("🇩🇪"); mark.blur()
+    page.wait_for_function("document.querySelector('.marker-field .hint')?.textContent.includes('drawn as a picture')", timeout=8000)
+    ok("Review: a flag marker is drawn from a picture (same on every device)", True)
+    page.wait_for_timeout(500)
+    ok("Review: the settings row shows the new marker", "🇩🇪" in page.locator(".team-more summary").inner_text())
+    # The leg emoji now explains what it does, and links to the marker.
+    leg = open_leg(page, 0)
+    if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more summary").click()
+    ok("Review: with its own marker, a leg's emoji says it is the badge", "badge" in leg.locator(".emoji-field").inner_text(), leg.locator(".emoji-field").inner_text())
+    page.locator(".team-more summary").click(); page.wait_for_timeout(200)  # close it
+    leg.locator(".emoji-field button", has_text="Marker settings").click(); page.wait_for_timeout(500)
+    ok("Review: 'Marker settings' opens the team's marker", page.evaluate("document.getElementById('team-settings').open"))
+    # Timeline: destinations and team markers.
+    names = page.locator("#timeline .segment-name").all_inner_texts()
+    ok("Review: timeline bars name where each leg goes", "Salzburg Hbf" in names, str(names[:4]))
+    ok("Review: timeline rows show the team marker", page.locator("#timeline .timeline-marker").count() == 2)
+    # Legend in the video uses the team markers.
+    page.click("#preview-button"); page.wait_for_timeout(1500)
+    page.locator("#scrubber").fill("450"); page.wait_for_timeout(1500)
+    page.screenshot(path=f"{OUT}/review-legend.png")
+    page.click("#close-player")
+    # Video tab: fine-tuning sections are closed and say their values.
+    page.click("#tab-video")
+    closed = page.evaluate("[...document.querySelectorAll('#panel-video details.video-more')].map(d => d.open)")
+    values = page.locator("#panel-video .summary-value").all_inner_texts()
+    ok("Review: video fine-tuning is folded away, showing current values", closed == [False, False, False] and values[0].startswith("Start") and values[2] in ("Seconds per leg", "Trip clock"), f"{closed} {values}")
+    page.locator("#route-section summary").click()
+    page.locator('input[name="ahead"][value="faint"] + span').click(); page.wait_for_timeout(300)
+    ok("Review: a section's summary follows its setting", "faint" in page.locator('[data-summary="route"]').inner_text())
+    page.locator("#panel-video").screenshot(path=f"{OUT}/review-video.png")
+    vctx.close()
+
+    # ---------------- Trip from photos (browser in another time zone) ----------------
+    import glob
+    pctx = browser.new_context(viewport={"width": 1440, "height": 900}, timezone_id="America/New_York")
+    pctx.route("**/*", route)
+    page = pctx.new_page(); watch(page)
+    page.goto(f"http://localhost:{PORT}/")
+    page.wait_for_selector("#editor-map canvas", state="attached")
+    before = len([u for u in requests if "/reverse" in u])
+    with page.expect_file_chooser() as fc:
+        page.locator(".start-option", has_text="From your photos").click()
+    fc.value.set_files(sorted(glob.glob(os.path.join(HERE, "photos", "*.jpg"))))
+    page.wait_for_selector("#photos-panel[open]", timeout=15000)
+    page.wait_for_function("[...document.querySelectorAll('.photo-text input')].every(i => !i.value.startsWith('Place'))", timeout=15000)
+    rows = page.locator(".photo-stop").all_inner_texts()
+    ok("Photos: grouped into places, photos without location left out", len(rows) == 4 and "2 without location" in page.inner_text("#photos-panel"), str(len(rows)))
+    ok("Photos: times are the local times on the photos", "09:05" in rows[0] or "9:05" in rows[0], rows[0])
+    checked = [c.is_checked() for c in page.locator(".photo-row input[type=checkbox]").all()]
+    ok("Photos: a single photo on the way starts unticked", checked == [True, False, True, True] and "on the way" in rows[1], str(checked))
+    names = [i.input_value() for i in page.locator(".photo-text input").all()]
+    ok("Photos: places get names, one lookup each", names[0] == "Berlin" and names[2] == "Prague" and len([u for u in requests if "/reverse" in u]) - before == 4, str(names))
+    page.locator(".photo-pick").first.click(); page.wait_for_timeout(500)
+    ok("Photos: tapping the photo shows another one", page.locator(".photo-pick").first.get_attribute("data-count").startswith("3/"), page.locator(".photo-pick").first.get_attribute("data-count"))
+    page.locator(".photo-mode select").first.select_option("rail")
+    page.locator("#photos-panel button", has_text="Add 3 stops").click()
+    page.wait_for_function("document.querySelectorAll('.stop').length === 3", timeout=10000)
+    page.wait_for_timeout(1500)
+    times = page.locator(".leg-time").all_inner_texts()
+    ok("Photos: stops with day labels, the chosen mode, and photo times", [n.input_value() for n in page.locator(".stop-name").all()] == ["Berlin", "Prague", "Vienna"]
+       and page.locator(".stop-sub").all_inner_texts() == ["Day 1", "Day 2"] and leg_mode(page, 0) == "Rail" and times[0] == "11:55 → 15:30", str(times))
+    ok("Photos: an overnight stay is a wait, not a long drive", times[1].endswith("12:20 (+1d)") and "(+1d) →" in times[1], times[1])
+    open_stop(page, 1)
+    ok("Photos: each stop gets its arrival photo", page.locator(".stop.is-open .photo-thumb").count() == 1)
+    page.click("#preview-button"); page.wait_for_timeout(800)
+    total = page.inner_text("#time").split("/")[1].strip()
+    ok("Photos: the video stays short (waits are skipped)", total < "1:40", total)
+    page.click("#close-player")
+    ok("No errors with photos", not errors, str(errors[:3]))
+    pctx.close()
+    # Photos as Android's photo picker hands them to a website: time kept, location removed, no extension.
+    actx = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True,
+        user_agent="Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Mobile Safari/537.36")
+    actx.route("**/*", route)
+    page = actx.new_page(); watch(page)
+    page.goto(f"http://localhost:{PORT}/")
+    page.wait_for_selector("#editor-map canvas", state="attached")
+    with page.expect_file_chooser() as fc:
+        page.locator(".start-option", has_text="From your photos").tap()
+    fc.value.set_files(sorted(glob.glob(os.path.join(HERE, "photos-android", "*"))))
+    page.wait_for_selector("#photos-panel[open]", timeout=15000)
+    text = page.inner_text("#photos-panel")
+    page.screenshot(path=f"{OUT}/photos-android.png")
+    ok("Photos without location: a dialog says what was found and why (Android)", "2 with a time, 0 with a location" in text and "Android's photo picker removes the location" in text, text[:160])
+    ok("Photos without location: offers to pick other photos", page.locator("#photos-panel button", has_text="Pick other photos").is_visible())
+    actx.close()
+
+    # ---------------- Phone ----------------
+    errors.clear()
+    phone = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True, accept_downloads=True)
+    phone.route("**/*", route)
+    page = phone.new_page(); watch(page)
+    page.goto(f"http://localhost:{PORT}/")
+    page.wait_for_selector("#editor-map canvas", state="attached")
+    for i, name in enumerate(["paris", "berlin", "prague"], 1):
+        add(page, name, i)
+    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=10000)
+    set_mode(page, 0, "Flight", tap=True)
+    page.wait_for_timeout(1200)
+    page.screenshot(path=f"{OUT}/phone-route.png", full_page=True)
+    no_scroll = page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    ok("Phone: no sideways scrolling", no_scroll)
+    ok("Phone: timeline under the map", page.locator("#timeline").is_visible())
+    sheet_box = page.locator(".panel").bounding_box(); map_box = page.locator("#editor-map").bounding_box()
+    ok("Phone: the map stays above the editor sheet", page.evaluate("document.querySelector('.app').dataset.sheet") == "half" and map_box["height"] > 250 and sheet_box["y"] > 380, f"{map_box} {sheet_box}")
+    hb = page.locator("#sheet-handle").bounding_box()
+    page.mouse.move(hb["x"] + hb["width"] / 2, hb["y"] + 10); page.mouse.down(); page.mouse.move(hb["x"] + hb["width"] / 2, hb["y"] + 320, steps=8); page.mouse.up()
+    page.wait_for_timeout(500)
+    ok("Phone: dragging the handle down leaves more map", page.evaluate("document.querySelector('.app').dataset.sheet") == "peek" and page.locator("#editor-map").bounding_box()["height"] > map_box["height"] + 200)
+    page.locator("#sheet-handle").tap(); page.wait_for_timeout(400)
+    # Choosing Detail, Place names or Projection must not slide the sheet away. Phones scroll a
+    # focused control into view; the hidden radio buttons used to sit outside the panel.
+    page.locator("#tab-style").tap(); page.wait_for_timeout(300)
+    page.evaluate("document.querySelector('#panel-style').scrollTop = 1000")
+    top = page.locator(".panel").bounding_box()["y"]
+    moved = []
+    for name, value in [("detail", "minimal"), ("language", "both"), ("view", "globe"), ("view", "flat")]:
+        page.locator(f'input[name="{name}"][value="{value}"] + span').tap()
+        page.evaluate(f"document.querySelector('input[name=\"{name}\"][value=\"{value}\"]').scrollIntoView({{block: 'nearest'}})")
+        page.wait_for_timeout(300)
+        moved.append(round(page.locator(".panel").bounding_box()["y"] - top))
+    page.locator("#tab-video").tap(); page.wait_for_timeout(300)
+    page.evaluate("document.getElementById('route-section').open = true")
+    page.evaluate("document.querySelector('#panel-video').scrollTop = 5000")
+    page.locator('input[name="ahead"][value="hide"] + span').tap()
+    page.evaluate("document.querySelector('input[name=\"ahead\"][value=\"hide\"]').scrollIntoView({block: 'nearest'})")
+    page.wait_for_timeout(300)
+    moved.append(round(page.locator(".panel").bounding_box()["y"] - top))
+    page.locator('input[name="ahead"][value="faint"] + span').tap()
+    ok("Phone: Detail, Place names, Projection and 'Draw as it goes' keep the sheet in place", moved == [0, 0, 0, 0, 0], str(moved))
+    page.locator("#tab-route").tap(); page.wait_for_timeout(200)
+    page.locator("#menu summary").tap(); page.wait_for_timeout(300)
+    sbox = page.locator("#save-project").bounding_box()
+    hit = page.evaluate(f"document.elementFromPoint({sbox['x'] + 20}, {sbox['y'] + sbox['height'] / 2})?.id")
+    ok("Phone: the ⋯ menu opens above the editor sheet (Save is reachable)", hit == "save-project", str(hit))
+    page.keyboard.press("Escape"); page.wait_for_timeout(200)
+    if page.evaluate("document.querySelector('#menu').open"): page.locator("#menu summary").tap()
+    ok("Phone: tapping the handle brings the sheet back", page.evaluate("document.querySelector('.app').dataset.sheet") == "half")
+    page.locator(".maplibregl-marker.pin").nth(1).tap(); page.wait_for_timeout(500)
+    ok("Phone: tapping a pin opens the stop in the sheet", page.locator(".stop.is-open").is_visible())
+    page.tap("#tab-video")
+    page.locator('input[value="9:16"]').check(force=True)
+    page.tap("#preview-button")
+    page.wait_for_timeout(2000)
+    rect = page.evaluate("(() => { const r = document.querySelector('#player').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()")
+    ok("Phone: preview fills the screen", rect == [0, 0, 390, 844], str(rect))
+    sbox = page.locator("#stage").bounding_box()
+    ok("Phone: 9:16 frame uses most of the screen", sbox["height"] > 600, f"{sbox['width']:.0f}x{sbox['height']:.0f}")
+    page.locator("#scrubber").fill("500"); page.wait_for_timeout(800)
+    page.screenshot(path=f"{OUT}/phone-preview.png")
+    ok("Phone: new trips export at 720p", page.evaluate("document.querySelector('select[data-bind=\"video.quality\"]').value") == "720")
+    ok("Phone: controls reachable", page.locator("#export-button").is_visible() and page.locator("#close-player").is_visible())
+    ok("No errors on phone", not errors, str(errors[:3]))
+    browser.close()
+
+srv.terminate()
+print(f"\nResult: {sum(r[1] for r in results)}/{len(results)} passed")
