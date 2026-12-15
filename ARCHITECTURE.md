@@ -56,6 +56,7 @@ routing.ts: new leg paths ──► notify("geometry")  editor.ts / player.ts re
 | `controller/style.ts` | Style tab actions; saved styles; style files and links |
 | `controller/links.ts` | Compressing data into share links (`#trip=…`, `#style=…`) |
 | `view/images.ts` | Picking and shrinking pictures; painting marker and picture icons for the map |
+| `model/view3d.ts` | 3D view settings and the angle in use |
 | `view/EditorMap.ts` | Interactive map: selecting pins and legs, the right-click / long-press menu, draggable pins and pictures, zoom readout |
 | `view/timelineBar.ts` | Timeline under the map: a bar per team, drag a segment's edge to change its duration |
 | `view/Stage.ts`, `view/scene.ts`, `view/overlay.ts` | Video frame: map, what to show at time t, title/caption/progress/attribution |
@@ -109,6 +110,13 @@ The default app is a single traveller with seconds per leg; teams, the trip cloc
 - **Hints** (`view/tips.ts`): one at a time, chosen by the state of the trip, dismissed for good (localStorage); doing what a hint says also dismisses it.
 - **Phones** (`controller/sheet.ts`): the layout becomes a grid of top bar, map and a sheet whose height is a CSS variable (peek, half, full). The editor map's `ResizeObserver` resizes and redraws MapLibre in the same frame while the sheet moves: resizing clears the canvas, and drawing a frame later showed empty frames (flicker).
 - **Shortcuts** (`controller/shortcuts.ts`): single keys, ignored while typing, in the preview, or when a menu or control handles the key itself.
+
+## 3D view
+
+- **Settings** (`model/view3d.ts`, `video.view3d`): mode `2d` / `tilt` / `free`, tilt, turn, terrain, height factor, buildings. `cameraAngle` gives the angle actually used (2D: 0/0, Tilted: 45°/0), so switching back keeps the free angle. It is a camera setting, not part of a map style, so style files don't carry it. Old files open as 2D.
+- **Camera maths** (`model/camera.ts`): `Camera` and `FrameSize` carry pitch and bearing. `project` reproduces MapLibre's perspective (vertical field of view 0.6435 rad, camera distance = height / 2 / tan(fov/2)); a browser check matched `map.project` to 1e-9 px over 300 cases. `fitPoints` measures along the turned axes and, tilted, searches the zoom whose screen box fits and recentres the box; `keepInView` searches the zoom-out when tilted. Overviews (opening, ending, "whole leg") use at most 40° (`overviewFrame`). `mix` blends tilt and turn (turns the short way).
+- **Map style** (`buildStyle(…, look3d)`): terrain from its own raster-dem source (MapLibre advises against sharing it with hill shading), a sky tinted from the style's water and land colors, `fill-extrusion` buildings from zoom 14, and on terrain every trip symbol gets `symbol-height-offset` (about 14 px at any zoom) so markers and names float above slopes. Lines can't be raised in MapLibre; they are draped on the terrain. Terrain is off on the globe. The elevation credit is added whenever terrain or hill shading is on.
+- **Editor map** (`EditorMap.setAngle`): shows the video's angle. MapLibre's right-drag rotation is off everywhere (right-click is the map menu; it also used to let the editor map turn while the video stayed flat). Free 3D enables touch tilt/turn, Shift + arrows and a draggable compass; a tilt or turn made by hand becomes the video's angle (`angleChanged`), and the panel's sliders follow (`VIEW3D_EVENT`).
 
 ## Trip from photos
 

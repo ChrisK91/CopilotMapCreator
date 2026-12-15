@@ -1,5 +1,7 @@
 import { buildTimeline, departuresFrom, teamSchedule, travelMinutes } from "../model/clock";
 import { checkTrip, type Issue } from "../model/check";
+import { MAX_PITCH, normalizeBearing } from "../model/view3d";
+import { VIEW3D_EVENT } from "../view/stylePanel";
 import { exampleProject } from "../model/example";
 import { parseGpx, MAX_GPX_BYTES } from "../model/gpx";
 import { changeMode, defaultLeg } from "../model/modes";
@@ -269,6 +271,15 @@ export function setupEditor() {
     addStop: (lat, lng) => { fitNext = false; addStopHere(lat, lng, undefined, renamed); },
     select: (target) => selectOnMap(target),
     menu: (lat, lng, screen, near) => mapMenu(lat, lng, screen, near),
+    angleChanged(pitch, bearing) {
+      const view3d = project().video.view3d;
+      if (view3d.pitch === pitch && view3d.bearing === bearing) return;
+      view3d.pitch = Math.min(MAX_PITCH, pitch);
+      view3d.bearing = normalizeBearing(bearing);
+      refreshForms();
+      document.dispatchEvent(new Event(VIEW3D_EVENT));
+      notify("look");
+    },
     joinStop,
     insertStop,
     moveStop: dropStop,
@@ -300,6 +311,7 @@ export function setupEditor() {
   const style = setupStyle(editorMap);
   const refreshForms = bindForms($(".panel"), project, (path) => {
     if (path.startsWith("theme.")) style.changed();
+    if (path === "video.view") document.dispatchEvent(new Event(VIEW3D_EVENT));
     // Switching timing changes what the itinerary shows (seconds or times).
     notify(path === "timing.mode" ? "stops" : "look");
   });
@@ -535,7 +547,7 @@ export function setupEditor() {
       selected?.kind === "leg" && activeTeam().legs[selected.index] ? legKey(activeTeam(), selected.index) : null),
   });
   const applyLook = () => {
-    editorMap.setLook(project().theme, project().video.view);
+    editorMap.setLook(project().theme, project().video);
     drawRoute();
   };
   // --- Selection: the open stop or leg, highlighted on the map ---

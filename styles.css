@@ -796,3 +796,14 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1.5px so
 .photo-options .segmented { margin-top: 6px; }
 @media (prefers-reduced-motion: reduce) { .photo-pick.is-loading { animation: none; } }
 .photo-found { margin: 10px 0 4px; font-weight: 700; }
+
+/* ---- 3D view ------------------------------------------------------------------ */
+
+.view3d > summary .pill { margin-left: 6px; vertical-align: 1px; }
+.view3d .segmented { margin-bottom: 6px; }
+.view3d .hint { margin: 6px 2px 10px; }
+.slider-row { grid-template-columns: 90px 1fr 48px; }
+.slider-value { font: 500 12px var(--mono); color: var(--muted); text-align: right; }
+/* The hidden radio buttons of segmented controls are positioned absolutely; without a positioned
+   ancestor they escaped the scrolling panel and made the whole page scrollable. */
+.tab-panel, .segmented { position: relative; }

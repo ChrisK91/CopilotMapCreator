@@ -103,6 +103,8 @@ export interface MapTheme {
 
 export type Aspect = "16:9" | "9:16" | "1:1" | "4:5";
 
+import type { View3D } from "./view3d";
+
 export interface VideoSettings {
   aspect: Aspect;
   /** Pixels on the short side: 720, 1080 or 2160. */
@@ -134,6 +136,8 @@ export interface VideoSettings {
   cuts: string[];
   /** Show "Part 2/4 · Berlin → Prague" at the start of each part. */
   partLabel: boolean;
+  /** 3D view: tilt, turn, terrain and buildings (2D by default). */
+  view3d: View3D;
 }
 
 /**

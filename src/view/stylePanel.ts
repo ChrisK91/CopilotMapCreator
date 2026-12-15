@@ -1,5 +1,6 @@
 import { LAYERS, LAYER_IDS, PRESETS, swatchOf, themeFromPreset, type Detail, type LayerId } from "../model/themes";
-import type { MapTheme } from "../model/types";
+import type { MapTheme, VideoSettings } from "../model/types";
+import { EXAGGERATION_RANGE, MAX_PITCH, TILT_PITCH, type View3DMode } from "../model/view3d";
 import { h } from "./dom";
 
 // The Map style tab. Up top: a gallery of styles, a detail level and the label language, enough
@@ -132,7 +133,8 @@ function layerRow(theme: MapTheme, id: LayerId, actions: StylePanelActions) {
 /** Rows whose extra settings are open (kept across redraws). */
 const openRows = new Set<LayerId>();
 
-export function renderStylePanel(root: HTMLElement, theme: MapTheme, view: "flat" | "globe", saved: SavedStyle[], actions: StylePanelActions) {
+export function renderStylePanel(root: HTMLElement, theme: MapTheme, video: VideoSettings, saved: SavedStyle[], actions: StylePanelActions) {
+  const view = video.view;
   const customized = isCustomized(theme);
   const groups = new Map<string, LayerId[]>();
   for (const id of LAYER_IDS) groups.set(LAYERS[id].group, [...(groups.get(LAYERS[id].group) ?? []), id]);
@@ -185,8 +187,71 @@ export function renderStylePanel(root: HTMLElement, theme: MapTheme, view: "flat
     h("div", { class: "segmented", role: "radiogroup", "aria-label": "Projection" },
       h("label", {}, h("input", { type: "radio", name: "view", value: "flat", checked: view === "flat", "data-bind": "video.view" }), h("span", {}, "Flat map")),
       h("label", {}, h("input", { type: "radio", name: "view", value: "globe", checked: view === "globe", "data-bind": "video.view" }), h("span", {}, "Globe"))),
+    view3dSection(video),
     fineTune,
   );
+}
+
+let view3dOpen = false;
+/** Sent on `document` when the 3D settings change from outside the section. */
+export const VIEW3D_EVENT = "view3dchange";
+const MODE_NAMES: Record<View3DMode, string> = { "2d": "2D", tilt: "Tilted", free: "Free 3D" };
+
+/**
+ * "3D view": an extra in three steps. Only the controls of the chosen step show, so the
+ * flat map stays as simple as before. Inputs are bound to `video.view3d` like other settings.
+ */
+function view3dSection(video: VideoSettings) {
+  const v = video.view3d;
+  const slider = (key: "pitch" | "bearing" | "exaggeration", label: string, min: number, max: number, step: number, unit: string) => {
+    const output = h("output", { class: "slider-value" });
+    const input = h("input", { type: "range", min, max, step, value: v[key], "data-bind": `video.view3d.${key}`, "aria-label": label });
+    const show = () => { output.textContent = `${Number(input.value)}${unit}`; };
+    input.addEventListener("input", show);
+    show();
+    return h("label", { class: "field field-row slider-row", "data-show": key === "exaggeration" ? "terrain" : "free", "data-unit": unit }, h("span", { class: "field-label" }, label), input, output);
+  };
+  const pill = h("span", { class: "pill pill-soft" });
+  const section = h("details", { class: "more more-section view3d", open: view3dOpen },
+    h("summary", {}, "3D view ", pill),
+    h("div", { class: "segmented", role: "radiogroup", "aria-label": "3D view" },
+      ...(["2d", "tilt", "free"] as const).map((mode) => h("label", {},
+        h("input", { type: "radio", name: "view3d", value: mode, checked: v.mode === mode, "data-bind": "video.view3d.mode" }),
+        h("span", {}, MODE_NAMES[mode])))),
+    h("p", { class: "hint", "data-show": "2d" }, "Flat and north up, like a paper map."),
+    h("p", { class: "hint", "data-show": "tilt" }, `Leans the map back by ${TILT_PITCH}°, north up. Pan and zoom as usual.`),
+    h("p", { class: "hint", "data-show": "free" }, "Tilt and turn freely: with the sliders, or on the map itself (two fingers, the compass, or Shift + arrow keys). The video uses the angle the map shows. Opening and ending tilt less, so the whole trip stays readable."),
+    slider("pitch", "Tilt", 0, MAX_PITCH, 1, "°"),
+    slider("bearing", "Turn", -180, 180, 1, "°"),
+    h("div", { class: "switches", "data-show": "3d" },
+      h("label", { class: "switch" }, h("input", { type: "checkbox", checked: v.terrain, "data-bind": "video.view3d.terrain" }), h("span", {}, "Terrain")),
+      h("label", { class: "switch" }, h("input", { type: "checkbox", checked: v.buildings, "data-bind": "video.view3d.buildings" }), h("span", {}, "3D buildings"))),
+    slider("exaggeration", "Height", EXAGGERATION_RANGE[0], EXAGGERATION_RANGE[1], 0.1, "×"),
+    h("p", { class: "hint", "data-show": "globe-terrain" }, "Terrain shows on the flat map only, not on the globe."),
+    h("p", { class: "hint", "data-show": "3d" }, "The route lies on the ground like paint; markers and names float just above it. Steep tilts let mountains hide parts of the route. Terrain and buildings take longer to draw and export, especially on phones."));
+  // Shows the controls of the chosen step (after the form binding has stored the change).
+  const update = () => {
+    const mode = video.view3d.mode;
+    section.querySelectorAll<HTMLElement>(".slider-row").forEach((row) => {
+      const input = row.querySelector("input")!;
+      row.querySelector("output")!.textContent = `${Number(input.value)}${row.dataset.unit}`;
+    });
+    pill.textContent = MODE_NAMES[mode];
+    section.querySelectorAll<HTMLElement>("[data-show]").forEach((element) => {
+      const key = element.dataset.show;
+      element.hidden = !(key === mode
+        || (key === "3d" && mode !== "2d")
+        || (key === "terrain" && mode !== "2d" && video.view3d.terrain && video.view !== "globe")
+        || (key === "globe-terrain" && mode !== "2d" && video.view3d.terrain && video.view === "globe"));
+    });
+  };
+  section.addEventListener("change", () => requestAnimationFrame(update));
+  section.addEventListener("toggle", () => { view3dOpen = section.open; });
+  // Angle changed on the map, or flat/globe switched: refresh (and stop listening once replaced).
+  const onOutside = () => (section.isConnected ? requestAnimationFrame(update) : document.removeEventListener(VIEW3D_EVENT, onOutside));
+  document.addEventListener(VIEW3D_EVENT, onOutside);
+  update();
+  return section;
 }
 
 let fineTuneOpen = false;

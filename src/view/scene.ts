@@ -1,4 +1,5 @@
-import { fitPoints, mix, sceneCamera, teamsZoomLimit, type Camera, type FrameSize, type TeamState } from "../model/camera";
+import { fitPoints, mix, overviewFrame, sceneCamera, teamsZoomLimit, type Camera, type FrameSize, type TeamState } from "../model/camera";
+import { cameraAngle, terrainOn } from "../model/view3d";
 import { pathKm } from "../model/geo";
 import { MODES } from "../model/modes";
 import { legKey } from "../model/project";
@@ -22,7 +23,7 @@ const ASPECT_SIZE: Record<Aspect, [number, number]> = {
 export function frameSize(project: Project): FrameSize {
   const [width, height] = ASPECT_SIZE[project.video.aspect];
   const hasTitle = Boolean(project.video.headline || project.video.subtitle);
-  return { width, height, insetTop: hasTitle ? 0.18 : 0 };
+  return { width, height, insetTop: hasTitle ? 0.18 : 0, ...cameraAngle(project.video) };
 }
 
 /** Everything needed to draw one video frame. */
@@ -104,7 +105,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     if (samples.length) zoomLimit = samples.reduce((sum, zoom) => sum + zoom, 0) / samples.length;
   }
   const tripCamera = sceneCamera(states.map(forCamera), video.follow, frame, zoomLimit);
-  const overview = (insetBottom = 0) => fitPoints(part?.focus.length ? part.focus : routes.flatMap((route) => route.points), frame, 14, insetBottom);
+  const overview = (insetBottom = 0) => fitPoints(part?.focus.length ? part.focus : routes.flatMap((route) => route.points), overviewFrame(frame), 14, insetBottom);
   // The distance card closes the whole video, or the last part.
   const showStats = video.stats && (!part || part.index === part.count - 1);
   const camera = phase.intro !== null ? mix(overview(), tripCamera, ease((phase.intro - 0.35) / 0.65), frame)
@@ -226,7 +227,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       photo,
       clock: clock === null ? null : formatClock(clock),
       toast,
-      attribution: video.credits ? attributionFor(theme) : "",
+      attribution: video.credits ? attributionFor(theme, terrainOn(video)) : "",
     },
     space: theme.space,
     images,

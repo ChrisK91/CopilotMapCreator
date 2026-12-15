@@ -4,6 +4,7 @@ import { $, download, isPhone } from "../view/dom";
 import { formatTime } from "../view/itinerary";
 import { describeFrame, frameSize } from "../view/scene";
 import { Stage } from "../view/Stage";
+import { cameraLabel } from "../view/EditorMap";
 import { exportStill, exportVideo } from "./exporter";
 import { autoCuts, partDuration, videoParts, type Part } from "../model/parts";
 import { renderPartsPanel } from "../view/partsPanel";
@@ -48,7 +49,7 @@ export function setupPlayer() {
     stage.render(frame);
     scrubber.value = String(duration() ? Math.round((time / duration()) * 1000) : 0);
     $("#time").textContent = `${formatTime(time)} / ${formatTime(duration())}`;
-    $("#camera-zoom").textContent = `Zoom ${frame.camera.zoom.toFixed(1)}`;
+    $("#camera-zoom").textContent = cameraLabel(frame.camera.zoom, frame.camera.pitch, frame.camera.bearing);
   }
 
   function pause() {
@@ -139,7 +140,7 @@ export function setupPlayer() {
     player.hidden = false;
     updateParts();
     renderFollow();
-    stage.setLook(store.project.theme, store.project.video.view);
+    stage.setLook(store.project.theme, store.project.video);
     layout();
     show(0);
     play();
@@ -259,7 +260,7 @@ export function setupPlayer() {
     $<HTMLButtonElement>("#preview-button").disabled = !ready;
     if (player.hidden || exporting) return;
     if (!ready) return close();
-    if (change === "look" || change === "load" || change === "history") stage.setLook(store.project.theme, store.project.video.view);
+    if (change === "look" || change === "load" || change === "history") stage.setLook(store.project.theme, store.project.video);
     updateParts();
     layout();
     if (!playing) show(time);

@@ -2,18 +2,30 @@ import { normalizeLongitude, wrappedLongitudeDelta } from "./geo";
 import type { Route } from "./Route";
 import type { Moment } from "./timeline";
 import type { LatLng, Leg, Team } from "./types";
+import { OVERVIEW_PITCH } from "./view3d";
 
 export interface Camera {
   center: LatLng;
   zoom: number;
+  /** Tilt in degrees (0 = straight down) and turn (0 = north up), as in MapLibre. */
+  pitch: number;
+  bearing: number;
 }
 
-/** Size of the video frame in CSS pixels, and how much of the top is covered by the title. */
+/**
+ * Size of the video frame in CSS pixels, how much of the top is covered by the title,
+ * and the 3D angle the cameras use (0 and 0 for the flat map).
+ */
 export interface FrameSize {
   width: number;
   height: number;
   insetTop: number;
+  pitch: number;
+  bearing: number;
 }
+
+/** Overviews tilt less, so a whole leg or trip stays readable. */
+export const overviewFrame = (frame: FrameSize): FrameSize => ({ ...frame, pitch: Math.min(frame.pitch, OVERVIEW_PITCH) });
 
 const TILE = 512;
 
@@ -27,25 +39,132 @@ const fromWorld = ([x, y]: [number, number]): LatLng => {
   return [lat, normalizeLongitude(x * 360 - 180)];
 };
 
-/** Camera that shows all points with some padding. */
+// --- Perspective, as MapLibre draws it ---------------------------------------------
+// MapLibre's camera looks at the map center from a distance of (height / 2) / tan(fov / 2)
+// pixels, tilted by `pitch` and turned by `bearing`. These helpers turn map points into
+// screen offsets from the frame's middle (y down), so framing works for tilted maps too.
+
+/** MapLibre's vertical field of view. */
+const FOV = 0.6435011087932844;
+const rad = (degrees: number) => (degrees * Math.PI) / 180;
+
+/** Map offset in pixels (x east, y south) → turned so the camera's "up" is up. */
+const turn = (dx: number, dy: number, bearing: number): [number, number] => {
+  const b = rad(bearing);
+  return [dx * Math.cos(b) + dy * Math.sin(b), -dx * Math.sin(b) + dy * Math.cos(b)];
+};
+const unturn = (sx: number, sy: number, bearing: number): [number, number] => {
+  const b = rad(bearing);
+  return [sx * Math.cos(b) - sy * Math.sin(b), sx * Math.sin(b) + sy * Math.cos(b)];
+};
+
+/**
+ * Where a point appears, in pixels from the middle of the frame (y down), or null when it
+ * lies beyond the horizon.
+ */
+export function project(camera: Camera, point: LatLng, frame: FrameSize): [number, number] | null {
+  const [cx, cy] = toWorld(camera.center);
+  const [x, y] = toWorld([point[0], camera.center[1] + wrappedLongitudeDelta(camera.center[1], point[1])]);
+  const scale = TILE * 2 ** camera.zoom;
+  const [sx, sy] = turn((x - cx) * scale, (y - cy) * scale, camera.bearing);
+  if (!camera.pitch) return [sx, sy];
+  const distance = frame.height / 2 / Math.tan(FOV / 2);
+  const p = rad(camera.pitch);
+  const depth = distance - sy * Math.sin(p);
+  if (depth < distance * 0.05) return null;
+  return [(sx * distance) / depth, (sy * Math.cos(p) * distance) / depth];
+}
+
+/** The map point that appears at a screen offset (inverse of `project`). */
+function unproject(camera: Camera, [px, py]: [number, number], frame: FrameSize): LatLng {
+  let sx = px;
+  let sy = py;
+  if (camera.pitch) {
+    const distance = frame.height / 2 / Math.tan(FOV / 2);
+    const p = rad(camera.pitch);
+    sy = (py * distance) / (distance * Math.cos(p) + py * Math.sin(p));
+    sx = (px * (distance - sy * Math.sin(p))) / distance;
+  }
+  const [dx, dy] = unturn(sx, sy, camera.bearing);
+  const [cx, cy] = toWorld(camera.center);
+  const scale = TILE * 2 ** camera.zoom;
+  const [lat, lng] = fromWorld([cx + dx / scale, cy + dy / scale]);
+  return [lat, camera.center[1] + wrappedLongitudeDelta(camera.center[1], lng)];
+}
+
+/** Box (left, top, right, bottom) of the points on screen, or null if one is beyond the horizon. */
+function screenBox(camera: Camera, points: LatLng[], frame: FrameSize) {
+  let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const point of points) {
+    const at = project(camera, point, frame);
+    if (!at) return null;
+    left = Math.min(left, at[0]);
+    right = Math.max(right, at[0]);
+    top = Math.min(top, at[1]);
+    bottom = Math.max(bottom, at[1]);
+  }
+  return { left, top, right, bottom };
+}
+
+/** Camera that shows all points with some padding, at the frame's tilt and turn. */
 export function fitPoints(points: LatLng[], frame: FrameSize, maxZoom = 14, insetBottom = 0): Camera {
-  if (!points.length) return { center: [20, 0], zoom: 1.5 };
+  const { pitch, bearing } = frame;
+  if (!points.length) return { center: [20, 0], zoom: 1.5, pitch, bearing };
   // Unwrap longitudes around the first point so routes across the date line stay together.
   const baseLng = points[0][1];
   const world = points.map(([lat, lng]) => toWorld([lat, baseLng + wrappedLongitudeDelta(baseLng, lng)]));
-  const xs = world.map((p) => p[0]);
-  const ys = world.map((p) => p[1]);
-  const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  // The box is measured along the screen's axes (turned with the map).
+  const [ox, oy] = world[0];
+  const turned = world.map(([x, y]) => turn(x - ox, y - oy, bearing));
+  const us = turned.map((p) => p[0]);
+  const vs = turned.map((p) => p[1]);
+  const [minU, maxU, minV, maxV] = [Math.min(...us), Math.max(...us), Math.min(...vs), Math.max(...vs)];
   const usableWidth = frame.width * 0.8;
   const usableHeight = frame.height * (0.8 - frame.insetTop - insetBottom);
   const zoom = Math.log2(Math.min(
-    usableWidth / Math.max((maxX - minX) * TILE, 1e-9),
-    usableHeight / Math.max((maxY - minY) * TILE, 1e-9),
+    usableWidth / Math.max((maxU - minU) * TILE, 1e-9),
+    usableHeight / Math.max((maxV - minV) * TILE, 1e-9),
   ));
   const clampedZoom = Math.max(0.5, Math.min(maxZoom, zoom));
   // Shift the center up a little so the route sits below the title.
   const shiftY = ((frame.insetTop - insetBottom) * frame.height) / 2 / (TILE * 2 ** clampedZoom);
-  return { center: fromWorld([(minX + maxX) / 2, (minY + maxY) / 2 - shiftY]), zoom: clampedZoom };
+  const [du, dv] = unturn((minU + maxU) / 2, (minV + maxV) / 2 - shiftY, bearing);
+  const flat: Camera = { center: fromWorld([ox + du, oy + dv]), zoom: clampedZoom, pitch, bearing };
+  return pitch ? fitTilted(flat, points, frame, maxZoom, insetBottom) : flat;
+}
+
+/**
+ * Under tilt, near points spread and far points shrink: zoom out until the points' screen box
+ * fits the usable area, then move the center so the box sits in its middle (a few rounds).
+ */
+function fitTilted(start: Camera, points: LatLng[], frame: FrameSize, maxZoom: number, insetBottom: number): Camera {
+  const halfWidth = frame.width * 0.4;
+  const top = -frame.height / 2 + frame.height * (0.1 + frame.insetTop);
+  const bottom = frame.height / 2 - frame.height * (0.1 + insetBottom);
+  const fits = (camera: Camera) => {
+    const box = screenBox(camera, points, frame);
+    return Boolean(box) && box!.right - box!.left <= halfWidth * 2 && box!.bottom - box!.top <= bottom - top;
+  };
+  let camera = start;
+  for (let round = 0; round < 4; round += 1) {
+    // Largest zoom whose screen box still fits. Tilted, the far half shrinks, so this can
+    // be closer than the flat map's zoom; the box only grows with the zoom, so search it.
+    let low = 0.5;
+    let high = maxZoom;
+    if (fits({ ...camera, zoom: high })) low = high;
+    for (let step = 0; step < 24 && high - low > 0.005; step += 1) {
+      const middle = (low + high) / 2;
+      if (fits({ ...camera, zoom: middle })) low = middle;
+      else high = middle;
+    }
+    camera = { ...camera, zoom: low };
+    const box = screenBox(camera, points, frame);
+    if (!box) break;
+    const offset: [number, number] = [(box.left + box.right) / 2, (box.top + box.bottom) / 2 - (top + bottom) / 2];
+    if (Math.hypot(offset[0], offset[1]) < 1) break;
+    camera = { ...camera, center: unproject(camera, offset, frame) };
+  }
+  return camera;
 }
 
 const overviewCache = new WeakMap<Route, Map<string, Camera>>();
@@ -55,17 +174,18 @@ function legCamera(index: number, progress: number, legs: Leg[], route: Route, f
   const from = route.legStarts[index];
   const to = route.legStarts[index + 1];
   if (leg.camera === "overview") {
-    const key = `${index}|${frame.width}|${frame.height}|${frame.insetTop}`;
+    const key = `${index}|${frame.width}|${frame.height}|${frame.insetTop}|${frame.pitch}|${frame.bearing}`;
     let cache = overviewCache.get(route);
     if (!cache) overviewCache.set(route, (cache = new Map()));
-    if (!cache.has(key)) cache.set(key, fitPoints(route.between(from, to), frame));
+    if (!cache.has(key)) cache.set(key, fitPoints(route.between(from, to), overviewFrame(frame)));
     return cache.get(key)!;
   }
+  const { pitch, bearing } = frame;
   if (leg.camera === "fixed") {
     const center: LatLng = leg.fixed ? [leg.fixed.lat, leg.fixed.lng] : route.pointAt((from + to) / 2);
-    return { center, zoom: leg.zoom };
+    return { center, zoom: leg.zoom, pitch, bearing };
   }
-  return { center: route.smoothedPointAt(progress, leg.zoom), zoom: leg.zoom };
+  return { center: route.smoothedPointAt(progress, leg.zoom), zoom: leg.zoom, pitch, bearing };
 }
 
 /**
@@ -79,9 +199,13 @@ export function mix(a: Camera, b: Camera, t: number, frame: FrameSize): Camera {
   const [bx, by] = toWorld([b.center[0], a.center[1] + wrappedLongitudeDelta(a.center[1], b.center[1])]);
   const distancePx = Math.hypot(bx - ax, by - ay) * TILE * 2 ** Math.min(a.zoom, b.zoom);
   const dip = Math.max(0, Math.log2(distancePx / Math.max(frame.width, frame.height)) + 0.5);
+  // Turns take the short way round.
+  const turnBy = ((((b.bearing - a.bearing) % 360) + 540) % 360) - 180;
   return {
     center: fromWorld([ax + (bx - ax) * t, ay + (by - ay) * t]),
     zoom: a.zoom + (b.zoom - a.zoom) * t - dip * 4 * t * (1 - t),
+    pitch: a.pitch + (b.pitch - a.pitch) * t,
+    bearing: a.bearing + turnBy * t,
   };
 }
 
@@ -103,19 +227,32 @@ const BOTTOM = 84;
  * and caption. It changes nothing while the points are comfortably in view.
  */
 export function keepInView(camera: Camera, points: LatLng[], frame: FrameSize): Camera {
-  const [cx, cy] = toWorld(camera.center);
-  const scale = TILE * 2 ** camera.zoom;
   const limitX = frame.width / 2 - EDGE;
   const limitTop = frame.height / 2 - frame.insetTop * frame.height - EDGE;
   const limitBottom = frame.height / 2 - BOTTOM;
-  let need = 1;
-  for (const [lat, lng] of points) {
-    const [x, y] = toWorld([lat, camera.center[1] + wrappedLongitudeDelta(camera.center[1], lng)]);
-    const dx = Math.abs(x - cx) * scale;
-    const dy = (y - cy) * scale;
-    need = Math.max(need, dx / limitX, dy < 0 ? -dy / limitTop : dy / limitBottom);
+  /** How many times too far out the furthest point is (1 or less: fine). */
+  const need = (zoom: number) => {
+    let most = 0;
+    for (const point of points) {
+      const at = project({ ...camera, zoom }, point, frame);
+      if (!at) return Infinity;
+      const [dx, dy] = at;
+      most = Math.max(most, Math.abs(dx) / limitX, dy < 0 ? -dy / limitTop : dy / limitBottom);
+    }
+    return most;
+  };
+  const now = need(camera.zoom);
+  if (now <= 1) return camera;
+  // Flat: one step does it. Tilted: points don't move in proportion, so search the zoom.
+  if (!camera.pitch && Number.isFinite(now)) return { ...camera, zoom: camera.zoom - Math.log2(now) };
+  let low = camera.zoom - 10;
+  let high = camera.zoom;
+  for (let step = 0; step < 30 && high - low > 0.005; step += 1) {
+    const middle = (low + high) / 2;
+    if (need(middle) <= 1) low = middle;
+    else high = middle;
   }
-  return need > 1 ? { center: camera.center, zoom: camera.zoom - Math.log2(need) } : camera;
+  return { ...camera, zoom: low };
 }
 
 /** Where one team is at a moment. */
