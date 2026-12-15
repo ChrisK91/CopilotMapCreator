@@ -1,7 +1,7 @@
 import { normalizeLongitude, wrappedLongitudeDelta } from "./geo";
 import type { Route } from "./Route";
 import type { Moment } from "./timeline";
-import type { LatLng, Leg, Team } from "./types";
+import type { CameraShot, LatLng, Leg, Team } from "./types";
 import { OVERVIEW_PITCH } from "./view3d";
 
 export interface Camera {
@@ -10,6 +10,8 @@ export interface Camera {
   /** Tilt in degrees (0 = straight down) and turn (0 = north up), as in MapLibre. */
   pitch: number;
   bearing: number;
+  /** A camera shot is on screen: it shows what was chosen, without pulling the marker into view. */
+  shot?: boolean;
 }
 
 /**
@@ -192,7 +194,7 @@ export function headingAt(route: Route, progress: number, zoom: number, radiusPx
   return (Math.atan2(bx - ax, -(by - ay)) * 180) / Math.PI;
 }
 
-function legCamera(index: number, progress: number, legs: Leg[], route: Route, frame: FrameSize): Camera {
+function legCamera(index: number, progress: number, legs: Leg[], route: Route, frame: FrameSize, legT = 0): Camera {
   const leg = legs[index];
   const from = route.legStarts[index];
   const to = route.legStarts[index + 1];
@@ -211,11 +213,19 @@ function legCamera(index: number, progress: number, legs: Leg[], route: Route, f
     return cache.get(key)!;
   }
   if (leg.camera === "fixed") {
+    // A fixed camera stands still for the whole leg: the leg's zoom, or less if the leg wouldn't
+    // fit around the place. (Before, it zoomed out bit by bit to keep the marker in view.)
     const center: LatLng = leg.fixed ? [leg.fixed.lat, leg.fixed.lng] : route.pointAt((from + to) / 2);
-    return { center, zoom: leg.zoom, pitch, bearing };
+    const key = `fixed|${index}|${frame.width}|${frame.height}|${frame.insetTop}|${pitch}|${bearing}|${center}|${leg.zoom}`;
+    let cache = overviewCache.get(route);
+    if (!cache) overviewCache.set(route, (cache = new Map()));
+    if (!cache.has(key)) cache.set(key, keepInView({ center, zoom: leg.zoom, pitch, bearing }, route.between(from, to), frame));
+    return cache.get(key)!;
   }
-  const heading = turn === "route" ? headingAt(route, progress, leg.zoom) : null;
-  return { center: route.smoothedPointAt(progress, leg.zoom), zoom: leg.zoom, pitch, bearing: heading ?? bearing };
+  // The zoom can change along the leg (e.g. out once the marker has left a city, in on an airport).
+  const zoom = leg.zoomEnd === null ? leg.zoom : leg.zoom + (leg.zoomEnd - leg.zoom) * smoothStep(legT);
+  const heading = turn === "route" ? headingAt(route, progress, zoom) : null;
+  return { center: route.smoothedPointAt(progress, zoom), zoom, pitch, bearing: heading ?? bearing };
 }
 
 /**
@@ -239,12 +249,46 @@ export function mix(a: Camera, b: Camera, t: number, frame: FrameSize): Camera {
   };
 }
 
+const smoothStep = (t: number) => {
+  const x = Math.max(0, Math.min(1, t));
+  return x * x * (3 - 2 * x);
+};
+
+/** Share of a pause used to move to a camera shot, and again to move on from it. */
+const SHOT_MOVE = 0.3;
+
+/** The view of a camera shot: the area (no closer than street level) or the whole trip. */
+function shotCamera(shot: CameraShot, route: Route, frame: FrameSize): Camera {
+  const key = `shot|${shot.kind}|${shot.bounds}|${frame.width}|${frame.height}|${frame.insetTop}|${frame.pitch}|${frame.bearing}`;
+  let cache = overviewCache.get(route);
+  if (!cache) overviewCache.set(route, (cache = new Map()));
+  if (!cache.has(key)) {
+    const points: LatLng[] = shot.kind === "area" && shot.bounds
+      ? [[shot.bounds[0], shot.bounds[1]], [shot.bounds[2], shot.bounds[3]], [shot.bounds[0], shot.bounds[3]], [shot.bounds[2], shot.bounds[1]]]
+      : route.points;
+    cache.set(key, fitPoints(points, overviewFrame(frame), 15));
+  }
+  return cache.get(key)!;
+}
+
 export function cameraAt(moment: Moment, legs: Leg[], route: Route, frame: FrameSize): Camera {
   if (!legs.length || route.isEmpty) return fitPoints(route.points, frame);
   const i = moment.legIndex;
-  const current = legCamera(i, moment.progress, legs, route, frame);
-  if (moment.blend <= 0 || i + 1 >= legs.length) return current;
-  const next = legCamera(i + 1, route.legStarts[i + 1], legs, route, frame);
+  const current = legCamera(i, moment.progress, legs, route, frame, moment.legT);
+  const next = i + 1 < legs.length ? legCamera(i + 1, route.legStarts[i + 1], legs, route, frame) : null;
+  // A camera shot during the pause: move to it, hold it, then move on to the next leg.
+  const shot = legs[i].shot;
+  if (shot && moment.pause !== undefined) {
+    const view = shotCamera(shot, route, frame);
+    const toShot = mix(current, view, smoothStep(moment.pause / SHOT_MOVE), frame);
+    const away = smoothStep((moment.pause - (1 - SHOT_MOVE)) / SHOT_MOVE);
+    return { ...(next && away > 0 ? mix(view, next, away, frame) : toShot), shot: true };
+  }
+  if (moment.blend <= 0 || !next) return current;
+  // From one following camera to the next, keep following the marker and only blend zoom,
+  // tilt and turn. Blending towards the next leg's start (where the marker will be) made the
+  // camera race ahead at high zoom, so the marker shot across the screen.
+  if (legs[i].camera === "follow" && legs[i + 1].camera === "follow") return mix(current, { ...next, center: current.center }, moment.blend, frame);
   return mix(current, next, moment.blend, frame);
 }
 
@@ -257,6 +301,7 @@ const BOTTOM = 84;
  * and caption. It changes nothing while the points are comfortably in view.
  */
 export function keepInView(camera: Camera, points: LatLng[], frame: FrameSize): Camera {
+  if (camera.shot) return camera;
   const limitX = frame.width / 2 - EDGE;
   const limitTop = frame.height / 2 - frame.insetTop * frame.height - EDGE;
   const limitBottom = frame.height / 2 - BOTTOM;

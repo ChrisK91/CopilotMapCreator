@@ -1,8 +1,10 @@
-import { decodedImage, fillCentered } from "./images";
+import { decodedImage, fillCentered, iconCanvas } from "./images";
 interface Chip {
   icon: string;
   text: string;
   color: string;
+  /** A team's marker icon: the legend shows each team exactly as its marker on the map. */
+  marker?: string;
 }
 
 /** What is drawn on top of the map in every frame. */
@@ -61,10 +63,61 @@ function roundedRect(context: CanvasRenderingContext2D, x: number, y: number, w:
  * Draws the overlay. All sizes are in CSS pixels of the frame (short side 540) and
  * multiplied by `scale`, so preview and export look the same at any resolution.
  */
-export function drawOverlay(context: CanvasRenderingContext2D, width: number, height: number, scale: number, info: OverlayInfo) {
+/** A moving marker on screen: where (CSS pixels), which icon, how big and how visible. */
+export interface ScreenMarker {
+  x: number;
+  y: number;
+  icon: HTMLCanvasElement;
+  /** The previous leg's look while it fades into `icon` (share of the new look: `fade`). */
+  from?: HTMLCanvasElement;
+  fade?: number;
+  /** Display size in CSS pixels. */
+  size: number;
+  opacity: number;
+  badge: string;
+}
+
+/**
+ * The moving markers. They are drawn here, on top of the map, at positions the map itself
+ * computed for this exact camera, so they never lag behind it (map data updates arrive a
+ * frame or more later, which made the marker jump at high zoom).
+ */
+function drawMarkers(context: CanvasRenderingContext2D, scale: number, markers: ScreenMarker[]) {
+  for (const marker of markers) {
+    if (marker.opacity <= 0.01) continue;
+    const size = marker.size * scale;
+    const draw = (icon: HTMLCanvasElement, alpha: number) => {
+      context.globalAlpha = Math.min(1, marker.opacity) * alpha;
+      context.drawImage(icon, marker.x * scale - size / 2, marker.y * scale - size / 2, size, size);
+    };
+    if (marker.from && marker.fade !== undefined) {
+      // The old look stays solid underneath, so the map doesn't show through halfway.
+      draw(marker.from, 1);
+      draw(marker.icon, marker.fade);
+    } else draw(marker.icon, 1);
+    context.globalAlpha = Math.min(1, marker.opacity);
+    if (marker.badge) {
+      context.font = `700 ${12 * scale}px ${FONT}`;
+      context.textAlign = "center";
+      context.textBaseline = "bottom";
+      context.lineJoin = "round";
+      context.lineWidth = 6 * scale;
+      context.strokeStyle = "#161512";
+      const y = marker.y * scale - size / 2 - 4 * scale;
+      context.strokeText(marker.badge, marker.x * scale, y);
+      context.fillStyle = "#ffffff";
+      context.fillText(marker.badge, marker.x * scale, y);
+    }
+  }
+  context.globalAlpha = 1;
+  context.textAlign = "left";
+}
+
+export function drawOverlay(context: CanvasRenderingContext2D, width: number, height: number, scale: number, info: OverlayInfo, markers: ScreenMarker[] = []) {
   const u = (value: number) => value * scale;
   const pad = u(22);
   context.save();
+  drawMarkers(context, scale, markers);
   context.textBaseline = "top";
 
   // Title card, top left.
@@ -127,13 +180,19 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
     const boxWidth = chip + textWidth + u(22);
     context.fillStyle = "rgba(17, 17, 17, 0.88)";
     roundedRect(context, x, y, boxWidth, chip + u(8), (chip + u(8)) / 2);
-    context.fillStyle = chipInfo.color;
-    context.beginPath();
-    context.arc(x + u(4) + chip / 2, y + u(4) + chip / 2, chip / 2, 0, Math.PI * 2);
-    context.fill();
-    context.font = `${u(17)}px ${EMOJI}`;
+    const marker = chipInfo.marker ? iconCanvas(chipInfo.marker) : null;
+    if (marker) {
+      context.drawImage(marker, x + u(2), y + u(2), chip + u(4), chip + u(4));
+    } else {
+      context.fillStyle = chipInfo.color;
+      context.beginPath();
+      context.arc(x + u(4) + chip / 2, y + u(4) + chip / 2, chip / 2, 0, Math.PI * 2);
+      context.fill();
+      context.font = `${u(17)}px ${EMOJI}`;
+      context.fillStyle = "#ffffff";
+      fillCentered(context, chipInfo.icon, x + u(4) + chip / 2, y + u(4) + chip / 2);
+    }
     context.fillStyle = "#ffffff";
-    fillCentered(context, chipInfo.icon, x + u(4) + chip / 2, y + u(4) + chip / 2);
     context.textAlign = "left";
     context.textBaseline = "middle";
     context.font = `700 ${u(15)}px ${FONT}`;

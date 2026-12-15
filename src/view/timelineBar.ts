@@ -1,5 +1,6 @@
 import { formatClock, type LegTimes } from "../model/clock";
-import { legKey } from "../model/project";
+import { legKey, stopById } from "../model/project";
+import { markerLook, markerPreview } from "./marker";
 import { totalDuration, projectDuration } from "../model/timeline";
 import type { Project } from "../model/types";
 import { h } from "./dom";
@@ -12,6 +13,20 @@ export interface TimelineActions {
 }
 
 const STEP = 0.5;
+
+/** Where a leg goes, short ("Salzburg Hbf"), so a bar can be told apart without tapping it. */
+const destination = (project: Project, stopId: string | undefined) => (stopId ? stopById(project, stopId)?.name.split(",")[0].trim() ?? "" : "");
+
+/** The team column: the team's marker and name (the marker alone where space is short). */
+const teamLabel = (team: Project["teams"][number], multi: boolean) =>
+  h("span", { class: "timeline-team", title: team.name }, markerPreview(markerLook(team, team.legs[0], multi), 18, "marker-preview timeline-marker"), h("span", { class: "timeline-team-name" }, team.name));
+
+/** Emoji, destination (its stop number, as on the map pins, when the bar is narrow) and the value. */
+const segmentLabel = (icon: string, name: string, value: string, stop: number) => {
+  const label = h("span", { class: "segment-label" }, h("span", { class: "segment-icon" }, icon),
+    h("span", { class: "segment-num", title: name }, String(stop)), h("span", { class: "segment-name" }, name), h("span", { class: "segment-value" }, value));
+  return { label, setValue: (text: string) => { (label.lastElementChild as HTMLElement).textContent = text; } };
+};
 const clamp = (value: number) => Math.max(1, Math.min(60, Math.round(value / STEP) * STEP));
 
 /**
@@ -43,11 +58,14 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
       const width = () => `${((leg.duration + leg.hold) / longest) * 100}%`;
       const together = several && (keyCount.get(legKey(team, i)) ?? 0) > 1;
       const meets = several && (stopCount.get(team.stopIds[i + 1]) ?? 0) > 1;
-      const text = (value: number) => `${together ? "👥 " : ""}${leg.icon} ${value}s`;
-      const label = h("span", { class: "segment-label" }, text(leg.duration));
+      // ✎: seconds set by hand. They stay when the pace changes; only "auto" legs follow it
+      // (bars are drawn relative to the total, so a kept leg's bar still gets shorter or longer).
+      const text = (value: number) => `${value}s${leg.autoDuration ? "" : " ✎"}`;
+      const to = destination(project, team.stopIds[i + 1]);
+      const { label, setValue } = segmentLabel(`${together ? "👥" : ""}${leg.icon}`, to, text(leg.duration), i + 2);
       const segment = h("div", {
         class: `segment${together ? " is-together" : ""}${meets ? " meets" : ""}`, style: `--leg-color: ${leg.color}; width: ${width()}`,
-        title: `Leg ${i + 1}: ${leg.duration}s${leg.hold ? ` + ${leg.hold}s pause` : ""}${together ? " · travelling together" : ""}${meets ? " · meets another team at the end" : ""}`,
+        title: `Leg ${i + 1}${to ? ` to ${to}` : ""}: ${leg.duration}s${leg.autoDuration ? " (auto)" : " (set by hand: keeps its seconds when the pace changes)"}${leg.hold ? ` + ${leg.hold}s pause` : ""}${together ? " · travelling together" : ""}${meets ? " · meets another team at the end" : ""}`,
         on: { click: () => actions.select(t, i) },
       },
       h("span", { class: "segment-travel", style: `flex: ${leg.duration}` }, label),
@@ -57,7 +75,7 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
         leg.autoDuration = false;
         segment.style.width = width();
         (segment.firstElementChild as HTMLElement).style.flex = String(value);
-        label.textContent = text(value);
+        setValue(text(value));
         handle.setAttribute("aria-valuenow", String(value));
       };
       const handle = h("button", {
@@ -98,7 +116,7 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
     });
     const total = totalDuration(team.legs);
     return h("div", { class: t === active ? "timeline-row is-active" : "timeline-row", style: `--team-color: ${team.color}` },
-      several ? h("span", { class: "timeline-team", title: team.name }, team.name) : null,
+      several ? teamLabel(team, several) : null,
       track,
       h("span", { class: "timeline-total" }, `${Math.floor(total / 60)}:${String(Math.round(total % 60)).padStart(2, "0")}`));
   });
@@ -126,11 +144,12 @@ function renderClockTimeline(root: HTMLElement, project: Project, active: number
     schedules[t].forEach((times, i) => {
       const leg = team.legs[i];
       const next = schedules[t][i + 1];
+      const to = destination(project, team.stopIds[i + 1]);
       track.append(h("div", {
         class: "segment segment-at", style: `--leg-color: ${leg.color}; left: ${at(times.depart)}; width: calc(${at(times.arrive)} - ${at(times.depart)})`,
-        title: `Leg ${i + 1}: ${formatClock(times.depart)} → ${formatClock(times.arrive)}`,
+        title: `Leg ${i + 1}${to ? ` to ${to}` : ""}: ${formatClock(times.depart)} → ${formatClock(times.arrive)}`,
         on: { click: () => actions.select(t, i) },
-      }, h("span", { class: "segment-travel" }, h("span", { class: "segment-label" }, leg.icon))));
+      }, h("span", { class: "segment-travel" }, segmentLabel(leg.icon, to, "", i + 2).label)));
       if (next && next.depart > times.arrive) {
         track.append(h("div", {
           class: "segment-wait", style: `left: ${at(times.arrive)}; width: calc(${at(next.depart)} - ${at(times.arrive)})`,
@@ -141,7 +160,7 @@ function renderClockTimeline(root: HTMLElement, project: Project, active: number
     const first = schedules[t][0];
     const last = schedules[t].at(-1);
     return h("div", { class: t === active ? "timeline-row is-active" : "timeline-row", style: `--team-color: ${team.color}` },
-      several ? h("span", { class: "timeline-team", title: team.name }, team.name) : null,
+      several ? teamLabel(team, several) : null,
       track,
       h("span", { class: "timeline-total" }, first && last ? `${formatClock(first.depart)}–${formatClock(last.arrive)}` : ""));
   });

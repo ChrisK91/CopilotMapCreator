@@ -1,9 +1,10 @@
 import * as maplibregl from "maplibre-gl";
 import type { MapTheme, VideoSettings } from "../model/types";
 import { styleExtras } from "../model/view3d";
-import { enableMapImages, imagesReady, preloadImages } from "./images";
-import { buildStyle, type SourceId, type TripData } from "./mapStyle";
-import { drawOverlay } from "./overlay";
+import { flagsReady } from "./flags";
+import { enableMapImages, iconCanvas, iconSize, imagesReady, preloadImages } from "./images";
+import { buildStyle, steadyTilt, type SourceId, type TripData } from "./mapStyle";
+import { drawOverlay, type ScreenMarker } from "./overlay";
 import type { FrameState } from "./scene";
 
 /**
@@ -36,6 +37,7 @@ export class Stage {
       maxPitch: 75,
     });
     enableMapImages(this.map);
+    steadyTilt(this.map);
     // Give the frame its default size right away; otherwise a 16:9 preview would stay 0 × 0.
     this.setSize(this.width, this.height);
   }
@@ -70,11 +72,35 @@ export class Stage {
     this.applyData();
     const { center, zoom, pitch, bearing } = frame.camera;
     this.map.jumpTo({ center: [center[1], center[0]], zoom, pitch, bearing });
+    this.markers = this.placeMarkers(frame);
     this.drawOverlay(frame);
+  }
+
+  /** Moving markers for the overlay, placed by the map's own projection for this camera. */
+  private markers: ScreenMarker[] = [];
+  private placeMarkers(frame: FrameState): ScreenMarker[] {
+    // On terrain, markers float a little above the ground, like the map's own symbols.
+    const lift = this.map.getTerrain() ? 14 : 0;
+    const features = frame.data.traveler.features
+      .map((feature) => feature as GeoJSON.Feature<GeoJSON.Point>)
+      .sort((a, b) => (a.properties?.order ?? 0) - (b.properties?.order ?? 0));
+    return features.flatMap((feature) => {
+      const props = feature.properties ?? {};
+      const icon = iconCanvas(String(props.image));
+      if (!icon) return [];
+      const [lng, lat] = feature.geometry.coordinates;
+      const at = this.map.project([lng, lat]);
+      const from = props.imageFrom ? iconCanvas(String(props.imageFrom)) ?? undefined : undefined;
+      return [{
+        x: at.x, y: at.y - lift, icon, from, fade: from ? Number(props.fade) : undefined,
+        size: iconSize(String(props.image)) * (Number(props.size) || 1), opacity: Number(props.opacity ?? 1), badge: String(props.badge ?? ""),
+      }];
+    });
   }
 
   /** Resolves once the map has drawn everything for the current frame (false after a timeout). */
   async settle(timeoutMs = 8000): Promise<boolean> {
+    await flagsReady();
     await imagesReady();
     return new Promise((resolve) => {
       const timer = setTimeout(() => resolve(false), timeoutMs);
@@ -92,7 +118,7 @@ export class Stage {
     context.fillStyle = this.last?.space ?? "#000000";
     context.fillRect(0, 0, canvas.width, canvas.height);
     context.drawImage(this.map.getCanvas(), 0, 0, canvas.width, canvas.height);
-    if (this.last) drawOverlay(context, canvas.width, canvas.height, scale, this.last.overlay);
+    if (this.last) drawOverlay(context, canvas.width, canvas.height, scale, this.last.overlay, this.placeMarkers(this.last));
   }
 
   private applyData() {
@@ -101,6 +127,8 @@ export class Stage {
       return;
     }
     for (const [id, data] of Object.entries(this.data) as [SourceId, GeoJSON.FeatureCollection][]) {
+      // The moving marker is drawn on the overlay instead (see placeMarkers).
+      if (id === "traveler") continue;
       (this.map.getSource(id) as maplibregl.GeoJSONSource | undefined)?.setData(data);
     }
   }
@@ -115,6 +143,6 @@ export class Stage {
   private drawOverlay(frame: FrameState) {
     const context = this.overlay.getContext("2d")!;
     context.clearRect(0, 0, this.overlay.width, this.overlay.height);
-    drawOverlay(context, this.overlay.width, this.overlay.height, this.overlay.width / this.width, frame.overlay);
+    drawOverlay(context, this.overlay.width, this.overlay.height, this.overlay.width / this.width, frame.overlay, this.markers);
   }
 }

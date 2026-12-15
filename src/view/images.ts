@@ -6,6 +6,8 @@ import type * as maplibregl from "maplibre-gl";
 const MAX_SIDE = 256;
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
 const EMOJI_FONT = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+/** Letters and words in the app's font; emoji and flags fall back to the emoji fonts. */
+const MARK_FONT = `"Archivo", "Helvetica Neue", Arial, ${EMOJI_FONT}`;
 
 const urls = new Map<string, string>();
 const decoded = new Map<string, HTMLImageElement>();
@@ -79,10 +81,10 @@ async function shrink(file: File): Promise<string> {
 }
 
 // --- Map icons -----------------------------------------------------------------
-// Icon names: "traveler|<emoji>|<color>", "traveler-img|<key>|<color>", "stop-img|<key>", "pic|<key>".
+// Icon names: "traveler|<emoji or text>|<color>|<mode badge>", "traveler-img|<key>|<color>|<mode badge>", "stop-img|<key>", "pic|<key>".
 
-export const travelerIcon = (emoji: string, color: string, image: string | null) =>
-  image ? `traveler-img|${imageKey(image)}|${color}` : `traveler|${emoji}|${color}`;
+export const travelerIcon = (emoji: string, color: string, image: string | null, mode = "") =>
+  image ? `traveler-img|${imageKey(image)}|${color}|${mode}` : `traveler|${emoji}|${color}|${mode}`;
 export const stopIcon = (image: string) => `stop-img|${imageKey(image)}`;
 export const pictureIcon = (image: string) => `pic|${imageKey(image)}`;
 
@@ -187,9 +189,16 @@ function paint(kind: string, parts: string[], size: number): ImageData {
       circle(9);
       fillWith(context, picture, 0, 0, size);
     } else if (kind === "traveler") {
-      context.font = `${size * 0.48}px ${EMOJI_FONT}`;
+      // An emoji or a letter fills the circle; a longer word gets smaller until it fits.
+      const content = parts[0];
+      let font = size * 0.48;
+      context.font = `800 ${font}px ${MARK_FONT}`;
+      const room = size * 0.7;
+      const width = context.measureText(content).width;
+      if (width > room) font *= room / width;
+      context.font = `800 ${font}px ${MARK_FONT}`;
       context.fillStyle = "#ffffff";
-      fillCentered(context, parts[0], size / 2, size / 2);
+      fillCentered(context, content, size / 2, size / 2);
     }
     circle(5);
     context.lineWidth = 6;
@@ -200,6 +209,23 @@ function paint(kind: string, parts: string[], size: number): ImageData {
       context.lineWidth = 3;
       context.strokeStyle = "#ffffff";
       context.stroke();
+    }
+    // A small badge with the travel mode, bottom right.
+    const mode = parts[2];
+    if (mode) {
+      const r = size * 0.2;
+      const x = size - r - 1;
+      const y = size - r - 1;
+      context.beginPath();
+      context.arc(x, y, r, 0, Math.PI * 2);
+      context.fillStyle = "#ffffff";
+      context.fill();
+      context.lineWidth = 2.5;
+      context.strokeStyle = color;
+      context.stroke();
+      context.font = `${r * 1.15}px ${EMOJI_FONT}`;
+      context.fillStyle = "#161512";
+      fillCentered(context, mode, x, y);
     }
   } else if (kind === "stop-img") {
     circle(4);
@@ -227,6 +253,31 @@ function paint(kind: string, parts: string[], size: number): ImageData {
   }
   return context.getImageData(0, 0, size, size);
 }
+
+const iconCanvases = new Map<string, { canvas: HTMLCanvasElement; complete: boolean }>();
+
+/**
+ * A marker icon as a canvas, for drawing it outside the map (the moving marker in the video).
+ * Painted at twice its display size, like the map's icons; repainted once its picture is decoded.
+ */
+export function iconCanvas(name: string): HTMLCanvasElement | null {
+  const [kind, ...parts] = name.split("|");
+  const size = SIZES[kind];
+  if (!size) return null;
+  const keys = kind === "combo" ? parts.map((part) => part.split("~")[0]).filter((key) => key !== "-") : kind === "traveler" ? [] : [parts[0]];
+  const ready = keys.every((key) => !urls.has(key) || decoded.has(key));
+  const cached = iconCanvases.get(name);
+  if (cached && (cached.complete || !ready)) return cached.canvas;
+  const canvas = cached?.canvas ?? document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  canvas.getContext("2d")!.putImageData(paint(kind, parts, size), 0, 0);
+  iconCanvases.set(name, { canvas, complete: ready });
+  if (!ready) keys.forEach((key) => { if (urls.has(key) && !decoded.has(key)) decode(key); });
+  return canvas;
+}
+
+/** Display size (CSS pixels) of an icon at size 1. */
+export const iconSize = (name: string) => (SIZES[name.split("|")[0]] ?? 96) / 2;
 
 /** Paints marker and picture icons on demand. Pictures that still decode are filled in afterwards. */
 export function enableMapImages(map: maplibregl.Map) {

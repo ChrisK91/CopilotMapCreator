@@ -3,7 +3,7 @@ import { fitPoints, type Camera } from "../model/camera";
 import type { LatLng, MapPicture, MapTheme, Project, VideoSettings } from "../model/types";
 import { MAX_PITCH, styleExtras, type View3DMode } from "../model/view3d";
 import { enableMapImages } from "./images";
-import { ATTRIBUTION, buildStyle, type TripData } from "./mapStyle";
+import { ATTRIBUTION, buildStyle, steadyTilt, type TripData } from "./mapStyle";
 
 export interface EditorMapHandlers {
   /** Click on empty map while editing. */
@@ -57,6 +57,7 @@ export class EditorMap {
       this.handlers.angleChanged(Math.round(this.map.getPitch()), Math.round(this.map.getBearing()));
     });
     enableMapImages(this.map);
+    steadyTilt(this.map);
     // Start with the attribution folded into its (i) button so it doesn't cover small maps.
     this.map.once("load", () => container.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"));
     const showZoom = () => { zoomLabel.textContent = cameraLabel(this.map.getZoom(), this.map.getPitch(), this.map.getBearing()); };

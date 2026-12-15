@@ -25,6 +25,9 @@ export interface Part {
    */
   team: number;
   lastLeg: number | null;
+  /** Seconds of the part's own opening and ending overview (0 when switched off). */
+  intro: number;
+  outro: number;
 }
 
 /** The team whose stops the cuts refer to: the one the camera follows, otherwise the first. */
@@ -85,6 +88,8 @@ export function videoParts(project: Project, routes: Route[], paths: LatLng[][][
       index: parts.length, count: 0, start, end, from: names[i], to: names[i + 1],
       focus: focusPoints(project, routes, timeline, start, end),
       team: teamIndex, lastLeg: i < cutLegs.length ? cutLegs[i] - 1 : null,
+      intro: project.video.partIntro ? project.video.intro : 0,
+      outro: project.video.partOutro ? project.video.outro : 0,
     });
   }
   parts.forEach((part) => { part.count = parts.length; });
@@ -103,8 +108,8 @@ function focusPoints(project: Project, routes: Route[], timeline: Timeline, star
 }
 
 /** Length of a part as its own video: its opening, the window, its ending. */
-export function partDuration(project: Project, part: Part) {
-  return project.video.intro + (part.end - part.start) + project.video.outro;
+export function partDuration(_project: Project, part: Part) {
+  return part.intro + (part.end - part.start) + part.outro;
 }
 
 /**
@@ -118,7 +123,8 @@ export function autoCuts(project: Project, routes: Route[], paths: LatLng[][][],
   const { intro, outro } = project.video;
   const tripStart = project.teams.some((other) => other.legs.length) ? intro : 0;
   const tripEnd = timeline.duration - (tripStart ? outro : 0);
-  const room = Math.max(3, maxSeconds - intro - outro);
+  // The part's own opening and ending count towards its length (when they are on).
+  const room = Math.max(3, maxSeconds - (project.video.partIntro ? intro : 0) - (project.video.partOutro ? outro : 0));
   const candidates = cutCandidates(project).map(({ stop, legIndex }) => ({ id: stop.id, at: departure(timeline, teamIndex, legIndex, tripStart, tripEnd) }));
   const cuts: string[] = [];
   let partStart = tripStart;

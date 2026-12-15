@@ -1,3 +1,5 @@
+import { renderVideoSummaries } from "../view/videoSummary";
+import { onFlagReady } from "../view/flags";
 import { buildTimeline, departuresFrom, teamSchedule, travelMinutes } from "../model/clock";
 import { checkTrip, type Issue } from "../model/check";
 import { cameraAngle, isFree, MAX_PITCH, normalizeBearing } from "../model/view3d";
@@ -20,7 +22,7 @@ import { setupStyle } from "./style";
 import { $, bindForms, h, isPhone, setStatus } from "../view/dom";
 import { EditorMap, type MapTarget } from "../view/EditorMap";
 import { pickImage } from "../view/images";
-import { renderItinerary, renderPictures, renderSummary, renderTeams, updateLegNotes, updateLegTimes, type ItineraryActions, type PictureActions, type Selection, type TeamActions } from "../view/itinerary";
+import { openLegSettings, openTeamSettings, renderItinerary, renderPictures, renderSummary, renderTeams, updateLegNotes, updateLegTimes, type ItineraryActions, type PictureActions, type Selection, type TeamActions } from "../view/itinerary";
 import { showMenu, type MenuItem } from "../view/popover";
 import { markTip, renderTip } from "../view/tips";
 import { routeData } from "../view/mapStyle";
@@ -431,6 +433,7 @@ export function setupEditor() {
     choosePhoto: (stop) => choosePicture((image) => { stop.photo = image; }),
     photosEnabled,
     teamsEnabled,
+    markerTeam: () => ({ team: activeTeam(), multi: project().teams.length > 1 }),
     chooseStopImage: (stop) => choosePicture((image) => { stop.image = image; }),
     setMode(index: number, mode: LegMode) {
       changeMode(activeTeam().legs[index], mode);
@@ -449,6 +452,20 @@ export function setupEditor() {
       notify("route");
     },
     loadGpx: loadLegGpx,
+    findArea: async (query) => {
+      const place = await lookupPlace(query);
+      // Without an outline from the search, a small area around the place.
+      const bounds: [number, number, number, number] = place.bounds ?? [place.lat - 0.02, place.lng - 0.03, place.lat + 0.02, place.lng + 0.03];
+      return { name: place.name, bounds };
+    },
+    openShot(stopIndex) {
+      if (stopIndex < 1) return;
+      openLegSettings(activeTeam().id, stopIndex - 1);
+      openInList(store.activeTeam, { kind: "leg", index: stopIndex - 1 });
+      const field = list.querySelector<HTMLElement>(`[data-shot="${stopIndex - 1}"]`);
+      field?.scrollIntoView({ behavior: "smooth", block: "center" });
+      field?.querySelector<HTMLSelectElement>("select")?.focus();
+    },
     findPlace: async (query) => {
       const { name, lat, lng } = await lookupPlace(query);
       return { name, lat, lng };
@@ -482,6 +499,8 @@ export function setupEditor() {
       team.legs = structuredClone(source.legs.slice(0, Math.max(0, shared - 1)));
       project().teams.push(team);
       store.activeTeam = project().teams.length - 1;
+      // A new team's name and marker are the first things to set.
+      openTeamSettings();
       setStatus(shared ? `${team.name} starts together with ${source.name}. Add its own stops from there.` : `${team.name} added. Search places to build its route.`);
       notify("route");
     },
@@ -736,7 +755,10 @@ export function setupEditor() {
     drawFrame();
   };
 
+  // A flag marker's picture arrives a moment after it is typed: show it everywhere.
+  onFlagReady(() => notify("team"));
   onChange((change) => {
+    if (change !== "geometry" && change !== "notes") renderVideoSummaries(project(), photosEnabled());
     switch (change) {
       case "load":
         fitNext = true;

@@ -13,6 +13,8 @@ export interface Place {
   kind: string;
   /** Entrances, platforms and stops that were folded into this result. */
   parts: number;
+  /** South, west, north, east of the place's area (an island, a city, an airport), if known. */
+  bounds: [number, number, number, number] | null;
 }
 
 let queue: Promise<unknown> = Promise.resolve();
@@ -39,6 +41,8 @@ interface NominatimResult {
   type?: string;
   addresstype?: string;
   extratags?: Record<string, string> | null;
+  /** South, north, west, east (strings). */
+  boundingbox?: string[];
 }
 
 /** One Nominatim request (queued politely). */
@@ -84,7 +88,11 @@ function toPlace(result: NominatimResult): Place | null {
   const parts = result.display_name.split(",").map((part) => part.trim());
   // Keep the broad part of the address (region, country), not the street details.
   const context = parts.slice(1).filter((part) => !/^\d/.test(part)).slice(-3).join(", ");
-  return { name: result.name || parts[0], context, lat, lng, kind: kindOf(result), parts: 0 };
+  const box = result.boundingbox?.map(Number);
+  const bounds: Place["bounds"] = box && box.length === 4 && box.every(Number.isFinite) && box[0] <= box[1] && validPoint(box[0], box[2]) && validPoint(box[1], box[3])
+    ? [box[0], box[2], box[1], box[3]]
+    : null;
+  return { name: result.name || parts[0], context, lat, lng, kind: kindOf(result), parts: 0, bounds };
 }
 
 /**

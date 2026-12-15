@@ -2,8 +2,8 @@ import { MAX_DAYS } from "./clock";
 import { defaultView3D, EXAGGERATION_RANGE, MAX_PITCH, normalizeBearing, type View3D } from "./view3d";
 import { validPoint } from "./geo";
 import { MODES, defaultLeg } from "./modes";
-import { LAYERS, LAYER_IDS, PRESETS, defaultTheme, themeFromPreset, type LayerId } from "./themes";
-import type { Aspect, Leg, LegAngle, LatLng, LegMode, MapPicture, MapTheme, Project, Stop, Team, TimingSettings, VideoSettings } from "./types";
+import { LAYERS, LAYER_IDS, PRESETS, defaultTheme, themeFromPreset, type LayerId, LABEL_LANGUAGES } from "./themes";
+import type { Aspect, CameraShot, Leg, LegAngle, LatLng, LegMode, MapPicture, MapTheme, Project, Stop, Team, TimingSettings, VideoSettings } from "./types";
 
 export const FORMAT = "waypoint-slop-project";
 export const VERSION = 3;
@@ -42,7 +42,7 @@ export function teamColor(index: number): string {
 
 export function createTeam(index: number): Team {
   const name = index < COLOR_NAMES.length ? `Team ${COLOR_NAMES[index]}` : `Team ${index + 1}`;
-  return { id: newId(), name, color: teamColor(index), image: null, stopIds: [], legs: [] };
+  return { id: newId(), name, color: teamColor(index), image: null, mark: "", modeBadge: true, stopIds: [], legs: [] };
 }
 
 /** Most parts a video can be cut into. */
@@ -69,6 +69,8 @@ export function defaultVideo(): VideoSettings {
     photoSeconds: 2.5,
     cuts: [],
     partLabel: true,
+    partIntro: true,
+    partOutro: true,
     view3d: defaultView3D(),
   };
 }
@@ -153,7 +155,18 @@ function readLeg(raw: any): Leg {
     depart: raw.depart == null ? null : number(raw.depart, 0, MAX_DAYS * 1440 - 1, 0),
     arrive: raw.arrive == null ? null : number(raw.arrive, 0, MAX_DAYS * 1440 - 1, 0),
     angle: readAngle(raw.angle),
+    zoomEnd: raw.zoomEnd == null ? null : number(raw.zoomEnd, 1, 18, 6),
+    shot: readShot(raw.shot),
   };
+}
+
+/** A camera shot after a leg, or null. Areas need valid bounds. */
+function readShot(raw: any): CameraShot | null {
+  if (!raw || typeof raw !== "object") return null;
+  if (raw.kind === "trip") return { kind: "trip", name: "", bounds: null };
+  const b = raw.bounds;
+  if (raw.kind !== "area" || !Array.isArray(b) || b.length !== 4 || !validPoint(b[0], b[1]) || !validPoint(b[2], b[3]) || b[0] > b[2]) return null;
+  return { kind: "area", name: text(raw.name, 100), bounds: [b[0], b[1], b[2], b[3]] };
 }
 
 /** A leg's own 3D angle, or null (the video's). */
@@ -201,6 +214,7 @@ export function readTheme(raw: any): MapTheme {
     }
     theme.labels = {
       language: oneOf(raw.labels?.language, ["local", "english", "both"] as const, theme.labels.language),
+      lang: oneOf(raw.labels?.lang, LABEL_LANGUAGES.map(([code]) => code), "en"),
       size: number(raw.labels?.size, 0.8, 1.5, theme.labels.size),
     };
     theme.effects = { glow: bool(raw.effects?.glow, theme.effects.glow), casing: bool(raw.effects?.casing, theme.effects.casing) };
@@ -261,6 +275,8 @@ function readVideo(v: any = {}): VideoSettings {
     photoSeconds: number(v.photoSeconds, 1, 10, video.photoSeconds),
     cuts: Array.isArray(v.cuts) ? v.cuts.filter((id: unknown) => typeof id === "string" && id.length <= 40).slice(0, MAX_PARTS - 1) : [],
     partLabel: bool(v.partLabel, video.partLabel),
+    partIntro: bool(v.partIntro, video.partIntro),
+    partOutro: bool(v.partOutro, video.partOutro),
     view3d: readView3D(v.view3d),
   };
 }
@@ -278,6 +294,9 @@ function readView3D(raw: any = {}): View3D {
     turn: oneOf(raw?.turn, ["fixed", "route"] as const, base.turn),
   };
 }
+
+/** A team's marker text: short, and without the characters marker names use as separators. */
+export const cleanMark = (value: unknown) => text(value, 12).replace(/[|~]/g, "").trim();
 
 function readPicture(raw: any): MapPicture | null {
   const data = image(raw?.image);
@@ -312,12 +331,16 @@ function readVersion3(data: any): Project {
       name: text(raw?.name, 40, team.name) || team.name,
       color: isColor(raw?.color) ? raw.color : team.color,
       image: image(raw?.image),
+      mark: cleanMark(raw?.mark),
+      modeBadge: bool(raw?.modeBadge, true),
       stopIds,
       legs: stopIds.slice(1).map((_, i) => readLeg(raw.legs?.[i])),
     };
   });
   const pictures = Array.isArray(data.pictures) ? data.pictures.slice(0, MAX_PICTURES).map(readPicture).filter(Boolean) as MapPicture[] : [];
   const project: Project = { stops, teams, pictures, timing: readTiming(data.timing), theme: readTheme(data.theme), video: readVideo(data.video) };
+  // Stops get new ids when a file opens; the cuts for parts follow them (they were lost before).
+  project.video.cuts = project.video.cuts.map((id) => ids.get(id)).filter(Boolean) as string[];
   if (project.video.follow !== "all" && !teams.some((team: Team) => team.id === project.video.follow)) project.video.follow = "all";
   return pruneStops(project);
 }

@@ -1,4 +1,4 @@
-import { LAYERS, LAYER_IDS, PRESETS, swatchOf, themeFromPreset, type Detail, type LayerId } from "../model/themes";
+import { LABEL_LANGUAGES, LAYERS, LAYER_IDS, PRESETS, languageName, swatchOf, themeFromPreset, type Detail, type LayerId } from "../model/themes";
 import type { MapTheme, VideoSettings } from "../model/types";
 import { EXAGGERATION_RANGE, MAX_PITCH, TILT_PITCH, type View3DMode } from "../model/view3d";
 import { h } from "./dom";
@@ -61,6 +61,7 @@ export function isCustomized(theme: MapTheme): boolean {
   if (!PRESETS[theme.preset]) return false;
   const base = themeFromPreset(theme.preset, theme.detail);
   base.labels.language = theme.labels.language;
+  base.labels.lang = theme.labels.lang;
   return JSON.stringify({ ...base, preset: 0 }) !== JSON.stringify({ ...theme, preset: 0 });
 }
 
@@ -181,8 +182,12 @@ export function renderStylePanel(root: HTMLElement, theme: MapTheme, video: Vide
       detail("detailed", "Detailed", "Everything, including small roads, stations, districts and streets when zoomed in.")),
     h("h2", {}, "Place names"),
     h("div", { class: "segmented", role: "radiogroup", "aria-label": "Place names" },
-      ...([["local", "Local (Wien)"], ["english", "English (Vienna)"], ["both", "Both"]] as const).map(([value, label]) =>
+      ...([["local", "Local"], ["english", languageName(theme.labels.lang)], ["both", "Both"]] as const).map(([value, label]) =>
         h("label", {}, h("input", { type: "radio", name: "language", value, checked: theme.labels.language === value, "data-bind": "theme.labels.language" }), h("span", {}, label)))),
+    h("label", { class: "field field-row label-lang" }, h("span", { class: "field-label" }, "Translate to"),
+      h("select", { "data-bind": "theme.labels.lang", "aria-label": "Language of translated place names" },
+        ...LABEL_LANGUAGES.map(([code, name]) => h("option", { value: code, selected: theme.labels.lang === code }, name)))),
+    h("p", { class: "hint" }, "Local: names as written there (Wien). Translated: in the language you pick (Vienna, Wien, Vienne…), the local name where there is no translation. Both: local and translated."),
     h("h2", {}, "Projection"),
     h("div", { class: "segmented", role: "radiogroup", "aria-label": "Projection" },
       h("label", {}, h("input", { type: "radio", name: "view", value: "flat", checked: view === "flat", "data-bind": "video.view" }), h("span", {}, "Flat map")),

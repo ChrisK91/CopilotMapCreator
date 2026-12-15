@@ -251,14 +251,14 @@ function buildMainTimeline(project: Project, routes: Route[], paths: LatLng[][][
         const legT = easedProgress(Math.max(0, raw), legs[i].easing);
         // Without a wait at the next stop, the camera moves on during the last part of the leg.
         const blend = next && next.depart <= arrive ? smooth((raw - (1 - BLEND_SHARE)) / BLEND_SHARE) : 0;
-        return { moment: { time, legIndex: i, legT, progress: at(i) + (at(i + 1) - at(i)) * legT, blend }, waiting: null };
+        return { moment: { time, legIndex: i, legT, progress: at(i) + (at(i + 1) - at(i)) * legT, blend, elapsed: time - map.toVideo(depart) }, waiting: null };
       }
       if (next && trip < next.depart) {
         // Waiting at the stop between leg i and i + 1; the camera moves on during the wait.
         const from = map.toVideo(arrive);
         const until = map.toVideo(next.depart);
         const blend = smooth((time - from) / Math.max(1e-6, until - from));
-        return { moment: { time, legIndex: i, legT: 1, progress: at(i + 1), blend }, waiting: next.depart - trip };
+        return { moment: { time, legIndex: i, legT: 1, progress: at(i + 1), blend, pause: Math.min(1, (time - from) / Math.max(1e-6, until - from)) }, waiting: next.depart - trip };
       }
     }
     const last = legs.length - 1;

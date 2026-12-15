@@ -190,7 +190,7 @@ export function themeFromPreset(id: string, detail?: Detail): MapTheme {
     land: preset.palette.land,
     space: preset.palette.space,
     layers,
-    labels: { language: "english", size: preset.labelSize ?? 1 },
+    labels: { language: "english", lang: "en", size: preset.labelSize ?? 1 },
     effects: { glow: preset.glow ?? false, casing: preset.casing ?? !preset.glow },
   };
   applyDetail(theme, detail ?? preset.detail);
@@ -200,6 +200,18 @@ export function themeFromPreset(id: string, detail?: Detail): MapTheme {
 export const defaultTheme = () => themeFromPreset("atlas");
 
 /** A few colors that sum up a look, for the style previews. */
+/**
+ * Languages for translated place names (OpenMapTiles name:xx). Only scripts the map font is
+ * known to cover (Latin, Greek, Cyrillic), so no name turns into empty boxes.
+ */
+export const LABEL_LANGUAGES: [code: string, name: string][] = [
+  ["en", "English"], ["de", "German"], ["fr", "French"], ["es", "Spanish"], ["it", "Italian"], ["nl", "Dutch"],
+  ["pt", "Portuguese"], ["pl", "Polish"], ["cs", "Czech"], ["sk", "Slovak"], ["sl", "Slovenian"], ["hr", "Croatian"],
+  ["hu", "Hungarian"], ["ro", "Romanian"], ["sv", "Swedish"], ["da", "Danish"], ["no", "Norwegian"], ["fi", "Finnish"],
+  ["tr", "Turkish"], ["el", "Greek"], ["ru", "Russian"], ["uk", "Ukrainian"],
+];
+export const languageName = (code: string) => LABEL_LANGUAGES.find(([candidate]) => candidate === code)?.[1] ?? "English";
+
 export const swatchOf = (theme: MapTheme) => ({
   land: theme.land,
   water: theme.layers.water.color,

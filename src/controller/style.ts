@@ -1,6 +1,6 @@
 import { readStyle, readTheme, serializeStyle } from "../model/project";
 import { notify, store } from "../model/store";
-import { LAYERS, PRESETS, applyDetail, themeFromPreset } from "../model/themes";
+import { LAYERS, PRESETS, applyDetail, languageName, themeFromPreset } from "../model/themes";
 import type { MapTheme } from "../model/types";
 import { $, download, h, setStatus } from "../view/dom";
 import type { EditorMap } from "../view/EditorMap";
@@ -127,6 +127,7 @@ export function setupStyle(editorMap: EditorMap) {
         // The place-name language is a personal choice, so it carries over.
         const next = themeFromPreset(id);
         next.labels.language = theme().labels.language;
+        next.labels.lang = theme().labels.lang;
         setTheme(next);
       },
       chooseDetail(detail) {
@@ -167,6 +168,7 @@ export function setupStyle(editorMap: EditorMap) {
       reset() {
         const next = themeFromPreset(theme().preset, theme().detail);
         next.labels.language = theme().labels.language;
+        next.labels.lang = theme().labels.lang;
         setTheme(next);
       },
     });
@@ -178,6 +180,9 @@ export function setupStyle(editorMap: EditorMap) {
   /** After a fine-tuning input: keep focus (no redraw), just update the marks. */
   function changed() {
     showMapZoom(root, zoomNow(), theme());
+    // The middle place-name choice is named after the chosen language.
+    const translatedLabel = root.querySelector('input[name="language"][value="english"] + span');
+    if (translatedLabel) translatedLabel.textContent = languageName(theme().labels.lang);
     const customized = isCustomized(theme());
     const pill = root.querySelector("#customized");
     if (customized && !pill) root.querySelector(".detail-head")?.append(h("span", { class: "pill pill-soft", id: "customized" }, "Fine-tuned"));
