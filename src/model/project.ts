@@ -43,6 +43,9 @@ export function createTeam(index: number): Team {
   return { id: newId(), name, color: teamColor(index), image: null, stopIds: [], legs: [] };
 }
 
+/** Most parts a video can be cut into. */
+export const MAX_PARTS = 20;
+
 export function defaultVideo(): VideoSettings {
   return {
     aspect: "16:9",
@@ -62,6 +65,8 @@ export function defaultVideo(): VideoSettings {
     outro: 3,
     stats: true,
     photoSeconds: 2.5,
+    cuts: [],
+    partLabel: true,
   };
 }
 
@@ -240,6 +245,8 @@ function readVideo(v: any = {}): VideoSettings {
     outro: number(v.outro, 0, 10, 0),
     stats: bool(v.stats, video.stats),
     photoSeconds: number(v.photoSeconds, 1, 10, video.photoSeconds),
+    cuts: Array.isArray(v.cuts) ? v.cuts.filter((id: unknown) => typeof id === "string" && id.length <= 40).slice(0, MAX_PARTS - 1) : [],
+    partLabel: bool(v.partLabel, video.partLabel),
   };
 }
 

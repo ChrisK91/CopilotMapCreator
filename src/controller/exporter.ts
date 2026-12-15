@@ -1,5 +1,6 @@
 import { store } from "../model/store";
 import { buildTimeline } from "../model/clock";
+import { partDuration, type Part } from "../model/parts";
 import { describeFrame, frameSize, SHORT_SIDE } from "../view/scene";
 import type { Stage } from "../view/Stage";
 
@@ -12,7 +13,7 @@ const END_PAUSE = 1;
  * has no H.264 encoder). Every frame waits until the map has loaded, so nothing is
  * dropped or half-drawn, however slow the device or network.
  */
-export async function exportVideo(stage: Stage, onProgress: (share: number) => void, signal: AbortSignal): Promise<Blob> {
+export async function exportVideo(stage: Stage, onProgress: (share: number) => void, signal: AbortSignal, part: Part | null = null): Promise<Blob> {
   // Loaded only when needed; it is not used anywhere else.
   const { BufferTarget, CanvasSource, getFirstEncodableVideoCodec, Mp4OutputFormat, Output, QUALITY_HIGH } = await import("mediabunny");
   const project = store.project;
@@ -35,11 +36,11 @@ export async function exportVideo(stage: Stage, onProgress: (share: number) => v
   stage.setPixelRatio(scale);
   try {
     await output.start();
-    const duration = buildTimeline(project, store.routes, store.paths).duration;
+    const duration = part ? partDuration(project, part) : buildTimeline(project, store.routes, store.paths).duration;
     const frames = Math.ceil((duration + END_PAUSE) * FPS);
     for (let i = 0; i < frames; i += 1) {
       if (signal.aborted) throw new DOMException("Export cancelled.", "AbortError");
-      stage.render(describeFrame(project, store.routes, store.paths, Math.min(duration, i / FPS)));
+      stage.render(describeFrame(project, store.routes, store.paths, Math.min(duration, i / FPS), part));
       await stage.settle();
       stage.composite(context, scale);
       await source.add(i / FPS, 1 / FPS);
@@ -56,7 +57,7 @@ export async function exportVideo(stage: Stage, onProgress: (share: number) => v
 }
 
 /** One frame at export resolution as PNG. */
-export async function exportStill(stage: Stage, time: number): Promise<Blob> {
+export async function exportStill(stage: Stage, time: number, part: Part | null = null): Promise<Blob> {
   const project = store.project;
   const frame = frameSize(project);
   const scale = project.video.quality / SHORT_SIDE;
@@ -66,7 +67,7 @@ export async function exportStill(stage: Stage, time: number): Promise<Blob> {
   const previousRatio = stage.map.getPixelRatio();
   stage.setPixelRatio(scale);
   try {
-    stage.render(describeFrame(project, store.routes, store.paths, time));
+    stage.render(describeFrame(project, store.routes, store.paths, time, part));
     await stage.settle();
     stage.composite(canvas.getContext("2d")!, scale);
   } finally {

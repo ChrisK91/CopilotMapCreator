@@ -130,6 +130,10 @@ export interface VideoSettings {
   stats: boolean;
   /** How long an arrival photo stays on screen (seconds). */
   photoSeconds: number;
+  /** Export in parts: stops (ids) where a new part begins. Empty = one video. */
+  cuts: string[];
+  /** Show "Part 2/4 · Berlin → Prague" at the start of each part. */
+  partLabel: boolean;
 }
 
 /**

@@ -73,7 +73,8 @@ routing.ts: new leg paths ──► notify("geometry")  editor.ts / player.ts re
 | `model/pace.ts` | Automatic leg seconds from distance |
 | `controller/chrome.ts` | Light/dark appearance, taglines, ⋯ menu, teams switch |
 | `controller/routing.ts` | Recalculates leg paths with straight-line placeholders and fallback; tracks waiting and failed legs |
-| `controller/player.ts`, `controller/exporter.ts` | Preview, still image, MP4 export |
+| `controller/player.ts`, `controller/exporter.ts` | Preview, still image, MP4 export (whole video or parts) |
+| `model/parts.ts`, `view/partsPanel.ts` | Export in parts: cutting at stops, automatic split, the parts dialog |
 | `controller/files.ts` | Save and open project files; share links with the trip compressed after `#` |
 
 ## Teams
@@ -107,6 +108,13 @@ The default app is a single traveller with seconds per leg; teams, the trip cloc
 - **Hints** (`view/tips.ts`): one at a time, chosen by the state of the trip, dismissed for good (localStorage); doing what a hint says also dismisses it.
 - **Phones** (`controller/sheet.ts`): the layout becomes a grid of top bar, map and a sheet whose height is a CSS variable (peek, half, full). The map's `ResizeObserver` keeps MapLibre's canvas in step while the sheet moves.
 - **Shortcuts** (`controller/shortcuts.ts`): single keys, ignored while typing, in the preview, or when a menu or control handles the key itself.
+
+## Export in parts
+
+- **A part is a window of the whole video's timeline** (`model/parts.ts`), cut where the reference team (the followed one, else the first) leaves a chosen stop. `video.cuts` keeps those stop ids in the project. The departure time is found by searching the timeline (`timeline.team`), so it works in seconds and trip-clock mode and includes pauses and waits; other teams simply continue in the same window.
+- **Rendering**: `describeFrame(…, at, part)` maps the part's own time to the whole timeline and gives the part its own opening and ending (same lengths as the video's), framed on `part.focus` (every team's route within the window). Earlier legs are already drawn, so each clip shows where the trip came from. The distance card only closes the last part. The exporter renders a part like the whole video, so the camera and smoothing are the same.
+- **Automatic split** (`autoCuts`): greedy, cuts at the last stop that still fits the length; a single leg longer than a part gets a part of its own (the panel says so).
+- The parts panel is a dialog in the preview, so the plain path (one video, one button) is unchanged.
 
 ## Trip clock
 

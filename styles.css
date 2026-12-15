@@ -741,3 +741,26 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1.5px so
 /* A focused row gets a visible ring without the default outline doubling up. */
 .leg-summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
 .stop-badge:focus-visible { outline-offset: 3px; }
+
+/* ---- Export in parts ------------------------------------------------------- */
+
+.parts-panel { width: min(500px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); overflow-y: auto; }
+.parts-panel > .hint { margin: 8px 0 10px; }
+.auto-split { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.cut-list { display: grid; gap: 0; margin: 8px 0 0; padding: 0; list-style: none; }
+.cut-list .switch { min-height: 32px; font-size: 13.5px; }
+.part-list { display: grid; gap: 4px; margin: 14px 0 10px; padding: 0; list-style: none; }
+.part-row { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto auto auto; align-items: center; gap: 8px; padding: 6px 6px 6px 8px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--paper); }
+.part-row.is-current { border-color: var(--accent); }
+.part-number { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--ink); color: var(--paper); font: 500 12px var(--mono); }
+.part-name { overflow: hidden; font-weight: 700; font-size: 13.5px; text-overflow: ellipsis; white-space: nowrap; }
+.part-length { font: 500 12px var(--mono); color: var(--muted); }
+.part-row .button-small { padding: 0 10px; }
+.parts-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.parts-panel .more { margin-top: 4px; }
+#part-select { max-width: 260px; }
+@media (max-width: 760px) {
+  #part-select { flex: 1 1 100%; max-width: none; order: -1; }
+  .part-row { grid-template-columns: 24px minmax(0, 1fr) auto auto; }
+  .part-length { display: none; }
+}

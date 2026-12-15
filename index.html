@@ -101,6 +101,7 @@
               <option value="2160">4K · slow</option>
             </select>
           </label>
+          <p class="hint">Need short clips, e.g. one per day or for a status? Use <b>✂ Parts</b> in the preview to export the trip in parts.</p>
           <p class="hint hint-note">On phones, export may fail or record a gray video at 1080p and 4K. Use 720p there, or export on a computer.</p>
           <label class="field field-row" id="follow-field" hidden><span class="field-label">Camera follows</span>
             <select id="follow-select" data-bind="video.follow"></select>
@@ -229,12 +230,15 @@
             <span class="time" id="time">0:00 / 0:00</span>
             <span class="time camera-zoom" id="camera-zoom" title="Camera zoom at this moment"></span>
             <select class="player-follow" id="player-follow" aria-label="Camera follows" hidden></select>
+            <select class="player-follow" id="part-select" aria-label="Which part to preview and export" hidden></select>
+            <button class="button button-light" id="parts-button" type="button" title="Cut the video into short parts" aria-haspopup="dialog">✂ Parts</button>
             <button class="button button-light" id="still-button" type="button">Save image</button>
             <button class="button button-primary" id="export-button" type="button">Export MP4</button>
             <button class="button button-round button-close" id="close-player" type="button" aria-label="Close preview">×</button>
           </div>
           <p class="export-status" id="export-status" role="status" aria-live="polite"></p>
           <button class="button button-primary share-video" id="share-video" type="button" hidden>Share video…</button>
+          <dialog class="shortcuts parts-panel" id="parts-panel" aria-labelledby="parts-title"></dialog>
         </div>
       </main>
     </div>
