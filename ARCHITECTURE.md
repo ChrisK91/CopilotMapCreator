@@ -56,9 +56,12 @@ routing.ts: new leg paths ──► notify("geometry")  editor.ts / player.ts re
 | `controller/style.ts` | Style tab actions; saved styles; style files and links |
 | `controller/links.ts` | Compressing data into share links (`#trip=…`, `#style=…`) |
 | `view/images.ts` | Picking and shrinking pictures; painting marker and picture icons for the map |
+| `view/marker.ts` | A team marker's look and small previews of it for the editor |
+| `view/flags.ts` | Single flag emoji as bundled flag pictures, loaded on demand |
+| `view/videoSummary.ts` | The values shown on the folded Video-tab sections |
 | `model/view3d.ts` | 3D view settings and the angle in use |
 | `view/EditorMap.ts` | Interactive map: selecting pins and legs, the right-click / long-press menu, draggable pins and pictures, zoom readout |
-| `view/timelineBar.ts` | Timeline under the map: a bar per team, drag a segment's edge to change its duration |
+| `view/timelineBar.ts` | Timeline under the map: a bar per team (with its marker), each leg labelled with where it goes (its stop number when narrow, via container queries); drag a segment's edge to change its duration |
 | `view/Stage.ts`, `view/scene.ts`, `view/overlay.ts` | Video frame: map, what to show at time t, title/caption/progress/attribution |
 | `view/itinerary.ts` | Team chips and settings, stop cards, leg rows, "join another team", pictures list |
 | `view/dom.ts` | Element helper, − / + steppers, form binding, busy chip |
@@ -132,7 +135,9 @@ The default app is a single traveller with seconds per leg; teams, the trip cloc
 - **Follow → follow blends** (`cameraAt`): the camera keeps following the marker and only blends zoom, tilt and turn. Blending towards the next leg's start made it race ahead at high zoom.
 - **Zoom along a leg** (`leg.zoomEnd`) and **camera shots** (`leg.shot`: an area with bounds from Nominatim's bounding box, or the whole trip) during the pause (`moment.pause`, also the wait with the trip clock): 30 % move there, hold, 30 % move on. A shot isn't pulled towards the marker (`camera.shot` skips `keepInView`).
 - **The moving marker is drawn on the overlay** (`Stage.placeMarkers`), positioned with `map.project` right after the camera moves. As a GeoJSON layer it was updated a frame or more after the camera (map data is processed in a worker), so at high zoom it lagged and jumped: measured 33 px per frame at zoom 9, and mostly off screen at zoom 15; now steady. Icons are painted by the same code as map icons (`iconCanvas`). A new leg's look fades in over 0.5 s (`moment.elapsed`); in a part, the marker keeps its last leg's look.
-- **Team marker** (`team.mark`, `team.modeBadge`): picture > text > leg emoji; with its own marker, a badge shows the leg's emoji.
+- **Team marker** (`team.mark`, `team.modeBadge`): picture > text > leg emoji; with its own marker, a badge shows the leg's emoji. `view/marker.ts` (`markerLook`, `markerPreview`) is the one place that decides the look, so the video, the team chips, the timeline, the settings and the video legend always match.
+- **Flags** (`view/flags.ts`): a marker that is exactly one flag emoji is drawn from a bundled square flag ([country-flag-icons](https://www.npmjs.com/package/country-flag-icons), MIT), as a picture marker. Each flag is its own small file, loaded from the app's own site only when used (`import.meta.glob`); export waits for it (`flagsReady`). Flag emoji inside longer text stay text (Windows shows them as letters; the app says so there).
+- **Video frame guide:** the dimming around the frame is a large box-shadow, clipped by the map stage so it never greys the sidebar.
 - **Tilted views** (`steadyTilt`): at most 2 zoom levels on screen (MapLibre's default is 4), so distant areas pop in and change less.
 
 ## Export in parts

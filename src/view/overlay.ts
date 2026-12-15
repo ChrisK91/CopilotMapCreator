@@ -1,8 +1,10 @@
-import { decodedImage, fillCentered } from "./images";
+import { decodedImage, fillCentered, iconCanvas } from "./images";
 interface Chip {
   icon: string;
   text: string;
   color: string;
+  /** A team's marker icon: the legend shows each team exactly as its marker on the map. */
+  marker?: string;
 }
 
 /** What is drawn on top of the map in every frame. */
@@ -178,13 +180,19 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
     const boxWidth = chip + textWidth + u(22);
     context.fillStyle = "rgba(17, 17, 17, 0.88)";
     roundedRect(context, x, y, boxWidth, chip + u(8), (chip + u(8)) / 2);
-    context.fillStyle = chipInfo.color;
-    context.beginPath();
-    context.arc(x + u(4) + chip / 2, y + u(4) + chip / 2, chip / 2, 0, Math.PI * 2);
-    context.fill();
-    context.font = `${u(17)}px ${EMOJI}`;
+    const marker = chipInfo.marker ? iconCanvas(chipInfo.marker) : null;
+    if (marker) {
+      context.drawImage(marker, x + u(2), y + u(2), chip + u(4), chip + u(4));
+    } else {
+      context.fillStyle = chipInfo.color;
+      context.beginPath();
+      context.arc(x + u(4) + chip / 2, y + u(4) + chip / 2, chip / 2, 0, Math.PI * 2);
+      context.fill();
+      context.font = `${u(17)}px ${EMOJI}`;
+      context.fillStyle = "#ffffff";
+      fillCentered(context, chipInfo.icon, x + u(4) + chip / 2, y + u(4) + chip / 2);
+    }
     context.fillStyle = "#ffffff";
-    fillCentered(context, chipInfo.icon, x + u(4) + chip / 2, y + u(4) + chip / 2);
     context.textAlign = "left";
     context.textBaseline = "middle";
     context.font = `700 ${u(15)}px ${FONT}`;

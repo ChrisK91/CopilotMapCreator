@@ -671,6 +671,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .pin-hidden.is-selected { transform: scale(1.4); }
 .trip-check { min-width: 44px; padding: 0 12px; font: 600 13px var(--mono); }
 .trip-check.is-warn { background: #fff3cd; border-color: #8a5a00; color: #6b4600; box-shadow: 0 2px 0 #8a5a00 !important; }
+/* The dimming around the frame is a huge shadow: the map stage clips it, so it never greys the sidebar. */
+.map-stage:has(> .frame-guide:not([hidden])) { overflow: clip; }
 .frame-guide { position: absolute; inset: 64px 16px 44px; z-index: 1; display: grid; place-items: center; pointer-events: none; }
 .frame-box { position: relative; border: 2px dashed #fff; border-radius: 4px; box-shadow: 0 0 0 9999px rgb(20 18 16 / 0.32); }
 .frame-label { position: absolute; left: 6px; top: 6px; padding: 2px 8px; border-radius: 999px; background: rgb(20 18 16 / 0.75); color: #fff; font: 500 11.5px var(--mono); }
@@ -836,3 +838,62 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1.5px so
 .detail-grid .field-wide, .detail-grid .shot-field, .detail-grid > form { grid-column: 1 / -1; }
 .detail-grid select { width: 100%; }
 .detail-group + .detail-group { padding-top: 10px; border-top: 1px solid var(--line); }
+
+/* ---- Team marker: the same marker everywhere ----------------------------------- */
+.marker-preview { flex-shrink: 0; display: block; }
+.team-chip .team-marker { margin-left: -3px; }
+.team-chip { padding-left: 6px; }
+/* The active team's chip opens its settings: a small caret says so. */
+.team-chip[aria-expanded]::after { content: "▾"; margin-left: -2px; font-size: 11px; color: var(--muted); transition: transform 0.15s ease; }
+.team-chip[aria-expanded="true"]::after { transform: rotate(180deg); }
+.team-more > summary { width: auto; display: flex; align-items: center; gap: 8px; list-style: none; }
+.team-more > summary::-webkit-details-marker { display: none; }
+.team-more > summary::after { content: "▾"; margin-left: auto; padding-left: 8px; font-size: 12px; color: var(--muted); transition: transform 0.15s ease; }
+.team-more[open] > summary::after { transform: rotate(180deg); }
+.settings-summary { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.settings-summary-text { display: grid; min-width: 0; line-height: 1.25; }
+.settings-summary-text strong { font-size: 14px; }
+.settings-summary-text span { overflow: hidden; font-size: 12px; font-weight: 500; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.team-more:not([open]):hover { border-color: var(--ink); }
+.marker-field .inline-form { align-items: center; }
+.emoji-field .inline-form { align-items: center; flex-wrap: nowrap; }
+.emoji-field .emoji-input { flex: 0 0 auto; width: 64px; }
+.emoji-marker-note { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.emoji-marker-note .hint { margin: 0; }
+.hint-warn { color: var(--accent-dark); }
+
+/* ---- Video tab: fine-tuning sections say what they're set to ------------------ */
+.video-more { margin-top: 8px; }
+.video-more > summary { width: auto; display: flex; align-items: baseline; gap: 10px; min-height: 28px; list-style: none; }
+.video-more > summary::-webkit-details-marker { display: none; }
+.video-more > summary::after { content: "▾"; margin-left: 4px; font-size: 12px; color: var(--muted); transition: transform 0.15s ease; }
+.video-more[open] > summary::after { transform: rotate(180deg); }
+.summary-title { flex-shrink: 0; }
+.summary-value { flex: 1; min-width: 0; overflow: hidden; font-size: 12px; font-weight: 500; color: var(--muted); text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.video-more > .field-label { display: block; margin-bottom: 6px; }
+.video-more .segmented + .field { margin-top: 12px; }
+
+/* ---- Timeline: where each leg goes, and whose row it is ------------------------ */
+.timeline-team { display: flex; align-items: center; gap: 5px; }
+.timeline-team-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.segment-travel { container-type: inline-size; }
+.segment-label { display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0; }
+.segment-icon { flex-shrink: 0; }
+.segment-name { flex: 1 1 auto; min-width: 0; overflow: hidden; font: 700 12px var(--font, "Archivo", sans-serif); text-overflow: ellipsis; }
+.segment-value { flex-shrink: 0; margin-left: auto; opacity: 0.9; }
+.segment-value:empty { display: none; }
+/* Narrow bars keep the emoji and the seconds; the name comes back when there is room. */
+@container (max-width: 88px) { .segment-name { display: none; } }
+@container (max-width: 44px) { .segment-value { display: none; } }
+
+.timeline-row:has(.timeline-team) { grid-template-columns: 112px minmax(0, 1fr) auto; }
+/* The destination's stop number (as on the map pins) where the name doesn't fit. */
+.segment-num { display: none; flex-shrink: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: #fff; color: var(--ink); font: 700 10.5px/16px var(--mono); text-align: center; text-shadow: none; }
+@container (max-width: 88px) { .segment-num { display: inline-block; } }
+@container (max-width: 44px) { .segment-num { display: none; } }
+@media (max-width: 760px) {
+  .timeline-row:has(.timeline-team) { grid-template-columns: 22px minmax(0, 1fr) auto; }
+  .timeline-team { padding-left: 0; border-left: 0; }
+  .timeline-team-name { display: none; }
+  .segment-travel { padding: 0 6px; }
+}

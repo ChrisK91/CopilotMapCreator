@@ -1,6 +1,7 @@
 import * as maplibregl from "maplibre-gl";
 import type { MapTheme, VideoSettings } from "../model/types";
 import { styleExtras } from "../model/view3d";
+import { flagsReady } from "./flags";
 import { enableMapImages, iconCanvas, iconSize, imagesReady, preloadImages } from "./images";
 import { buildStyle, steadyTilt, type SourceId, type TripData } from "./mapStyle";
 import { drawOverlay, type ScreenMarker } from "./overlay";
@@ -99,6 +100,7 @@ export class Stage {
 
   /** Resolves once the map has drawn everything for the current frame (false after a timeout). */
   async settle(timeoutMs = 8000): Promise<boolean> {
+    await flagsReady();
     await imagesReady();
     return new Promise((resolve) => {
       const timer = setTimeout(() => resolve(false), timeoutMs);

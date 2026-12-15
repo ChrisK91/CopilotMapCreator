@@ -6,6 +6,8 @@ import type { Leg, LegMode, MapPicture, Project, Stop, Team } from "../model/typ
 import { h, stepper } from "./dom";
 import { MAX_PITCH } from "../model/view3d";
 import { showMenu } from "./popover";
+import { hasOwnMarker, markerLook, markerPreview } from "./marker";
+import { flagCode } from "./flags";
 
 /** The stop or leg that is open in the list (and highlighted on the map). */
 export type Selection = { kind: "stop" | "leg"; index: number } | null;
@@ -48,6 +50,8 @@ export interface ItineraryActions {
   fromPhotos(): void;
   /** Teams are switched on, so the race example is offered too. */
   teamsEnabled(): boolean;
+  /** The team whose list is shown, and whether there are several (for the marker hints). */
+  markerTeam(): { team: Team; multi: boolean };
   /** Ways to meet or ride along with another team from the end of this route. */
   joinOptions(): JoinOption[];
   join(option: JoinOption): void;
@@ -75,7 +79,7 @@ const field = (label: string, control: HTMLElement, wide = false) =>
   h("label", { class: wide ? "field field-wide" : "field" }, h("span", { class: "field-label" }, label), control);
 
 /** A <details> whose open state survives re-rendering. */
-function remembered(set: Set<string>, key: string, summary: string, ...content: HTMLElement[]) {
+function remembered(set: Set<string>, key: string, summary: string | Node, ...content: HTMLElement[]) {
   const details = h("details", { class: "more", open: set.has(key) }, h("summary", {}, summary), ...content);
   details.addEventListener("toggle", () => (details.open ? set.add(key) : set.delete(key)));
   return details;
@@ -306,7 +310,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
     });
   return h("div", { class: "leg-details" },
     group("Look",
-      field("Emoji", icon),
+      emojiField(icon, actions),
       field("Color", color),
       field("Line", select("line", [["solid", "Solid"], ["dashed", "Dashed"], ["dotted", "Dotted"]])),
       field("Width", number("width", "Width", 1, 12))),
@@ -322,6 +326,32 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
       field("Motion", select("easing", [["ease", "Smooth"], ["linear", "Steady"], ["ease-in", "Speed up"], ["ease-out", "Slow down"]]))),
     actions.teamsEnabled() ? group("Teams", field("Teams close together", select("overlap", [["auto", "Video setting"], ["group", "Group (+1)"], ["side", "Side by side"], ["combine", "Combined marker"]]), true)) : null,
   );
+}
+
+/**
+ * The leg's emoji. With a team marker of its own, the emoji is no longer what moves on the map:
+ * say what it still does (badge, list, timeline, caption), show the marker, and link to it.
+ */
+function emojiField(icon: HTMLInputElement, actions: ItineraryActions) {
+  const { team, multi } = actions.markerTeam();
+  if (!hasOwnMarker(team)) return field("Emoji", icon);
+  const showSettings = () => {
+    const settings = document.getElementById("team-settings") as HTMLDetailsElement | null;
+    if (!settings) return;
+    settings.open = true;
+    settings.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    settings.querySelector<HTMLElement>(".marker-field input, .marker-field button")?.focus({ preventScroll: true });
+  };
+  const who = multi ? team.name : "The trip";
+  return h("div", { class: "field field-wide emoji-field" },
+    h("span", { class: "field-label" }, team.modeBadge ? "Emoji (badge)" : "Emoji"),
+    h("div", { class: "inline-form" }, icon,
+      h("span", { class: "emoji-marker-note" },
+        markerPreview(markerLook(team, { icon: icon.value, color: team.color }, multi), 30),
+        h("span", { class: "hint" }, team.modeBadge
+          ? `${who} has its own marker; this emoji is its small badge on this leg.`
+          : `${who} has its own marker. This emoji shows in the list, timeline and caption.`,
+        " ", h("button", { type: "button", class: "link-button", on: { click: showSettings } }, "Marker settings")))));
 }
 
 /** Follow camera: optionally a different zoom at the end of the leg (out after a city, in on an airport). */
@@ -671,13 +701,32 @@ export interface TeamActions {
 
 const openTeam = new Set<string>();
 
+/** Opens the team settings the next time the teams are drawn (e.g. right after adding a team). */
+export const openTeamSettings = () => openTeam.add("team");
+
+/** "Marker: 🦊", "Own picture" or "Marker: each leg's emoji", for the settings row. */
+function markerSummary(team: Team) {
+  if (team.image) return "Own picture";
+  if (team.mark) return `Marker “${team.mark}”`;
+  return "Marker: each leg's emoji";
+}
+
 /** Team chips above the itinerary, the active team's settings, and "add team". */
 export function renderTeams(root: HTMLElement, below: HTMLElement, project: Project, active: number, enabled: boolean, actions: TeamActions) {
   const team = project.teams[active];
+  const multi = project.teams.length > 1;
+  // Each chip shows the team's marker as the video draws it, so a team is recognisable at a glance.
   const chips = project.teams.map((other, index) => h("button", {
     type: "button", class: "team-chip", role: "tab", "aria-selected": String(index === active), style: `--team-color: ${other.color}`,
-    on: { click: () => actions.select(index) },
-  }, other.image ? h("span", { class: "team-dot team-dot-image", style: `background-image: url("${other.image}")` }) : h("span", { class: "team-dot" }), other.name));
+    title: index === active ? `${other.name}: name, colour and marker` : `Show ${other.name}'s route`,
+    "aria-expanded": index === active ? String(openTeam.has("team")) : null,
+    on: { click: () => {
+      if (index !== active) return actions.select(index);
+      // Tapping the active team again opens (or closes) its settings.
+      settings.open = !settings.open;
+      if (settings.open) settings.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    } },
+  }, markerPreview(markerLook(other, other.legs[0], multi), 22, "marker-preview team-marker"), other.name));
 
   const name = h("input", { value: team.name, maxLength: 40, "aria-label": "Team name",
     on: { change: () => { team.name = name.value.trim() || team.name; name.value = team.name; actions.changed(true); } } });
@@ -692,11 +741,17 @@ export function renderTeams(root: HTMLElement, below: HTMLElement, project: Proj
     shareSelect,
     h("button", { type: "button", class: "button button-small", on: { click: () => actions.add(Number(shareSelect.value)) } }, "Add team"));
 
-  const settings = remembered(openTeam, "team", !enabled ? "Moving marker" : project.teams.length > 1 ? `${team.name}: marker & settings` : "Moving marker & teams",
+  // The row says what it holds and shows the marker, so it doesn't read as an empty extra.
+  const summary = h("span", { class: "settings-summary" },
+    markerPreview(markerLook(team, team.legs[0], multi), 28),
+    h("span", { class: "settings-summary-text" },
+      h("strong", {}, enabled ? team.name : "Moving marker"),
+      h("span", {}, enabled ? `${markerSummary(team)} · name, colour, timing` : `${markerSummary(team)} · change it here`)));
+  const settings = remembered(openTeam, "team", summary,
     h("div", { class: "team-settings" },
       enabled ? field("Name", name) : null,
       enabled ? field("Color", color) : null,
-      markerFields(team, actions),
+      markerFields(team, multi, actions),
       enabled && project.teams.length < MAX_TEAMS ? h("div", { class: "field field-wide" },
         h("span", { class: "field-label" }, "Another team"),
         addForm,
@@ -706,9 +761,11 @@ export function renderTeams(root: HTMLElement, below: HTMLElement, project: Proj
         h("div", { class: "inline-form" },
           h("button", { type: "button", class: "button button-small", on: { click: actions.openTiming } }, project.timing.mode === "clock" ? "⏱ Trip clock is on · settings" : "⏱ Different start times & waits…")),
         h("span", { class: "hint" }, "With the trip clock, legs leave and arrive at times of day. Teams can start late, wait, take detours and meet when their times match.")) : null,
-      project.teams.length > 1 ? h("button", { type: "button", class: "button button-small button-ghost field-wide danger", on: { click: () => actions.remove(active) } }, `Delete ${team.name}`) : null,
+      multi ? h("button", { type: "button", class: "button button-small button-ghost field-wide danger", on: { click: () => actions.remove(active) } }, `Delete ${team.name}`) : null,
     ));
   settings.classList.add("team-more");
+  settings.id = "team-settings";
+  settings.addEventListener("toggle", () => root.querySelector(".team-chip[aria-expanded]")?.setAttribute("aria-expanded", String(settings.open)));
   const quickAdd = project.teams.length < MAX_TEAMS ? h("button", {
     type: "button", class: "team-chip team-add", title: `New team, starting together with ${team.name}`,
     on: { click: () => actions.add(Math.min(1, team.stopIds.length)) },
@@ -720,27 +777,36 @@ export function renderTeams(root: HTMLElement, below: HTMLElement, project: Proj
   below.replaceChildren(...(enabled ? [] : [settings]));
 }
 
+const isWindows = () => /Windows/i.test(navigator.userAgent);
+
 /**
  * What the moving marker shows: each leg's emoji (default), or the team's own letter, word,
  * emoji or flag, or a picture. With its own marker, a small badge can show the travel mode.
  */
-function markerFields(team: Team, actions: TeamActions) {
+function markerFields(team: Team, multi: boolean, actions: TeamActions) {
   const text = h("input", {
     value: team.mark, maxLength: 12, placeholder: "Leg emoji", class: "mark-input", "aria-label": "Marker text: a letter, word, emoji or flag",
     on: { change: () => { team.mark = cleanMark(text.value); text.value = team.mark; actions.changed(true); } },
   });
   const badge = h("input", { type: "checkbox", checked: team.modeBadge, on: { change: () => { team.modeBadge = badge.checked; actions.changed(true); } } });
-  const own = Boolean(team.image || team.mark);
-  return h("div", { class: "field field-wide" },
-    h("span", { class: "field-label" }, "Marker shows"),
+  const own = hasOwnMarker(team);
+  const flag = !team.image && flagCode(team.mark);
+  // Flags inside longer text stay emoji; Windows shows those as two letters.
+  const looseFlag = !team.image && !flag && /[\u{1F1E6}-\u{1F1FF}]/u.test(team.mark);
+  const hint = team.image ? "The picture stays the same on every leg."
+    : flag ? "Flags are drawn as a picture, so they look the same on every device and in the video."
+    : looseFlag && isWindows() ? "Windows shows flags as two letters, also in videos exported here. Use the flag on its own (then it's drawn as a picture), or use a picture."
+    : team.mark ? "Stays the same on every leg. Empty it to show each leg's emoji again."
+    : "Empty: each leg's emoji (🚗, 🚆, ✈️…). Or something that stays the same: a letter, a word, an emoji or a flag (A, Anna, 🦊, 🇩🇪).";
+  return h("div", { class: "field field-wide marker-field" },
+    h("span", { class: "field-label" }, "Marker"),
     h("div", { class: "inline-form" },
-      team.image ? h("span", { class: "team-dot team-dot-image team-dot-large", style: `background-image: url("${team.image}")` }) : text,
+      markerPreview(markerLook(team, team.legs[0], multi), 40, "marker-preview marker-preview-large"),
+      team.image ? null : text,
       h("button", { type: "button", class: "button button-small", on: { click: () => actions.chooseImage(team) } }, team.image ? "Change picture" : "Use a picture"),
       team.image ? h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => { team.image = null; actions.changed(true); } } }, "Remove") : null),
-    h("span", { class: "hint" }, team.image
-      ? "The picture stays the same on every leg."
-      : "Empty: each leg's emoji (🚗, 🚆, ✈️…). Or something that stays the same: a letter, a word, an emoji or a flag (A, Anna, 🦊, 🇩🇪)."),
-    own ? h("label", { class: "switch" }, badge, h("span", {}, "Small badge with the travel mode")) : null);
+    h("span", { class: looseFlag && isWindows() ? "hint hint-warn" : "hint" }, hint),
+    own ? h("label", { class: "switch" }, badge, h("span", {}, "Small badge with the travel mode (each leg's emoji)")) : null);
 }
 
 // --- Pictures on the map --------------------------------------------------------

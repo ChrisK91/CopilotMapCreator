@@ -114,7 +114,7 @@
               <label><input type="radio" name="overlap" value="combine" data-bind="video.overlap"><span>Combined</span></label>
             </div>
           </div>
-          <p class="hint" id="overlap-hint" hidden>Group: markers slide into one with “+1”. Side by side: they travel next to each other. Combined: one marker with a slice per team. Each leg can choose its own under “Style, camera &amp; timing”.</p>
+          <p class="hint" id="overlap-hint" hidden>Group: markers slide into one with “+1”. Side by side: they travel next to each other. Combined: one marker with a slice per team. Each leg can choose its own: open the leg, then “Style, camera &amp; more” → Teams.</p>
           <h2>Text</h2>
           <label class="field"><span class="field-label">Headline</span><input type="text" maxlength="120" placeholder="e.g. Race to the Alps" data-bind="video.headline"></label>
           <label class="field"><span class="field-label">Subtitle</span><input type="text" maxlength="200" placeholder="e.g. Day 2 · Team blue" data-bind="video.subtitle"></label>
@@ -128,7 +128,25 @@
           </div>
           <label class="field field-row"><span class="field-label">Marker size</span><input type="range" min="0.5" max="2" step="0.1" data-bind="video.traveler.size"></label>
           <p class="hint">Map credits are required by the map data licences whenever you share or publish the video. Turn them off only for strictly private use.</p>
-          <h2>Opening &amp; ending</h2>
+          <div id="pace-section">
+            <h2>Pace</h2>
+            <div class="segmented" role="radiogroup" aria-label="Pace">
+              <label><input type="radio" name="pace" value="distance" data-bind="timing.pace"><span>Longer legs take longer</span></label>
+              <label><input type="radio" name="pace" value="even" data-bind="timing.pace"><span>Same for every leg</span></label>
+            </div>
+            <label class="field field-row pace-factor"><span class="field-label">Leg length</span>
+              <span class="stepper">
+                <button class="stepper-button" type="button" data-step="-0.25" aria-label="Shorter legs">−</button>
+                <input class="stepper-input" type="number" inputmode="decimal" min="0.25" max="4" step="0.25" data-bind="timing.paceFactor" aria-label="Leg length factor">
+                <button class="stepper-button" type="button" data-step="0.25" aria-label="Longer legs">+</button>
+                <span class="stepper-unit">×</span>
+              </span>
+            </label>
+            <p class="hint">Applies to automatic legs. Legs whose seconds you set yourself (marked ✎) keep them; ↺ in the leg makes it automatic again.</p>
+          </div>
+          <h2>Fine-tuning</h2>
+          <details class="more more-section video-more" id="ending-section">
+            <summary><span class="summary-title">Opening &amp; ending</span><span class="summary-value" data-summary="ending"></span></summary>
           <div class="pair-fields">
             <label class="mini-field">Overview at start
               <span class="stepper">
@@ -149,21 +167,14 @@
           </div>
           <label class="switch"><input type="checkbox" data-bind="video.stats"><span>Distance card at the end</span></label>
           <p class="hint">The video starts on the whole trip and flies to the first leg, and ends on the whole trip again. 0 turns either off.</p>
-          <div id="pace-section">
-            <h2>Pace</h2>
-            <div class="segmented" role="radiogroup" aria-label="Pace">
-              <label><input type="radio" name="pace" value="distance" data-bind="timing.pace"><span>Longer legs take longer</span></label>
-              <label><input type="radio" name="pace" value="even" data-bind="timing.pace"><span>Same for every leg</span></label>
-            </div>
-            <label class="field field-row pace-factor"><span class="field-label">Leg length</span>
-              <span class="stepper">
-                <button class="stepper-button" type="button" data-step="-0.25" aria-label="Shorter legs">−</button>
-                <input class="stepper-input" type="number" inputmode="decimal" min="0.25" max="4" step="0.25" data-bind="timing.paceFactor" aria-label="Leg length factor">
-                <button class="stepper-button" type="button" data-step="0.25" aria-label="Longer legs">+</button>
-                <span class="stepper-unit">×</span>
-              </span>
-            </label>
-            <p class="hint">Applies to automatic legs. Legs whose seconds you set yourself (marked ✎) keep them; ↺ in the leg makes it automatic again.</p>
+          </details>
+          <details class="more more-section video-more" id="route-section">
+            <summary><span class="summary-title">Route &amp; photos</span><span class="summary-value" data-summary="route"></span></summary>
+            <span class="field-label">Route ahead of the marker</span>
+          <div class="segmented" role="radiogroup" aria-label="Route ahead of the marker">
+            <label><input type="radio" name="ahead" value="show" data-bind="video.routeAhead"><span>Show</span></label>
+            <label><input type="radio" name="ahead" value="faint" data-bind="video.routeAhead"><span>Faint</span></label>
+            <label><input type="radio" name="ahead" value="hide" data-bind="video.routeAhead"><span>Draw as it goes</span></label>
           </div>
           <label class="field field-row" id="photo-seconds-field" hidden><span class="field-label">Arrival photos</span>
             <span class="stepper">
@@ -173,8 +184,9 @@
               <span class="stepper-unit">s on screen</span>
             </span>
           </label>
-          <details class="more more-section" id="timing-section">
-            <summary>Timing</summary>
+          </details>
+          <details class="more more-section video-more" id="timing-section">
+            <summary><span class="summary-title">Timing</span><span class="summary-value" data-summary="timing"></span></summary>
             <div class="segmented" role="radiogroup" aria-label="Timing">
               <label><input type="radio" name="timing" value="seconds" data-bind="timing.mode"><span>Seconds per leg</span></label>
               <label><input type="radio" name="timing" value="clock" data-bind="timing.mode"><span>Trip clock</span></label>
@@ -198,12 +210,6 @@
               <p class="hint">"Skip quiet parts" hurries through times when no team is moving, so a long wait doesn't stall the video.</p>
             </div>
           </details>
-          <h2>Route ahead of the marker</h2>
-          <div class="segmented" role="radiogroup" aria-label="Route ahead of the marker">
-            <label><input type="radio" name="ahead" value="show" data-bind="video.routeAhead"><span>Show</span></label>
-            <label><input type="radio" name="ahead" value="faint" data-bind="video.routeAhead"><span>Faint</span></label>
-            <label><input type="radio" name="ahead" value="hide" data-bind="video.routeAhead"><span>Draw as it goes</span></label>
-          </div>
         </section>
       </aside>
 

@@ -9,6 +9,7 @@ import { stopById } from "../model/project";
 import type { Aspect, LatLng, Project } from "../model/types";
 import { attributionFor, legEnds, pictureData, routeData, stopData, travelerData, type TripData } from "./mapStyle";
 import type { OverlayInfo } from "./overlay";
+import { markerLook, markerName } from "./marker";
 import { partDuration, type Part } from "../model/parts";
 
 /** Frame sizes in CSS pixels; the short side is always 540 so preview and export match. */
@@ -128,11 +129,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       const waiting = clockMode && timing.showWaiting ? waitingByTeam.get(team) : null;
       // The marker shows the team's picture, else its own text, else the leg's emoji. With its
       // own marker, a small badge can show the travel mode.
-      const own = Boolean(team.image || team.mark);
-      const look = (l: typeof leg) => ({
-        icon: team.mark || l.icon, color: team.image || teams.length > 1 ? team.color : l.color, image: team.image,
-        mode: own && team.modeBadge ? l.icon : "",
-      });
+      const look = (l: typeof leg) => markerLook(team, l, teams.length > 1);
       const now = look(leg);
       // A new leg's look (e.g. 🚆 → ✈️) fades in over the first half second instead of switching.
       const before = legIndex > 0 && legIndex === moment.legIndex ? look(team.legs[legIndex - 1]) : null;
@@ -157,7 +154,10 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     if (leg && from && to) caption = { icon: leg.icon, text: `${from.name} → ${to.name}`, color: leg.color };
   }
   const legend = video.legCaption && !followed && !quiet && moving.length > 1
-    ? moving.map(({ team, moment }) => ({ icon: team.legs[moment.legIndex].icon, text: team.name, color: team.color }))
+    ? moving.map(({ team, moment }) => {
+      const leg = team.legs[moment.legIndex];
+      return { icon: leg.icon, text: team.name, color: team.color, marker: markerName(markerLook(team, leg, true)) };
+    })
     : null;
 
   // Meet-ups: a ring that grows around the stop and a short note at the top.
