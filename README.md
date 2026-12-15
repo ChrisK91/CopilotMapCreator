@@ -11,6 +11,8 @@ npm install
 npm run dev
 ```
 
+Browser tests (Playwright, with fake map and search servers) are in [`tests/e2e/`](tests/e2e/README.md).
+
 ## How it works
 
 1. **Route** — Search places to add stops. If a name is ambiguous, pick the right place from a short list that says what each result is (Station, City, Airport…), with entrances and platforms folded into their station; while you move through the list, the map shows where each result is. Type a flight number (LH400) or two airport codes (FRA - JFK) to add both airports with a flight between them; a town whose name only looks like two codes (Neu-Ulm) is still found as a place. Tap ＋ on a stop to add the next stops after it instead of at the end; type or paste several at once ("Berlin; Prague; Vienna", or one per line). A stop in the wrong place can be fixed under its **More** → *Find the right place*. Drag ⠿ to reorder stops. Between two stops, pick how the marker travels:

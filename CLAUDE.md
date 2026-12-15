@@ -1,0 +1,151 @@
+# Waypoint Slop: notes for Claude Code
+
+@AGENTS.md
+@ARCHITECTURE.md
+
+Waypoint Slop (repo `ChrisK91/CopilotMapCreator`) makes animated travel-map videos in the style of Jet Lag: The Game, exported as MP4. It is a static single-page app built with Vite 6, strict TypeScript, MapLibre GL JS 6.20 (OpenFreeMap vector tiles), mediabunny (MP4 export), exifr (photo locations) and country-flag-icons (flag markers). There is no backend. The project lives in memory, and users save it as a JSON file themselves.
+
+AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; both are imported above. This file adds how to work with the owner, what drives the design, and the pitfalls found so far.
+
+---
+
+## 1. Working with the owner
+
+- Reply in English. The early history of the project was in German, and some older names come from it.
+- **Simple first.** The default app must be very easy to use. Advanced features are hidden but easy to find: in a disclosure, a menu, a flyout or a page of their own. They should be intuitive and give fine-grained control.
+- Ask when a request is genuinely ambiguous. Before building something big (3D, camera steps), think through the pitfalls and inconsistencies first, and write code after that.
+- **One PR per feature batch**, unless the owner says to keep things in the same PR. When asked to stop after creating a PR for review, stop.
+- Make commits as `Claude <noreply@anthropic.com>`. Run `npm run build` before every commit.
+- The owner reviews on a phone and on a computer (sometimes Windows). Bugs often come from real use: photos from Android and iPhone, the bottom sheet on a phone, exports.
+- After a batch, the owner likes an **expert UX review**: look for junk, inconsistencies and regressions, think about features users can't achieve yet, and fix what is clear. Review for two people:
+  - **the amateur** who wants to show a holiday, and
+  - **the expert** who tracks several travellers or teams at once.
+
+## 2. What drives the design
+
+1. **The video is the product.** The editor exists to make a good video. Anything the editor shows (markers, team identity, camera) must look exactly as it will in the video. One module decides each look, for example `view/marker.ts` for markers.
+2. **Progressive disclosure.**
+   - Each stop and leg in the list is one short row, and only one is open at a time.
+   - Leg extras sit under "Style, camera & more", grouped as Look, Camera, Timing and Teams.
+   - In the Video tab, format, text, on-screen options and pace stay in view. "Fine-tuning" folds away Opening & ending, Route & photos and Timing.
+   - A folded section always **shows its current value**, so nothing hides behind a closed row.
+3. **Automatic by default, manual when the user says so.**
+   - Leg durations are automatic ("auto") until the user changes one. A changed leg is marked ✎ in the timeline, and ↺ makes it automatic again.
+   - A pace factor scales only the automatic legs.
+   - Camera, zoom and overlap settings work the same way: "Video setting" is the default for each leg, and a leg can override it.
+4. **Never lose user work silently.** Show which legs fell back to straight lines. Validate imports. Remap ids when loading, for example the cuts that split the video into parts.
+5. **Phones are first-class.**
+   - Phones use a bottom sheet with a fixed map.
+   - Controls must be keyboard accessible and usable on narrow screens.
+   - The preview must work full screen.
+6. **Privacy and modest network use.** Every request is started by the user. Photos never leave the browser. No API keys. Don't present community endpoints as production services.
+
+## 3. Requirements by area
+
+- **Itinerary.**
+  - Stops and legs alternate in the list.
+  - Each leg has a travel mode, an emoji, a colour, a line style and width, a camera, a zoom, a pause, a motion curve and an optional GPX track.
+  - Hidden stops (`showMarker: false`) are shaping points.
+  - Right-click or long-press the map to add a stop. "Edit on map" lets you drag pins and add shaping points.
+- **Search.**
+  - Place searches go to Nominatim.
+  - A flight number (LH400) or two airport codes (FRA - JFK) add both airports.
+  - Only text that is clearly codes goes straight to the airports. "Neu-Ulm" looks like two codes, so it is searched as a place first, and that result is reused (one request).
+- **Camera.**
+  - Each leg's camera is one of: follow the marker, show the whole leg, or look at a fixed place (which stands still for the whole leg).
+  - A followed leg can change its zoom along the way (`zoomEnd`).
+  - **Camera steps** (`leg.shot`) show an area (from Nominatim's bounding box) or the whole trip during the pause at the end of a leg: 30 % moving there, a hold, 30 % moving on.
+  - The camera can follow one team or keep all teams in view.
+- **3D** (hidden behind Projection):
+  - 2D is the default. *Tilted* is 45°. *Free 3D* tilts up to 70° and turns freely.
+  - Terrain has a height factor (0.5–3), and 3D buildings can be switched on.
+  - "Turn with the route" gives a chase view. Each leg can have its own angle (Free 3D only).
+  - Markers and names must sit clearly above the ground.
+- **Teams** (switched on in the ⋯ menu):
+  - Teams run at the same time. Shared stops make routes split and join, and shared stretches stay in sync (`legKey` / `syncSharedLeg`).
+  - When teams come close: *Group* (one marker with "+n"), *Side by side*, or *Combined* (one marker with a slice per team).
+  - A team marker is the leg emoji (default), or the team's own text, emoji, flag or picture, with an optional travel-mode badge.
+  - A single flag emoji is drawn from a bundled flag picture, because Windows shows flags as two letters.
+  - The chips, settings, timeline and video legend all show the real marker.
+  - Tapping the active team's chip opens its settings, and a new team opens its settings straight away.
+- **Trip clock** (advanced timing): legs leave and arrive at times of day. It handles waits, late starts and meet-ups (a ring and a note), with a clock overlay in the video. Up to 31 days.
+- **Export:**
+  - Frame by frame with WebCodecs: H.264, or VP9 as the fallback. Mediabunny is loaded lazily.
+  - Formats 16:9, 9:16, 1:1 and 4:5, at 720p, 1080p or 4K.
+  - On phones, 1080p and 4K can fail. The app says so.
+  - **Parts** (✂ in the preview) export the trip as several videos, e.g. one per day. Each part can start and end on an overview of its stretch; both are switches. In a part, the marker keeps the look of the part's last leg.
+- **On screen:** a caption for the current leg (with several teams, a team legend instead), a progress bar, stop names, the moving marker and its size, and the map credits.
+  - The credits switch stays on by default, with its note about private use.
+  - Opening and ending overviews are set in seconds (0 turns them off), plus a distance card.
+  - "Route ahead of the marker" is *Show*, *Faint* or *Draw as it goes*.
+- **Photos:**
+  - *From your photos* builds a trip from where and when the photos were taken: places, names, "Day 2" labels, an arrival photo per stop, and trip-clock times.
+  - The arrival photo pops up when the marker arrives.
+- **Map labels:** *Local*, *Translated* (22 Latin, Greek and Cyrillic languages, via `name:xx` with a fallback) or *Both*. The app itself stays in English.
+- **Style:** presets, place-name size and detail level, projection (including globe), hill shading, and pictures placed on the map.
+
+## 4. Pitfalls and lessons learned
+
+**Map, camera and markers**
+- **Don't draw the moving marker as a GeoJSON layer.** MapLibre processes source data in a worker, so the marker trails the camera by a frame or more. It jumped by 33 px per frame at zoom 9 and was mostly off screen at zoom 15. It is now drawn on the overlay canvas (`Stage.placeMarkers`, `map.project` right after `jumpTo`). Syncing the camera to data events made it worse, so that approach was dropped.
+- **Follow → follow blends must keep the current centre.** Blending towards the next leg's start made the camera race ahead.
+- `keepInView` pulls the camera towards the marker. Camera steps set `camera.shot` so they aren't pulled; without that, an island showed at zoom 2.
+- A fixed camera must be static. It used to zoom out frame by frame (9 → 5.3 → 8 …).
+- `map.setSourceTileLodParams` calls `_update(true)`, which loops if it is triggered from `styledata`. Call it **once per new source object** (a WeakSet).
+- 3D water and label pop-in is reduced (tile detail-level settings) but couldn't be verified with fake tiles. Labels can still switch, because MapLibre re-places symbols every frame.
+- MapLibre can't raise lines, so lines are draped on the terrain. Symbols get `symbol-height-offset` (about 14 px). Terrain is off on the globe.
+- The video-frame guide dims its surroundings with a huge box-shadow. The map stage must clip it, or it greys the sidebar on desktop.
+
+**UI**
+- Re-rendering segmented controls or the bottom sheet made the sheet jump to the top, and moving the sheet made the map flicker. Use `position: relative` containers, keep the scroll position, and don't rebuild whole panels on every change.
+- Phone: the topbar needs a z-index above the sheet, or the ⋯ menu (Save/Load) disappears behind it. `.app` uses `overflow: clip`.
+- Disclosure states are remembered (`remembered()`), so clicking an already-open disclosure closes it. Check `.open` before clicking, in code and in tests.
+- Flag emoji: Windows renders them as letters, in the DOM and on canvas, and therefore in exported videos too.
+- Two places used to decide the marker (leg emoji vs team marker), which confused users. Keep one source of truth and explain the relationship where both appear.
+
+**Data and services**
+- When loading a project, cuts (part boundaries) must be remapped through the new ids, or the parts are lost.
+- The Android system photo picker removes the location from photos (a privacy rule). On iPhone, the user must switch on *Options → Location* in the picker. Without a location, the app says why.
+- adsbdb's route data may not be copied into other databases: only look up what the user asks for.
+- Airport-code detection must not swallow hyphenated place names (Neu-Ulm).
+
+**Testing**
+- 3D exports in headless software rendering take about 0.9 s per frame with terrain. That is slow, not a hang.
+- Test locators should match exact labels. "marker" matched a menu item's description; use "Hide marker" or "Show marker".
+- In the Python test harness, never name a variable `box`: it shadows shapely's `box`.
+
+## 5. Testing
+
+- `npm run build` runs the type check and the build. `npm run dev` is for manual checks.
+- **Browser tests: `tests/e2e/`** (see its README). It is a Playwright (Python) suite with fake servers for vector tiles, routing (BRouter), Overpass (rail stations), Nominatim (search and reverse lookups), adsbdb and terrarium elevation tiles.
+  - It covers routing, rendering, camera steadiness, phone layouts and real MP4 exports.
+  - Last run: 178/178 passing.
+  - Run after `npm run build`: `python3 -I tests/e2e/e2e.py dist <chrome-executable> <screenshot-dir>`.
+  - Add a check for every fix or feature. Every check is an `ok(name, condition, detail)` line.
+- When changing the map, camera or export, check route creation, rendering, camera movement and an MP4 export in a real browser, as AGENTS.md requires.
+- For UX work, take screenshots of desktop (1440×900) and phone (390×844) for the empty start, the demo, an open leg, the Style and Video tabs, the preview, and the team race demo. Then look at them before calling the work done.
+
+## 6. Status and backlog (as of 15 Dec 2026)
+
+**Merged:** everything up to PR #16 (merged 15 Dec 2026, `30caf76`). No PR is open. PR #16 contained:
+- review bug fixes: timeline marks, phone Save/Load, fixed-camera zoom, the ↺ button;
+- camera steps, label languages, and switches for part overviews;
+- the steady overlay marker, the crossfade between legs, team markers and flags;
+- the Neu-Ulm search fix;
+- two UX review rounds: grouped leg settings, findable team settings, the folded Video tab, the labelled timeline, and the frame-guide fix.
+
+**To verify:**
+- Export with a flag marker on Windows.
+- 3D pop-in with real tiles.
+
+**Next-level ideas, not built yet.** For the amateur:
+- photos shown at stops in the video, during the pause;
+- a background music track mixed into the MP4;
+- a guided start (places → style → export);
+- day markers taken from trip-clock dates.
+
+For the expert:
+- importing each team's real GPX track as its own timeline;
+- a leaderboard overlay (who leads and by how much, finish order and times);
+- exporting one video per team automatically;
+- timeline events: challenges, penalties and waits shown as captioned pauses.
