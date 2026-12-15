@@ -13,7 +13,7 @@ npm run dev
 
 ## How it works
 
-1. **Route** — Search places to add stops. If a name is ambiguous, pick the right place from a short list; type or paste several at once ("Berlin; Prague; Vienna", or one per line). A stop in the wrong place can be fixed under its **More** → *Find the right place*. Drag ⠿ to reorder stops. Between two stops, pick how the marker travels:
+1. **Route** — Search places to add stops. If a name is ambiguous, pick the right place from a short list that says what each result is (Station, City, Airport…), with entrances and platforms folded into their station; while you move through the list, the map shows where each result is. Type a flight number (LH400) or two airport codes (FRA - JFK) to add both airports with a flight between them. Tap ＋ on a stop to add the next stops after it instead of at the end; type or paste several at once ("Berlin; Prague; Vienna", or one per line). A stop in the wrong place can be fixed under its **More** → *Find the right place*. Drag ⠿ to reorder stops. Between two stops, pick how the marker travels:
    - 🚗 Road, 🚲 Bike, 🚶 Walk: follow the street network.
    - 🚆 Rail: follows mapped train tracks.
    - ✈️ Flight: a great-circle arc. ⛴️ Boat and ✦ Free: straight lines.
