@@ -120,3 +120,22 @@ export async function searchPlaces(query: string, limit = 10): Promise<Place[]> 
 export async function lookupPlace(query: string): Promise<Place> {
   return (await searchPlaces(query, 3))[0];
 }
+
+/**
+ * A short name for a point on the map (a stop placed by hand): the nearest village, town,
+ * suburb or road. One request per stop the person places; null if nothing useful comes back.
+ */
+export function placeNameAt(lat: number, lng: number): Promise<string | null> {
+  return politely(async () => {
+    const params = new URLSearchParams({ lat: String(lat), lon: String(lng), format: "jsonv2", zoom: "14", addressdetails: "1" });
+    const response = await fetch(`https://nominatim.openstreetmap.org/reverse?${params}`, {
+      headers: { "Accept-Language": navigator.language || "en" },
+    });
+    if (!response.ok) return null;
+    const result = await response.json() as { name?: string; address?: Record<string, string>; error?: string };
+    if (result.error) return null;
+    const address = result.address ?? {};
+    const name = result.name || address.village || address.town || address.city || address.suburb || address.hamlet || address.road;
+    return name ? name.slice(0, 200) : null;
+  }).catch(() => null);
+}

@@ -78,7 +78,7 @@ export function setupSearch(handlers: SearchHandlers) {
     setBusy("search", "");
     setStatus(missing.length
       ? `Added ${names.length - missing.length} places. Not found: ${missing.join(", ")}.`
-      : `Added ${names.length} places. Wrong one? Open the stop's “More” and pick “Find the right place”.`);
+      : `Added ${names.length} places. Wrong one? Pick “Find the right place” in the stop's ⋯ menu.`);
   }
 
   /** A result button; highlighting it (mouse or keyboard) previews it on the map. */

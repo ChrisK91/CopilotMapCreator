@@ -1,20 +1,25 @@
-import { departuresFrom, teamSchedule } from "../model/clock";
+import { buildTimeline, departuresFrom, teamSchedule } from "../model/clock";
+import { checkTrip, type Issue } from "../model/check";
 import { exampleProject } from "../model/example";
 import { parseGpx, MAX_GPX_BYTES } from "../model/gpx";
 import { changeMode, defaultLeg } from "../model/modes";
 import { createStop, createTeam, joinOptions, joinTeam, legKey, MAX_PICTURES, MAX_STOPS, newId, pruneStops, stopById, syncSharedLeg, teamStops } from "../model/project";
 import { activeTeam, allRoutePoints, notify, onChange, photosEnabled, store, teamsEnabled } from "../model/store";
 import type { Leg, LegMode, Stop, Team } from "../model/types";
-import { lookupPlace } from "../services/geocoding";
+import { lookupPlace, placeNameAt } from "../services/geocoding";
 import type { Airport } from "../services/flights";
 import { pathKm } from "../model/geo";
 import { applyPace } from "../model/pace";
 import { setupSearch } from "./search";
+import { ensureSheet, setupSheet } from "./sheet";
+import { setupShortcuts } from "./shortcuts";
 import { setupStyle } from "./style";
 import { $, bindForms, h, isPhone, setStatus } from "../view/dom";
-import { EditorMap } from "../view/EditorMap";
+import { EditorMap, type MapTarget } from "../view/EditorMap";
 import { pickImage } from "../view/images";
-import { renderItinerary, renderPictures, renderSummary, renderTeams, updateClockChips, updateLegNotes, type ItineraryActions, type PictureActions, type TeamActions } from "../view/itinerary";
+import { renderItinerary, renderPictures, renderSummary, renderTeams, updateLegNotes, updateLegTimes, type ItineraryActions, type PictureActions, type Selection, type TeamActions } from "../view/itinerary";
+import { showMenu, type MenuItem } from "../view/popover";
+import { markTip, renderTip } from "../view/tips";
 import { routeData } from "../view/mapStyle";
 import { renderTimeline } from "../view/timelineBar";
 import { legStates, retryRouting, scheduleRouting } from "./routing";
@@ -133,6 +138,25 @@ function insertStop(teamIndex: number, legIndex: number, lat: number, lng: numbe
   notify("route");
 }
 
+/**
+ * A stop put on the map by hand: it is called "Point 3" at first and gets the name of the
+ * place there once Nominatim answers (unless it was renamed meanwhile).
+ * `after` puts it after that stop instead of where new stops go now.
+ */
+function addStopHere(lat: number, lng: number, after: number | null | undefined, onNamed: () => void) {
+  const before = insertAfter;
+  if (after !== undefined) insertAfter = after;
+  const placeholder = `Point ${teamStops(project(), activeTeam()).length + 1}`;
+  const stop = addStop(placeholder, lat, lng);
+  if (after !== undefined) setInsertAfter(before);
+  if (!stop) return;
+  placeNameAt(lat, lng).then((name) => {
+    if (!name || stop.name !== placeholder) return;
+    stop.name = name;
+    onNamed();
+  });
+}
+
 function dropStop(stopId: string, lat: number, lng: number) {
   const stop = stopById(project(), stopId);
   if (!stop) return;
@@ -208,6 +232,9 @@ function setupTabs() {
       other.tabIndex = selected ? 0 : -1;
       $(`#${other.getAttribute("aria-controls")}`).hidden = !selected;
     }
+    // The video tab shows the video frame on the map.
+    document.body.dataset.tab = tab.id.replace("tab-", "");
+    window.dispatchEvent(new Event("tabchange"));
   };
   tabs.forEach((tab, i) => {
     tab.addEventListener("click", () => select(tab));
@@ -219,7 +246,7 @@ function setupTabs() {
       next.focus();
     });
   });
-  return () => select(tabs[0]);
+  return (index = 0) => select(tabs[index]);
 }
 
 /** "Camera follows" in the video tab; only useful with several teams. */
@@ -238,7 +265,9 @@ function renderFollow() {
 
 export function setupEditor() {
   const editorMap = new EditorMap($("#editor-map"), {
-    addStop: (lat, lng) => addStop(`Point ${teamStops(project(), activeTeam()).length + 1}`, lat, lng),
+    addStop: (lat, lng) => { fitNext = false; addStopHere(lat, lng, undefined, renamed); },
+    select: (target) => selectOnMap(target),
+    menu: (lat, lng, screen, near) => mapMenu(lat, lng, screen, near),
     joinStop,
     insertStop,
     moveStop: dropStop,
@@ -264,7 +293,9 @@ export function setupEditor() {
     editorMap.fit(points.length ? points : project().stops.map((stop) => [stop.lat, stop.lng]));
   });
 
-  const showRouteTab = setupTabs();
+  const showTab = setupTabs();
+  const showRouteTab = () => showTab(0);
+  setupSheet();
   const style = setupStyle(editorMap);
   const refreshForms = bindForms($(".panel"), project, (path) => {
     if (path.startsWith("theme.")) style.changed();
@@ -305,13 +336,26 @@ export function setupEditor() {
   // --- Actions for the views ---
 
   const actions: ItineraryActions = {
+    select(selection) {
+      selected = selection;
+      if (selection?.kind === "leg") markTip("open-leg");
+      showSelection(true);
+    },
+    focusSearch() {
+      showRouteTab();
+      ensureSheet("half");
+      $("#search-input").focus();
+    },
+    importGpx: () => $("#gpx-trip").click(),
     stopChanged: (redraw) => notify(redraw ? "stops" : "look"),
     moveStop(from, to) {
       const ids = activeTeam().stopIds;
       ids.splice(to, 0, ...ids.splice(from, 1));
+      selected = null;
       notify("route");
     },
     removeStop(index) {
+      selected = null;
       const team = activeTeam();
       const name = stopById(project(), team.stopIds[index])?.name ?? "Stop";
       team.stopIds.splice(index, 1);
@@ -362,6 +406,7 @@ export function setupEditor() {
   const teamActions: TeamActions = {
     select(index) {
       store.activeTeam = index;
+      selected = null;
       setInsertAfter(null);
       notify("team");
     },
@@ -423,33 +468,183 @@ export function setupEditor() {
     if ((event.target as HTMLElement).closest("[data-retry]")) retryRouting();
   });
   const drawList = () => {
-    renderItinerary(list, project(), activeTeam(), legStates(activeTeam()), actions);
+    // A selection that no longer exists (stops removed, undo) is dropped.
+    if (selected && !(selected.kind === "stop" ? activeTeam().stopIds[selected.index] : activeTeam().legs[selected.index])) selected = null;
+    renderItinerary(list, project(), activeTeam(), legStates(activeTeam()), actions, selected);
     onInsertChange();
     renderSummary($("#summary"), project(), activeTeam(), activeSchedule());
+    renderTip($("#tip"), project());
+    showSelection(false);
   };
-  const drawTeams = () => renderTeams($("#teams"), project(), store.activeTeam, teamsEnabled(), teamActions);
+  /** After a stop got its place name from the map: the list shows it, one undo step with the stop. */
+  const renamed = () => {
+    drawList();
+    notify("look");
+  };
+  const drawTeams = () => renderTeams($("#teams"), $("#marker-settings"), project(), store.activeTeam, teamsEnabled(), teamActions);
   const drawPictures = () => renderPictures($("#pictures"), project().pictures, pictureActions);
   const drawTimeline = () => renderTimeline($("#timeline"), project(), store.activeTeam, schedules(), {
-    select(teamIndex, legIndex) {
-      showRouteTab();
-      if (teamIndex !== store.activeTeam) teamActions.select(teamIndex);
-      const details = list.querySelector<HTMLDetailsElement>(`[data-leg="${legIndex}"] details`);
-      if (!details) return;
-      details.open = true;
-      details.closest("li")!.scrollIntoView({ behavior: "smooth", block: "center" });
-    },
+    select: (teamIndex, legIndex) => openInList(teamIndex, { kind: "leg", index: legIndex }),
     changed() {
       drawList();
       notify("look");
     },
   });
   const drawRoute = () => editorMap.setData({
-    route: routeData(project(), store.routes, null, "show", project().teams.length > 1 ? store.activeTeam : null),
+    route: routeData(project(), store.routes, null, "show", project().teams.length > 1 ? store.activeTeam : null,
+      selected?.kind === "leg" && activeTeam().legs[selected.index] ? legKey(activeTeam(), selected.index) : null),
   });
   const applyLook = () => {
     editorMap.setLook(project().theme, project().video.view);
     drawRoute();
   };
+  // --- Selection: the open stop or leg, highlighted on the map ---
+
+  let selected: Selection = null;
+  let shownSelection = "";
+
+  /** Highlights the selection on the map; `reveal` also moves the map to it if it's out of view. */
+  function showSelection(reveal: boolean) {
+    const team = activeTeam();
+    const key = JSON.stringify([team.id, selected]);
+    const stops = teamStops(project(), team);
+    editorMap.selectStop(selected?.kind === "stop" ? team.stopIds[selected.index] ?? null : null, reveal);
+    // The open leg is marked in the timeline too.
+    document.querySelectorAll("#timeline .timeline-row.is-active .segment").forEach((segment, i) =>
+      segment.classList.toggle("is-selected", selected?.kind === "leg" && selected.index === i));
+    if (key !== shownSelection) {
+      shownSelection = key;
+      drawRoute();
+    }
+    if (reveal && selected?.kind === "leg") {
+      const ends = [stops[selected.index], stops[selected.index + 1]].filter(Boolean).map((stop) => [stop.lat, stop.lng] as [number, number]);
+      editorMap.reveal(ends);
+    }
+  }
+
+  /** Opens a stop or leg in the list (from the map, the timeline or a shortcut) and scrolls to it. */
+  function openInList(teamIndex: number, selection: Selection) {
+    showRouteTab();
+    ensureSheet("half");
+    if (teamIndex !== store.activeTeam) teamActions.select(teamIndex);
+    selected = selection;
+    if (selection?.kind === "leg") markTip("open-leg");
+    drawList();
+    showSelection(true);
+    list.querySelector(".is-open")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  function selectOnMap(target: MapTarget | null) {
+    if (!target) {
+      if (!selected) return;
+      selected = null;
+      drawList();
+      return;
+    }
+    if (target.kind === "leg") return openInList(target.teamIndex, { kind: "leg", index: target.legIndex });
+    const teamIndex = target.teamIndex ?? store.activeTeam;
+    const index = project().teams[teamIndex]?.stopIds.indexOf(target.stopId) ?? -1;
+    if (index >= 0) openInList(teamIndex, { kind: "stop", index });
+  }
+
+  /** Right-click or long-press on the map: what can go there. */
+  function mapMenu(lat: number, lng: number, screen: { x: number; y: number }, near: MapTarget | null) {
+    const team = activeTeam();
+    const count = team.stopIds.length;
+    const nameAt = (index: number | null) => (index === null ? "" : stopById(project(), team.stopIds[index])?.name ?? "");
+    const here = () => { fitNext = false; markTip("map-menu"); };
+    const items: (MenuItem | null)[] = [];
+    if (near?.kind === "stop") {
+      const owner = near.teamIndex ?? store.activeTeam;
+      const index = team.stopIds.indexOf(near.stopId);
+      const name = stopById(project(), near.stopId)?.name ?? "Stop";
+      if (index >= 0) {
+        items.push({ icon: "✎", label: `Open ${name}`, action: () => openInList(store.activeTeam, { kind: "stop", index }) });
+        items.push({ icon: "×", label: `Remove ${name}`, danger: true, action: () => actions.removeStop(index) });
+      } else if (owner !== store.activeTeam) {
+        items.push({ icon: "⇄", label: `Send ${team.name} here too`, detail: `${name} becomes ${team.name}'s next stop`, action: () => joinStop(near.stopId) });
+      }
+    } else {
+      const where = insertAfter !== null && insertAfter < count - 1 ? `after ${nameAt(insertAfter)}` : count ? "at the end of the route" : "as the first stop";
+      items.push({ icon: "＋", label: "Add a stop here", detail: where, action: () => { here(); addStopHere(lat, lng, undefined, renamed); } });
+      if (selected?.kind === "stop" && selected.index < count - 1 && selected.index !== insertAfter) {
+        const after = selected.index;
+        items.push({ icon: "↳", label: `Add after ${nameAt(after)}`, action: () => { here(); addStopHere(lat, lng, after, renamed); } });
+      }
+      if (near?.kind === "leg") {
+        items.push({ icon: "○", label: "Shape this leg here", detail: "A hidden point the route has to pass", action: () => { here(); insertStop(near.teamIndex, near.legIndex, lat, lng); } });
+      }
+    }
+    if (!items.length) return;
+    showMenu(screen, items.filter(Boolean) as MenuItem[], near?.kind === "leg" ? "On the route" : "On the map");
+  }
+
+  // --- Trip check ---
+
+  const checkButton = $<HTMLButtonElement>("#trip-check");
+  let issues: Issue[] = [];
+  function drawCheck() {
+    const duration = store.routes.length ? buildTimeline(project(), store.routes, store.paths).duration : 0;
+    issues = checkTrip(project(), (t) => legStates(project().teams[t]).failed, schedules(), duration);
+    const warnings = issues.filter((issue) => issue.level === "warn").length;
+    checkButton.hidden = !issues.length || !project().teams.some((team) => team.legs.length);
+    checkButton.classList.toggle("is-warn", warnings > 0);
+    checkButton.textContent = warnings ? `⚠ ${warnings}` : `ⓘ ${issues.length}`;
+    checkButton.setAttribute("aria-label", `Trip check: ${issues.length} thing${issues.length === 1 ? "" : "s"} to look at`);
+  }
+  checkButton.addEventListener("click", () => {
+    showMenu(checkButton, issues.map((issue) => ({
+      icon: issue.level === "warn" ? "⚠" : "ⓘ",
+      label: issue.text,
+      action: issue.target ? () => {
+        const target = issue.target!;
+        if (target.kind === "video") {
+          showTab(2);
+          ensureSheet("half");
+        } else openInList(target.team, { kind: target.kind, index: target.index });
+      } : undefined,
+    })), "Before you export");
+  });
+
+  // --- Video frame on the map (video tab) ---
+
+  const frame = $("#frame-guide");
+  const frameBox = $("#frame-box");
+  function drawFrame() {
+    const visible = document.body.dataset.tab === "video" && project().teams.some((team) => team.stopIds.length);
+    frame.hidden = !visible;
+    if (!visible) return;
+    const [w, h] = project().video.aspect.split(":").map(Number);
+    const area = frame.getBoundingClientRect();
+    const scale = Math.min(area.width / w, area.height / h);
+    frameBox.style.width = `${Math.floor(w * scale)}px`;
+    frameBox.style.height = `${Math.floor(h * scale)}px`;
+    $("#frame-label").textContent = `Video frame · ${project().video.aspect}`;
+  }
+  window.addEventListener("tabchange", drawFrame);
+  new ResizeObserver(drawFrame).observe($(".map-stage"));
+
+  setupShortcuts({
+    step(direction) {
+      const items = Array.from(list.querySelectorAll<HTMLElement>(":scope > [data-kind]"));
+      if (!items.length) return;
+      const now = items.findIndex((item) => item.classList.contains("is-open"));
+      const next = items[now < 0 ? (direction > 0 ? 0 : items.length - 1) : Math.max(0, Math.min(items.length - 1, now + direction))];
+      openInList(store.activeTeam, { kind: next.dataset.kind as "stop" | "leg", index: Number(next.dataset.index) });
+      next.querySelector<HTMLElement>(".stop-badge, .leg-summary")?.focus();
+    },
+    removeSelected() {
+      if (selected?.kind === "stop") actions.removeStop(selected.index);
+    },
+    clearSelection() {
+      if (!selected) return;
+      selected = null;
+      drawList();
+    },
+    showTab,
+    focusSearch: actions.focusSearch,
+  });
+
   const drawEverything = () => {
     drawTeams();
     drawList();
@@ -457,12 +652,16 @@ export function setupEditor() {
     drawTimeline();
     renderFollow();
     editorMap.setMarkers(project(), store.activeTeam);
+    showSelection(false);
+    drawCheck();
+    drawFrame();
   };
 
   onChange((change) => {
     switch (change) {
       case "load":
         fitNext = true;
+        selected = null;
         setInsertAfter(null);
       // falls through
       case "history":
@@ -491,6 +690,7 @@ export function setupEditor() {
         break;
       case "notes":
         updateLegNotes(list, activeTeam().legs, legStates(activeTeam()));
+        drawCheck();
         break;
       case "look":
         if (applyPace(project(), store.paths)) drawList();
@@ -498,9 +698,11 @@ export function setupEditor() {
         renderFollow();
         drawTimeline();
         renderSummary($("#summary"), project(), activeTeam(), activeSchedule());
-        updateClockChips(list, activeSchedule());
+        updateLegTimes(list, activeTeam().legs, activeSchedule());
         $("#clock-settings").hidden = !clockMode();
         $("#pace-section").hidden = clockMode();
+        drawCheck();
+        drawFrame();
         break;
       case "geometry": {
         // Automatic durations follow the routed distances.
@@ -513,8 +715,9 @@ export function setupEditor() {
         if (clockMode()) {
           drawTimeline();
           renderSummary($("#summary"), project(), activeTeam(), activeSchedule());
-          updateClockChips(list, activeSchedule());
+          updateLegTimes(list, activeTeam().legs, activeSchedule());
         }
+        drawCheck();
         const points = allRoutePoints();
         if (fitNext && points.length) {
           editorMap.fit(points);

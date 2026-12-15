@@ -30,11 +30,13 @@
               <button class="menu-item" id="new-project" type="button">New trip</button>
               <button class="menu-item" id="open-project" type="button">Open file…</button>
               <button class="menu-item" id="save-project" type="button">Save as file</button>
+              <button class="menu-item phone-only" id="share-item" type="button">Share a link</button>
+              <button class="menu-item" id="shortcuts-item" type="button">Keyboard shortcuts <kbd>?</kbd></button>
               <p class="menu-label">Features</p>
               <label class="switch menu-switch"><input type="checkbox" id="teams-switch"><span>Teams</span></label>
               <p class="menu-note" id="teams-switch-note"></p>
               <label class="switch menu-switch"><input type="checkbox" id="photos-switch"><span>Arrival photos</span></label>
-              <p class="menu-note" id="photos-switch-note">A photo pops up when the marker reaches a stop. Add photos under a stop's “More”.</p>
+              <p class="menu-note" id="photos-switch-note">A photo pops up when the marker reaches a stop. Open a stop in the list to add its photo.</p>
               <p class="menu-label">Appearance</p>
               <div class="segmented segmented-small" role="radiogroup" aria-label="Appearance">
                 <label><input type="radio" name="appearance" value="auto"><span>Auto</span></label>
@@ -49,6 +51,7 @@
       </header>
 
       <aside class="panel" aria-label="Editor">
+        <button class="sheet-handle" id="sheet-handle" type="button" aria-label="Resize the editor panel"><span aria-hidden="true"></span></button>
         <div class="tabs" role="tablist" aria-label="Editor sections">
           <button class="tab" role="tab" id="tab-route" aria-controls="panel-route" aria-selected="true">Route</button>
           <button class="tab" role="tab" id="tab-style" aria-controls="panel-style" aria-selected="false" tabindex="-1">Map style</button>
@@ -59,15 +62,17 @@
           <p class="insert-chip" id="insert-chip" role="status" hidden></p>
           <form id="search-form" class="search">
             <label class="sr-only" for="search-input">Add a place</label>
-            <input id="search-input" type="search" placeholder="Place, list (Berlin; Prague) or flight (LH400)" autocomplete="off" required>
+            <input id="search-input" type="search" placeholder="Place, list or flight (LH400)" title="A place, a list like “Berlin; Prague”, or a flight number" autocomplete="off" required>
             <button class="button button-primary" type="submit">Add</button>
             <ul class="search-results" id="search-results" hidden aria-label="Search results"></ul>
           </form>
-          <p class="status" id="status" role="status" aria-live="polite">Search a place, or switch on Edit and tap the map.</p>
+          <p class="status" id="status" role="status" aria-live="polite">Search a place, or right-click the map (long-press on phones).</p>
           <div class="teams" id="teams"></div>
           <div class="list-head"><h2>Itinerary</h2><span class="pill" id="summary">No stops yet</span></div>
+          <div class="tip" id="tip" role="note" hidden></div>
           <ol class="itinerary" id="itinerary" aria-label="Stops and legs"></ol>
-          <label class="file-button">
+          <div id="marker-settings"></div>
+          <label class="file-button" id="gpx-trip-button">
             <input id="gpx-trip" class="sr-only" type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml">
             Import a whole trip from GPX
           </label>
@@ -75,7 +80,6 @@
             <summary>Pictures on the map</summary>
             <div id="pictures"></div>
           </details>
-          <p class="fine-print">Between two stops, pick how the marker travels. Rail follows mapped tracks; flights draw an arc. Tap ○ to hide a stop's marker and use it as a shaping point.</p>
         </section>
 
         <section class="tab-panel" id="panel-style" role="tabpanel" aria-labelledby="tab-style" hidden>
@@ -205,13 +209,15 @@
         <div class="map-stage">
           <div id="editor-map" class="editor-map"></div>
           <p class="map-busy" id="map-busy" role="status" aria-live="polite" hidden><span class="spinner" aria-hidden="true"></span><span id="map-busy-text"></span></p>
+          <div class="frame-guide" id="frame-guide" hidden aria-hidden="true"><div class="frame-box" id="frame-box"><span class="frame-label" id="frame-label"></span></div></div>
           <div class="map-tools">
-            <button class="button button-light" id="edit-button" type="button" aria-pressed="false">✎ Edit on map</button>
-            <button class="button button-light" id="fit-button" type="button">⤢ Fit</button>
-            <button class="button button-primary" id="preview-button" type="button" disabled>▶︎ Preview &amp; export</button>
+            <button class="button button-light trip-check" id="trip-check" type="button" title="Trip check" hidden></button>
+            <button class="button button-light" id="edit-button" type="button" aria-pressed="false" title="Click the map to add stops, drag pins (E)"><span aria-hidden="true">✎</span><span class="tool-label"> Edit on map</span></button>
+            <button class="button button-light" id="fit-button" type="button" title="Fit the trip on the map (F)"><span aria-hidden="true">⤢</span><span class="tool-label"> Fit</span></button>
+            <button class="button button-primary preview-button" id="preview-button" type="button" disabled title="Preview & export (P)"><span aria-hidden="true">▶︎</span><span class="tool-label"> Preview &amp; export</span></button>
           </div>
           <p class="zoom-readout" id="zoom-readout" aria-live="off">Zoom 2.5</p>
-          <p class="map-hint" id="map-hint" hidden>Tap the map to add a stop, or tap the route to add a hidden shaping point. Drag pins and pictures to move them. Tap another team's dot to send this team there too.</p>
+          <p class="map-hint" id="map-hint" hidden>Edit mode: tap the map to add a stop, tap the route to add a hidden shaping point, drag pins and pictures to move them, tap another team's dot to send this team there too.</p>
         </div>
         <div class="timeline" id="timeline" aria-label="Timeline: drag a segment's right edge to change its duration" hidden></div>
 
@@ -232,5 +238,11 @@
         </div>
       </main>
     </div>
+
+    <dialog class="shortcuts" id="shortcuts" aria-labelledby="shortcuts-title">
+      <div class="dialog-head"><h2 id="shortcuts-title">Keyboard shortcuts</h2><button class="icon-button" type="button" data-close aria-label="Close">×</button></div>
+      <ul class="shortcut-list"></ul>
+      <p class="hint">They work when you're not typing in a field. In the preview: Space plays and pauses, Esc closes.</p>
+    </dialog>
   </body>
 </html>

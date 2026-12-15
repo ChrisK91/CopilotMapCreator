@@ -19,7 +19,7 @@ npm run dev
    - ✈️ Flight: a great-circle arc. ⛴️ Boat and ✦ Free: straight lines.
    - 📍 GPX: follows a track you load for that leg. *Import a whole trip from GPX* adds a GPX file as new stops at the end.
 
-   Switch on **Edit on map** to tap the map to add stops, drag pins, or tap the route to add a hidden shaping point (for free-form paths). Tap ○ on a stop to hide its marker. Under **Style, camera & timing** each leg has its own marker emoji, color, line style, camera (follow the marker, show the whole leg, or look at a fixed place), zoom, pause and motion.
+   A new trip starts with three choices: search a place, start from the demo, or import GPX. The itinerary keeps each stop and leg to one short row; tap one to open it (one at a time). An open leg shows how it travels and how long it takes; a stop's ⋯ menu adds stops after it, finds the right place, hides its marker (a shaping point) or removes it. Opening a stop or leg highlights it on the map, and clicking a pin, a route line or a timeline segment opens it in the list. **Right-click the map** (long-press on phones) to add a stop right there — it gets the name of the place — or to shape a leg. Switch on **Edit on map** to tap the map to add stops, drag pins, or tap the route to add a hidden shaping point. Under **Style, camera & more** each leg has its own marker emoji, color, line style, camera (follow the marker, show the whole leg, or look at a fixed place), zoom, pause and motion.
    **Pace:** legs last longer the further they go (automatic, marked "auto"), or all the same; a factor makes the whole video slower or faster. Changing a leg's seconds fixes them; ↺ makes it automatic again. **Opening & ending:** the video starts on the whole trip, flies to the first leg and ends on the whole trip with a distance card (each configurable or off). **Arrival photos** (switch on in the ⋯ menu): a photo per stop pops up when the marker arrives.
 
    The **timeline** under the map shows every leg as a segment; drag a segment's right edge to make the leg longer or shorter. Every number has − / + buttons. **Pictures on the map** puts your own images on the map (they can fade in at a set second), and each stop and moving marker can use a picture instead of a dot or emoji.
@@ -30,8 +30,10 @@ npm run dev
 2. **Map style** — Pick one of ten styles, each made for a use: Atlas (any trip), Journal (travel blogs), Pop (YouTube and show-style videos), Night (reels), Mono (presentations), Pastel (Instagram), Outdoor (hiking and cycling, with hill shading), Rail (train trips, with railways and stations), Blueprint and Ink (print). Choose how much the map shows (**Minimal**, **Balanced**, **Detailed**), whether place names are local, English or both, and a flat map or a globe.
 
    **Fine-tune every layer** gives full control over 20 layers in four groups (land and water, roads and railways, borders, names). Each has a switch, a color, a strength, and a zoom ruler: drag it to choose from which zoom the layer appears. A line on every ruler shows the map's current zoom, layers not visible there are dimmed, and *Zoom map here* jumps to where a layer shows. Also: land and space colors, text size, and a glow or outline for the route. **Save as my style** keeps a look in this browser for other trips. **Export** downloads a look as a small `.waypoint-style.json` file and **Import style** adds one; **Share style** copies a short link that adds the look to the other person's styles without touching their trip.
-3. **Video** — Choose the format (16:9, 9:16, 1:1, 4:5) and quality (720p, 1080p, 4K), add a headline and subtitle, and choose what shows on screen.
+3. **Video** — While this tab is open, the map shows the video frame for the chosen format. Choose the format (16:9, 9:16, 1:1, 4:5) and quality (720p, 1080p, 4K), add a headline and subtitle, and choose what shows on screen.
 4. **Preview & export** — The preview is exactly what gets exported. Scrub to any moment, save a still image, or export an MP4. Export renders frame by frame and waits for the map to finish loading each frame, so the video never stutters; it takes longer than the video runs on slow devices. It needs a current Chrome, Edge, Safari (16.4+) or Firefox (130+).
+
+The **trip check** (⚠ or ⓘ next to Preview) lists what's worth a look before exporting: legs that fell back to straight lines, GPX legs without a track, impossible times, teams without a route, map credits switched off, a vertical video over a minute. Each item jumps to its leg, stop or setting. Short hints show once when they help. Press **?** for keyboard shortcuts (`/` search, `J`/`K` next and previous stop or leg, `Delete`, `E`, `F`, `P`, `1`–`3`). On phones the editor is a sheet under the map: drag or tap its handle to make it smaller or larger.
 
 The trip is kept in your browser between visits, with undo and redo (↶ ↷, Ctrl+Z). **Save as file** and **Open file** in the ⋯ menu store the whole project as JSON; files from earlier versions still open. The ⋯ menu also switches between light and dark.
 
@@ -43,7 +45,7 @@ All are free community services without keys, rate limits apply and nothing is g
 |---|---|
 | Map tiles and fonts | [OpenFreeMap](https://openfreemap.org) (OpenStreetMap data, OpenMapTiles schema) |
 | Hill shading | Mapzen terrain tiles on AWS Open Data |
-| Place search | OpenStreetMap Nominatim |
+| Place search, names for stops put on the map | OpenStreetMap Nominatim |
 | Road routing | OSRM demo server |
 | Bike and walking routing | routing.openstreetmap.de (FOSSGIS), BRouter as bike fallback |
 | Rail routing | BRouter `rail` profile; stops first move to the nearest train station via Overpass |
