@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <link rel="icon" href="data:,">
+    <title>Waypoint Slop — Design toolkit</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=IBM+Plex+Mono:wght@500&display=swap">
+    <link rel="stylesheet" href="./styles.css">
+    <script type="module" src="./src/design.ts"></script>
+    <style>
+      /* Layout of this page only. Everything inside the examples is the app's own CSS. Vite puts the
+         app's stylesheet after this block, so overrides of app classes are scoped to .ds to win. */
+      body { min-height: 100vh; }
+      .ds { max-width: 1080px; margin: 0 auto; padding: 0 20px 80px; }
+      header.ds-head { position: sticky; top: 0; z-index: 30; }
+      .ds-intro { max-width: 680px; font-size: var(--text-base); line-height: 1.5; }
+      .ds-nav { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 0; }
+      .ds-section { margin-top: 36px; }
+      .ds-section > h2 { margin-bottom: 4px; }
+      .ds-section > .hint { max-width: 680px; margin-bottom: 14px; }
+      .ds-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+      .ds-card { display: grid; align-content: start; gap: 10px; padding: 14px; border: var(--border-soft) solid var(--line); border-radius: var(--radius); background: var(--card); }
+      .ds-card h3 { margin: 0; font-size: var(--text-xs); font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+      .ds-card > .hint { margin: 0; }
+      .ds-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+      .ds-on-paper { padding: 12px; border-radius: var(--radius-md); background: var(--paper); }
+      .ds-swatch { display: grid; grid-template-columns: 44px 1fr; align-items: center; gap: 10px; }
+      .ds-chip { width: 44px; height: 44px; border-radius: var(--radius-md); border: var(--border-soft) solid var(--line); }
+      .ds-name { font: 500 var(--text-sm) var(--mono); }
+      .ds-value { font-size: var(--text-sm); color: var(--muted); }
+      .ds-type { display: grid; grid-template-columns: 130px 1fr; align-items: baseline; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+      .ds-pair { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius-md); font-weight: 700; }
+      .ds-ratio { font: 500 var(--text-sm) var(--mono); }
+      .ds-ratio.is-low::after { content: " ⚠"; }
+      .ds-box { display: grid; place-items: center; height: 64px; background: var(--card); border: var(--border) solid var(--ink); font: 500 var(--text-sm) var(--mono); }
+      .ds-map { position: relative; display: flex; align-items: center; gap: 14px; min-height: 90px; padding: 16px; border-radius: var(--radius-md); background: var(--map-bg); }
+      .ds .ds-static { position: static; }
+      .ds .ds-player { padding: 0; overflow: hidden; border-radius: var(--radius-md); }
+      .ds .ds-popover { position: static; width: 100%; max-width: none; }
+      .ds .ds-wide { grid-column: span 2; }
+      @media (max-width: 560px) { .ds .ds-wide { grid-column: auto; } }
+    </style>
+  </head>
+  <body>
+    <header class="topbar ds-head">
+      <div class="brand">
+        <a class="logo" href="./"><span class="logo-mark" aria-hidden="true"></span>waypoint<span>slop</span></a>
+        <span class="tagline">Design toolkit</span>
+      </div>
+      <div class="segmented segmented-small" role="radiogroup" aria-label="Appearance" style="min-width: 220px">
+        <label><input type="radio" name="ds-theme" value="system" checked><span>System</span></label>
+        <label><input type="radio" name="ds-theme" value="light"><span>Light</span></label>
+        <label><input type="radio" name="ds-theme" value="dark"><span>Dark</span></label>
+      </div>
+    </header>
+
+    <main class="ds">
+      <section class="ds-section">
+        <h2>Design toolkit</h2>
+        <p class="ds-intro">Every token and control of the editor, drawn by the app's own <code>styles.css</code>. Use it to check a change in light and dark at a glance. <b>DESIGN.md</b> in the repository says when to use what. The video itself is styled elsewhere (<code>view/overlay.ts</code>, <code>view/mapStyle.ts</code>).</p>
+        <nav class="ds-nav" aria-label="Sections">
+          <a class="button button-small button-light" href="#colour">Colour</a>
+          <a class="button button-small button-light" href="#contrast">Contrast</a>
+          <a class="button button-small button-light" href="#type">Type</a>
+          <a class="button button-small button-light" href="#shape">Shape &amp; elevation</a>
+          <a class="button button-small button-light" href="#controls">Controls</a>
+          <a class="button button-small button-light" href="#feedback">Feedback</a>
+          <a class="button button-small button-light" href="#containers">Containers</a>
+          <a class="button button-small button-light" href="#rows">Rows</a>
+          <a class="button button-small button-light" href="#map">Map &amp; player</a>
+        </nav>
+      </section>
+
+      <section class="ds-section" id="colour">
+        <h2>Colour</h2>
+        <p class="hint">Read live from the stylesheet. Switch the appearance above to see the dark values. Over the map and in the player, colours stay the same in both appearances.</p>
+        <div class="ds-grid" id="ds-colours"></div>
+      </section>
+
+      <section class="ds-section" id="contrast">
+        <h2>Contrast</h2>
+        <p class="hint">WCAG contrast of the pairs the app uses for text. Body text needs 4.5:1; bold labels of 14 px and up on a filled button need 3:1. ⚠ marks a pair below its target.</p>
+        <div class="ds-grid" id="ds-contrast"></div>
+      </section>
+
+      <section class="ds-section" id="type">
+        <h2>Type</h2>
+        <p class="hint">Archivo for words, condensed (<code>font-stretch</code>) and uppercase for labels; IBM Plex Mono for numbers, times and codes. Nine sizes; nothing in between.</p>
+        <div id="ds-type"></div>
+        <div class="ds-grid" style="margin-top: 14px">
+          <div class="ds-card"><h3>Section heading</h3><h2 style="margin: 0">Itinerary</h2><p class="hint">h2: 13 px, 800, condensed, uppercase.</p></div>
+          <div class="ds-card"><h3>Field label</h3><span class="field-label">Duration</span><p class="hint">.field-label: above or beside a control.</p></div>
+          <div class="ds-card"><h3>Numbers</h3><span class="pill">5 stops · 0:31</span><span class="leg-time">7.5 s</span><p class="hint">Mono, so digits don't jump.</p></div>
+          <div class="ds-card"><h3>Hint and fine print</h3><p class="hint">A hint explains the control above it, in one or two short sentences.</p><p class="hint hint-warn">A warning hint says what went wrong.</p></div>
+        </div>
+      </section>
+
+      <section class="ds-section" id="shape">
+        <h2>Shape &amp; elevation</h2>
+        <p class="hint">Strong outlines are 2 px ink, quiet ones 1.5 px line. Shadows are hard offsets in ink; soft shadows only for things that float over the map.</p>
+        <div class="ds-grid" id="ds-radii"></div>
+        <div class="ds-grid" id="ds-shadows" style="margin-top: 12px"></div>
+      </section>
+
+      <section class="ds-section" id="controls">
+        <h2>Controls</h2>
+        <p class="hint">At most one primary button in view. Every control is at least 34 px tall (44 px for the main actions on phones).</p>
+        <div class="ds-grid">
+          <div class="ds-card">
+            <h3>Buttons</h3>
+            <div class="ds-row">
+              <button class="button button-primary" type="button">Preview &amp; export</button>
+              <button class="button" type="button">Add</button>
+            </div>
+            <div class="ds-row">
+              <button class="button button-light" type="button" aria-pressed="true">Edit on map</button>
+              <button class="button button-ghost" type="button">Share</button>
+              <button class="button button-small button-light" type="button">Small</button>
+              <button class="button" type="button" disabled>Disabled</button>
+            </div>
+            <p class="hint">.button-primary: the one main action. .button-light: tools that toggle (aria-pressed). .button-ghost: quiet actions in bars. .button-small: inside rows and panels.</p>
+          </div>
+          <div class="ds-card">
+            <h3>Icon buttons</h3>
+            <div class="ds-row">
+              <button class="button button-round" type="button" aria-label="Play">▶︎</button>
+              <button class="icon-button" type="button" aria-label="More actions">⋯</button>
+              <button class="icon-button" type="button" aria-label="Remove">×</button>
+              <button class="icon-button top-icon" type="button" aria-label="Undo">↶</button>
+              <button class="icon-button" type="button" aria-label="Disabled" disabled>↷</button>
+              <button class="link-button" type="button">Undo</button>
+            </div>
+            <p class="hint">Every icon button has an aria-label and a title. .link-button for an action inside a sentence.</p>
+          </div>
+          <div class="ds-card">
+            <h3>Fields</h3>
+            <label class="field"><span class="field-label">Headline</span><input type="text" placeholder="Race to Vienna"></label>
+            <label class="field"><span class="field-label">Quality</span><select><option>720p · small file</option><option>1080p</option></select></label>
+            <div class="inline-form"><input type="search" placeholder="Place, list or flight (LH400)"><button class="button button-small" type="button">Set</button></div>
+          </div>
+          <div class="ds-card">
+            <h3>Stepper</h3>
+            <div class="ds-row">
+              <span class="stepper">
+                <button class="stepper-button" type="button" aria-label="Less">−</button>
+                <input class="stepper-input" type="number" value="7.5" step="0.5" aria-label="Seconds">
+                <span class="stepper-unit">s</span>
+                <button class="stepper-button" type="button" aria-label="More">+</button>
+              </span>
+              <button class="icon-button stepper-reset" type="button" title="Back to automatic">↺</button>
+            </div>
+            <p class="hint">Every number gets − / +. ↺ appears once a value was set by hand and makes it automatic again.</p>
+          </div>
+          <div class="ds-card">
+            <h3>Switches</h3>
+            <div class="switches">
+              <label class="switch"><input type="checkbox" checked><span>Progress bar</span></label>
+              <label class="switch"><input type="checkbox"><span>Stop names</span></label>
+            </div>
+            <p class="hint">For on/off settings that apply at once. Label says what is on, not what the switch does.</p>
+          </div>
+          <div class="ds-card">
+            <h3>Segmented</h3>
+            <div class="segmented" role="radiogroup" aria-label="Detail">
+              <label><input type="radio" name="ds-seg" checked><span>Minimal</span></label>
+              <label><input type="radio" name="ds-seg"><span>Balanced</span></label>
+              <label><input type="radio" name="ds-seg"><span>Detailed</span></label>
+            </div>
+            <div class="segmented segmented-small" role="radiogroup" aria-label="Small">
+              <label><input type="radio" name="ds-seg2" checked><span>2D</span></label>
+              <label><input type="radio" name="ds-seg2"><span>Tilted</span></label>
+              <label><input type="radio" name="ds-seg2"><span>Free 3D</span></label>
+            </div>
+            <p class="hint">Two to four short choices that are all worth seeing. More, or long names: a select.</p>
+          </div>
+          <div class="ds-card">
+            <h3>Choice cards</h3>
+            <div class="formats" style="grid-template-columns: repeat(2, 1fr); margin: 0" role="radiogroup" aria-label="Format">
+              <label><input type="radio" name="ds-format" checked><span class="ratio r-16-9"></span><b>16:9</b><small>YouTube</small></label>
+              <label><input type="radio" name="ds-format"><span class="ratio r-9-16"></span><b>9:16</b><small>Reels</small></label>
+            </div>
+            <p class="hint">When a picture explains the choice better than a word. The chosen card gets the hard shadow.</p>
+          </div>
+          <div class="ds-card" style="--leg-color: #2563eb">
+            <h3>Mode buttons</h3>
+            <div class="modes">
+              <button class="mode" type="button" role="radio" aria-checked="false"><span class="mode-icon" aria-hidden="true">🚗</span><span class="mode-name">Road</span></button>
+              <button class="mode" type="button" role="radio" aria-checked="true"><span class="mode-icon" aria-hidden="true">🚆</span><span class="mode-name">Rail</span></button>
+              <button class="mode" type="button" role="radio" aria-checked="false"><span class="mode-icon" aria-hidden="true">✈️</span><span class="mode-name">Flight</span></button>
+              <button class="mode" type="button" role="radio" aria-checked="false"><span class="mode-icon" aria-hidden="true">⛴️</span><span class="mode-name">Boat</span></button>
+            </div>
+            <p class="hint">The chosen one takes the leg's own colour (--leg-color), as the line on the map does.</p>
+          </div>
+          <div class="ds-card">
+            <h3>Chips</h3>
+            <div class="ds-row">
+              <span class="pill">5 stops · 0:31</span>
+              <span class="pill pill-soft">Fine-tuned</span>
+              <span class="kind">Station</span>
+              <kbd>J</kbd><kbd>?</kbd>
+            </div>
+            <div class="team-chips" style="margin: 0">
+              <button class="team-chip" type="button" role="tab" aria-selected="true" aria-expanded="false" style="--team-color: #e4572e"><span class="team-dot"></span>Team Red</button>
+              <button class="team-chip" type="button" role="tab" aria-selected="false" style="--team-color: #2563eb"><span class="team-dot"></span>Team Blue</button>
+              <button class="team-chip team-add" type="button">＋ Team</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="ds-section" id="feedback">
+        <h2>Feedback</h2>
+        <p class="hint">Say what happened and what to do next, in the place where it matters. Never only in a colour.</p>
+        <div class="ds-grid">
+          <div class="ds-card">
+            <h3>Status line</h3>
+            <p class="status" style="margin: 0">Removed Prague. <button class="link-button" type="button">Undo</button></p>
+            <p class="hint">Below the search box. Short, past tense, with Undo after anything destructive.</p>
+          </div>
+          <div class="ds-card">
+            <h3>Hints</h3>
+            <p class="hint hint-busy">Routing 2 legs…</p>
+            <p class="hint hint-warn">Routing failed; drawn as a straight line.</p>
+            <p class="hint hint-note">A note in a box, for something to read before going on.</p>
+          </div>
+          <div class="ds-card">
+            <h3>Tip (once only)</h3>
+            <div class="tip"><span class="tip-icon" aria-hidden="true">💡</span><p>Tap a leg to pick train, flight, ferry… and how long it takes.</p><button class="icon-button" type="button" aria-label="Dismiss">×</button></div>
+          </div>
+          <div class="ds-card">
+            <h3>Attention chips</h3>
+            <div class="ds-row">
+              <button class="button trip-check is-warn" type="button">⚠ 2</button>
+              <button class="button trip-check" type="button">ⓘ 1</button>
+              <span class="leg-flag is-warn">straight line</span>
+              <span class="leg-flag is-busy">routing</span>
+            </div>
+            <div class="insert-chip"><span>New stops go after <b>Berlin</b></span><button class="icon-button" type="button" aria-label="Add at the end instead">×</button></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="ds-section" id="containers">
+        <h2>Containers</h2>
+        <p class="hint">Folded sections show their current value, so nothing hides behind a closed row. Menus and popovers use the hard pop shadow.</p>
+        <div class="ds-grid">
+          <div class="ds-card">
+            <h3>Folded section</h3>
+            <details class="more more-section video-more" style="margin: 0">
+              <summary><span class="summary-title">Opening &amp; ending</span><span class="summary-value">Start 2 s · end 3 s</span></summary>
+              <p class="hint">Contents appear here.</p>
+            </details>
+            <details class="more leg-more" open style="margin: 0"><summary>Style, camera &amp; more</summary><p class="hint">Plain disclosure inside a row.</p></details>
+          </div>
+          <div class="ds-card">
+            <h3>Popover menu</h3>
+            <div class="popover ds-popover" role="menu">
+              <p class="popover-title">Berlin Hbf</p>
+              <button class="popover-item" type="button" role="menuitem"><span class="popover-icon">＋</span><span>Add stops after this<small>New stops go in here, not at the end</small></span></button>
+              <button class="popover-item danger" type="button" role="menuitem"><span class="popover-icon">×</span><span>Remove stop</span></button>
+            </div>
+          </div>
+          <div class="ds-card">
+            <h3>Empty start</h3>
+            <div class="start-options">
+              <button class="start-option" type="button"><span class="start-icon">🔍</span><b>Search a place</b><span>Type a city, a station or a flight number.</span></button>
+            </div>
+          </div>
+          <div class="ds-card ds-wide">
+            <h3>Dialog</h3>
+            <div class="shortcuts" style="width: 100%; box-sizing: border-box">
+              <div class="dialog-head"><h2>Keyboard shortcuts</h2><button class="icon-button" type="button" aria-label="Close">×</button></div>
+              <ul class="shortcut-list"><li><span><kbd>J</kbd> <kbd>K</kbd></span>Next and previous stop or leg</li></ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="ds-section" id="rows">
+        <h2>Rows</h2>
+        <p class="hint">Each stop and leg is one short row; only one is open at a time. The open one is marked in accent (stop) or its own colour (leg).</p>
+        <div class="ds-grid">
+          <div class="ds-card">
+            <h3>Stops and legs</h3>
+            <ol class="itinerary">
+              <li class="stop"><button class="stop-badge" type="button">1</button><span class="stop-text"><input class="stop-name" value="Amsterdam Centraal" aria-label="Stop name"></span><span class="stop-tools"><button class="icon-button" type="button" aria-label="More actions">⋯</button></span></li>
+              <li class="leg" style="--leg-color: #2563eb"><span class="leg-line"></span><div class="leg-body"><button class="leg-summary" type="button"><span class="leg-icon">🚆</span><span class="leg-mode">Rail</span><span class="leg-flag"></span><span class="leg-time">8.5 s</span><span class="leg-chevron" aria-hidden="true">›</span></button></div></li>
+              <li class="stop is-open"><button class="stop-badge" type="button">2</button><span class="stop-text"><input class="stop-name" value="Berlin Hbf" aria-label="Stop name"><span class="stop-sub">Day 2</span></span><span class="stop-tools"><button class="icon-button" type="button" aria-label="More actions">⋯</button></span></li>
+              <li class="leg" style="--leg-color: #f59e0b"><span class="leg-line leg-line-dashed"></span><div class="leg-body"><button class="leg-summary" type="button"><span class="leg-icon">✈️</span><span class="leg-mode">Flight</span><span class="leg-flag is-warn">straight</span><span class="leg-time">6 s ✎</span><span class="leg-chevron" aria-hidden="true">›</span></button></div></li>
+              <li class="stop stop-hidden"><button class="stop-badge" type="button" aria-label="Shaping point"></button><span class="stop-text"><input class="stop-name" value="Shaping point" aria-label="Stop name"></span><span class="stop-tools"></span></li>
+            </ol>
+          </div>
+          <div class="ds-card ds-wide">
+            <h3>Timeline</h3>
+            <div class="timeline" style="border: 0; padding: 0; background: none">
+              <div class="timeline-row">
+                <div class="timeline-track">
+                  <div class="segment" style="--leg-color: #2563eb; width: 52%"><span class="segment-travel" style="flex: 1"><span class="segment-label"><span class="segment-icon">🚆</span><span class="segment-name">Berlin</span><span class="segment-value">8.5s</span></span></span></div>
+                  <div class="segment is-selected" style="--leg-color: #f59e0b; width: 36%"><span class="segment-travel" style="flex: 6"><span class="segment-label"><span class="segment-icon">✈️</span><span class="segment-name">Prague</span><span class="segment-value">6s ✎</span></span></span><span class="segment-hold" style="flex: 2"></span></div>
+                  <div class="segment" style="--leg-color: #2a9d4b; width: 12%"><span class="segment-travel" style="flex: 1"><span class="segment-label"><span class="segment-icon">🚲</span><span class="segment-num">4</span><span class="segment-name">Vienna</span><span class="segment-value">2s</span></span></span></div>
+                </div>
+                <span class="timeline-total">0:16</span>
+              </div>
+            </div>
+            <p class="hint">Bars take the leg colour; stripes are the pause. Labels shrink to the stop number when narrow. ✎ marks seconds set by hand.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="ds-section" id="map">
+        <h2>Map &amp; player</h2>
+        <p class="hint">Things over the map stay light with a soft shadow, in both appearances. The player is always dark.</p>
+        <div class="ds-grid">
+          <div class="ds-card">
+            <h3>Pins and chips over the map</h3>
+            <div class="ds-map">
+              <span class="pin">1</span>
+              <span class="pin is-selected" style="--pin-color: #e4572e">2</span>
+              <span class="pin pin-hidden"></span>
+              <span class="pin pin-preview"></span>
+              <p class="zoom-readout ds-static">Zoom 5.4</p>
+            </div>
+            <div class="ds-map"><p class="map-busy ds-static"><span class="spinner"></span>Routing…</p></div>
+          </div>
+          <div class="ds-card ds-wide">
+            <h3>Player bar</h3>
+            <div class="player ds-static ds-player">
+              <div class="player-bar">
+                <button class="button button-round" type="button" aria-label="Play">▶︎</button>
+                <input class="scrubber" type="range" value="40" aria-label="Time">
+                <span class="time">0:12 / 0:31</span>
+                <button class="button button-light" type="button">Export</button>
+              </div>
+              <p class="export-status">Done in 41 s · 2.0 MB MP4.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

@@ -2,6 +2,7 @@
 
 ## Decisions
 
+- **One stylesheet with design tokens.** `styles.css` starts with the tokens (colour, type, shape, elevation, motion) and uses only them; `design.html` is a second Vite page that shows every token and control in light and dark. DESIGN.md has the rules.
 - **Vite + strict TypeScript, no UI framework.** Little configuration; the output is a static site. `base: "./"` makes it work under any GitHub Pages path.
 - **MapLibre GL JS with vector tiles from OpenFreeMap.** Raster tiles can't be recolored or have parts hidden. With vector tiles the app builds its own small style (`view/mapStyle.ts`), so every color and every layer group is a setting. MapLibre also brings the globe projection, which replaced the hand-drawn globe.
 - **One renderer for preview and export.** The `Stage` is a MapLibre map at a fixed frame size (short side 540 CSS px). Preview scales it to fit the screen; export raises its pixel ratio to reach 720p, 1080p or 4K. Map labels and overlay therefore look the same in preview and video.
@@ -81,6 +82,7 @@ routing.ts: new leg paths ──► notify("geometry")  editor.ts / player.ts re
 | `services/photos.ts`, `model/photoTrip.ts`, `view/photoImport.ts`, `controller/photos.ts` | Trip from photos: reading location and time, grouping into places, the review, adding |
 | `model/parts.ts`, `view/partsPanel.ts` | Export in parts: cutting at stops, automatic split, the parts dialog |
 | `controller/files.ts` | Save and open project files; share links with the trip compressed after `#` |
+| `styles.css`, `design.html`, `design.ts` | All editor CSS, with the design tokens at the top; the design toolkit page that shows every token and control (rules in DESIGN.md) |
 
 ## Teams
 

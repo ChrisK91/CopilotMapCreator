@@ -1,28 +1,36 @@
 """Browser tests for Waypoint Slop, with fake tile, routing, search and elevation servers.
-Usage: python3 -I e2e.py <dist> <chrome executable> <screenshot dir>
+
+Usage: python3 -I e2e.py <dist> <chrome executable> <screenshot dir> [--only a,b] [--jobs N] [--list]
+
+The checks are grouped into suites that each start from a fresh page, so they can run in
+parallel (--jobs, default: up to 4) or alone (--only). See README.md for which suite covers what.
 Needs: pip install playwright mapbox-vector-tile shapely numpy pillow"""
-import json, math, os, subprocess, sys, time
+import argparse, base64 as _b64, functools, json, math, os, subprocess, sys, time
 import mapbox_vector_tile
+import shapely
 from shapely.geometry import LineString, Point, Polygon, box
-from shapely.ops import transform
 from playwright.sync_api import sync_playwright
 
-DIST, EXE, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
+parser = argparse.ArgumentParser()
+parser.add_argument("dist"); parser.add_argument("exe"); parser.add_argument("out")
+parser.add_argument("--only", default="", help="comma-separated suites to run (default: all)")
+parser.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1), help="suites run in parallel")
+parser.add_argument("--list", action="store_true", help="list the suites and exit")
+parser.add_argument("--worker", default="", help=argparse.SUPPRESS)
+parser.add_argument("--port", type=int, default=8777, help=argparse.SUPPRESS)
+ARGS = parser.parse_args()
+DIST, EXE, OUT = ARGS.dist, ARGS.exe, ARGS.out
 HERE = os.path.dirname(os.path.abspath(__file__))
 os.makedirs(OUT, exist_ok=True)
-PORT = 8777
-srv = subprocess.Popen(["python3", "-m", "http.server", str(PORT), "-d", DIST], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-time.sleep(1)
+PORT = ARGS.port
+URL = f"http://localhost:{PORT}/"
 
 # ---- A small made-up world as vector tiles (OpenMapTiles layer names) ----
 R = 6378137.0
 def merc(lng, lat, z=None):
     return (R * math.radians(lng), R * math.log(math.tan(math.pi / 4 + math.radians(max(-85, min(85, lat))) / 2)))
 def to_merc(geom):
-    return transform(lambda xs, ys, z=None: tuple(zip(*[merc(x, y) for x, y in zip(xs, ys)])) if False else _tm(xs, ys), geom)
-def _tm(xs, ys):
-    pts = [merc(x, y) for x, y in zip(xs, ys)]
-    return [p[0] for p in pts], [p[1] for p in pts]
+    return shapely.transform(geom, lambda xy: [merc(x, y) for x, y in xy])
 WORLD = {
     "water": [box(-30, 35, -6, 62), box(-5, 53, 8.5, 61), box(3, 30, 20, 42.5), box(10.5, 54.3, 24, 61), box(12.5, 41, 19, 45.5)],
     "landcover": [(box(11, 47, 14, 48.6), {"class": "wood"}), (box(14.5, 49.5, 16.5, 50.5), {"class": "grass"})],
@@ -35,6 +43,7 @@ WORLD = {
                        (LineString([(13.4, 52.5), (12.4, 51.3), (14.4, 50.1)]), {"class": "rail"}),
                        (LineString([(14.4, 50.1), (15.5, 49.2), (16.4, 48.2)]), {"class": "rail"})],
 }
+@functools.lru_cache(maxsize=None)
 def tile(z, x, y):
     n = 2 ** z; size = 2 * 20037508.34 / n
     minx = -20037508.34 + x * size; maxy = 20037508.34 - y * size
@@ -184,6 +193,7 @@ BUSY_WATCH = """
 window.__busySeen = [];
 document.addEventListener('DOMContentLoaded', () => {
   const chip = document.querySelector('#map-busy');
+  if (!chip) return;  // not the app (design.html)
   new MutationObserver(() => { if (!chip.hidden) window.__busySeen.push(chip.textContent); }).observe(chip, { attributes: true, childList: true, subtree: true });
 });
 """
@@ -227,19 +237,47 @@ def leg_auto(page, i):
 def add(page, name, expect):
     page.fill("#search-input", name)
     page.press("#search-input", "Enter")
-    page.wait_for_function(f"document.querySelectorAll('.stop').length === {expect}", timeout=5000)
-    page.wait_for_timeout(1100)  # search is rate limited to one per second
+    # The app itself queues searches one per second, so there is no need to wait here.
+    page.wait_for_function(f"document.querySelectorAll('.stop').length === {expect}", timeout=8000)
 
-with sync_playwright() as p:
-    browser = p.chromium.launch(executable_path=EXE, args=["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"])
 
-    # ---------------- Desktop ----------------
-    ctx = browser.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=2, accept_downloads=True, permissions=["clipboard-read", "clipboard-write"])
+DESKTOP = dict(viewport={"width": 1440, "height": 900}, device_scale_factor=2, accept_downloads=True, permissions=["clipboard-read", "clipboard-write"])
+
+def new_page(browser, **options):
+    """A fresh browser context with the fake servers, and the app opened in it."""
+    ctx = browser.new_context(**{"viewport": {"width": 1440, "height": 900}, "accept_downloads": True, **options})
     ctx.add_init_script(BUSY_WATCH)
     ctx.route("**/*", route)
     page = ctx.new_page(); watch(page)
-    page.goto(f"http://localhost:{PORT}/")
+    page.goto(URL)
     page.wait_for_selector("#editor-map canvas", state="attached")
+    return ctx, page
+
+def route_ready(page, timeout=15000):
+    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=timeout)
+
+def three_stops(page):
+    for i, name in enumerate(["berlin", "prague", "vienna"], 1):
+        add(page, name, i)
+    route_ready(page)
+
+def set_bound(page, key, value):
+    """Sets a data-bind input that may sit in a closed section."""
+    page.evaluate("([k, v]) => { const e = document.querySelector(`[data-bind=\"${k}\"]`); e.value = v; e.dispatchEvent(new Event('change', { bubbles: true })); }", [key, str(value)])
+
+def save_project(page, name):
+    with page.expect_download() as dl:
+        page.click("#menu summary"); page.click("#save-project")
+    dl.value.save_as(f"{OUT}/{name}")
+    return json.load(open(f"{OUT}/{name}"))
+
+def teams_on(page):
+    page.click("#menu summary"); page.locator("#teams-switch").check(force=True); page.wait_for_timeout(300)
+    if page.evaluate("document.querySelector('#menu').open"): page.click("#menu summary")
+
+def suite_search(browser):
+    """Empty start, search, lists, stations, flights, reorder, remove with undo."""
+    ctx, page = new_page(browser, **DESKTOP)
     ok("App starts without errors", not errors, str(errors[:3]))
     ok("Empty trip offers four ways to start", page.locator(".start-option").count() == 4 and page.locator("text=Start from the demo").is_visible() and page.locator("text=team race demo").count() == 0)
     page.locator(".start-option", has_text="Search a place").click()
@@ -261,12 +299,10 @@ with sync_playwright() as p:
     page.fill("#search-input", "paris"); page.press("#search-input", "Enter")
     page.wait_for_function("document.querySelector('.stop-name').value === 'Paris'", timeout=5000)
     ok("The stop moves to the new place", page.locator(".stop").count() == 1)
-    page.wait_for_timeout(1100)
     # Several places at once.
     page.fill("#search-input", "berlin; prague; vienna"); page.press("#search-input", "Enter")
     page.wait_for_function("document.querySelectorAll('.stop').length === 4", timeout=15000)
     ok("A list of places adds several stops", [page.locator(".stop-name").nth(i).input_value() for i in range(4)] == ["Paris", "Berlin", "Prague", "Vienna"])
-    page.wait_for_timeout(1100)
     page.fill("#search-input", "berlin, prague"); page.press("#search-input", "Enter")
     page.wait_for_selector(".result-list", timeout=5000)
     ok("Comma lists offer 'Add 2 stops'", "Add 2 stops" in page.inner_text(".result-list"))
@@ -289,7 +325,6 @@ with sync_playwright() as p:
     durs = [leg_secs(page, i) for i in range(2)]
     ok("Auto pace: legs get seconds from their distance", all(leg_auto(page, i) for i in range(2)) and durs[0] != durs[1], str(durs))
     # Stations: entrances and platforms fold into the station; real choices are listed with their kind.
-    page.wait_for_timeout(1100)
     page.fill("#search-input", "wien hbf"); page.press("#search-input", "Enter")
     page.wait_for_selector(".result", timeout=5000)
     kinds = page.locator(".result .kind").all_inner_texts()
@@ -302,14 +337,12 @@ with sync_playwright() as p:
     # Add after a chosen stop.
     stop_menu(page, 0, "Add stops after this")
     ok("'Add after' shows where new stops go", page.locator("#insert-chip").is_visible() and "Berlin" in page.inner_text("#insert-chip"))
-    page.wait_for_timeout(1100)
     page.fill("#search-input", "paris"); page.press("#search-input", "Enter")
     page.wait_for_function("document.querySelectorAll('.stop').length === 5", timeout=5000)
     names = [page.locator(".stop-name").nth(i).input_value() for i in range(5)]
     ok("The new stop goes in after the chosen one", names[:3] == ["Berlin", "Paris", "Prague"] and page.locator(".leg").count() == 4, str(names))
     page.locator("#insert-chip button").click()
     # Flights.
-    page.wait_for_timeout(1100)
     page.fill("#search-input", "LH400"); page.press("#search-input", "Enter")
     page.wait_for_selector(".result", timeout=8000)
     ok("A flight number shows the flight", "LH400" in page.locator(".result").first.inner_text() and "FRA" in page.locator(".result").first.inner_text())
@@ -320,11 +353,10 @@ with sync_playwright() as p:
     ok("A flight adds both airports and a flight leg", "(JFK)" in page.locator(".stop-name").nth(6).input_value()
        and page.locator(".leg-mode").last.inner_text() == "Flight"
        and page.locator(".stop").nth(6).locator(".stop-sub").inner_text() == "✈ LH400")
-    page.wait_for_timeout(1100)
     page.fill("#search-input", "FRA - JFK"); page.press("#search-input", "Enter")
     page.wait_for_selector(".result", timeout=8000)
     ok("Two airport codes work too", "FRA–JFK" in page.locator(".result").first.inner_text())
-    page.keyboard.press("Escape"); page.wait_for_timeout(1100)
+    page.keyboard.press("Escape")
     before = len([u for u in requests if "nominatim" in u])
     page.fill("#search-input", "Neu-ulm"); page.press("#search-input", "Enter")
     page.wait_for_function("[...document.querySelectorAll('.stop-name')].some(e => e.value === 'Neu-Ulm')", timeout=8000)
@@ -338,7 +370,12 @@ with sync_playwright() as p:
     ok("3 stops, 2 legs, routed", page.locator(".leg").count() == 2, page.inner_text("#summary"))
     seen = page.evaluate("window.__busySeen")
     ok("Map shows a busy chip while waiting for servers", any("Routing" in t for t in seen) and any("Searching" in t for t in seen), str(seen[:4]))
+    ctx.close()
 
+def suite_routing(browser):
+    """Modes, rail snapping and splitting, request reuse, failures and retries."""
+    ctx, page = new_page(browser, **DESKTOP)
+    three_stops(page)
     set_mode(page, 1, "Rail")
     page.wait_for_timeout(400)
     page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=10000)
@@ -392,7 +429,15 @@ with sync_playwright() as p:
     set_mode(page, 1, "Rail")
     page.wait_for_timeout(400)
     page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=10000)
+    ctx.close()
 
+def suite_editor(browser):
+    """Selection, map menu, shortcuts, leg details, undo, timeline, pictures, map styles, preview, still, MP4 export, saving."""
+    ctx, page = new_page(browser, **DESKTOP)
+    three_stops(page)
+    set_mode(page, 1, "Rail")
+    page.wait_for_timeout(400)
+    route_ready(page)
     # ---- One open at a time, map selection, the map menu, shortcuts ----
     open_leg(page, 1); open_stop(page, 0)
     ok("Only one stop or leg is open at a time", page.locator(".itinerary > .is-open").count() == 1 and "is-open" in page.locator(".stop").nth(0).get_attribute("class"))
@@ -535,7 +580,6 @@ with sync_playwright() as p:
        and other.locator('[data-style="saved-0"]').get_attribute("aria-checked") == "true", f"{len(style_link)} chars")
     other.close()
     page.wait_for_timeout(800)
-    lines = page.evaluate("""(() => { const c = document.querySelector('#editor-map canvas'); const g = c.getContext('webgl2', {preserveDrawingBuffer: true}); return c.width; })()""")
     route_pixels = page.locator("#editor-map").screenshot()
     from PIL import Image; import io
     img = Image.open(io.BytesIO(route_pixels)).convert("RGB")
@@ -558,11 +602,12 @@ with sync_playwright() as p:
     page.locator(".picture input").first.fill("Castle"); page.locator(".picture input").first.blur()
     ok("Picture placed on the map", page.locator(".map-picture").count() == 1 and page.locator(".picture").count() == 1)
 
-    # Shorter legs so the export test is quick.
+    # Short legs, opening and ending, so the export test is quick.
+    set_bound(page, "video.intro", 1); set_bound(page, "video.outro", 1)
     page.click("#tab-route")
     for i in range(page.locator(".leg").count()):
         open_leg(page, i)
-        page.locator(".leg-duration input").first.fill("2"); page.locator(".leg-duration input").first.blur()
+        page.locator(".leg-duration input").first.fill("1"); page.locator(".leg-duration input").first.blur()
 
     page.click("#preview-button")
     page.wait_for_timeout(1500)
@@ -585,7 +630,7 @@ with sync_playwright() as p:
         page.click("#export-button")
     dl.value.save_as(f"{OUT}/video.mp4")
     codec, vw, vh, dur, frames = ffprobe(f"{OUT}/video.mp4")
-    expected = 2 + 2 + 2 + 2 + 2 + 3 + 1  # three 2 s legs, 2 s pause on leg 1, 2 s opening, 3 s ending, 1 s end pause
+    expected = 1 + 1 + 1 + 2 + 1 + 1 + 1  # three 1 s legs, 2 s pause on leg 1, 1 s opening, 1 s ending, 1 s end pause
     ok("MP4 export: H.264, 720x1280", (codec, vw, vh) == ("h264", 720, 1280), f"{codec} {vw}x{vh}")
     ok("MP4 export: full length, no dropped frames", abs(dur - expected) < 0.2 and frames == expected * 30, f"{dur:.2f}s, {frames} frames, rendered in {time.time() - started:.0f}s")
     ok("Status after export", "Done" in page.inner_text("#export-status"), page.inner_text("#export-status"))
@@ -598,7 +643,17 @@ with sync_playwright() as p:
     ok("Project saves as version 3 with pictures and names", saved["version"] == 3 and len(saved["stops"]) == 4 and saved["teams"][0]["legs"][1]["mode"] == "rail"
        and len(saved["pictures"]) == 1 and saved["pictures"][0]["label"] == "Castle" and saved["theme"]["layers"]["streetNames"]["show"] and saved["theme"]["layers"]["streetNames"]["minZoom"] == 14.5 and saved["theme"]["labels"]["language"] == "both"
        and sum(1 for x in saved["stops"] if x["image"]) == 1)
+    page.set_input_files("#project-file", f"{OUT}/project.json")
+    page.wait_for_function("document.querySelectorAll('.stop').length === 4", timeout=5000)
+    ok("Saved project opens again", page.locator('input[data-bind="video.headline"]').input_value() == "Race to Vienna")
+    ctx.close()
 
+def suite_teams(browser):
+    """Request batching, share links, teams (split, ride along, meet, delete), autosave, dark mode."""
+    ctx, page = new_page(browser, **DESKTOP)
+    add(page, "berlin", 1); add(page, "prague", 2)
+    route_ready(page)
+    saved = save_project(page, "teams-base.json")
     # Batching: a fresh 4-leg road trip is one request, not four.
     trip = json.loads(json.dumps(saved))
     trip["pictures"] = []
@@ -709,7 +764,14 @@ with sync_playwright() as p:
     page.locator('input[name="appearance"][value="light"]').check(force=True)
     page.keyboard.press("Escape")
 
-    # ---- Trip clock on the example race ----
+    ctx.close()
+
+def suite_clock(browser):
+    """Trip clock: estimates, waits, conflicts, leaving together, clock video export."""
+    ctx, page = new_page(browser, **DESKTOP)
+    teams_on(page)
+    page.click("text=Or start from the team race demo")
+    route_ready(page, 20000)
     page.click("#tab-video")
     page.locator("#timing-section summary").click()
     page.locator('input[name="timing"][value="clock"]').check(force=True)
@@ -743,7 +805,6 @@ with sync_playwright() as p:
     page.click("#preview-button"); page.wait_for_timeout(1500)
     page.locator("#scrubber").fill("20"); page.wait_for_timeout(1200)
     page.screenshot(path=f"{OUT}/clock-start.png")
-    still_start = page.locator("#stage canvas.stage-overlay")
     page.locator("#scrubber").fill("450"); page.wait_for_timeout(1500)
     page.screenshot(path=f"{OUT}/clock-mid.png")
     dur_text = page.inner_text("#time")
@@ -751,7 +812,9 @@ with sync_playwright() as p:
     ok("Clock-mode video length follows the scale", dur_text.split("/")[1].strip() not in ("0:15", "0:00"), dur_text)
     # Short export to check the whole clock pipeline.
     page.click("#tab-video")
-    page.locator('input[data-bind="timing.scale"]').fill("2"); page.locator('input[data-bind="timing.scale"]').blur()
+    page.locator('input[data-bind="timing.scale"]').fill("1"); page.locator('input[data-bind="timing.scale"]').blur()
+    set_bound(page, "video.intro", 0); set_bound(page, "video.outro", 0)
+    page.locator('input[data-bind="timing.skipQuiet"]').check(force=True)
     page.select_option('select[data-bind="video.quality"]', "720")
     page.click("#preview-button"); page.wait_for_timeout(1000)
     with page.expect_download(timeout=240000) as dl:
@@ -763,7 +826,11 @@ with sync_playwright() as p:
     page.locator('input[name="timing"][value="seconds"]').check(force=True)
     page.wait_for_timeout(300)
 
-    # ---- Solo example with opening, ending and an arrival photo ----
+    ctx.close()
+
+def suite_solo(browser):
+    """Solo demo: opening, ending, arrival photo, export in parts, pace, credits, GPX, old and invalid files, globe."""
+    ctx, page = new_page(browser, **DESKTOP)
     page.click("#menu summary"); page.click("#new-project"); page.wait_for_timeout(300)
     page.click("#tab-route")
     page.click("text=Start from the demo")
@@ -832,9 +899,6 @@ with sync_playwright() as p:
     page.wait_for_function("document.querySelectorAll('.stop').length === 7", timeout=5000)
     ok("GPX trip appends stops and a GPX leg", page.locator(".leg-mode").last.inner_text() == "GPX")
 
-    page.set_input_files("#project-file", f"{OUT}/project.json")
-    page.wait_for_function("document.querySelectorAll('.stop').length === 4", timeout=5000)
-    ok("Saved project opens again", page.locator('input[data-bind="video.headline"]').input_value() == "Race to Vienna")
 
     v1 = {"format": "waypoint-slop-project", "version": 1,
           "stops": [{"id": "a", "name": "Paris", "lat": 48.857, "lng": 2.352, "icon": "🚆", "label": "", "color": "#a9ecce"},
@@ -859,10 +923,10 @@ with sync_playwright() as p:
     page.locator("#scrubber").fill("300"); page.wait_for_timeout(800)
     page.screenshot(path=f"{OUT}/desktop-globe.png")
     page.click("#close-player")
-    ok("No errors on desktop", not errors, str(errors[:3]))
     ctx.close()
 
-    # ---------------- 3D view ----------------
+def suite_view3d(browser):
+    """3D: tilted and free views, angles in the video, turning with the route, per-leg angles."""
     tctx = browser.new_context(viewport={"width": 1440, "height": 900}, accept_downloads=True)
     tctx.route("**/*", route)
     page = tctx.new_page(); watch(page)
@@ -924,11 +988,10 @@ with sync_playwright() as p:
     page.click("#tab-style")
     page.locator('input[name="view3d"][value="2d"]').check(force=True); page.wait_for_timeout(1200)
     ok("3D: back to 2D makes the map flat and north up again", page.inner_text("#zoom-readout").count("·") == 0, page.inner_text("#zoom-readout"))
-    ok("No errors in 3D", not errors, str(errors[:3]))
     tctx.close()
 
-    # ---------------- Review fixes: timing, camera steps, languages, parts, marker ----------------
-    import base64 as _b64
+def suite_fixes(browser):
+    """Auto pace marks, label languages, camera steps, parts without overviews."""
     rctx = browser.new_context(viewport={"width": 1440, "height": 900}, accept_downloads=True)
     rctx.route("**/*", route)
     page = rctx.new_page(); watch(page)
@@ -986,7 +1049,8 @@ with sync_playwright() as p:
     page.keyboard.press("Escape"); page.click("#close-player")
     rctx.close()
 
-    # The marker stays with the camera at high zoom (it used to lag and jump in the preview).
+def suite_marker(browser):
+    """The moving marker stays steady with the camera at high zoom."""
     mctx = browser.new_context(viewport={"width": 1280, "height": 800}, accept_downloads=True)
     mctx.route("**/*", route)
     page = mctx.new_page(); watch(page)
@@ -1024,10 +1088,10 @@ with sync_playwright() as p:
     seen = [q for q in track if q]
     moves = [math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(seen, seen[1:])]
     ok("Fixes: at zoom 15 the marker stays in view and steady in the preview", len(seen) == len(track) and max(moves) < 20, f"{len(seen)}/{len(track)} frames, max move {max(moves) if moves else 0:.0f}px")
-    ok("No errors in the review fixes", not errors, str(errors[:3]))
     mctx.close()
 
-    # ---------------- Review: one marker identity, team settings, video sections, timeline ----------------
+def suite_review(browser):
+    """One marker identity, team settings, timeline labels, folded video sections."""
     vctx = browser.new_context(viewport={"width": 1440, "height": 900}, accept_downloads=True)
     vctx.route("**/*", route)
     page = vctx.new_page(); watch(page)
@@ -1073,7 +1137,8 @@ with sync_playwright() as p:
     page.locator("#panel-video").screenshot(path=f"{OUT}/review-video.png")
     vctx.close()
 
-    # ---------------- Trip from photos (browser in another time zone) ----------------
+def suite_photos(browser):
+    """Trip from photos, in another time zone, and photos without location (Android)."""
     import glob
     pctx = browser.new_context(viewport={"width": 1440, "height": 900}, timezone_id="America/New_York")
     pctx.route("**/*", route)
@@ -1109,7 +1174,6 @@ with sync_playwright() as p:
     total = page.inner_text("#time").split("/")[1].strip()
     ok("Photos: the video stays short (waits are skipped)", total < "1:40", total)
     page.click("#close-player")
-    ok("No errors with photos", not errors, str(errors[:3]))
     pctx.close()
     # Photos as Android's photo picker hands them to a website: time kept, location removed, no extension.
     actx = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True,
@@ -1128,8 +1192,8 @@ with sync_playwright() as p:
     ok("Photos without location: offers to pick other photos", page.locator("#photos-panel button", has_text="Pick other photos").is_visible())
     actx.close()
 
-    # ---------------- Phone ----------------
-    errors.clear()
+def suite_phone(browser):
+    """Phone layout: sheet, tabs, menu above the sheet, full-screen preview."""
     phone = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True, accept_downloads=True)
     phone.route("**/*", route)
     page = phone.new_page(); watch(page)
@@ -1193,8 +1257,130 @@ with sync_playwright() as p:
     page.screenshot(path=f"{OUT}/phone-preview.png")
     ok("Phone: new trips export at 720p", page.evaluate("document.querySelector('select[data-bind=\"video.quality\"]').value") == "720")
     ok("Phone: controls reachable", page.locator("#export-button").is_visible() and page.locator("#close-player").is_visible())
-    ok("No errors on phone", not errors, str(errors[:3]))
-    browser.close()
 
-srv.terminate()
-print(f"\nResult: {sum(r[1] for r in results)}/{len(results)} passed")
+def suite_design(browser):
+    """Design toolkit: the stylesheet keeps to its tokens; text contrast in light and dark; design.html renders."""
+    import re, glob
+    root = os.path.dirname(os.path.dirname(HERE))
+    css = open(os.path.join(root, "styles.css")).read()
+    tokens_end = css.index("* { box-sizing: border-box; }")
+    rest = css[tokens_end:]
+    raw = [m.group(0) for m in re.finditer(r"#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)|font-size: [0-9.]+px|font: [0-9]{3} [0-9.]+px", rest)]
+    ok("Design: colours and font sizes outside the token block are tokens", not raw, str(raw[:5]))
+    dark = re.findall(r'(?:prefers-color-scheme: dark\) \{\s*:root:not\(\[data-theme="light"\]\)|:root\[data-theme="dark"\]) \{([^}]*)\}', css)
+    norm = [sorted(l.strip() for l in block.strip().splitlines()) for block in dark]
+    ok("Design: the two dark blocks are the same", len(norm) == 2 and norm[0] == norm[1], str(len(norm)))
+    sources = [css] + [open(f).read() for f in glob.glob(os.path.join(root, "src", "**", "*.ts"), recursive=True)] + [open(os.path.join(root, n)).read() for n in ("index.html", "design.html")]
+    defined = set()
+    for text in sources:
+        defined |= set(re.findall(r"(--[a-z0-9-]+)\s*:", text)) | set(re.findall(r"setProperty\(\s*[\"'`](--[a-z0-9-]+)", text))
+    used = set()
+    for text in sources:
+        used |= set(re.findall(r"var\((--[a-z0-9-]+)\)", text))  # var(--x) without a fallback
+    ok("Design: every token used is defined", not (used - defined), str(sorted(used - defined)))
+
+    ctx, page = new_page(browser, viewport={"width": 1280, "height": 900})
+    page.goto(URL + "design.html"); page.wait_for_selector("#ds-contrast .ds-pair")
+    ok("Design: the toolkit lists the tokens", page.locator("#ds-colours .ds-swatch").count() >= 25 and page.locator("#ds-type .ds-type").count() == 9,
+       f"{page.locator('#ds-colours .ds-swatch').count()} colours, {page.locator('#ds-type .ds-type').count()} sizes")
+    for theme in ("light", "dark"):
+        page.locator(f'input[name="ds-theme"][value="{theme}"] + span').click(); page.wait_for_timeout(200)
+        pairs = page.eval_on_selector_all("#ds-contrast .ds-pair", "els => els.map(e => [e.dataset.pair, +e.dataset.ratio, +e.dataset.need])")
+        low = [f"{p} {r}:1 (needs {n})" for p, r, n in pairs if r < n]
+        ok(f"Design: text contrast meets WCAG AA ({theme})", len(pairs) >= 10 and not low, "; ".join(low) or " ".join(f"{r}" for _, r, _ in pairs))
+        page.screenshot(path=f"{OUT}/design-{theme}.png", full_page=True)
+    ctx.close()
+
+def suite_screens(browser):
+    """Screenshots for UX reviews (desktop and phone, light and dark): empty start, demo, open leg, tabs, preview, team race."""
+    for label, options in [("desktop", dict(viewport={"width": 1440, "height": 900}, device_scale_factor=1)),
+                           ("phone", dict(viewport={"width": 390, "height": 844}, device_scale_factor=1, is_mobile=True, has_touch=True))]:
+        for scheme in ("light", "dark"):
+            ctx, page = new_page(browser, color_scheme=scheme, **options)
+            shot = lambda name: page.screenshot(path=f"{OUT}/screens-{label}-{scheme}-{name}.png")
+            shot("1-empty")
+            page.locator(".start-option", has_text="Start from the demo").click()
+            route_ready(page, 20000); page.wait_for_timeout(800)
+            shot("2-demo")
+            leg = open_leg(page, 1)
+            if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more summary").click()
+            page.wait_for_timeout(300)
+            shot("3-open-leg")
+            page.locator("#tab-style").click(); page.wait_for_timeout(500)
+            shot("4-style")
+            page.locator("#tab-video").click(); page.wait_for_timeout(500)
+            shot("5-video")
+            page.locator("#preview-button").click(); page.wait_for_timeout(1200)
+            page.locator("#scrubber").fill("400"); page.wait_for_timeout(1000)
+            shot("6-preview")
+            page.locator("#close-player").click()
+            page.locator("#tab-route").click()
+            teams_on(page)
+            page.click("#menu summary"); page.click("#new-project"); page.wait_for_timeout(300)
+            page.locator("text=Or start from the team race demo").click()
+            route_ready(page, 20000); page.wait_for_timeout(800)
+            shot("7-team-race")
+            ctx.close()
+    ok("Screenshots for the UX review are saved", len([f for f in os.listdir(OUT) if f.startswith("screens-")]) >= 28)
+
+SUITES = {name[len("suite_"):]: fn for name, fn in list(globals().items()) if name.startswith("suite_")}
+# Rough run time in seconds on 4 cores with SwiftShader, longest first, so parallel runs finish together.
+COST = {"editor": 90, "solo": 70, "teams": 45, "clock": 45, "view3d": 40, "routing": 35, "search": 30,
+        "phone": 25, "screens": 40, "design": 15, "fixes": 25, "review": 20, "photos": 20, "marker": 15}
+
+def run_worker(names):
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=EXE, args=["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"])
+        for name in names:
+            errors.clear()
+            try:
+                SUITES[name](browser)
+            except Exception as e:  # a failed step ends the suite, not the run
+                ok(f"{name}: suite ran to the end", False, f"{type(e).__name__}: {str(e).splitlines()[0][:300]}")
+            ok(f"{name}: no errors in the browser", not errors, str(errors[:3]))
+        browser.close()
+    sys.exit(0 if all(r[1] for r in results) else 1)
+
+def run_all(names):
+    """Runs each suite in its own process, a few at a time, and prints their results in order."""
+    srv = subprocess.Popen([sys.executable, "-m", "http.server", str(PORT), "-d", DIST], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(1)
+    started, queue, running, done = time.time(), sorted(names, key=lambda n: -COST.get(n, 30)), {}, {}
+    try:
+        while queue or running:
+            while queue and len(running) < max(1, ARGS.jobs):
+                name = queue.pop(0)
+                cmd = [sys.executable, "-I", os.path.abspath(__file__), DIST, EXE, OUT, "--worker", name, "--port", str(PORT)]
+                running[name] = (subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True), time.time())
+            for name, (proc, t0) in list(running.items()):
+                if proc.poll() is not None:
+                    done[name] = (proc.stdout.read(), time.time() - t0)
+                    del running[name]
+                    print(f"[{time.time() - started:4.0f}s] {name} finished in {done[name][1]:.0f}s", flush=True)
+            time.sleep(0.2)
+    finally:
+        srv.terminate()
+    passed = failed = 0
+    for name in names:
+        output, secs = done[name]
+        print(f"\n==== {name} ({secs:.0f}s) ====")
+        print(output.rstrip())
+        passed += output.count("\nPASS ") + output.startswith("PASS ")
+        failed += output.count("\nFAIL ") + output.startswith("FAIL ")
+        if "PASS " not in output and "FAIL " not in output:
+            failed += 1
+    print(f"\nResult: {passed}/{passed + failed} passed in {time.time() - started:.0f}s")
+    return failed == 0
+
+if __name__ == "__main__":
+    if ARGS.list:
+        for name, fn in SUITES.items():
+            print(f"{name:8} {fn.__doc__}")
+        sys.exit(0)
+    if ARGS.worker:
+        run_worker(ARGS.worker.split(","))
+    names = [n for n in ARGS.only.split(",") if n] or list(SUITES)
+    unknown = [n for n in names if n not in SUITES]
+    if unknown:
+        sys.exit(f"Unknown suite(s): {', '.join(unknown)}. Use --list.")
+    sys.exit(0 if run_all(names) else 1)

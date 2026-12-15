@@ -1,0 +1,130 @@
+# Design
+
+How the editor looks and reads, and why. The tokens live at the top of `styles.css`; **`design.html`** (open `/design.html` in `npm run dev` or on the site) shows every token and control in light and dark. The `design` browser suite (`tests/e2e`) checks the rules marked ✔ below.
+
+The video is styled elsewhere (`view/overlay.ts`, `view/mapStyle.ts`, `view/marker.ts`). This file is about the editor around it.
+
+## Principles
+
+1. **The video is the product.** The editor is a workbench for it. Things that end up in the video (markers, leg colours, the frame) look in the editor exactly as they will in the video, and only one module decides each look.
+2. **Simple first, everything findable.** The default view is what a holiday maker needs. Anything else sits one tap away in a disclosure, the ⋯ menu, a leg's "Style, camera & more" or a dialog. A folded section **always shows its current value** (`summary-value`), so nothing hides behind a closed row.
+3. **One thing open, one main action.** Only one stop or leg row is open at a time. At most one primary (accent) button is in view: *Preview & export*, *Add* in the search, *Export* in the preview.
+4. **Automatic until touched.** Values start automatic ("auto"). A value set by hand is marked ✎ and gets ↺ to make it automatic again. Per-leg settings default to "Video setting".
+5. **Say what happened, where it happened.** A routing failure is flagged on the leg row, in the trip check and in the status line, not only as a colour. Anything destructive offers Undo in the status line.
+6. **Phones are first-class.** The map stays above a sheet; the main actions are 44 px; the preview is full screen. Nothing may scroll sideways.
+
+## Look
+
+The editor is bold and editorial: warm paper, ink outlines, hard offset shadows, condensed uppercase labels and monospaced numbers. It sits around the map like a game-show scoreboard around the screen. The map and the player stay the stars: the editor uses one accent colour and otherwise ink on paper.
+
+## Tokens
+
+✔ Outside the token block, every colour and font size is a token. ✔ Every `var(--token)` used is defined. ✔ The two dark blocks (system dark and the ⋯ menu's "Dark") are identical.
+
+### Colour
+
+| Token | Use |
+|---|---|
+| `--paper` | The page and panels |
+| `--card` | Anything raised: rows, cards, fields, menus |
+| `--ink` | Text, strong outlines, hard shadows |
+| `--muted` | Hints, secondary lines, labels |
+| `--line` | Quiet outlines and dividers |
+| `--field-line` | Input borders |
+| `--dash` | Dashed outlines for "add" and drop targets |
+| `--accent` | The one call to action, the open row, selection, progress |
+| `--accent-dark` | Accent as text: warnings, links, "danger" menu items |
+| `--on-accent` | Text on an accent fill |
+| `--focus` | The keyboard focus ring (3 px) |
+| `--warn-bg`, `--warn-line`, `--warn-ink` | The trip check when it has something to say |
+| `--on-map`, `--scrim*` | Things over the map; dimming around the video frame and behind dialogs |
+| `--stage-*` | The preview player, which is always dark |
+
+Leg, team and pin colours come from the project (`--leg-color`, `--team-color`, `--pin-color`) and are set inline by the views. A selected mode button, an open leg and a timeline bar take the leg's own colour, so the editor and the map agree.
+
+**Dark appearance** changes the surface and text tokens only. The accent stays, and `--accent-dark` becomes a lighter orange so it reads on dark cards. Things over the map stay light in both appearances, like the map's own labels.
+
+**Contrast** ✔ (WCAG AA, light and dark): body text 4.5:1, bold labels of 14 px and up on a filled button 3:1. Today white on the accent is 3.7:1: fine for the bold primary button, too low for normal-weight text, so never put plain text on `--accent`. If the accent changes, keep it at 3:1 or more against white.
+
+### Type
+
+Archivo for words, with `font-stretch` 75–85 % and uppercase for labels and headings. IBM Plex Mono (500) for numbers, times, codes and the zoom readout, so digits don't jump.
+
+| Token | Size | Use |
+|---|---|---|
+| `--text-2xs` | 10.5 px | Ruler scales, tiny badges |
+| `--text-xs` | 11.5 px | Section labels (`h3`), chips, mode names |
+| `--text-sm` | 12 px | Hints, secondary lines, mono values |
+| `--text-md` | 13 px | Small controls, status line, `h2` |
+| `--text-base` | 14 px | Body, buttons, inputs, menu items |
+| `--text-lg` | 15 px | Row titles (stop names) |
+| `--text-xl` | 16 px | Icon buttons |
+| `--text-2xl` | 18 px | Emoji, round buttons, start title |
+| `--text-display` | 22 px | The logo |
+
+Weights: 500 for body and mono, 700 for controls, 800 for titles and labels, 900 for the logo. Labels (`h2`, `.field-label`, `h3`) are uppercase with 0.04–0.08 em letter spacing.
+
+### Shape, elevation, motion
+
+- **Radius:** `--radius-sm` 6 px (inline inputs, swatches, kbd), `--radius-md` 8 px (fields, list buttons, menu items), `--radius-lg` 10 px (leg rows, mode buttons, tips), `--radius` 12 px (cards, panels, menus, dialogs), `--radius-sheet` 18 px (phone sheet), `--radius-pill` (buttons, chips, segmented controls). Bars of 2–6 px keep radii of half their height.
+- **Outlines:** `--border` 2 px in ink for strong outlines (stops, buttons, panels, menus); `--border-soft` 1.5 px in line or field-line for fields and quiet containers.
+- **Elevation:** hard offset shadows in ink. `--shadow-pick` for the chosen card in a group, `--shadow-pop` for menus, popovers and search results, `--shadow-dialog` for dialogs. A 2 px bottom "lift" in the item's own colour marks a selected chip, mode or open row. Soft shadows (`--shadow-map*`) only for things that float over the map.
+- **Motion:** `--quick` (0.15 s) for hover, open and close; `--settle` (0.2 s) for the phone sheet. Everything respects `prefers-reduced-motion`. Spinners slow down instead of stopping.
+
+### Spacing
+
+A 2 px rhythm with 4 px steps for most gaps: 4–8 px inside a control group, 10–14 px inside a card, 18–22 px between sections. Panels have 14–18 px side padding (14 px on phones).
+
+## Controls: which one when
+
+| Need | Use | Not |
+|---|---|---|
+| The main action | `.button.button-primary` (one in view) | Several accent buttons |
+| A tool that toggles | `.button.button-light` with `aria-pressed` | A checkbox |
+| A quiet action in a bar | `.button-ghost` | A link |
+| An action inside a sentence | `.link-button` (e.g. Undo) | A button |
+| An icon-only action | `.icon-button` with `aria-label` and `title` | A bare glyph |
+| On/off that applies at once | `.switch` (checkbox), labelled with what is on | A two-option segmented control |
+| 2–4 short options, all worth seeing | `.segmented` (`.segmented-small` in menus) | A select |
+| More options, or long names | `select` | A long segmented control |
+| A choice best shown as a picture | Choice cards (`.formats`, `.style-card`) | Text-only options |
+| A number | `stepper()` (− value +, with unit) | A bare number field |
+| A travel mode | `.mode` buttons, coloured with the leg | A select |
+| Extras | `details.more-section` with `summary-value` | A new tab |
+
+Heights line up: small controls are 34 px (`.button-small`, steppers), normal controls 40 px, main actions 44 px. On phones every main tap target is at least 44 px.
+
+## Feedback
+
+- **Status line** (under the search): short, past tense ("Removed Prague."), with Undo after anything destructive. Empty when there is nothing to say.
+- **Busy:** the chip over the map (`.map-busy`) while a server works, and a spinner hint on the leg (`.leg-flag.is-busy`).
+- **Problems:** a `.hint-warn` where it happened, a `.leg-flag.is-warn` on the row, and an item in the trip check (`.trip-check.is-warn`) that jumps to it.
+- **Tips** (`.tip`): one at a time, shown once, dismissed for good; doing what it says also dismisses it.
+
+## Writing
+
+- English, plain and short. Sentence case for everything except labels, which CSS uppercases.
+- Name things the way people talk about trips: *stop*, *leg*, *pause*, *team*, *marker*, *the whole trip*. Avoid *waypoint*, *segment*, *keyframe* in the UI.
+- A hint explains the control above it in one or two sentences and says what happens, not how it works inside.
+- Buttons say what they do (*Add 3 stops*, *Export part 2*), not *OK* or *Submit*.
+- Free community services are named as such ("community server"); never promise availability.
+- A little cheek is welcome in the tagline and empty states, never in errors.
+
+## Accessibility
+
+- Everything works with the keyboard; the focus ring is `--focus`, 3 px, never removed.
+- Icon buttons have `aria-label`; radio-like groups have `role="radiogroup"` and an `aria-label`; menus use `role="menu"` and `menuitem`.
+- Never colour alone: warnings also have text or an icon.
+- Text contrast as above ✔. Respect `prefers-reduced-motion`.
+
+## Phone layout
+
+- All phone layout sits in one `@media (max-width: 760px)` block ("Phones: map above a sheet"). Small phone tweaks of a single component sit next to that component.
+- The layout container uses `overflow: clip`, the top bar sits above the sheet (z-index 20), and the preview is fixed full screen. See CLAUDE.md for why.
+
+## Changing the design
+
+1. Change or add a token in the block at the top of `styles.css` (and in both dark blocks if it changes in dark).
+2. Use only tokens in rules. A new colour that is not a token fails the `design` suite.
+3. Add new controls to `design.html` so they can be checked in light and dark.
+4. Run `--only design,screens` (`tests/e2e`) and look at the screenshots (desktop and phone, light and dark).
