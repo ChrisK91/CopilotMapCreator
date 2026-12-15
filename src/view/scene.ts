@@ -8,6 +8,7 @@ import { stopById } from "../model/project";
 import type { Aspect, LatLng, Project } from "../model/types";
 import { attributionFor, legEnds, pictureData, routeData, stopData, travelerData, type TripData } from "./mapStyle";
 import type { OverlayInfo } from "./overlay";
+import { partDuration, type Part } from "../model/parts";
 
 /** Frame sizes in CSS pixels; the short side is always 540 so preview and export match. */
 export const SHORT_SIDE = 540;
@@ -37,11 +38,29 @@ export interface FrameState {
 /** How long a meet-up stays highlighted (video seconds). */
 const MEETUP_SECONDS = 2.2;
 
-export function describeFrame(project: Project, routes: Route[], paths: LatLng[][][], time: number): FrameState {
+/** How long the "Part 2/4 · Berlin → Prague" label stays at the start of a part. */
+const PART_LABEL_SECONDS = 3;
+
+/**
+ * One frame at `at` seconds into the video. With a `part`, `at` counts from the start of
+ * that part: it has its own opening and ending, framed on its stretch of the route.
+ */
+export function describeFrame(project: Project, routes: Route[], paths: LatLng[][][], at: number, part: Part | null = null): FrameState {
   const { video, theme, teams, timing } = project;
   const frame = frameSize(project);
   const timeline = buildTimeline(project, routes, paths);
   const duration = timeline.duration;
+  // Time on the whole video's timeline, and the opening/ending share (of the part, or of the whole video).
+  let time = at;
+  let phase = timeline.phase(at);
+  if (part) {
+    const length = part.end - part.start;
+    time = Math.max(part.start, Math.min(part.end, part.start + at - video.intro));
+    phase = {
+      intro: video.intro && at < video.intro ? at / video.intro : null,
+      outro: video.outro && at > video.intro + length ? Math.min(1, (at - video.intro - length) / video.outro) : null,
+    };
+  }
   const clockMode = timing.mode === "clock";
 
   const waitingByTeam = new Map<(typeof teams)[number], number | null>();
@@ -59,8 +78,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     travelled.set(key, Math.max(travelled.get(key) ?? 0, share));
   }));
 
-  // Opening: the whole trip, then the camera flies to the first leg. Ending: back out to the whole trip.
-  const phase = timeline.phase(time);
+  // Opening: the whole trip (or part), then the camera flies to the first leg. Ending: back out to it.
   const ease = (t: number) => { const x = Math.max(0, Math.min(1, t)); return x * x * (3 - 2 * x); };
   // With every team in view, the zoom limit is averaged over the surrounding two seconds,
   // so a team starting a leg with a different zoom doesn't make the whole view lurch.
@@ -78,10 +96,12 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     if (samples.length) zoomLimit = samples.reduce((sum, zoom) => sum + zoom, 0) / samples.length;
   }
   const tripCamera = sceneCamera(states, video.follow, frame, zoomLimit);
-  const overview = (insetBottom = 0) => fitPoints(routes.flatMap((route) => route.points), frame, 14, insetBottom);
+  const overview = (insetBottom = 0) => fitPoints(part?.focus.length ? part.focus : routes.flatMap((route) => route.points), frame, 14, insetBottom);
+  // The distance card closes the whole video, or the last part.
+  const showStats = video.stats && (!part || part.index === part.count - 1);
   const camera = phase.intro !== null ? mix(overview(), tripCamera, ease((phase.intro - 0.35) / 0.65), frame)
     // The ending keeps the lower part free for the distance card.
-    : phase.outro !== null ? mix(tripCamera, overview(video.stats ? 0.24 : 0), ease(phase.outro / 0.6), frame)
+    : phase.outro !== null ? mix(tripCamera, overview(showStats ? 0.24 : 0), ease(phase.outro / 0.6), frame)
     : tripCamera;
   const quiet = phase.intro !== null || phase.outro !== null;
   const moving = states.filter((state) => state.point);
@@ -126,14 +146,17 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
         properties: { radius: 14 + 46 * share, opacity: 1 - share, color: meetUp.teams[1].color },
         geometry: { type: "Point", coordinates: [stop.lng, stop.lat] },
       });
-      toast = { text: `${meetUp.teams[0].name} meets ${meetUp.teams[1].name} · ${stop.name}`, opacity: Math.min(1, (1 - share) * 2.5) };
+      toast = { icon: "🤝", text: `${meetUp.teams[0].name} meets ${meetUp.teams[1].name} · ${stop.name}`, opacity: Math.min(1, (1 - share) * 2.5) };
     }
   }
   const clock = clockMode && timing.showClock ? timeline.clockAt(time) : null;
+  if (part && part.count > 1 && video.partLabel && !toast && at < PART_LABEL_SECONDS) {
+    toast = { icon: "🎬", text: `Part ${part.index + 1}/${part.count} · ${part.from} → ${part.to}`, opacity: Math.min(1, at / 0.3, (PART_LABEL_SECONDS - at) / 0.4) };
+  }
 
   // Ending card: distance (shared stretches once) and stops, split by travel mode.
   let stats: OverlayInfo["stats"] = null;
-  if (phase.outro !== null && video.stats) {
+  if (phase.outro !== null && showStats) {
     const byMode = new Map<string, number>();
     const seen = new Set<string>();
     teams.forEach((team, t) => team.legs.forEach((leg, i) => {
@@ -188,7 +211,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     overlay: {
       headline: video.headline.trim(),
       subtitle: video.subtitle.trim(),
-      progress: video.progressBar && duration ? Math.min(1, time / duration) : null,
+      progress: !video.progressBar ? null : part ? Math.min(1, at / partDuration(project, part)) : duration ? Math.min(1, time / duration) : null,
       caption,
       legend,
       stats,

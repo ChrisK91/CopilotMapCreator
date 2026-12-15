@@ -18,7 +18,8 @@ export interface OverlayInfo {
   /** Trip clock, e.g. "09:40" (trip clock mode). */
   clock: string | null;
   /** Short note at the top, e.g. a meet-up. */
-  toast: { text: string; opacity: number } | null;
+  /** A short note at the top: a meet-up (🤝) or the part label (🎬). */
+  toast: { text: string; opacity: number; icon: string } | null;
   /** Ending card with the distance travelled. */
   stats: { big: string; small: string; opacity: number } | null;
   /** Arrival photo card. */
@@ -107,7 +108,7 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
     context.save();
     context.globalAlpha = info.toast.opacity;
     context.font = `700 ${u(14)}px ${FONT}`;
-    const text = `🤝 ${info.toast.text}`;
+    const text = `${info.toast.icon} ${info.toast.text}`;
     const textWidth = Math.min(context.measureText(text).width, width - pad * 2 - u(24));
     context.fillStyle = "rgba(228, 87, 46, 0.95)";
     roundedRect(context, width - pad - textWidth - u(24), right, textWidth + u(24), u(32), u(16));
