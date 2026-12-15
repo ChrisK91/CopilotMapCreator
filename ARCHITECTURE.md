@@ -63,7 +63,8 @@ routing.ts: new leg paths ──► notify("geometry")  editor.ts / player.ts re
 | `view/dom.ts` | Element helper, − / + steppers, form binding, busy chip |
 | `controller/editor.ts` | Editing stops, legs, teams and pictures; tabs and forms |
 | `controller/history.ts` | Undo, redo, autosave (and "Undo" in status messages) |
-| `controller/search.ts` | Search box: result list, lists of places, finding the right place for a stop |
+| `controller/search.ts` | Search box: result list with kinds and map preview, lists of places, flights, finding the right place for a stop |
+| `services/flights.ts` | Flight numbers and airport codes to airports |
 | `model/pace.ts` | Automatic leg seconds from distance |
 | `controller/chrome.ts` | Light/dark appearance, taglines, ⋯ menu, teams switch |
 | `controller/routing.ts` | Recalculates leg paths with straight-line placeholders and fallback; tracks waiting and failed legs |
@@ -84,7 +85,9 @@ Teams are optional (⋯ menu → Teams). A trip always has at least one team; wi
 
 The default app is a single traveller with seconds per leg; teams, the trip clock and arrival photos are switched on when needed (⋯ menu or Video → Timing) and turn on by themselves for trips that already use them.
 
-- **Search** (`controller/search.ts`, `services/geocoding.ts`): results appear after submitting, never while typing (Nominatim's usage policy), and requests are queued one per second. Lists separated by `;`, new lines or arrows become several stops; a comma list is offered as "Add n stops" next to the normal results, because "Paris, Texas" is one place. "Find the right place" reuses the search box to move a stop.
+- **Search** (`controller/search.ts`, `services/geocoding.ts`): results appear after submitting, never while typing (Nominatim's usage policy), and requests are queued one per second. Each result gets a kind from its OSM category; entrances, platforms and stops are folded into a station or airport within 800 m (`foldResults`), so a station shows once with "incl. n entrances". One clear match is added at once; more than one is a choice, previewed on the map as you move through it.
+- **Flights** (`services/flights.ts`): a flight number goes to adsbdb (free, no key; a community route list without accuracy guarantees) for its two airports; two IATA codes are looked up as airports in Nominatim. Both airports become stops, joined by a flight leg labelled with the number; the departure airport is skipped if the trip is already there. The flown path itself would need aircraft tracking data, so flights stay an arc.
+- **Add after a stop:** ＋ on a stop makes new stops (also lists and flights) go in after it; the leg that led on is split, the part to the new stop keeps its settings. Lists separated by `;`, new lines or arrows become several stops; a comma list is offered as "Add n stops" next to the normal results, because "Paris, Texas" is one place. "Find the right place" reuses the search box to move a stop.
 - **Auto pace** (`model/pace.ts`): legs with `autoDuration` get their seconds from the routed distance (logarithmic, about 3 s for 5 km to 10 s for 1,500 km) or a fixed 6 s, times a factor. It runs whenever paths arrive or pace settings change. Setting a leg's seconds by hand (stepper or timeline) clears `autoDuration`. Files from before this feature keep their durations.
 - **Opening and ending** wrap the trip timeline (`buildTimeline` in `model/clock.ts`): during the opening everyone waits at the start and the camera blends from the whole trip to the first leg; during the ending everyone has arrived and the camera blends back out, leaving room for the distance card. Files from before keep no opening or ending.
 - **Arrival photos** (`stop.photo`): `timeline.arrivals` gives when each team reaches each stop; the overlay shows the photo for `video.photoSeconds` or the whole pause.

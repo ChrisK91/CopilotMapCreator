@@ -1,4 +1,4 @@
-import { validPoint } from "../model/geo";
+import { pathKm, validPoint } from "../model/geo";
 
 // Place search with OpenStreetMap Nominatim. Its usage policy allows at most one request per
 // second and no search-as-you-type, so searches run when the person submits, one after another.
@@ -9,6 +9,10 @@ export interface Place {
   context: string;
   lat: number;
   lng: number;
+  /** What it is: "Station", "City", "Airport", "Entrance"… */
+  kind: string;
+  /** Entrances, platforms and stops that were folded into this result. */
+  parts: number;
 }
 
 let queue: Promise<unknown> = Promise.resolve();
@@ -26,30 +30,93 @@ function politely<T>(task: () => Promise<T>): Promise<T> {
   return run;
 }
 
-/** Up to `limit` matching places, best first. */
-export function searchPlaces(query: string, limit = 5): Promise<Place[]> {
+interface NominatimResult {
+  lat: string;
+  lon: string;
+  name?: string;
+  display_name: string;
+  category?: string;
+  type?: string;
+  addresstype?: string;
+  extratags?: Record<string, string> | null;
+}
+
+/** One Nominatim request (queued politely). */
+export function nominatim(query: string, limit: number, extratags = false): Promise<NominatimResult[]> {
   return politely(async () => {
-    const params = new URLSearchParams({ q: query, format: "jsonv2", limit: String(limit), addressdetails: "0" });
+    const params = new URLSearchParams({ q: query, format: "jsonv2", limit: String(limit), addressdetails: "0", extratags: extratags ? "1" : "0" });
     const response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, {
       headers: { "Accept-Language": navigator.language || "en" },
     });
     if (!response.ok) throw new Error("Place search is temporarily unavailable.");
-    const results: { lat: string; lon: string; name?: string; display_name: string }[] = await response.json();
-    const places = results.flatMap((match) => {
-      const lat = Number(match.lat);
-      const lng = Number(match.lon);
-      if (!validPoint(lat, lng)) return [];
-      const parts = match.display_name.split(",").map((part) => part.trim());
-      const name = match.name || parts[0];
-      // Keep the broad part of the address (region, country), not the street details.
-      return [{ name, context: parts.slice(1).filter((part) => !/^\d/.test(part)).slice(-3).join(", "), lat, lng }];
-    });
-    if (!places.length) throw new Error(`No place found for “${query}”. Try a nearby city or town.`);
-    return places;
+    return response.json();
   });
+}
+
+// --- What a result is ------------------------------------------------------------
+
+const KINDS: Record<string, string> = {
+  "railway:station": "Station", "railway:halt": "Station", "public_transport:station": "Station", "public_transport:stop_area": "Station",
+  "railway:subway_entrance": "Entrance", "railway:train_station_entrance": "Entrance", "entrance:main": "Entrance", "entrance:yes": "Entrance",
+  "railway:platform": "Platform", "public_transport:platform": "Platform", "railway:stop": "Stop", "public_transport:stop_position": "Stop",
+  "railway:tram_stop": "Tram stop", "highway:bus_stop": "Bus stop", "amenity:bus_station": "Bus station", "amenity:ferry_terminal": "Ferry terminal",
+  "aeroway:aerodrome": "Airport", "aeroway:terminal": "Terminal", "aeroway:gate": "Gate",
+};
+/** Parts of a bigger place: shown only through the station or airport they belong to. */
+const PARTS = new Set(["Entrance", "Platform", "Stop", "Tram stop", "Bus stop", "Terminal", "Gate"]);
+/** Places the parts belong to. */
+const HUBS = new Set(["Station", "Airport", "Bus station", "Ferry terminal"]);
+
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1).replace(/_/g, " ");
+
+function kindOf(result: NominatimResult): string {
+  const key = `${result.category}:${result.type}`;
+  if (KINDS[key]) return KINDS[key];
+  if (result.category === "entrance") return "Entrance";
+  if (result.category === "place" || result.category === "boundary") return capital(result.addresstype || result.type || "place");
+  return capital(result.type || result.category || "place");
+}
+
+function toPlace(result: NominatimResult): Place | null {
+  const lat = Number(result.lat);
+  const lng = Number(result.lon);
+  if (!validPoint(lat, lng)) return null;
+  const parts = result.display_name.split(",").map((part) => part.trim());
+  // Keep the broad part of the address (region, country), not the street details.
+  const context = parts.slice(1).filter((part) => !/^\d/.test(part)).slice(-3).join(", ");
+  return { name: result.name || parts[0], context, lat, lng, kind: kindOf(result), parts: 0 };
+}
+
+/**
+ * Folds entrances, platforms and stops into the station (or airport) they belong to, and drops
+ * duplicates of the same place, so the list shows real choices. A part with no hub nearby stays.
+ */
+export function foldResults(places: Place[]): Place[] {
+  const near = (a: Place, b: Place, km: number) => pathKm([[a.lat, a.lng], [b.lat, b.lng]]) < km;
+  const hubs = places.filter((place) => HUBS.has(place.kind));
+  const kept: Place[] = [];
+  for (const place of places) {
+    if (PARTS.has(place.kind)) {
+      const hub = hubs.find((candidate) => near(candidate, place, 0.8));
+      if (hub) { hub.parts += 1; continue; }
+      // Several parts of the same unlisted station: keep the first, count the rest.
+      const sibling = kept.find((other) => PARTS.has(other.kind) && near(other, place, 0.5));
+      if (sibling) { sibling.parts += 1; continue; }
+    }
+    if (kept.some((other) => other.name === place.name && other.kind === place.kind && near(other, place, 0.3))) continue;
+    kept.push(place);
+  }
+  return kept;
+}
+
+/** Matching places, best first, with parts of stations folded in. */
+export async function searchPlaces(query: string, limit = 10): Promise<Place[]> {
+  const places = foldResults((await nominatim(query, limit)).map(toPlace).filter(Boolean) as Place[]);
+  if (!places.length) throw new Error(`No place found for “${query}”. Try a nearby city or town.`);
+  return places.slice(0, 6);
 }
 
 /** The best match only (used for lists of places and camera targets). */
 export async function lookupPlace(query: string): Promise<Place> {
-  return (await searchPlaces(query, 1))[0];
+  return (await searchPlaces(query, 3))[0];
 }

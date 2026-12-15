@@ -11,6 +11,8 @@ export interface ItineraryActions {
   moveStop(from: number, to: number): void;
   /** Search again for a stop that landed in the wrong place. */
   findAgain(stop: Stop): void;
+  /** New stops go in after this stop (search box shows where). */
+  addAfter(index: number): void;
   choosePhoto(stop: Stop): void;
   /** The arrival photo feature is switched on (⋯ menu). */
   photosEnabled(): boolean;
@@ -101,6 +103,7 @@ function stopItem(project: Project, team: Team, stop: Stop, index: number, numbe
       shared.length ? h("span", { class: "stop-shared" }, `Shared with ${shared.map((other) => other.name).join(", ")}`) : null),
     h("div", { class: "stop-tools" },
       iconButton(stop.showMarker ? "◉" : "○", "Show marker", () => { stop.showMarker = !stop.showMarker; actions.stopChanged(true); }, false, stop.showMarker),
+      index < count - 1 ? iconButton("＋", "Add a stop after this", () => actions.addAfter(index)) : null,
       iconButton("×", "Remove", () => actions.removeStop(index)),
       dragHandle(stop, index, count, actions),
     ),

@@ -6,6 +6,8 @@ import { createStop, createTeam, joinOptions, joinTeam, legKey, MAX_PICTURES, MA
 import { activeTeam, allRoutePoints, notify, onChange, photosEnabled, store, teamsEnabled } from "../model/store";
 import type { Leg, LegMode, Stop, Team } from "../model/types";
 import { lookupPlace } from "../services/geocoding";
+import type { Airport } from "../services/flights";
+import { pathKm } from "../model/geo";
 import { applyPace } from "../model/pace";
 import { setupSearch } from "./search";
 import { setupStyle } from "./style";
@@ -37,15 +39,60 @@ function appendStop(team: Team, stop: Stop) {
   if (team.stopIds.length > 1) team.legs.push(newLeg(team));
 }
 
-function addStop(name: string, lat: number, lng: number) {
+/** "Add after this stop": index of the stop new stops go after, or null for the end. */
+let insertAfter: number | null = null;
+let onInsertChange: () => void = () => {};
+function setInsertAfter(index: number | null) {
+  insertAfter = index;
+  onInsertChange();
+}
+
+/**
+ * Puts a new stop at the end, or after the chosen stop. In between, the leg that led on is split:
+ * the part to the new stop keeps its settings, the part after it gets a copy.
+ * `mode` sets the travel mode of the leg into the new stop.
+ */
+function placeStop(team: Team, stop: Stop, mode?: LegMode) {
+  const count = team.stopIds.length;
+  const at = insertAfter === null || insertAfter >= count - 1 ? count : insertAfter + 1;
+  if (at === count) {
+    appendStop(team, stop);
+  } else {
+    team.stopIds.splice(at, 0, stop.id);
+    const before = team.legs[at - 1];
+    // A GPX track no longer fits once a stop is put in the middle of it.
+    if (before.mode === "gpx") changeMode(before, "line");
+    team.legs.splice(at, 0, { ...structuredClone(before), depart: null, arrive: null, autoDuration: true });
+  }
+  if (mode && at > 0) changeMode(team.legs[at - 1], mode);
+  // Several stops in a row (a list, a flight) go in one after another.
+  if (insertAfter !== null) setInsertAfter(at);
+}
+
+function addStop(name: string, lat: number, lng: number, mode?: LegMode, label = "") {
   if (project().stops.length >= MAX_STOPS) {
     setStatus(`A trip can have up to ${MAX_STOPS} stops.`);
-    return;
+    return null;
   }
   const stop = createStop(name, lat, lng);
+  stop.label = label;
   project().stops.push(stop);
-  appendStop(activeTeam(), stop);
+  placeStop(activeTeam(), stop, mode);
   notify("route");
+  return stop;
+}
+
+/**
+ * A flight: the departure airport (unless the trip is already there) and the arrival airport,
+ * joined by a flight leg labelled with the flight number.
+ */
+function addFlight(from: Airport, to: Airport, label: string) {
+  const team = activeTeam();
+  const lastIndex = insertAfter ?? team.stopIds.length - 1;
+  const last = stopById(project(), team.stopIds[lastIndex]);
+  const atAirport = last && pathKm([[last.lat, last.lng], [from.lat, from.lng]]) < 3;
+  if (!atAirport) addStop(`${from.name} (${from.code})`, from.lat, from.lng);
+  addStop(`${to.name} (${to.code})`, to.lat, to.lng, "flight", label);
 }
 
 /** The active team also goes to another team's stop (e.g. to meet again). */
@@ -230,12 +277,24 @@ export function setupEditor() {
       fitNext = true;
       addStop(place.name, place.lat, place.lng);
     },
+    addFlight(from, to, label) {
+      fitNext = true;
+      addFlight(from, to, label);
+    },
+    preview: (points) => editorMap.preview(points),
+    cancelInsert: () => setInsertAfter(null),
     replace(stop, place) {
       Object.assign(stop, { name: place.name, lat: place.lat, lng: place.lng });
       fitNext = true;
       notify("route");
     },
   });
+  onInsertChange = () => {
+    const stop = insertAfter === null ? null : stopById(project(), activeTeam().stopIds[insertAfter]);
+    const inMiddle = Boolean(stop) && insertAfter! < activeTeam().stopIds.length - 1;
+    search.showInsert(inMiddle ? stop!.name : null);
+    $("#itinerary").querySelectorAll(".stop").forEach((element, k) => element.classList.toggle("is-insert-point", inMiddle && k === insertAfter));
+  };
   const tripInput = $<HTMLInputElement>("#gpx-trip");
   tripInput.addEventListener("change", () => {
     const file = tripInput.files?.[0];
@@ -262,6 +321,7 @@ export function setupEditor() {
       setStatus(`Removed ${name}.`, true);
     },
     findAgain: (stop) => search.replaceStop(stop),
+    addAfter: (index) => setInsertAfter(index),
     choosePhoto: (stop) => choosePicture((image) => { stop.photo = image; }),
     photosEnabled,
     teamsEnabled,
@@ -302,6 +362,7 @@ export function setupEditor() {
   const teamActions: TeamActions = {
     select(index) {
       store.activeTeam = index;
+      setInsertAfter(null);
       notify("team");
     },
     add(shared) {
@@ -363,6 +424,7 @@ export function setupEditor() {
   });
   const drawList = () => {
     renderItinerary(list, project(), activeTeam(), legStates(activeTeam()), actions);
+    onInsertChange();
     renderSummary($("#summary"), project(), activeTeam(), activeSchedule());
   };
   const drawTeams = () => renderTeams($("#teams"), project(), store.activeTeam, teamsEnabled(), teamActions);
@@ -401,6 +463,7 @@ export function setupEditor() {
     switch (change) {
       case "load":
         fitNext = true;
+        setInsertAfter(null);
       // falls through
       case "history":
         store.activeTeam = Math.min(store.activeTeam, project().teams.length - 1);

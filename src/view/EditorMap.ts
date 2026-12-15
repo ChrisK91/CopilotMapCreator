@@ -130,6 +130,31 @@ export class EditorMap {
     }
   }
 
+  private previewMarkers: maplibregl.Marker[] = [];
+
+  /**
+   * Shows search results on the map before they are added: a pulsing pin, and the map moves
+   * so it's in view (not closer than city level, so the surroundings help recognise it).
+   */
+  preview(points: LatLng[] | null) {
+    this.previewMarkers.forEach((marker) => marker.remove());
+    this.previewMarkers = [];
+    if (!points?.length) return;
+    for (const [lat, lng] of points) {
+      const element = document.createElement("div");
+      element.className = "pin pin-preview";
+      this.previewMarkers.push(new maplibregl.Marker({ element }).setLngLat([lng, lat]).addTo(this.map));
+    }
+    if (points.length === 1) {
+      const [lat, lng] = points[0];
+      this.map.easeTo({ center: [lng, lat], zoom: Math.max(this.map.getZoom(), 12), duration: 500 });
+    } else {
+      const bounds = new maplibregl.LngLatBounds();
+      points.forEach(([lat, lng]) => bounds.extend([lng, lat]));
+      this.map.fitBounds(bounds, { padding: 80, maxZoom: 10, duration: 500 });
+    }
+  }
+
   fit(points: LatLng[], animate = true) {
     if (!points.length) return;
     const bounds = new maplibregl.LngLatBounds();
