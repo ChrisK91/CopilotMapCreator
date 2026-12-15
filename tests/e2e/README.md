@@ -6,10 +6,38 @@ Playwright (Python) tests against the built app, with fake local servers for vec
 npm run build
 pip install -r tests/e2e/requirements.txt
 python3 -m playwright install chromium   # or point to any Chrome/Chromium
-python3 -I tests/e2e/e2e.py dist <path to chrome> /tmp/e2e-shots
+python3 -I tests/e2e/e2e.py dist <path to chrome> /tmp/e2e-shots                 # everything, 4 suites at a time
+python3 -I tests/e2e/e2e.py dist <path to chrome> /tmp/e2e-shots --only routing  # one or more suites
+python3 -I tests/e2e/e2e.py dist <path to chrome> /tmp/e2e-shots --list          # what each suite covers
 ```
 
-- Without a GPU, the browser runs with SwiftShader (`--use-angle=swiftshader`); a full run takes about 7 minutes. 3D exports with terrain take about 0.9 s per frame there: slow, not hung.
+## Suites
+
+Each suite starts from a fresh page and runs in its own browser process, so suites never depend on each other. While working, run only the suites for the area you change; run everything before a commit.
+
+| Suite | Covers | Time alone |
+|---|---|---|
+| `search` | Empty start, search, lists, stations, flights, reorder, remove with undo | ~20 s |
+| `routing` | Modes, rail snapping and splitting, request reuse, failures and retries | ~30 s |
+| `editor` | Selection, map menu, shortcuts, leg details, undo, timeline, pictures, map styles, preview, still image, MP4 export, saving | ~60 s |
+| `teams` | Request batching, share links, teams (split, ride along, meet, delete), autosave, dark mode | ~25 s |
+| `clock` | Trip clock: estimates, waits, conflicts, leaving together, clock video export | ~60 s |
+| `solo` | Solo demo: opening, ending, arrival photo, export in parts, pace, credits, GPX, old and invalid files, globe | ~60 s |
+| `view3d` | 3D: tilted and free views, angles in the video, turning with the route, per-leg angles | ~25 s |
+| `fixes` | Auto pace marks, label languages, camera steps, parts without overviews | ~10 s |
+| `marker` | The moving marker stays steady with the camera at high zoom | ~10 s |
+| `review` | One marker identity, team settings, timeline labels, folded video sections | ~10 s |
+| `photos` | Trip from photos, in another time zone, and photos without location (Android) | ~10 s |
+| `phone` | Phone layout: sheet, tabs, menu above the sheet, full-screen preview | ~15 s |
+
+Rough guide: map, camera or export changes → `editor`, `solo`, `view3d`, `marker`; itinerary and search → `search`, `routing`, `editor`; teams → `teams`, `review`, `clock`; layout and CSS → `phone`, `review`, `editor`.
+
+## Notes
+
+- A full run takes about 2 minutes on 4 cores (it was 6 minutes as one sequential script). `--jobs N` sets how many suites run at once (default: up to 4). The summary prints each suite's checks in order and the exit code is 1 if any check fails.
+- Every suite ends with a check that the browser logged no errors. An exception inside a suite is reported as a failed check, and the other suites still run.
+- Keep tests short: export only a few seconds of video (an export renders every frame), wait for a condition (`wait_for_function`, `route_ready`) rather than a fixed time where you can, and don't wait between searches (the app queues them one per second itself).
+- Without a GPU, the browser runs with SwiftShader (`--use-angle=swiftshader`). 3D exports with terrain take about 0.9 s per frame there: slow, not hung.
 - Screenshots of each step go to the given folder.
 - `photos/` and `photos-android/` are test photos with (and without) locations; `make_photos.py` made them.
 - Never name a variable `box` in the test file: it shadows shapely's `box`.

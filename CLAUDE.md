@@ -11,7 +11,7 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
 
 ## 1. Working with the owner
 
-- Reply in English. The early history of the project was in German, and some older names come from it.
+- Reply in English. Everything in the repository is in English: identifiers, comments, UI text, docs, commit messages and test names. The first Copilot-built version was German; that is gone from the code (checked Dec 2026) and only survives in old git history. Real place names stay as they are (München, Wien), and old file formats keep their original keys so older project files still open.
 - **Simple first.** The default app must be very easy to use. Advanced features are hidden but easy to find: in a disclosure, a menu, a flyout or a page of their own. They should be intuitive and give fine-grained control.
 - Ask when a request is genuinely ambiguous. Before building something big (3D, camera steps), think through the pitfalls and inconsistencies first, and write code after that.
 - **One PR per feature batch**, unless the owner says to keep things in the same PR. When asked to stop after creating a PR for review, stop.
@@ -111,6 +111,7 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
 
 **Testing**
 - 3D exports in headless software rendering take about 0.9 s per frame with terrain. That is slow, not a hang.
+- Every exported second is 30 rendered frames. A 30-second clock export used to take more than a minute of the test run; keep test exports short.
 - Test locators should match exact labels. "marker" matched a menu item's description; use "Hide marker" or "Show marker".
 - In the Python test harness, never name a variable `box`: it shadows shapely's `box`.
 
@@ -119,9 +120,10 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
 - `npm run build` runs the type check and the build. `npm run dev` is for manual checks.
 - **Browser tests: `tests/e2e/`** (see its README). It is a Playwright (Python) suite with fake servers for vector tiles, routing (BRouter), Overpass (rail stations), Nominatim (search and reverse lookups), adsbdb and terrarium elevation tiles.
   - It covers routing, rendering, camera steadiness, phone layouts and real MP4 exports.
-  - Last run: 178/178 passing.
-  - Run after `npm run build`: `python3 -I tests/e2e/e2e.py dist <chrome-executable> <screenshot-dir>`.
-  - Add a check for every fix or feature. Every check is an `ok(name, condition, detail)` line.
+  - It is split into 12 independent suites (`--list`). They run 4 at a time, so a full run takes about 2 minutes. While working, run only the suites you touch (`--only editor,view3d`); run everything before a commit.
+  - Last run: 185/185 passing.
+  - Run after `npm run build`: `python3 -I tests/e2e/e2e.py dist <chrome-executable> <screenshot-dir> [--only a,b]`. In the cloud container, Chrome is `/opt/pw-browsers/chromium`.
+  - Add a check for every fix or feature, in the suite for its area. Every check is an `ok(name, condition, detail)` line. Keep exports to a few seconds, and wait for conditions rather than fixed times.
 - When changing the map, camera or export, check route creation, rendering, camera movement and an MP4 export in a real browser, as AGENTS.md requires.
 - For UX work, take screenshots of desktop (1440×900) and phone (390×844) for the empty start, the demo, an open leg, the Style and Video tabs, the preview, and the team race demo. Then look at them before calling the work done.
 
