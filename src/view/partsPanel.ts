@@ -43,13 +43,17 @@ export function renderPartsPanel(root: HTMLElement, project: Project, parts: Par
     h("button", { type: "button", class: "button button-small", "aria-label": `Export part ${part.index + 1}`, on: { click: () => actions.exportParts([part]) } }, "Export")));
 
   const label = h("input", { type: "checkbox", checked: video.partLabel, on: { change: () => { video.partLabel = label.checked; actions.changed(); } } });
+  const toggle = (key: "partIntro" | "partOutro", text: string) => {
+    const box = h("input", { type: "checkbox", checked: video[key], on: { change: () => { video[key] = box.checked; actions.changed(); } } });
+    return h("label", { class: "switch" }, box, h("span", {}, text));
+  };
   const longest = parts.reduce((most, part) => Math.max(most, partDuration(project, part)), 0);
 
   const content: (HTMLElement | null)[] = [
     h("div", { class: "dialog-head" },
       h("h2", { id: "parts-title" }, "Export in parts"),
       h("button", { type: "button", class: "icon-button", "data-close": "", "aria-label": "Close" }, "×")),
-    h("p", { class: "hint" }, "Cut the trip at stops into short clips, e.g. one per day or for a WhatsApp Status. Each part starts and ends on an overview of its own stretch."),
+    h("p", { class: "hint" }, "Cut the trip at stops into short clips, e.g. one per day or for a WhatsApp Status. Each part can start and end on an overview of its own stretch."),
     h("div", { class: "auto-split" },
       h("span", { class: "field-label" }, "At most"),
       stepper({ value: maxSeconds, min: 10, max: 180, step: 5, unit: "s", label: "Seconds per part", onChange: (value) => { maxSeconds = value; } }),
@@ -59,7 +63,11 @@ export function renderPartsPanel(root: HTMLElement, project: Project, parts: Par
       h("summary", {}, split ? `Cut at ${video.cuts.length} stop${video.cuts.length === 1 ? "" : "s"}` : "Choose the stops yourself"),
       cutList),
     split ? h("ol", { class: "part-list", "aria-label": "Parts" }, ...partRows) : null,
-    split ? h("label", { class: "switch" }, label, h("span", {}, "Show “Part 2/4 · Berlin → Prague” at the start")) : null,
+    split ? h("div", { class: "part-options" },
+      h("label", { class: "switch" }, label, h("span", {}, "Show “Part 2/4 · Berlin → Prague” at the start")),
+      toggle("partIntro", "Start each part on an overview of its stretch"),
+      toggle("partOutro", "End each part on an overview of its stretch"),
+      h("p", { class: "hint" }, "Off: the part starts or ends right on the marker, at the leg's own zoom.")) : null,
     split && longest > maxSeconds + 0.5 ? h("p", { class: "hint hint-warn" }, `A part is ${formatTime(longest)} long: a single leg can't be cut. Shorten it on its leg, or set a lower pace.`) : null,
     h("div", { class: "parts-actions" },
       split ? h("button", { type: "button", class: "button button-ghost", on: { click: () => { video.cuts = []; actions.changed(); } } }, "One video again") : null,

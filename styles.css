@@ -812,3 +812,18 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1.5px so
 .view3d .segmented-small { margin: 4px 0 8px; }
 .angle-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; margin-top: 6px; }
 .angle-fields .hint { flex-basis: 100%; margin: 0; }
+
+/* Phones: the ⋯ menu opens above the editor sheet (it used to open behind it). */
+@media (max-width: 760px) {
+  .topbar { position: relative; z-index: 20; }
+  .menu-list { max-height: calc(100dvh - 80px); overflow-y: auto; overscroll-behavior: contain; }
+}
+.label-lang { margin: 8px 0 0; }
+.zoom-change { display: grid; gap: 4px; margin-top: 4px; }
+.zoom-end { display: flex; align-items: center; gap: 6px; }
+.mini-label { font: 500 12px var(--mono); color: var(--muted); }
+.shot-field select { width: 100%; }
+.shot-field .inline-form { margin: 4px 0 0; }
+.part-options { display: grid; gap: 0; }
+.part-options .hint { margin: 2px 0 0; }
+.mark-input { width: 110px; flex: none !important; font-weight: 700; text-align: center; }

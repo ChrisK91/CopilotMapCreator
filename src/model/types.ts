@@ -50,6 +50,18 @@ export interface Leg {
   arrive: number | null;
   /** Free 3D only: this leg's own tilt and turn ("route" = face the way the marker travels); null = the video's. */
   angle: LegAngle | null;
+  /** Follow camera: the zoom it ends the leg at (changes smoothly from `zoom`); null = no change. */
+  zoomEnd: number | null;
+  /** Camera shot after arriving: during the pause (or wait) the camera shows this, then moves on. */
+  shot: CameraShot | null;
+}
+
+/** What a camera shot shows: a searched place or area (e.g. an island), or the whole trip. */
+export interface CameraShot {
+  kind: "area" | "trip";
+  name: string;
+  /** South, west, north, east of the area. */
+  bounds: [number, number, number, number] | null;
 }
 
 export interface LegAngle {
@@ -65,8 +77,12 @@ export interface Team {
   id: string;
   name: string;
   color: string;
-  /** Picture for the moving marker (small data URL); null shows each leg's emoji. */
+  /** Picture for the moving marker (small data URL); null shows `mark`, or else each leg's emoji. */
   image: string | null;
+  /** Fixed marker content: a letter, word, emoji or flag ("" = each leg's emoji). */
+  mark: string;
+  /** With a picture or `mark`: a small badge shows the travel mode (the leg's emoji). */
+  modeBadge: boolean;
   stopIds: string[];
   legs: Leg[];
 }
@@ -96,7 +112,10 @@ export interface MapTheme {
   layers: Record<LayerId, LayerSetting>;
   labels: {
     /** "local": Wien, "english": Vienna, "both": Wien / Vienna. */
+    /** "english" is the translated name (in `lang`; its old name is kept so older files still open). */
     language: "local" | "english" | "both";
+    /** Language of the translated names, e.g. "en", "de", "fr". */
+    lang: string;
     /** Text size factor, 0.8..1.5. */
     size: number;
   };
@@ -143,6 +162,9 @@ export interface VideoSettings {
   cuts: string[];
   /** Show "Part 2/4 · Berlin → Prague" at the start of each part. */
   partLabel: boolean;
+  /** Each part starts / ends on an overview of its own stretch (else on the marker). */
+  partIntro: boolean;
+  partOutro: boolean;
   /** 3D view: tilt, turn, terrain and buildings (2D by default). */
   view3d: View3D;
 }

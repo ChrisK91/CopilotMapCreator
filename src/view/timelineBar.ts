@@ -43,11 +43,13 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
       const width = () => `${((leg.duration + leg.hold) / longest) * 100}%`;
       const together = several && (keyCount.get(legKey(team, i)) ?? 0) > 1;
       const meets = several && (stopCount.get(team.stopIds[i + 1]) ?? 0) > 1;
-      const text = (value: number) => `${together ? "👥 " : ""}${leg.icon} ${value}s`;
+      // ✎: seconds set by hand. They stay when the pace changes; only "auto" legs follow it
+      // (bars are drawn relative to the total, so a kept leg's bar still gets shorter or longer).
+      const text = (value: number) => `${together ? "👥 " : ""}${leg.icon} ${value}s${leg.autoDuration ? "" : " ✎"}`;
       const label = h("span", { class: "segment-label" }, text(leg.duration));
       const segment = h("div", {
         class: `segment${together ? " is-together" : ""}${meets ? " meets" : ""}`, style: `--leg-color: ${leg.color}; width: ${width()}`,
-        title: `Leg ${i + 1}: ${leg.duration}s${leg.hold ? ` + ${leg.hold}s pause` : ""}${together ? " · travelling together" : ""}${meets ? " · meets another team at the end" : ""}`,
+        title: `Leg ${i + 1}: ${leg.duration}s${leg.autoDuration ? " (auto)" : " (set by hand: keeps its seconds when the pace changes)"}${leg.hold ? ` + ${leg.hold}s pause` : ""}${together ? " · travelling together" : ""}${meets ? " · meets another team at the end" : ""}`,
         on: { click: () => actions.select(t, i) },
       },
       h("span", { class: "segment-travel", style: `flex: ${leg.duration}` }, label),

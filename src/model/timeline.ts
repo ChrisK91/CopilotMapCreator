@@ -12,6 +12,10 @@ export interface Moment {
   progress: number;
   /** 0..1 while the camera moves on to the next leg's view. */
   blend: number;
+  /** 0..1 through the pause (or wait) after the leg, for camera shots; undefined while travelling. */
+  pause?: number;
+  /** Video seconds since the leg started (for fading the marker into the leg's look). */
+  elapsed?: number;
 }
 
 /** Share of a leg's travel time used to move the camera on when the leg has no hold. */
@@ -45,7 +49,8 @@ export function momentAt(time: number, legs: Leg[], route: Route): Moment {
           ? smooth((local - leg.duration) / leg.hold)
           : smooth((rawT - (1 - BLEND_SHARE)) / BLEND_SHARE);
       }
-      return { time, legIndex: i, legT, progress: from + (to - from) * legT, blend };
+      const pause = leg.hold > 0 && local >= leg.duration ? Math.min(1, (local - leg.duration) / leg.hold) : undefined;
+      return { time, legIndex: i, legT, progress: from + (to - from) * legT, blend, pause, elapsed: local };
     }
     start = end;
   }

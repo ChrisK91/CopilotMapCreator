@@ -1,3 +1,4 @@
+import type * as maplibregl from "maplibre-gl";
 import type { ExpressionSpecification, FilterSpecification, LayerSpecification, StyleSpecification } from "maplibre-gl";
 import type { Camera } from "../model/camera";
 import { legKey, stopById } from "../model/project";
@@ -19,14 +20,22 @@ const REGULAR = ["Noto Sans Regular"];
 const BOLD = ["Noto Sans Bold"];
 const ITALIC = ["Noto Sans Italic"];
 const LOCAL: ExpressionSpecification = ["coalesce", ["get", "name"], ["get", "name:latin"]];
-const ENGLISH: ExpressionSpecification = ["coalesce", ["get", "name:en"], ["get", "name:latin"], ["get", "name"]];
-/** Place names in the chosen language; "both" adds the English name below when it differs. */
-function nameIn(language: MapTheme["labels"]["language"]): ExpressionSpecification {
+/**
+ * Place names in the chosen language, or the local name where there is none. English also
+ * falls back to the Latin spelling. "both" adds the translated name below when it differs.
+ */
+function translated(lang: string): ExpressionSpecification {
+  return lang === "en"
+    ? ["coalesce", ["get", "name:en"], ["get", "name:latin"], ["get", "name"]]
+    : ["coalesce", ["get", `name:${lang}`], ["get", "name"], ["get", "name:latin"]];
+}
+function nameIn({ language, lang }: MapTheme["labels"]): ExpressionSpecification {
   if (language === "local") return LOCAL;
-  if (language === "english") return ENGLISH;
+  if (language === "english") return translated(lang);
+  const key = `name:${lang}`;
   return ["case",
-    ["all", ["has", "name:en"], ["!=", ["get", "name:en"], ["get", "name"]]],
-    ["concat", ["get", "name"], "\n", ["get", "name:en"]],
+    ["all", ["has", key], ["!=", ["get", key], ["get", "name"]]],
+    ["concat", ["get", "name"], "\n", ["get", key]],
     LOCAL];
 }
 
@@ -90,7 +99,7 @@ function nameLayers(theme: MapTheme): LayerSpecification[] {
   const fade = (id: LayerId) => fadeIn(from(id), L[id].opacity, LAYERS[id].until);
   const k = theme.labels.size;
   const size = (id: LayerId, small: number, big: number) => byZoom(from(id), small * k, from(id) + 8, big * k);
-  const name = nameIn(theme.labels.language);
+  const name = nameIn(theme.labels);
   const text = (id: LayerId) => ({ "text-color": L[id].color, "text-halo-color": theme.land, "text-halo-width": 1.4, "text-opacity": fade(id) });
   const layers: LayerSpecification[] = [];
   const add = (id: LayerId, layer: LayerBody, suffix = "") => {
@@ -204,6 +213,26 @@ export function buildStyle(theme: MapTheme, view: "flat" | "globe", data: TripDa
       ...(terrain ? trip.map(liftSymbol) : trip),
     ],
   };
+}
+
+/**
+ * Tilted maps show coarser tiles towards the horizon (MapLibre's default allows 4 zoom levels on
+ * screen). Coarse tiles lack small lakes and many names, so they popped in and names switched as
+ * the camera moved. Fewer levels (and room for more tiles) keeps the distance closer to the
+ * detail of the foreground. Sources are recreated with styles, so this is set after each change.
+ */
+export function steadyTilt(map: maplibregl.Map) {
+  // Only for sources not seen before: setting it also updates the style, which would loop.
+  const done = new WeakSet<object>();
+  const apply = () => {
+    for (const id of ["omt", "terrain", "dem"]) {
+      const source = map.getSource(id);
+      if (!source || done.has(source)) continue;
+      done.add(source);
+      map.setSourceTileLodParams(2, 6, id);
+    }
+  };
+  map.on("styledata", apply);
 }
 
 /** What the 3D view adds to the style: terrain (its exaggeration, or null) and extruded buildings. */
@@ -326,6 +355,11 @@ export interface TravelerMark {
   badge?: string;
   /** The team's current leg setting for meeting other markers. */
   overlap?: Overlap | "auto";
+  /** Travel mode for the small badge (when the team has its own marker), or "". */
+  mode?: string;
+  /** The look of the leg before, fading out (share of the new look: `fade`). */
+  from?: { icon: string; color: string; image: string | null; mode?: string };
+  fade?: number;
 }
 
 const smoothstep = (x: number) => {
@@ -427,7 +461,8 @@ export function travelerData(marks: TravelerMark[], size: number, camera: Camera
   }
 
   const features = marks.map((mark, i) => point(camera ? toLatLng(position[i]) : mark.point, {
-    image: travelerIcon(mark.icon, mark.color, mark.image),
+    image: travelerIcon(mark.icon, mark.color, mark.image, mark.mode),
+    ...(mark.from && (mark.fade ?? 1) < 1 ? { imageFrom: travelerIcon(mark.from.icon, mark.from.color, mark.from.image, mark.from.mode), fade: mark.fade } : {}),
     size,
     opacity: opacity[i],
     badge: [mark.badge, grouped[i] ? `+${grouped[i]}` : ""].filter(Boolean).join("  "),

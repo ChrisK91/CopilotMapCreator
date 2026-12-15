@@ -20,7 +20,7 @@ import { setupStyle } from "./style";
 import { $, bindForms, h, isPhone, setStatus } from "../view/dom";
 import { EditorMap, type MapTarget } from "../view/EditorMap";
 import { pickImage } from "../view/images";
-import { renderItinerary, renderPictures, renderSummary, renderTeams, updateLegNotes, updateLegTimes, type ItineraryActions, type PictureActions, type Selection, type TeamActions } from "../view/itinerary";
+import { openLegSettings, renderItinerary, renderPictures, renderSummary, renderTeams, updateLegNotes, updateLegTimes, type ItineraryActions, type PictureActions, type Selection, type TeamActions } from "../view/itinerary";
 import { showMenu, type MenuItem } from "../view/popover";
 import { markTip, renderTip } from "../view/tips";
 import { routeData } from "../view/mapStyle";
@@ -449,6 +449,20 @@ export function setupEditor() {
       notify("route");
     },
     loadGpx: loadLegGpx,
+    findArea: async (query) => {
+      const place = await lookupPlace(query);
+      // Without an outline from the search, a small area around the place.
+      const bounds: [number, number, number, number] = place.bounds ?? [place.lat - 0.02, place.lng - 0.03, place.lat + 0.02, place.lng + 0.03];
+      return { name: place.name, bounds };
+    },
+    openShot(stopIndex) {
+      if (stopIndex < 1) return;
+      openLegSettings(activeTeam().id, stopIndex - 1);
+      openInList(store.activeTeam, { kind: "leg", index: stopIndex - 1 });
+      const field = list.querySelector<HTMLElement>(`[data-shot="${stopIndex - 1}"]`);
+      field?.scrollIntoView({ behavior: "smooth", block: "center" });
+      field?.querySelector<HTMLSelectElement>("select")?.focus();
+    },
     findPlace: async (query) => {
       const { name, lat, lng } = await lookupPlace(query);
       return { name, lat, lng };

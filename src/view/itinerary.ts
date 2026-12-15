@@ -1,5 +1,5 @@
 import { MODES, MODE_ORDER } from "../model/modes";
-import { MAX_TEAMS, sharedWith, teamStops, type JoinOption } from "../model/project";
+import { cleanMark, MAX_TEAMS, sharedWith, teamStops, type JoinOption } from "../model/project";
 import { formatClock, type LegTimes } from "../model/clock";
 import { projectDuration, totalDuration } from "../model/timeline";
 import type { Leg, LegMode, MapPicture, Project, Stop, Team } from "../model/types";
@@ -30,6 +30,10 @@ export interface ItineraryActions {
   legChanged(legIndex: number, route: boolean): void;
   loadGpx(legIndex: number, file: File): void;
   findPlace(query: string): Promise<{ name: string; lat: number; lng: number }>;
+  /** A place's area for a camera shot (e.g. "Mallorca"): its name and bounds. */
+  findArea(query: string): Promise<{ name: string; bounds: [number, number, number, number] }>;
+  /** Stop ⋯ menu: open the leg into this stop at its "after arriving" camera shot. */
+  openShot(stopIndex: number): void;
   /** Zoom of the editor map, for "use the map's zoom". */
   mapZoom(): number;
   /** Free 3D is on, so legs can have their own angle. */
@@ -61,6 +65,8 @@ export interface LegStates {
 
 /** "Style, camera & timing" panels stay open across re-renders. */
 const openLegs = new Set<string>();
+/** Opens a leg's "Style, camera & more" next time it is drawn. */
+export const openLegSettings = (teamId: string, index: number) => openLegs.add(`${teamId}:${index}`);
 
 const formatTime = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}`;
 
@@ -120,6 +126,7 @@ function stopMenu(stop: Stop, index: number, count: number, actions: ItineraryAc
   return [
     index < count - 1 ? { icon: "＋", label: "Add stops after this", detail: "New stops go in here, not at the end", action: () => actions.addAfter(index) } : null,
     { icon: "📍", label: "Find the right place", detail: "Wrong town? Search again; the stop moves", action: () => actions.findAgain(stop) },
+    index > 0 ? { icon: "📷", label: "Show an area here…", detail: "The camera frames an island, a city… while the marker waits", action: () => actions.openShot(index) } : null,
     stop.showMarker
       ? { icon: "○", label: "Hide marker", detail: "Keep it as a shaping point the route passes", action: () => { stop.showMarker = false; actions.stopChanged(true); } }
       : { icon: "◉", label: "Show marker", detail: "Make it a numbered stop again", action: () => { stop.showMarker = true; actions.stopChanged(true); } },
@@ -254,7 +261,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
   };
 
   const placeInput = h("input", { type: "search", placeholder: "Place to look at", value: leg.fixed?.name ?? "", maxLength: 100 });
-  const placeStatus = h("span", { class: "hint", role: "status" }, leg.fixed ? "" : "Empty: middle of the leg.");
+  const placeStatus = h("span", { class: "hint", role: "status" }, leg.fixed ? "" : "Empty: middle of the leg. The camera stands still and zooms out if the whole leg wouldn't fit.");
   const placeForm = h("form", {
     class: "inline-form field-wide", hidden: leg.camera !== "fixed",
     on: {
@@ -295,13 +302,82 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
     field("Width", number("width", "Width", 1, 12)),
     field("Camera", select("camera", [["follow", "Follow marker"], ["overview", "Whole leg"], ["fixed", "Fixed place"]],
       () => { placeForm.hidden = leg.camera !== "fixed"; })),
-    h("div", { class: "field" }, h("span", { class: "field-label" }, "Zoom"), zoom, useMapZoom),
+    h("div", { class: "field" }, h("span", { class: "field-label" }, "Zoom"), zoom, useMapZoom, zoomEndField(leg, index, actions)),
     placeForm,
     actions.schedule() ? null : field("Pause at end", number("hold", "Pause at end", 0, 30, 0.5, "s")),
     field("Motion", select("easing", [["ease", "Smooth"], ["linear", "Steady"], ["ease-in", "Speed up"], ["ease-out", "Slow down"]])),
+    shotField(leg, index, actions),
     actions.freeView() ? angleFields(leg, index, actions) : null,
     actions.teamsEnabled() ? field("Teams close together", select("overlap", [["auto", "Video setting"], ["group", "Group (+1)"], ["side", "Side by side"], ["combine", "Combined marker"]]), true) : null,
   );
+}
+
+/** Follow camera: optionally a different zoom at the end of the leg (out after a city, in on an airport). */
+function zoomEndField(leg: Leg, index: number, actions: ItineraryActions) {
+  if (leg.camera !== "follow") return null;
+  const changed = () => actions.legChanged(index, false);
+  const end = h("span", { class: "zoom-end", hidden: leg.zoomEnd === null },
+    h("span", { class: "mini-label" }, "→ at the end"),
+    stepper({ value: leg.zoomEnd ?? leg.zoom, min: 1, max: 18, step: 0.5, label: "Zoom at the end of the leg", onChange: (value) => { leg.zoomEnd = value; changed(); } }));
+  const box = h("input", { type: "checkbox", checked: leg.zoomEnd !== null, on: { change: () => {
+    leg.zoomEnd = box.checked ? Math.max(1, leg.zoom - 2) : null;
+    end.hidden = !box.checked;
+    (end.querySelector("input") as HTMLInputElement).value = String(leg.zoomEnd ?? leg.zoom);
+    changed();
+  } } });
+  return h("div", { class: "zoom-change" }, h("label", { class: "switch" }, box, h("span", {}, "Zoom changes along the leg")), end);
+}
+
+/**
+ * "After arriving": a camera-only step during the pause at the end of the leg (or the wait,
+ * with the trip clock). The marker waits; the camera shows an area or the whole trip, then moves on.
+ */
+function shotField(leg: Leg, index: number, actions: ItineraryActions) {
+  const clock = Boolean(actions.schedule());
+  const kind = h("select", { "aria-label": "Camera after arriving", class: "shot-kind" },
+    h("option", { value: "none", selected: !leg.shot }, "Stay on the marker"),
+    h("option", { value: "area", selected: leg.shot?.kind === "area" }, "Show an area…"),
+    h("option", { value: "trip", selected: leg.shot?.kind === "trip" }, "Show the whole trip"));
+  const input = h("input", { type: "search", placeholder: "e.g. Mallorca, Lake Garda, Vienna airport", value: leg.shot?.kind === "area" ? leg.shot.name : "", maxLength: 100, "aria-label": "Area to show" });
+  const status = h("span", { class: "hint", role: "status" }, leg.shot?.kind === "area" ? "" : "Search a place: its whole area is shown (an island, a city, an airport).");
+  const form = h("form", {
+    class: "inline-form field-wide", hidden: leg.shot?.kind !== "area",
+    on: { submit: async (event: Event) => {
+      event.preventDefault();
+      const query = input.value.trim();
+      if (!query) return;
+      status.textContent = "Searching…";
+      try {
+        const area = await actions.findArea(query);
+        leg.shot = { kind: "area", name: area.name, bounds: area.bounds };
+        input.value = area.name;
+        status.textContent = `Shows ${area.name}.`;
+        ensurePause();
+      } catch (error) {
+        status.textContent = (error as Error).message;
+      }
+    } },
+  }, input, h("button", { type: "submit", class: "button button-small" }, "Set"), status);
+  /** A shot needs time: without a pause, one of 3 s is added (seconds mode). */
+  const ensurePause = () => {
+    if (!clock && leg.hold < 1) {
+      leg.hold = 3;
+      actions.legChanged(index, true);
+    } else actions.legChanged(index, false);
+  };
+  kind.addEventListener("change", () => {
+    form.hidden = kind.value !== "area";
+    if (kind.value === "none") { leg.shot = null; actions.legChanged(index, false); return; }
+    if (kind.value === "trip") { leg.shot = { kind: "trip", name: "", bounds: null }; ensurePause(); return; }
+    input.focus();
+  });
+  return h("div", { class: "field field-wide shot-field", "data-shot": index },
+    h("span", { class: "field-label" }, "After arriving"),
+    kind,
+    form,
+    h("span", { class: "hint" }, clock
+      ? "The camera shows it while the marker waits here, then moves on."
+      : "The camera shows it during the pause at the end (3 s if there was none), then moves on."));
 }
 
 /**
@@ -357,6 +433,8 @@ function legFlag(leg: Leg, index: number, states: LegStates): [text: string, kin
   if (states.pending.has(index)) return ["routing…", "leg-flag is-busy"];
   if (states.failed.has(index)) return ["⚠ straight", "leg-flag is-warn"];
   if (leg.mode === "gpx" && !leg.track) return ["no track", "leg-flag is-warn"];
+  // A camera shot after the leg shows in its row, so it isn't hidden in the settings.
+  if (leg.shot) return [`📷 ${leg.shot.kind === "trip" ? "whole trip" : leg.shot.name}`, "leg-flag"];
   return ["", "leg-flag"];
 }
 
@@ -471,16 +549,17 @@ function legDuration(leg: Leg, index: number, actions: ItineraryActions) {
       leg.duration = value;
       leg.autoDuration = false;
       field.querySelector(".stepper-unit")!.textContent = "s";
+      // The way back to automatic shows right away, not only after the list is redrawn.
+      if (!field.querySelector(".stepper-reset")) field.append(reset());
       actions.legChanged(index, false);
     },
   });
+  const reset = () => h("button", {
+    type: "button", class: "stepper-button stepper-reset", title: "Back to automatic (by distance)", "aria-label": `Automatic duration for leg ${index + 1}`,
+    on: { click: () => { leg.autoDuration = true; actions.legChanged(index, true); } },
+  }, "↺");
   field.classList.add("leg-duration");
-  if (!leg.autoDuration) {
-    field.append(h("button", {
-      type: "button", class: "stepper-button stepper-reset", title: "Back to automatic (by distance)", "aria-label": `Automatic duration for leg ${index + 1}`,
-      on: { click: () => { leg.autoDuration = true; actions.legChanged(index, true); } },
-    }, "↺"));
-  }
+  if (!leg.autoDuration) field.append(reset());
   return field;
 }
 
@@ -602,13 +681,7 @@ export function renderTeams(root: HTMLElement, below: HTMLElement, project: Proj
     h("div", { class: "team-settings" },
       enabled ? field("Name", name) : null,
       enabled ? field("Color", color) : null,
-      h("div", { class: "field field-wide" },
-        h("span", { class: "field-label" }, "Moving marker"),
-        h("div", { class: "inline-form" },
-          team.image ? h("span", { class: "team-dot team-dot-image team-dot-large", style: `background-image: url("${team.image}")` }) : null,
-          h("button", { type: "button", class: "button button-small", on: { click: () => actions.chooseImage(team) } }, team.image ? "Change picture" : "Use a picture"),
-          team.image ? h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => { team.image = null; actions.changed(true); } } }, "Remove") : null,
-          h("span", { class: "hint" }, team.image ? "The picture replaces each leg's emoji." : "Without a picture, each leg's emoji is shown."))),
+      markerFields(team, actions),
       enabled && project.teams.length < MAX_TEAMS ? h("div", { class: "field field-wide" },
         h("span", { class: "field-label" }, "Another team"),
         addForm,
@@ -630,6 +703,29 @@ export function renderTeams(root: HTMLElement, below: HTMLElement, project: Proj
   root.replaceChildren(...(enabled ? [h("div", { class: "team-chips", "aria-label": "Teams" }, ...chips, quickAdd), settings] : []));
   root.hidden = !enabled;
   below.replaceChildren(...(enabled ? [] : [settings]));
+}
+
+/**
+ * What the moving marker shows: each leg's emoji (default), or the team's own letter, word,
+ * emoji or flag, or a picture. With its own marker, a small badge can show the travel mode.
+ */
+function markerFields(team: Team, actions: TeamActions) {
+  const text = h("input", {
+    value: team.mark, maxLength: 12, placeholder: "Leg emoji", class: "mark-input", "aria-label": "Marker text: a letter, word, emoji or flag",
+    on: { change: () => { team.mark = cleanMark(text.value); text.value = team.mark; actions.changed(true); } },
+  });
+  const badge = h("input", { type: "checkbox", checked: team.modeBadge, on: { change: () => { team.modeBadge = badge.checked; actions.changed(true); } } });
+  const own = Boolean(team.image || team.mark);
+  return h("div", { class: "field field-wide" },
+    h("span", { class: "field-label" }, "Marker shows"),
+    h("div", { class: "inline-form" },
+      team.image ? h("span", { class: "team-dot team-dot-image team-dot-large", style: `background-image: url("${team.image}")` }) : text,
+      h("button", { type: "button", class: "button button-small", on: { click: () => actions.chooseImage(team) } }, team.image ? "Change picture" : "Use a picture"),
+      team.image ? h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => { team.image = null; actions.changed(true); } } }, "Remove") : null),
+    h("span", { class: "hint" }, team.image
+      ? "The picture stays the same on every leg."
+      : "Empty: each leg's emoji (🚗, 🚆, ✈️…). Or something that stays the same: a letter, a word, an emoji or a flag (A, Anna, 🦊, 🇩🇪)."),
+    own ? h("label", { class: "switch" }, badge, h("span", {}, "Small badge with the travel mode")) : null);
 }
 
 // --- Pictures on the map --------------------------------------------------------

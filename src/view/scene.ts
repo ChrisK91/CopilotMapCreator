@@ -40,6 +40,9 @@ export interface FrameState {
 /** How long a meet-up stays highlighted (video seconds). */
 const MEETUP_SECONDS = 2.2;
 
+/** Seconds over which the marker fades into a new leg's look. */
+const MARKER_FADE = 0.5;
+
 /** How long the "Part 2/4 · Berlin → Prague" label stays at the start of a part. */
 const PART_LABEL_SECONDS = 3;
 
@@ -57,10 +60,10 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   let phase = timeline.phase(at);
   if (part) {
     const length = part.end - part.start;
-    time = Math.max(part.start, Math.min(part.end, part.start + at - video.intro));
+    time = Math.max(part.start, Math.min(part.end, part.start + at - part.intro));
     phase = {
-      intro: video.intro && at < video.intro ? at / video.intro : null,
-      outro: video.outro && at > video.intro + length ? Math.min(1, (at - video.intro - length) / video.outro) : null,
+      intro: part.intro && at < part.intro ? at / part.intro : null,
+      outro: part.outro && at > part.intro + length ? Math.min(1, (at - part.intro - length) / part.outro) : null,
     };
   }
   const clockMode = timing.mode === "clock";
@@ -117,11 +120,27 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   const moving = states.filter((state) => state.point);
   const marks = video.traveler.show
     ? moving.map(({ team, moment, point }) => {
-      const leg = team.legs[moment.legIndex];
+      const t = teams.indexOf(team);
+      // In a part, the marker keeps its last leg's look: the part ends as it leaves the stop.
+      const legIndex = part && part.lastLeg !== null && t === part.team ? Math.min(moment.legIndex, part.lastLeg) : moment.legIndex;
+      const leg = team.legs[legIndex];
       // With several teams the marker ring shows the team color, so teams stay recognisable on shared legs.
       const waiting = clockMode && timing.showWaiting ? waitingByTeam.get(team) : null;
+      // The marker shows the team's picture, else its own text, else the leg's emoji. With its
+      // own marker, a small badge can show the travel mode.
+      const own = Boolean(team.image || team.mark);
+      const look = (l: typeof leg) => ({
+        icon: team.mark || l.icon, color: team.image || teams.length > 1 ? team.color : l.color, image: team.image,
+        mode: own && team.modeBadge ? l.icon : "",
+      });
+      const now = look(leg);
+      // A new leg's look (e.g. 🚆 → ✈️) fades in over the first half second instead of switching.
+      const before = legIndex > 0 && legIndex === moment.legIndex ? look(team.legs[legIndex - 1]) : null;
+      const changes = before && (before.icon !== now.icon || before.color !== now.color || before.mode !== now.mode);
+      const fade = changes && moment.elapsed !== undefined ? Math.min(1, Math.max(0, moment.elapsed / MARKER_FADE)) : 1;
       return {
-        point: point!, icon: leg.icon, color: team.image || teams.length > 1 ? team.color : leg.color, image: team.image,
+        point: point!, ...now,
+        ...(fade < 1 ? { from: before!, fade } : {}),
         badge: waiting && waiting >= 1 ? `⏸ ${formatWait(waiting)}` : "",
         overlap: leg.overlap,
       };
