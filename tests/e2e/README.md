@@ -29,8 +29,10 @@ Each suite starts from a fresh page and runs in its own browser process, so suit
 | `review` | One marker identity, team settings, timeline labels, folded video sections | ~10 s |
 | `photos` | Trip from photos, in another time zone, and photos without location (Android) | ~10 s |
 | `phone` | Phone layout: sheet, tabs, menu above the sheet, full-screen preview | ~15 s |
+| `design` | The stylesheet keeps to its tokens, text contrast in light and dark, `design.html` renders | ~5 s |
+| `screens` | Screenshots for UX reviews: desktop and phone, light and dark, from the empty start to the team race | ~40 s |
 
-Rough guide: map, camera or export changes → `editor`, `solo`, `view3d`, `marker`; itinerary and search → `search`, `routing`, `editor`; teams → `teams`, `review`, `clock`; layout and CSS → `phone`, `review`, `editor`.
+Rough guide: map, camera or export changes → `editor`, `solo`, `view3d`, `marker`; itinerary and search → `search`, `routing`, `editor`; teams → `teams`, `review`, `clock`; layout and CSS → `design`, `screens`, `phone`, `review`.
 
 ## Notes
 

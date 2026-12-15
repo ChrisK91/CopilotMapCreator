@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-Browser tests (Playwright, with fake map and search servers) are in [`tests/e2e/`](tests/e2e/README.md).
+Browser tests (Playwright, with fake map and search servers) are in [`tests/e2e/`](tests/e2e/README.md). The design rules are in [DESIGN.md](DESIGN.md), and `/design.html` shows every design token and control in light and dark.
 
 ## How it works
 

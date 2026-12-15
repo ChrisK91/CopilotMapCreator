@@ -5,7 +5,7 @@
 
 Waypoint Slop (repo `ChrisK91/CopilotMapCreator`) makes animated travel-map videos in the style of Jet Lag: The Game, exported as MP4. It is a static single-page app built with Vite 6, strict TypeScript, MapLibre GL JS 6.20 (OpenFreeMap vector tiles), mediabunny (MP4 export), exifr (photo locations) and country-flag-icons (flag markers). There is no backend. The project lives in memory, and users save it as a JSON file themselves.
 
-AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; both are imported above. This file adds how to work with the owner, what drives the design, and the pitfalls found so far.
+AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; both are imported above. DESIGN.md has the visual and UX rules of the editor (tokens, which control when, writing). This file adds how to work with the owner, what drives the design, and the pitfalls found so far.
 
 ---
 
@@ -120,12 +120,13 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
 - `npm run build` runs the type check and the build. `npm run dev` is for manual checks.
 - **Browser tests: `tests/e2e/`** (see its README). It is a Playwright (Python) suite with fake servers for vector tiles, routing (BRouter), Overpass (rail stations), Nominatim (search and reverse lookups), adsbdb and terrarium elevation tiles.
   - It covers routing, rendering, camera steadiness, phone layouts and real MP4 exports.
-  - It is split into 12 independent suites (`--list`). They run 4 at a time, so a full run takes about 2 minutes. While working, run only the suites you touch (`--only editor,view3d`); run everything before a commit.
-  - Last run: 185/185 passing.
+  - It is split into 14 independent suites (`--list`). They run 4 at a time, so a full run takes about 2 minutes. While working, run only the suites you touch (`--only editor,view3d`); run everything before a commit.
+  - Last run: 194/194 passing (14 suites, about 2 minutes).
   - Run after `npm run build`: `python3 -I tests/e2e/e2e.py dist <chrome-executable> <screenshot-dir> [--only a,b]`. In the cloud container, Chrome is `/opt/pw-browsers/chromium`.
   - Add a check for every fix or feature, in the suite for its area. Every check is an `ok(name, condition, detail)` line. Keep exports to a few seconds, and wait for conditions rather than fixed times.
 - When changing the map, camera or export, check route creation, rendering, camera movement and an MP4 export in a real browser, as AGENTS.md requires.
-- For UX work, take screenshots of desktop (1440×900) and phone (390×844) for the empty start, the demo, an open leg, the Style and Video tabs, the preview, and the team race demo. Then look at them before calling the work done.
+- For UX work, run the `screens` suite: it saves desktop (1440×900) and phone (390×844) screenshots, light and dark, of the empty start, the demo, an open leg, the Style and Video tabs, the preview and the team race demo. Look at them before calling the work done.
+- **Design:** follow DESIGN.md. Colours, font sizes, radii, shadows and timings are tokens at the top of `styles.css`; `design.html` shows them all with every control, in light and dark. The `design` suite fails on a raw colour or font size outside the token block.
 
 ## 6. Status and backlog (as of 15 Dec 2026)
 

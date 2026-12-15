@@ -193,6 +193,7 @@ BUSY_WATCH = """
 window.__busySeen = [];
 document.addEventListener('DOMContentLoaded', () => {
   const chip = document.querySelector('#map-busy');
+  if (!chip) return;  // not the app (design.html)
   new MutationObserver(() => { if (!chip.hidden) window.__busySeen.push(chip.textContent); }).observe(chip, { attributes: true, childList: true, subtree: true });
 });
 """
@@ -1257,10 +1258,75 @@ def suite_phone(browser):
     ok("Phone: new trips export at 720p", page.evaluate("document.querySelector('select[data-bind=\"video.quality\"]').value") == "720")
     ok("Phone: controls reachable", page.locator("#export-button").is_visible() and page.locator("#close-player").is_visible())
 
+def suite_design(browser):
+    """Design toolkit: the stylesheet keeps to its tokens; text contrast in light and dark; design.html renders."""
+    import re, glob
+    root = os.path.dirname(os.path.dirname(HERE))
+    css = open(os.path.join(root, "styles.css")).read()
+    tokens_end = css.index("* { box-sizing: border-box; }")
+    rest = css[tokens_end:]
+    raw = [m.group(0) for m in re.finditer(r"#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)|font-size: [0-9.]+px|font: [0-9]{3} [0-9.]+px", rest)]
+    ok("Design: colours and font sizes outside the token block are tokens", not raw, str(raw[:5]))
+    dark = re.findall(r'(?:prefers-color-scheme: dark\) \{\s*:root:not\(\[data-theme="light"\]\)|:root\[data-theme="dark"\]) \{([^}]*)\}', css)
+    norm = [sorted(l.strip() for l in block.strip().splitlines()) for block in dark]
+    ok("Design: the two dark blocks are the same", len(norm) == 2 and norm[0] == norm[1], str(len(norm)))
+    sources = [css] + [open(f).read() for f in glob.glob(os.path.join(root, "src", "**", "*.ts"), recursive=True)] + [open(os.path.join(root, n)).read() for n in ("index.html", "design.html")]
+    defined = set()
+    for text in sources:
+        defined |= set(re.findall(r"(--[a-z0-9-]+)\s*:", text)) | set(re.findall(r"setProperty\(\s*[\"'`](--[a-z0-9-]+)", text))
+    used = set()
+    for text in sources:
+        used |= set(re.findall(r"var\((--[a-z0-9-]+)\)", text))  # var(--x) without a fallback
+    ok("Design: every token used is defined", not (used - defined), str(sorted(used - defined)))
+
+    ctx, page = new_page(browser, viewport={"width": 1280, "height": 900})
+    page.goto(URL + "design.html"); page.wait_for_selector("#ds-contrast .ds-pair")
+    ok("Design: the toolkit lists the tokens", page.locator("#ds-colours .ds-swatch").count() >= 25 and page.locator("#ds-type .ds-type").count() == 9,
+       f"{page.locator('#ds-colours .ds-swatch').count()} colours, {page.locator('#ds-type .ds-type').count()} sizes")
+    for theme in ("light", "dark"):
+        page.locator(f'input[name="ds-theme"][value="{theme}"] + span').click(); page.wait_for_timeout(200)
+        pairs = page.eval_on_selector_all("#ds-contrast .ds-pair", "els => els.map(e => [e.dataset.pair, +e.dataset.ratio, +e.dataset.need])")
+        low = [f"{p} {r}:1 (needs {n})" for p, r, n in pairs if r < n]
+        ok(f"Design: text contrast meets WCAG AA ({theme})", len(pairs) >= 10 and not low, "; ".join(low) or " ".join(f"{r}" for _, r, _ in pairs))
+        page.screenshot(path=f"{OUT}/design-{theme}.png", full_page=True)
+    ctx.close()
+
+def suite_screens(browser):
+    """Screenshots for UX reviews (desktop and phone, light and dark): empty start, demo, open leg, tabs, preview, team race."""
+    for label, options in [("desktop", dict(viewport={"width": 1440, "height": 900}, device_scale_factor=1)),
+                           ("phone", dict(viewport={"width": 390, "height": 844}, device_scale_factor=1, is_mobile=True, has_touch=True))]:
+        for scheme in ("light", "dark"):
+            ctx, page = new_page(browser, color_scheme=scheme, **options)
+            shot = lambda name: page.screenshot(path=f"{OUT}/screens-{label}-{scheme}-{name}.png")
+            shot("1-empty")
+            page.locator(".start-option", has_text="Start from the demo").click()
+            route_ready(page, 20000); page.wait_for_timeout(800)
+            shot("2-demo")
+            leg = open_leg(page, 1)
+            if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more summary").click()
+            page.wait_for_timeout(300)
+            shot("3-open-leg")
+            page.locator("#tab-style").click(); page.wait_for_timeout(500)
+            shot("4-style")
+            page.locator("#tab-video").click(); page.wait_for_timeout(500)
+            shot("5-video")
+            page.locator("#preview-button").click(); page.wait_for_timeout(1200)
+            page.locator("#scrubber").fill("400"); page.wait_for_timeout(1000)
+            shot("6-preview")
+            page.locator("#close-player").click()
+            page.locator("#tab-route").click()
+            teams_on(page)
+            page.click("#menu summary"); page.click("#new-project"); page.wait_for_timeout(300)
+            page.locator("text=Or start from the team race demo").click()
+            route_ready(page, 20000); page.wait_for_timeout(800)
+            shot("7-team-race")
+            ctx.close()
+    ok("Screenshots for the UX review are saved", len([f for f in os.listdir(OUT) if f.startswith("screens-")]) >= 28)
+
 SUITES = {name[len("suite_"):]: fn for name, fn in list(globals().items()) if name.startswith("suite_")}
 # Rough run time in seconds on 4 cores with SwiftShader, longest first, so parallel runs finish together.
 COST = {"editor": 90, "solo": 70, "teams": 45, "clock": 45, "view3d": 40, "routing": 35, "search": 30,
-        "phone": 25, "fixes": 25, "review": 20, "photos": 20, "marker": 15}
+        "phone": 25, "screens": 40, "design": 15, "fixes": 25, "review": 20, "photos": 20, "marker": 15}
 
 def run_worker(names):
     with sync_playwright() as p:
