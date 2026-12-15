@@ -80,11 +80,12 @@ export class EditorMap {
       if (event.points.length !== 1) cancelPress();
     });
 
-    // The map follows its box (e.g. the phone sheet being dragged), at most once a frame.
-    let resizeFrame = 0;
+    // The map follows its box every frame while the phone sheet moves. MapLibre's own check
+    // runs only every 50 ms; resizing clears the canvas, so it is redrawn right away, before
+    // the browser paints. (Resizing a frame later and drawing after that showed empty frames.)
     new ResizeObserver(() => {
-      cancelAnimationFrame(resizeFrame);
-      resizeFrame = requestAnimationFrame(() => this.map.resize());
+      this.map.resize();
+      this.map.redraw();
     }).observe(container);
   }
 
