@@ -14,6 +14,11 @@ export interface StylePanelActions {
   chooseSaved(index: number): void;
   saveStyle(): void;
   deleteSaved(index: number): void;
+  /** Downloads the current look (no index) or a saved style as a style file. */
+  exportStyle(index?: number): void;
+  importStyle(): void;
+  /** Shares a link that adds the current look to the receiver's styles. */
+  shareStyle(): void;
   /** Zooms the editor map to where a layer is fully visible. */
   showLayer(id: LayerId): void;
   /** Back to the chosen style and detail level, dropping fine-tuning. */
@@ -59,18 +64,24 @@ export function isCustomized(theme: MapTheme): boolean {
 }
 
 function gallery(theme: MapTheme, saved: SavedStyle[], actions: StylePanelActions) {
-  const card = (key: string, look: MapTheme, name: string, use: string, selected: boolean, onClick: () => void, onDelete?: () => void) =>
+  const card = (key: string, look: MapTheme, name: string, use: string, selected: boolean, onClick: () => void, onDelete?: () => void, onExport?: () => void) =>
     h("div", { class: "style-card-wrap" },
       h("button", { type: "button", class: "style-card", role: "radio", "aria-checked": String(selected), "data-style": key, on: { click: onClick } },
         thumbnail(look),
         h("span", { class: "style-name" }, name),
         h("span", { class: "style-use" }, use)),
-      onDelete ? h("button", { type: "button", class: "icon-button style-delete", title: `Delete ${name}`, "aria-label": `Delete saved style ${name}`, on: { click: onDelete } }, "×") : null);
+      onDelete ? h("button", { type: "button", class: "icon-button style-delete", title: `Delete ${name}`, "aria-label": `Delete saved style ${name}`, on: { click: onDelete } }, "×") : null,
+      onExport ? h("button", { type: "button", class: "icon-button style-export", title: `Export ${name} as a file`, "aria-label": `Export saved style ${name}`, on: { click: onExport } }, "↓") : null);
   const presets = Object.entries(PRESETS).map(([id, preset]) =>
     card(id, themeFromPreset(id), preset.label, preset.use, theme.preset === id, () => actions.choosePreset(id)));
   const mine = saved.map((style, i) =>
-    card(`saved-${i}`, style.theme, style.name, "My style", theme.preset === `saved:${style.name}`, () => actions.chooseSaved(i), () => actions.deleteSaved(i)));
-  return h("div", { class: "style-gallery", role: "radiogroup", "aria-label": "Map style" }, ...presets, ...mine);
+    card(`saved-${i}`, style.theme, style.name, "My style", theme.preset === `saved:${style.name}`, () => actions.chooseSaved(i), () => actions.deleteSaved(i), () => actions.exportStyle(i)));
+  return h("div", {},
+    h("div", { class: "style-gallery", role: "radiogroup", "aria-label": "Map style" }, ...presets, ...mine),
+    h("div", { class: "style-actions" },
+      h("button", { type: "button", class: "button button-small button-ghost", title: "Add a style from a .waypoint-style.json file", on: { click: actions.importStyle } }, "↑ Import style"),
+      h("button", { type: "button", class: "button button-small button-ghost", title: "Download this look as a style file", on: { click: () => actions.exportStyle() } }, "↓ Export"),
+      h("button", { type: "button", class: "button button-small button-ghost", title: "Copy a link that adds this look to someone else's styles", on: { click: actions.shareStyle } }, "🔗 Share style")));
 }
 
 /** One layer: switch, color, the zoom ruler (its slider sets "from zoom") and more settings. */

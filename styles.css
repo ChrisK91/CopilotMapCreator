@@ -533,7 +533,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .style-card svg { display: block; width: 100%; height: auto; margin-bottom: 4px; border-radius: 6px; }
 .style-name { font-weight: 800; font-size: 13.5px; }
 .style-use { font-size: 11.5px; color: var(--muted); line-height: 1.25; }
-.style-delete { position: absolute; top: 2px; right: 2px; width: 26px; height: 26px; background: var(--card); border-radius: 50%; }
+.style-delete, .style-export { position: absolute; top: 2px; width: 26px; height: 26px; background: var(--card); border-radius: 50%; }
+.style-delete { right: 2px; }
+.style-export { right: 30px; }
+.style-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
 .detail-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .pill-soft { background: var(--accent); color: #fff; }
 

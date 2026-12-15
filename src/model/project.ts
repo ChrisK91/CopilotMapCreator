@@ -161,7 +161,7 @@ function readTiming(raw: any): TimingSettings {
 }
 
 /** Reads a map look. Files from before fine-tuning (colors + a few switches) are converted. */
-function readTheme(raw: any): MapTheme {
+export function readTheme(raw: any): MapTheme {
   if (!raw || typeof raw !== "object") return defaultTheme();
   if (raw.layers && typeof raw.layers === "object") {
     const theme = themeFromPreset(typeof raw.preset === "string" && PRESETS[raw.preset] ? raw.preset : "atlas");
@@ -434,4 +434,20 @@ export function joinTeam(team: Team, option: JoinOption, newLeg: () => Leg) {
     team.stopIds.push(other.stopIds[option.until]);
     if (team.stopIds.length > 1) team.legs.push(newLeg());
   }
+}
+
+// --- Style files ------------------------------------------------------------
+// A map look on its own, to share and reuse across trips.
+
+export const STYLE_FORMAT = "waypoint-slop-style";
+
+export const serializeStyle = (name: string, theme: MapTheme) =>
+  ({ format: STYLE_FORMAT, version: 1, name, theme: structuredClone(theme) });
+
+/** Reads a style file; the look goes through the same checks as one in a project. */
+export function readStyle(data: any): { name: string; theme: MapTheme } {
+  if (!data || data.format !== STYLE_FORMAT || data.version !== 1 || !data.theme || typeof data.theme !== "object") {
+    throw new Error("This is not a Waypoint Slop style file.");
+  }
+  return { name: text(data.name, 30, "Shared style").trim() || "Shared style", theme: readTheme(data.theme) };
 }
