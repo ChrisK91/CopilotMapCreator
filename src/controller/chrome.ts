@@ -1,11 +1,12 @@
 import { emptyProject } from "../model/project";
 import { notify, onChange, store } from "../model/store";
-import { $, setStatus } from "../view/dom";
+import { $, isPhone, setStatus } from "../view/dom";
 
 // The app around the editor: light/dark appearance, the tagline and the "⋯" menu.
 
 const APPEARANCE_KEY = "waypoint-slop:appearance";
 const TEAMS_KEY = "waypoint-slop:teams";
+const PHOTOS_KEY = "waypoint-slop:photos";
 
 /** Honest about how this app was made. Tap the tagline for another one. */
 const TAGLINES = [
@@ -76,6 +77,16 @@ export function setupChrome() {
   onChange((change) => { if (change !== "geometry" && change !== "notes") syncTeamsSwitch(); });
   syncTeamsSwitch();
 
+  // Arrival photos: also an extra, off by default.
+  const photosSwitch = $<HTMLInputElement>("#photos-switch");
+  try { store.photosWanted = localStorage.getItem(PHOTOS_KEY) === "on"; } catch { /* default off */ }
+  photosSwitch.checked = store.photosWanted;
+  photosSwitch.addEventListener("change", () => {
+    store.photosWanted = photosSwitch.checked;
+    try { localStorage.setItem(PHOTOS_KEY, photosSwitch.checked ? "on" : "off"); } catch { /* still applies now */ }
+    notify("stops");
+  });
+
   // Tagline
   const tagline = $("#tagline");
   let index = Math.floor(Math.random() * TAGLINES.length);
@@ -113,8 +124,9 @@ export function setupChrome() {
 
   $("#new-project").addEventListener("click", () => {
     store.project = emptyProject();
+    if (isPhone()) store.project.video.quality = 720;
     store.activeTeam = 0;
     notify("load");
-    setStatus("Started a new trip. Undo brings the previous one back.");
+    setStatus("Started a new trip.", true);
   });
 }

@@ -1,4 +1,4 @@
-import { fillCentered } from "./images";
+import { decodedImage, fillCentered } from "./images";
 interface Chip {
   icon: string;
   text: string;
@@ -19,6 +19,10 @@ export interface OverlayInfo {
   clock: string | null;
   /** Short note at the top, e.g. a meet-up. */
   toast: { text: string; opacity: number } | null;
+  /** Ending card with the distance travelled. */
+  stats: { big: string; small: string; opacity: number } | null;
+  /** Arrival photo card. */
+  photo: { image: string; title: string; opacity: number } | null;
   attribution: string;
 }
 
@@ -152,6 +156,66 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
       }
       x += drawChip(chip, x, y, u(160)) + u(6);
     }
+  }
+
+  // Arrival photo: a white card with the photo and the stop name, right of center.
+  if (info.photo && info.photo.opacity > 0) {
+    const picture = decodedImage(info.photo.image);
+    if (picture) {
+      const box = Math.min(width, height) * 0.42;
+      const ratio = picture.naturalWidth / picture.naturalHeight;
+      const photoWidth = ratio >= 1 ? box : box * ratio;
+      const photoHeight = ratio >= 1 ? box / ratio : box;
+      const border = u(8);
+      const cardWidth = photoWidth + border * 2;
+      const cardHeight = photoHeight + border * 2 + u(26);
+      const x = width - pad - cardWidth;
+      const y = (height - cardHeight) / 2;
+      context.save();
+      context.globalAlpha = info.photo.opacity;
+      context.translate(x + cardWidth / 2, y + cardHeight / 2);
+      context.rotate(0.03);
+      context.scale(0.92 + 0.08 * info.photo.opacity, 0.92 + 0.08 * info.photo.opacity);
+      context.translate(-cardWidth / 2, -cardHeight / 2);
+      context.shadowColor = "rgba(0, 0, 0, 0.4)";
+      context.shadowBlur = u(18);
+      context.shadowOffsetY = u(6);
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, cardWidth, cardHeight);
+      context.shadowColor = "transparent";
+      context.drawImage(picture, border, border, photoWidth, photoHeight);
+      context.fillStyle = "#161512";
+      context.font = `700 ${u(13)}px ${FONT}`;
+      context.textBaseline = "middle";
+      context.fillText(info.photo.title, border, border + photoHeight + u(13), photoWidth);
+      context.restore();
+      context.textBaseline = "top";
+    }
+  }
+
+  // Ending card: the distance, big, in the middle.
+  if (info.stats && info.stats.opacity > 0) {
+    context.save();
+    context.globalAlpha = info.stats.opacity;
+    context.font = `500 ${u(14)}px ${FONT}`;
+    const smallWidth = Math.min(context.measureText(info.stats.small).width, width - pad * 2 - u(40));
+    context.font = `900 ${u(44)}px ${FONT}`;
+    const bigWidth = context.measureText(info.stats.big).width;
+    const cardWidth = Math.max(bigWidth, smallWidth) + u(48);
+    const cardHeight = u(110);
+    const x = (width - cardWidth) / 2;
+    const y = height - pad - cardHeight - u(30);
+    context.fillStyle = "rgba(17, 17, 17, 0.9)";
+    roundedRect(context, x, y, cardWidth, cardHeight, u(14));
+    context.fillStyle = "#ffffff";
+    context.textAlign = "center";
+    context.fillText(info.stats.big, width / 2, y + u(14));
+    context.fillStyle = "#d8d3c8";
+    context.font = `500 ${u(14)}px ${FONT}`;
+    context.fillText(info.stats.small, width / 2, y + u(74), smallWidth);
+    context.restore();
+    context.textBaseline = "top";
+    context.textAlign = "left";
   }
 
   // Progress bar along the bottom edge.

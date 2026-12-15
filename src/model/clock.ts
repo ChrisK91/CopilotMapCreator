@@ -157,8 +157,36 @@ export interface Timeline {
   clockAt(time: number): number | null;
   team(index: number, time: number): TeamFrame;
   meetUps: MeetUp[];
+  /** Video second at which each team arrives at each stop after its first (for arrival photos). */
+  arrivals: { at: number; team: number; stopId: string; hold: number }[];
   /** Per team, the leg times (clock mode only). */
   schedules: LegTimes[][] | null;
+  /** Opening (overview before the trip) and ending (overview with stats): share 0..1, or null outside them. */
+  phase(time: number): { intro: number | null; outro: number | null };
+}
+
+/**
+ * The common timeline of all teams, with the opening and ending around it. During the
+ * opening everyone waits at the start; during the ending everyone has arrived.
+ */
+export function buildTimeline(project: Project, routes: Route[], paths: LatLng[][][]): Timeline {
+  const main = buildMainTimeline(project, routes, paths);
+  const hasTrip = project.teams.some((team) => team.legs.length);
+  const intro = hasTrip ? project.video.intro : 0;
+  const outro = hasTrip ? project.video.outro : 0;
+  const inner = (time: number) => Math.max(0, Math.min(main.duration, time - intro));
+  return {
+    duration: intro + main.duration + outro,
+    clockAt: (time) => main.clockAt(inner(time)),
+    team: (index, time) => main.team(index, inner(time)),
+    meetUps: main.meetUps.map((meetUp) => ({ ...meetUp, at: meetUp.at + intro })),
+    arrivals: main.arrivals.map((arrival) => ({ ...arrival, at: arrival.at + intro })),
+    schedules: main.schedules,
+    phase: (time) => ({
+      intro: intro && time < intro ? time / intro : null,
+      outro: outro && time > intro + main.duration ? (time - intro - main.duration) / outro : null,
+    }),
+  };
 }
 
 const smooth = (t: number) => {
@@ -166,15 +194,27 @@ const smooth = (t: number) => {
   return x * x * (3 - 2 * x);
 };
 
-/** The common timeline of all teams, in seconds mode or clock mode. */
-export function buildTimeline(project: Project, routes: Route[], paths: LatLng[][][]): Timeline {
+type MainTimeline = Omit<Timeline, "phase">;
+
+/** The trip itself, in seconds mode or clock mode. */
+function buildMainTimeline(project: Project, routes: Route[], paths: LatLng[][][]): MainTimeline {
   const { teams, timing } = project;
   if (timing.mode !== "clock") {
+    const arrivals = teams.flatMap((team, t) => {
+      let clock = 0;
+      return team.legs.map((leg, i) => {
+        clock += leg.duration;
+        const arrival = { at: clock, team: t, stopId: team.stopIds[i + 1], hold: leg.hold };
+        clock += leg.hold;
+        return arrival;
+      });
+    });
     return {
       duration: Math.max(0, ...teams.map((team) => totalDuration(team.legs))),
       clockAt: () => null,
       team: (index, time) => ({ moment: momentAt(time, teams[index].legs, routes[index]), waiting: null }),
       meetUps: [],
+      arrivals,
       schedules: null,
     };
   }
@@ -219,6 +259,11 @@ export function buildTimeline(project: Project, routes: Route[], paths: LatLng[]
     clockAt: (time) => map.toTrip(time),
     team,
     meetUps: findMeetUps(teams, schedules).map(({ trip, stopId, teams: pair }) => ({ at: map.toVideo(trip), stopId, teams: pair })),
+    arrivals: teams.flatMap((team, t) => schedules[t].map((times, i) => {
+      const next = schedules[t][i + 1];
+      const at = map.toVideo(times.arrive);
+      return { at, team: t, stopId: team.stopIds[i + 1], hold: next ? map.toVideo(next.depart) - at : 0 };
+    })),
     schedules,
   };
 }

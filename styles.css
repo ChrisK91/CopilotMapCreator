@@ -496,3 +496,29 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .timeline-total { font: 500 12px var(--mono); color: var(--muted); }
 .camera-zoom { color: #9a9286; }
 .player-follow { min-height: 40px; max-width: 210px; border-color: #3a3733; background: #2a2825; color: #fff; }
+
+/* ---- Search results, reorder, auto pace, photos -------------------------- */
+
+.search { position: relative; flex-wrap: wrap; }
+.search.is-replacing input { border-color: var(--accent); }
+.search-results { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 20; display: grid; gap: 2px; margin: 0; padding: 6px; list-style: none; border: 2px solid var(--ink); border-radius: var(--radius); background: var(--card); box-shadow: 4px 4px 0 var(--ink); }
+.result { display: grid; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: none; text-align: left; cursor: pointer; }
+.result:hover, .result:focus-visible { background: var(--paper); }
+.result b { font-size: 14px; }
+.result span { font-size: 12px; color: var(--muted); }
+.result-list { border-bottom: 1px solid var(--line); border-radius: 8px 8px 0 0; }
+.result-list b { color: var(--accent-dark); }
+.link-button { padding: 0; border: 0; background: none; color: var(--accent-dark); font-weight: 700; text-decoration: underline; cursor: pointer; }
+.drag-handle { cursor: grab; touch-action: none; font-size: 18px; }
+.stop.is-dragging { opacity: 0.55; }
+.stop.drop-before { box-shadow: 0 -4px 0 var(--accent); }
+.stop.drop-after { box-shadow: 0 4px 0 var(--accent); }
+.stepper-reset { margin-left: 2px; font-size: 15px; }
+.stop-options { display: grid; gap: 8px; margin-top: 6px; }
+.stop-options .inline-form { margin: 0; }
+.stop-options .field-label { min-width: 54px; }
+.photo-thumb { width: 34px; height: 34px; border-radius: 6px; background: center / cover no-repeat; border: 2px solid var(--line); }
+.examples { display: flex; flex-wrap: wrap; gap: 8px; }
+.pair-fields { display: flex; flex-wrap: wrap; gap: 10px 18px; margin-bottom: 8px; }
+.pace-factor { margin-top: 10px; }
+.share-video { display: block; margin: 0 16px 12px auto; }

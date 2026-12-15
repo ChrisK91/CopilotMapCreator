@@ -33,6 +33,8 @@
               <p class="menu-label">Features</p>
               <label class="switch menu-switch"><input type="checkbox" id="teams-switch"><span>Teams</span></label>
               <p class="menu-note" id="teams-switch-note"></p>
+              <label class="switch menu-switch"><input type="checkbox" id="photos-switch"><span>Arrival photos</span></label>
+              <p class="menu-note" id="photos-switch-note">A photo pops up when the marker reaches a stop. Add photos under a stop's “More”.</p>
               <p class="menu-label">Appearance</p>
               <div class="segmented segmented-small" role="radiogroup" aria-label="Appearance">
                 <label><input type="radio" name="appearance" value="auto"><span>Auto</span></label>
@@ -56,8 +58,9 @@
         <section class="tab-panel" id="panel-route" role="tabpanel" aria-labelledby="tab-route">
           <form id="search-form" class="search">
             <label class="sr-only" for="search-input">Add a place</label>
-            <input id="search-input" type="search" placeholder="Add a city, station or place…" autocomplete="off" required>
+            <input id="search-input" type="search" placeholder="Add a place, or several: Berlin; Prague" autocomplete="off" required>
             <button class="button button-primary" type="submit">Add</button>
+            <ul class="search-results" id="search-results" hidden aria-label="Search results"></ul>
           </form>
           <p class="status" id="status" role="status" aria-live="polite">Search a place, or switch on Edit and tap the map.</p>
           <div class="teams" id="teams"></div>
@@ -156,6 +159,51 @@
           </div>
           <p class="hint">Map credits are required by the map data licences whenever you share or publish the video. Turn them off only for strictly private use.</p>
           <label class="field field-row"><span class="field-label">Marker size</span><input type="range" min="0.5" max="2" step="0.1" data-bind="video.traveler.size"></label>
+          <h2>Opening &amp; ending</h2>
+          <div class="pair-fields">
+            <label class="mini-field">Overview at start
+              <span class="stepper">
+                <button class="stepper-button" type="button" data-step="-0.5" aria-label="Shorter opening">−</button>
+                <input class="stepper-input" type="number" inputmode="decimal" min="0" max="10" step="0.5" data-bind="video.intro" aria-label="Seconds of overview at the start">
+                <button class="stepper-button" type="button" data-step="0.5" aria-label="Longer opening">+</button>
+                <span class="stepper-unit">s</span>
+              </span>
+            </label>
+            <label class="mini-field">Overview at end
+              <span class="stepper">
+                <button class="stepper-button" type="button" data-step="-0.5" aria-label="Shorter ending">−</button>
+                <input class="stepper-input" type="number" inputmode="decimal" min="0" max="10" step="0.5" data-bind="video.outro" aria-label="Seconds of overview at the end">
+                <button class="stepper-button" type="button" data-step="0.5" aria-label="Longer ending">+</button>
+                <span class="stepper-unit">s</span>
+              </span>
+            </label>
+          </div>
+          <label class="switch"><input type="checkbox" data-bind="video.stats"><span>Distance card at the end</span></label>
+          <p class="hint">The video starts on the whole trip and flies to the first leg, and ends on the whole trip again. 0 turns either off.</p>
+          <div id="pace-section">
+            <h2>Pace</h2>
+            <div class="segmented" role="radiogroup" aria-label="Pace">
+              <label><input type="radio" name="pace" value="distance" data-bind="timing.pace"><span>Longer legs take longer</span></label>
+              <label><input type="radio" name="pace" value="even" data-bind="timing.pace"><span>Same for every leg</span></label>
+            </div>
+            <label class="field field-row pace-factor"><span class="field-label">Leg length</span>
+              <span class="stepper">
+                <button class="stepper-button" type="button" data-step="-0.25" aria-label="Shorter legs">−</button>
+                <input class="stepper-input" type="number" inputmode="decimal" min="0.25" max="4" step="0.25" data-bind="timing.paceFactor" aria-label="Leg length factor">
+                <button class="stepper-button" type="button" data-step="0.25" aria-label="Longer legs">+</button>
+                <span class="stepper-unit">×</span>
+              </span>
+            </label>
+            <p class="hint">Applies to legs marked “auto”. A leg whose seconds you change keeps them; ↺ next to it makes it automatic again.</p>
+          </div>
+          <label class="field field-row" id="photo-seconds-field" hidden><span class="field-label">Arrival photos</span>
+            <span class="stepper">
+              <button class="stepper-button" type="button" data-step="-0.5" aria-label="Shorter">−</button>
+              <input class="stepper-input" type="number" inputmode="decimal" min="1" max="10" step="0.5" data-bind="video.photoSeconds" aria-label="Seconds an arrival photo stays">
+              <button class="stepper-button" type="button" data-step="0.5" aria-label="Longer">+</button>
+              <span class="stepper-unit">s on screen</span>
+            </span>
+          </label>
           <details class="more more-section" id="timing-section">
             <summary>Timing</summary>
             <div class="segmented" role="radiogroup" aria-label="Timing">
@@ -217,6 +265,7 @@
             <button class="button button-round button-close" id="close-player" type="button" aria-label="Close preview">×</button>
           </div>
           <p class="export-status" id="export-status" role="status" aria-live="polite"></p>
+          <button class="button button-primary share-video" id="share-video" type="button" hidden>Share video…</button>
         </div>
       </main>
     </div>

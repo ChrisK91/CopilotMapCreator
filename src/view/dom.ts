@@ -52,8 +52,21 @@ export function stepper(options: { value: number; min: number; max: number; step
   return h("span", { class: "stepper" }, button("−", -step, "Less"), input, unit ? h("span", { class: "stepper-unit" }, unit) : null, button("+", step, "More"));
 }
 
-export function setStatus(message: string, selector = "#status") {
-  $(selector).textContent = message;
+/** A phone or small tablet (touch, small screen): export defaults to 720p there. */
+export const isPhone = () => navigator.maxTouchPoints > 0 && Math.min(window.screen.width, window.screen.height) < 820;
+
+let undoHandler: (() => void) | null = null;
+/** Set once by the history controller, so status messages can offer "Undo". */
+export const setUndoHandler = (handler: () => void) => { undoHandler = handler; };
+
+/** Shows a status message; with `undoable`, an Undo button follows it. */
+export function setStatus(message: string, undoable = false) {
+  const status = $("#status");
+  status.replaceChildren(message);
+  if (undoable && undoHandler) {
+    const run = undoHandler;
+    status.append(" ", h("button", { type: "button", class: "link-button", on: { click: () => run() } }, "Undo"));
+  }
 }
 
 /**

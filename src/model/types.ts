@@ -17,6 +17,8 @@ export interface Stop {
   showMarker: boolean;
   /** Custom marker picture (small data URL), or null for the default dot. */
   image: string | null;
+  /** Photo shown as a card when a marker arrives here (advanced feature), or null. */
+  photo: string | null;
 }
 
 /** The way from one stop to the next. `team.legs[i]` connects `team.stopIds[i]` and `team.stopIds[i + 1]`. */
@@ -29,6 +31,8 @@ export interface Leg {
   width: number;
   /** Seconds the marker travels. */
   duration: number;
+  /** The duration follows the leg's distance (see `timing.pace`) until it is set by hand. */
+  autoDuration: boolean;
   /** Seconds the marker waits at the end of the leg. */
   hold: number;
   easing: Easing;
@@ -119,6 +123,14 @@ export interface VideoSettings {
   traveler: { show: boolean; size: number };
   /** Which team the camera follows, or "all" to keep every team in view. */
   follow: string;
+  /** Seconds of overview at the start, before the camera flies to the first leg (0 = none). */
+  intro: number;
+  /** Seconds of overview at the end (0 = none). */
+  outro: number;
+  /** Distance and stops card during the ending. */
+  stats: boolean;
+  /** How long an arrival photo stays on screen (seconds). */
+  photoSeconds: number;
 }
 
 /**
@@ -127,6 +139,10 @@ export interface VideoSettings {
  */
 export interface TimingSettings {
   mode: "seconds" | "clock";
+  /** Seconds mode: legs without a hand-set duration last longer the further they go, or all the same. */
+  pace: "distance" | "even";
+  /** Seconds mode: multiplies the automatic durations (0.5 = faster video, 2 = slower). */
+  paceFactor: number;
   /** Clock mode: seconds of video per hour of trip. */
   scale: number;
   /** Clock mode: hurry through stretches where no team moves. */

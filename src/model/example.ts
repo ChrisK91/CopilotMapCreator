@@ -2,11 +2,38 @@ import { defaultLeg } from "./modes";
 import { createStop, createTeam, emptyProject } from "./project";
 import type { LegMode, Project } from "./types";
 
+/** Examples offered on an empty trip: a solo Interrail tour, and a two-team race. */
+export function exampleProject(kind: "solo" | "race"): Project {
+  return kind === "solo" ? soloTrip() : teamRace();
+}
+
+/** One traveller by train through five cities, with an opening and an ending. */
+function soloTrip(): Project {
+  const project = emptyProject();
+  const cities: [string, number, number][] = [
+    ["Amsterdam Centraal", 52.3791, 4.9003],
+    ["Berlin Hbf", 52.5251, 13.3694],
+    ["Praha hl.n.", 50.0831, 14.4353],
+    ["Wien Hbf", 48.1852, 16.3766],
+    ["Budapest-Keleti", 47.5003, 19.0839],
+  ];
+  const team = project.teams[0];
+  for (const [name, lat, lng] of cities) {
+    const stop = createStop(name, lat, lng);
+    project.stops.push(stop);
+    team.stopIds.push(stop.id);
+    if (team.stopIds.length > 1) team.legs.push(defaultLeg("rail"));
+  }
+  project.video.headline = "Interrail in five cities";
+  project.video.subtitle = "Example trip";
+  return project;
+}
+
 /**
- * A small two-team race from Munich to Vienna, to show what the app can do:
+ * A small two-team race from Munich to Vienna:
  * the teams start together, split, and meet again at the finish.
  */
-export function exampleProject(): Project {
+function teamRace(): Project {
   const project = emptyProject();
   const place = (name: string, lat: number, lng: number) => {
     const stop = createStop(name, lat, lng);

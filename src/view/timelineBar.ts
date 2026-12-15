@@ -54,6 +54,7 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
       leg.hold ? h("span", { class: "segment-hold", style: `flex: ${leg.hold}` }) : null);
       const update = (value: number) => {
         leg.duration = value;
+        leg.autoDuration = false;
         segment.style.width = width();
         (segment.firstElementChild as HTMLElement).style.flex = String(value);
         label.textContent = text(value);

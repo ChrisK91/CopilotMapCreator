@@ -26,7 +26,12 @@ export const store = {
   routes: [] as Route[],
   /** The person switched on teams in the ⋯ menu (kept in this browser). */
   teamsWanted: false,
+  /** The person switched on arrival photos in the ⋯ menu. */
+  photosWanted: false,
 };
+
+/** Arrival photos show when switched on, and always for trips that already have some. */
+export const photosEnabled = () => store.photosWanted || store.project.stops.some((stop) => stop.photo);
 
 /** Team controls show when switched on, and always for trips that already have several teams. */
 export const teamsEnabled = () => store.teamsWanted || store.project.teams.length > 1;

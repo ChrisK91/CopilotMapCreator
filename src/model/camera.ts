@@ -28,7 +28,7 @@ const fromWorld = ([x, y]: [number, number]): LatLng => {
 };
 
 /** Camera that shows all points with some padding. */
-export function fitPoints(points: LatLng[], frame: FrameSize, maxZoom = 14): Camera {
+export function fitPoints(points: LatLng[], frame: FrameSize, maxZoom = 14, insetBottom = 0): Camera {
   if (!points.length) return { center: [20, 0], zoom: 1.5 };
   // Unwrap longitudes around the first point so routes across the date line stay together.
   const baseLng = points[0][1];
@@ -37,14 +37,14 @@ export function fitPoints(points: LatLng[], frame: FrameSize, maxZoom = 14): Cam
   const ys = world.map((p) => p[1]);
   const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
   const usableWidth = frame.width * 0.8;
-  const usableHeight = frame.height * (0.8 - frame.insetTop);
+  const usableHeight = frame.height * (0.8 - frame.insetTop - insetBottom);
   const zoom = Math.log2(Math.min(
     usableWidth / Math.max((maxX - minX) * TILE, 1e-9),
     usableHeight / Math.max((maxY - minY) * TILE, 1e-9),
   ));
   const clampedZoom = Math.max(0.5, Math.min(maxZoom, zoom));
   // Shift the center up a little so the route sits below the title.
-  const shiftY = (frame.insetTop * frame.height) / 2 / (TILE * 2 ** clampedZoom);
+  const shiftY = ((frame.insetTop - insetBottom) * frame.height) / 2 / (TILE * 2 ** clampedZoom);
   return { center: fromWorld([(minX + maxX) / 2, (minY + maxY) / 2 - shiftY]), zoom: clampedZoom };
 }
 
@@ -72,7 +72,7 @@ function legCamera(index: number, progress: number, legs: Leg[], route: Route, f
  * Blends two cameras. When the centers are far apart compared to the frame,
  * the zoom dips in the middle (like a short flight) instead of panning fast.
  */
-function mix(a: Camera, b: Camera, t: number, frame: FrameSize): Camera {
+export function mix(a: Camera, b: Camera, t: number, frame: FrameSize): Camera {
   if (t <= 0) return a;
   if (t >= 1) return b;
   const [ax, ay] = toWorld(a.center);

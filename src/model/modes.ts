@@ -32,6 +32,7 @@ export function defaultLeg(mode: LegMode = "road", duration = 6): Leg {
     line: info.line,
     width: 5,
     duration,
+    autoDuration: true,
     hold: 0,
     easing: "ease",
     camera: "follow",

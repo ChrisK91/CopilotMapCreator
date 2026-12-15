@@ -40,6 +40,9 @@ export function preloadImages(list: string[]) {
   for (const url of list) decode(imageKey(url));
 }
 
+/** A decoded picture for drawing on a canvas, once it is ready. */
+export const decodedImage = (url: string) => decoded.get(imageKey(url));
+
 /** Resolves when every picture that is being decoded is ready (export waits for this). */
 export const imagesReady = () => Promise.all(loading.values()).then(() => undefined);
 
