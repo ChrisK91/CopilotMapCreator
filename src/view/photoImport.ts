@@ -135,3 +135,41 @@ function paintThumb(thumb: HTMLButtonElement, item: ReviewStop) {
   thumb.textContent = item.preview === null ? "📷" : "";
   if (item.stop.photos.length > 1) thumb.dataset.count = `${item.pick + 1}/${item.stop.photos.length}`;
 }
+
+/** What was found when no photo can be placed, so the dialog can say why. */
+export interface PhotoProblem {
+  files: number;
+  withTime: number;
+  withLocation: number;
+  unreadable: number;
+  /** A reading error, if there was one. */
+  error: string | null;
+}
+
+/**
+ * Shown instead of the review when no photo has both a location and a time: what was found,
+ * the likely reason on this device, and how to get photos that work.
+ */
+export function renderPhotoProblem(root: HTMLElement, problem: PhotoProblem, pickAgain: () => void) {
+  const android = /Android/i.test(navigator.userAgent);
+  const apple = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+  const found = problem.error
+    ? `These photos couldn't be read (${problem.error}).`
+    : `Read ${problem.files} photo${problem.files === 1 ? "" : "s"}: ${problem.withTime} with a time, ${problem.withLocation} with a location${problem.unreadable ? `, ${problem.unreadable} not readable` : ""}.`;
+  const why = problem.withLocation > 0 && problem.withTime === 0
+    ? "The photos have a location but no time, so their order is unknown."
+    : android
+      ? "Android's photo picker removes the location from photos before it gives them to a website. It's a privacy rule of Android: the photos on your phone still have it. Pick the photos on a computer instead (copied from the phone, or downloaded as originals from Google Photos)."
+      : apple
+        ? "On iPhone and iPad, tap “Options” at the top of the photo picker, switch on “Location”, and pick the photos again."
+        : "The location may have been removed (messengers and some cloud services do that), or the camera's location setting was off. Originals from the camera keep it.";
+  root.replaceChildren(
+    h("div", { class: "dialog-head" },
+      h("h2", { id: "photos-title" }, problem.error ? "Photos couldn't be read" : "No locations in these photos"),
+      h("button", { type: "button", class: "icon-button", "data-close": "", "aria-label": "Close" }, "×")),
+    h("p", { class: "photo-found" }, found),
+    h("p", { class: "hint" }, why),
+    h("div", { class: "parts-actions" },
+      h("button", { type: "button", class: "button button-ghost", "data-close": "" }, "Close"),
+      h("button", { type: "button", class: "button button-primary", on: { click: pickAgain } }, "Pick other photos")));
+}

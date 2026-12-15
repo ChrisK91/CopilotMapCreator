@@ -795,3 +795,4 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1.5px so
 .photo-options { display: grid; gap: 2px; margin: 6px 0; padding-top: 8px; border-top: 1px solid var(--line); }
 .photo-options .segmented { margin-top: 6px; }
 @media (prefers-reduced-motion: reduce) { .photo-pick.is-loading { animation: none; } }
+.photo-found { margin: 10px 0 4px; font-weight: 700; }
