@@ -143,12 +143,13 @@ function tripLayers(theme: MapTheme): LayerSpecification[] {
     {
       id: "traveler", type: "symbol", source: "traveler",
       layout: {
-        "icon-image": ["get", "image"], "icon-size": ["get", "size"], "icon-offset": ["get", "offset"], ...always,
+        "icon-image": ["get", "image"], "icon-size": ["get", "size"], ...always,
+        "symbol-sort-key": ["get", "order"],
         // Waiting badge above the marker ("⏸ 25 min"), trip clock only.
         "text-field": ["get", "badge"], "text-font": BOLD, "text-size": 12, "text-anchor": "bottom",
         "text-offset": ["literal", [0, -2.2]], "text-allow-overlap": true, "text-ignore-placement": true,
       },
-      paint: { "text-color": "#ffffff", "text-halo-color": "#161512", "text-halo-width": 3 },
+      paint: { "icon-opacity": ["get", "opacity"], "text-opacity": ["get", "opacity"], "text-color": "#ffffff", "text-halo-color": "#161512", "text-halo-width": 3 },
     },
   ];
 }
@@ -260,39 +261,65 @@ export interface TravelerMark {
   badge?: string;
 }
 
+/** How markers of teams that are close together are shown. */
+export type Overlap = "side" | "merge";
+
+const smoothstep = (x: number) => {
+  const t = Math.max(0, Math.min(1, x));
+  return t * t * (3 - 2 * t);
+};
+
 /**
- * Moving markers. Markers that would sit on top of each other (teams travelling together)
- * are spread out side by side, so every team stays visible.
+ * Moving markers. Markers of teams that come close glide apart ("side": side by side) or
+ * glide into one marker with a "+n" badge ("merge"). Both change smoothly with the distance
+ * on screen, so markers never jump. The order is fixed by team, so they never swap places.
  */
-export function travelerData(marks: TravelerMark[], size: number, camera: Camera | null): GeoJSON.FeatureCollection {
-  const iconPx = 48 * size;
+export function travelerData(marks: TravelerMark[], size: number, camera: Camera | null, overlap: Overlap = "side"): GeoJSON.FeatureCollection {
+  const spacing = 44 * size;
   const scale = camera ? 512 * 2 ** camera.zoom : 0;
-  const pixel = ([lat, lng]: LatLng) => {
+  const toPixel = ([lat, lng]: LatLng): [number, number] => {
     const sin = Math.sin((lat * Math.PI) / 180);
     return [((lng + 180) / 360) * scale, (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * scale];
   };
-  // Group marks closer than one marker; each group is laid out in a row.
-  const groups: number[][] = [];
-  marks.forEach((mark, i) => {
-    const [x, y] = pixel(mark.point);
-    const group = camera ? groups.find((members) => {
-      const [gx, gy] = pixel(marks[members[0]].point);
-      return Math.hypot(gx - x, gy - y) < iconPx * 0.8;
-    }) : undefined;
-    if (group) group.push(i);
-    else groups.push([i]);
-  });
-  const offsets = new Map<number, number>();
-  for (const members of groups) members.forEach((index, k) => offsets.set(index, (k - (members.length - 1) / 2) * 44));
-  return {
-    type: "FeatureCollection",
-    features: marks.map((mark, i) => point(mark.point, {
+  const toLatLng = ([x, y]: [number, number]): LatLng => {
+    const n = Math.PI - (2 * Math.PI * y) / scale;
+    return [(180 / Math.PI) * Math.atan(Math.sinh(n)), (x / scale) * 360 - 180];
+  };
+  const pixels = marks.map((mark) => toPixel(mark.point));
+  // How strongly two markers interact: 0 when far apart, 1 when on top of each other.
+  const closeness = (i: number, j: number) =>
+    camera ? smoothstep(1 - Math.hypot(pixels[i][0] - pixels[j][0], pixels[i][1] - pixels[j][1]) / (spacing * 1.6)) : 0;
+
+  const features = marks.map((mark, i) => {
+    let [x, y] = pixels[i];
+    let opacity = 1;
+    let merged = 0;
+    if (overlap === "side") {
+      // Each closer pair pushes the earlier team left and the later one right.
+      for (let j = 0; j < marks.length; j += 1) if (j !== i) x += (j < i ? 1 : -1) * (spacing / 2) * closeness(i, j);
+    } else {
+      // Later teams slide into the earliest close team's marker and fade out.
+      for (let j = 0; j < i; j += 1) {
+        const w = closeness(i, j);
+        if (w <= 0) continue;
+        x += (pixels[j][0] - x) * w;
+        y += (pixels[j][1] - y) * w;
+        opacity = Math.min(opacity, 1 - w);
+      }
+      for (let j = i + 1; j < marks.length; j += 1) if (closeness(i, j) > 0.5) merged += 1;
+      if (opacity < 1 && merged) merged = 0; // only the leading marker counts the others
+    }
+    const badge = [mark.badge, merged ? `+${merged}` : ""].filter(Boolean).join("  ");
+    return point(camera ? toLatLng([x, y]) : mark.point, {
       image: travelerIcon(mark.icon, mark.color, mark.image),
       size,
-      offset: [offsets.get(i) ?? 0, 0],
-      badge: mark.badge ?? "",
-    })),
-  };
+      opacity,
+      badge,
+      // Fading markers sink below the one they merge into.
+      order: opacity,
+    });
+  });
+  return { type: "FeatureCollection", features };
 }
 
 /** The stop at the start and end of a team's leg, for captions. */

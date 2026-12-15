@@ -123,6 +123,8 @@ export interface VideoSettings {
   traveler: { show: boolean; size: number };
   /** Which team the camera follows, or "all" to keep every team in view. */
   follow: string;
+  /** Markers of teams that are close: side by side, or merged into one. */
+  overlap: "side" | "merge";
   /** Seconds of overview at the start, before the camera flies to the first leg (0 = none). */
   intro: number;
   /** Seconds of overview at the end (0 = none). */

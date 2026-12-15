@@ -57,6 +57,7 @@ export function defaultVideo(): VideoSettings {
     routeAhead: "faint",
     traveler: { show: true, size: 1 },
     follow: "all",
+    overlap: "side",
     intro: 2,
     outro: 3,
     stats: true,
@@ -195,6 +196,7 @@ function readVideo(v: any = {}): VideoSettings {
     routeAhead: oneOf(v.routeAhead, ["show", "faint", "hide"] as const, video.routeAhead),
     traveler: { show: bool(v.traveler?.show, true), size: number(v.traveler?.size, 0.5, 2, 1) },
     follow: text(v.follow, 40, "all") || "all",
+    overlap: oneOf(v.overlap, ["side", "merge"] as const, video.overlap),
     // Older files had no opening or ending; keep them that way.
     intro: number(v.intro, 0, 10, 0),
     outro: number(v.outro, 0, 10, 0),

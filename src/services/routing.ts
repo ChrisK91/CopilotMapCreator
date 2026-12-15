@@ -1,4 +1,4 @@
-import { closestWithin, greatCirclePath, splitAtWaypoints, validPoint } from "../model/geo";
+import { greatCirclePath, pathKm, splitAtWaypoints, validPoint, wrappedLongitudeDelta } from "../model/geo";
 import type { LatLng, LegMode } from "../model/types";
 
 // Public community servers: free, rate-limited and without availability guarantees.
@@ -27,15 +27,35 @@ function waitForTurn(url: string): Promise<void> {
   return turn;
 }
 
-/** Fetches JSON, retrying once when the server is busy (429/5xx). */
+/** Pauses before trying again after a temporary failure (milliseconds). */
+const RETRY_DELAYS = [3000, 8000];
+/**
+ * Errors worth retrying: no answer, timeouts, "too many requests", server errors, and BRouter
+ * reporting a search that was cut short. BRouter has no per-user limit, but when all its workers
+ * are busy it stops the oldest running search, whoever sent it, so the same request often works
+ * a little later. "No route found" is not retried: it would fail again.
+ */
+const TEMPORARY = /kill|terminat|time ?out|timed out|busy|overload/i;
+
+/** Fetches JSON, retrying temporary failures twice with a growing pause. */
 async function fetchJson(url: string, timeoutMs: number, init?: RequestInit): Promise<any> {
   for (let attempt = 0; ; attempt++) {
     await waitForTurn(url);
-    const response = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
-    if (response.ok) return response.json();
-    const busy = response.status === 429 || response.status >= 500;
-    if (!busy || attempt > 0) throw new Error(`service answered ${response.status}: ${(await response.text()).slice(0, 120)}`);
-    await new Promise((resolve) => setTimeout(resolve, 2000));
+    let failure: Error;
+    let temporary: boolean;
+    try {
+      const response = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+      if (response.ok) return await response.json();
+      const text = (await response.text()).slice(0, 160);
+      failure = new Error(`service answered ${response.status}: ${text}`);
+      temporary = response.status === 429 || response.status >= 500 || TEMPORARY.test(text);
+    } catch (error) {
+      // Network failure or our own timeout.
+      failure = error instanceof Error ? error : new Error(String(error));
+      temporary = true;
+    }
+    if (!temporary || attempt >= RETRY_DELAYS.length) throw failure;
+    await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS[attempt]));
   }
 }
 
@@ -77,28 +97,83 @@ async function viaBrouter(profile: string, stops: LatLng[]): Promise<LatLng[][]>
   return splitAtWaypoints(path, stops.slice(1, -1));
 }
 
-/** Nearest train station for each point that should snap (one Overpass request for all of them). */
-async function nearestStations(points: LatLng[], snap: boolean[]): Promise<LatLng[]> {
-  const wanted = points.filter((_, i) => snap[i]);
-  if (!wanted.length) return points;
-  const around = wanted.map(([lat, lng]) => `node(around:${STATION_RADIUS_KM * 1000},${lat},${lng})[railway~"^(station|halt)$"][station!~"^(subway|light_rail|monorail|funicular)$"];`);
-  const body = `data=${encodeURIComponent(`[out:json][timeout:20];(${around.join("")});out qt 500;`)}`;
+// ---- Rail ------------------------------------------------------------------------
+// BRouter's rail search sometimes can't get through a station on its own (it may not turn
+// around mid-route), although it finds both halves when that station is a waypoint. So a
+// rail leg that fails is split at a station near its middle and the halves are tried again.
+
+interface Station {
+  point: LatLng;
+  /** Main stations are preferred over small halts. */
+  main: boolean;
+}
+
+const STATION_FILTER = `[railway~"^(station|halt)$"][station!~"^(subway|light_rail|monorail|funicular|miniature)$"][usage!=tourism]`;
+/** How often a failing leg may be halved again (up to 2^3 = 8 pieces). */
+const MAX_SPLITS = 3;
+
+/** Train stations within `radiusKm` of each point (one Overpass request); null if Overpass can't be reached. */
+async function stationsAround(points: LatLng[], radiusKm: number): Promise<Station[] | null> {
+  const around = points.map(([lat, lng]) => `node(around:${Math.round(radiusKm * 1000)},${lat.toFixed(5)},${lng.toFixed(5)})${STATION_FILTER};`);
+  const body = `data=${encodeURIComponent(`[out:json][timeout:20];(${around.join("")});out qt 800;`)}`;
   for (const server of OVERPASS) {
     try {
       const data = await fetchJson(server, 25000, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body });
-      const stations: LatLng[] = (data.elements ?? []).map((node: { lat: number; lon: number }): LatLng => [node.lat, node.lon]);
-      return points.map((point, i) => {
-        const index = snap[i] ? closestWithin(stations, point, STATION_RADIUS_KM) : -1;
-        return index < 0 ? point : stations[index];
-      });
+      return (data.elements ?? []).map((node: { lat: number; lon: number; tags?: Record<string, string> }): Station => ({
+        point: [node.lat, node.lon],
+        main: node.tags?.railway === "station",
+      }));
     } catch {
       // try the next server
     }
   }
-  return points; // No station data: route from the stops themselves and hope they are near a track.
+  return null;
 }
 
-async function routeStops(mode: LegMode, stops: LatLng[], snap: boolean[]): Promise<LatLng[][]> {
+/** The best station for `target`: the closest, with small halts counting as three times as far. */
+function bestStation(stations: Station[], target: LatLng, maxKm: number, avoid: LatLng[] = []): LatLng | null {
+  let best: LatLng | null = null;
+  let bestScore = Infinity;
+  for (const { point, main } of stations) {
+    const km = pathKm([target, point]);
+    if (km > maxKm || avoid.some((other) => pathKm([other, point]) < 2)) continue;
+    const score = main ? km : km * 3;
+    if (score < bestScore) [best, bestScore] = [point, score];
+  }
+  return best;
+}
+
+/** Moves each stop that should snap to its best station within a few kilometres. */
+async function snapToStations(points: LatLng[], snap: boolean[]): Promise<LatLng[]> {
+  const wanted = points.filter((_, i) => snap[i]);
+  if (!wanted.length) return points;
+  const stations = await stationsAround(wanted, STATION_RADIUS_KM);
+  if (!stations) return points; // No station data: route from the stops themselves.
+  return points.map((point, i) => (snap[i] ? bestStation(stations, point, STATION_RADIUS_KM) ?? point : point));
+}
+
+/** One rail leg; on failure it is split at a station near its middle, up to MAX_SPLITS times. */
+async function railLeg(from: LatLng, to: LatLng, splits = 0): Promise<LatLng[]> {
+  try {
+    return (await viaBrouter("rail", [from, to]))[0];
+  } catch (error) {
+    const km = pathKm([from, to]);
+    if (splits >= MAX_SPLITS || km < 15) throw error;
+    const middle: LatLng = [(from[0] + to[0]) / 2, from[1] + wrappedLongitudeDelta(from[1], to[1]) / 2];
+    const radius = Math.min(40, Math.max(5, km / 5));
+    const stations = await stationsAround([middle], radius);
+    const via = stations && bestStation(stations, middle, radius, [from, to]);
+    if (!via) throw error;
+    const first = await railLeg(from, via, splits + 1);
+    const second = await railLeg(via, to, splits + 1);
+    return [...first, ...second.slice(1)];
+  }
+}
+
+// ---- Choosing a server --------------------------------------------------------------
+
+/** One path per leg; null for a leg that couldn't be routed while others could. */
+async function routeStops(mode: LegMode, stops: LatLng[], snap: boolean[]): Promise<(LatLng[] | null)[]> {
   const osrm = OSRM[mode];
   const brouter = BROUTER_PROFILE[mode];
   if (osrm) {
@@ -108,14 +183,23 @@ async function routeStops(mode: LegMode, stops: LatLng[], snap: boolean[]): Prom
       if (!brouter) throw error;
     }
   }
-  const points = mode === "rail" ? await nearestStations(stops, snap) : stops;
-  return viaBrouter(brouter!, points);
+  if (mode !== "rail") return viaBrouter(brouter!, stops);
+  const points = await snapToStations(stops, snap);
+  try {
+    return await viaBrouter("rail", points);
+  } catch (error) {
+    // One request for all legs failed: route each leg alone, splitting it where needed.
+    // Legs that still fail are drawn straight; only if all fail does the whole run fail.
+    const legs = await Promise.all(points.slice(1).map((to, i) => railLeg(points[i], to).catch(() => null)));
+    if (legs.every((leg) => !leg)) throw error;
+    return legs;
+  }
 }
 
 // ---- Public API --------------------------------------------------------------
 
 const cache = new Map<string, LatLng[]>();
-const inFlight = new Map<string, Promise<LatLng[][]>>();
+const inFlight = new Map<string, Promise<(LatLng[] | null)[]>>();
 const legKey = (mode: LegMode, from: LatLng, to: LatLng) => `${mode}|${from}|${to}`;
 
 export const needsNetwork = (mode: LegMode) => Boolean(OSRM[mode] || BROUTER_PROFILE[mode]);
@@ -127,18 +211,20 @@ export function knownPath(mode: LegMode, from: LatLng, to: LatLng): LatLng[] | n
 }
 
 /**
- * Routes consecutive legs of one mode with a single request and returns one path per leg.
+ * Routes consecutive legs of one mode with a single request and returns one path per leg
+ * (null for a leg that failed while the others worked; if all fail, it throws).
  * `snap[i]` says whether stop i may move to a nearby station (rail only; hidden shaping points stay put).
  * Identical requests are shared, and aborting only stops waiting: the result still lands in the cache,
  * so switching a mode back and forth doesn't hit the servers again.
  */
-export async function routeLegs(mode: LegMode, stops: LatLng[], snap: boolean[], signal?: AbortSignal): Promise<LatLng[][]> {
+export async function routeLegs(mode: LegMode, stops: LatLng[], snap: boolean[], signal?: AbortSignal): Promise<(LatLng[] | null)[]> {
   const key = `${mode}|${stops.join(";")}`;
   let request = inFlight.get(key);
   if (!request) {
     request = routeStops(mode, stops, snap)
       .then((parts) =>
         parts.map((part, i) => {
+          if (!part) return null;
           // Connect the exact stop positions to the routed path.
           const path = [stops[i], ...part, stops[i + 1]];
           cache.set(legKey(mode, stops[i], stops[i + 1]), path);

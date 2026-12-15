@@ -126,11 +126,16 @@ export interface TeamState {
   point: LatLng | null;
 }
 
+/** The closest zoom for "all teams": not closer than any team's own camera would be. */
+export const teamsZoomLimit = (states: TeamState[], frame: FrameSize) =>
+  Math.min(...states.filter((state) => state.point && state.team.legs.length)
+    .map(({ team, moment, route }) => cameraAt(moment, team.legs, route, frame).zoom));
+
 /**
  * The camera for a frame. It follows one team with that team's leg cameras, or with
  * `follow: "all"` keeps every team in view (not closer than their current legs' zoom).
  */
-export function sceneCamera(states: TeamState[], follow: string, frame: FrameSize): Camera {
+export function sceneCamera(states: TeamState[], follow: string, frame: FrameSize, zoomLimit?: number): Camera {
   const moving = states.filter((state) => state.point && state.team.legs.length);
   if (!moving.length) return fitPoints(states.flatMap((state) => state.route.points), frame);
   const followed = moving.length === 1 ? moving[0] : moving.find((state) => state.team.id === follow);
@@ -138,6 +143,8 @@ export function sceneCamera(states: TeamState[], follow: string, frame: FrameSiz
     const { moment, team, route, point } = followed;
     return keepInView(cameraAt(moment, team.legs, route, frame), [point!], frame);
   }
-  const maxZoom = Math.min(...moving.map(({ team, moment }) => team.legs[moment.legIndex]?.zoom ?? 14));
+  // Not closer than any team's own camera would be. Those blend from leg to leg, so the
+  // limit changes smoothly when a team starts a new leg instead of jumping.
+  const maxZoom = zoomLimit ?? teamsZoomLimit(moving, frame);
   return keepInView(fitPoints(moving.map((state) => state.point!), frame, maxZoom), moving.map((state) => state.point!), frame);
 }

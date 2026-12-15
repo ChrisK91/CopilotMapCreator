@@ -1,4 +1,4 @@
-import { fitPoints, mix, sceneCamera, type Camera, type FrameSize, type TeamState } from "../model/camera";
+import { fitPoints, mix, sceneCamera, teamsZoomLimit, type Camera, type FrameSize, type TeamState } from "../model/camera";
 import { pathKm } from "../model/geo";
 import { MODES } from "../model/modes";
 import { legKey } from "../model/project";
@@ -62,7 +62,22 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   // Opening: the whole trip, then the camera flies to the first leg. Ending: back out to the whole trip.
   const phase = timeline.phase(time);
   const ease = (t: number) => { const x = Math.max(0, Math.min(1, t)); return x * x * (3 - 2 * x); };
-  const tripCamera = sceneCamera(states, video.follow, frame);
+  // With every team in view, the zoom limit is averaged over the surrounding two seconds,
+  // so a team starting a leg with a different zoom doesn't make the whole view lurch.
+  const followsAll = teams.length > 1 && !teams.some((team) => team.id === video.follow);
+  let zoomLimit: number | undefined;
+  if (followsAll) {
+    const samples = [-1, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75, 1].map((offset) => {
+      const at = Math.max(0, Math.min(duration, time + offset));
+      return teamsZoomLimit(teams.map((team, t) => {
+        const route = routes[t] ?? new Route([]);
+        const { moment } = timeline.team(t, at);
+        return { team, route, moment, point: !route.isEmpty && team.legs.length === route.legStarts.length - 1 ? route.pointAt(moment.progress) : null };
+      }), frame);
+    }).filter(Number.isFinite);
+    if (samples.length) zoomLimit = samples.reduce((sum, zoom) => sum + zoom, 0) / samples.length;
+  }
+  const tripCamera = sceneCamera(states, video.follow, frame, zoomLimit);
   const overview = (insetBottom = 0) => fitPoints(routes.flatMap((route) => route.points), frame, 14, insetBottom);
   const camera = phase.intro !== null ? mix(overview(), tripCamera, ease((phase.intro - 0.35) / 0.65), frame)
     // The ending keeps the lower part free for the distance card.
@@ -166,7 +181,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       route: routeData(project, routes, travelled, video.routeAhead),
       stops: stopData(project, video.stopNames),
       pictures: pictureData(project.pictures, time),
-      traveler: travelerData(marks, video.traveler.size, camera),
+      traveler: travelerData(marks, video.traveler.size, camera, video.overlap),
       pulses: { type: "FeatureCollection", features: pulses },
     },
     overlay: {
