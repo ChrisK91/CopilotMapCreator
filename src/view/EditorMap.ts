@@ -1,5 +1,7 @@
 import * as maplibregl from "maplibre-gl";
-import type { LatLng, MapPicture, MapTheme, Project } from "../model/types";
+import { fitPoints, type Camera } from "../model/camera";
+import type { LatLng, MapPicture, MapTheme, Project, VideoSettings } from "../model/types";
+import { MAX_PITCH, styleExtras, type View3DMode } from "../model/view3d";
 import { enableMapImages } from "./images";
 import { ATTRIBUTION, buildStyle, type TripData } from "./mapStyle";
 
@@ -16,6 +18,8 @@ export interface EditorMapHandlers {
   select(target: MapTarget | null): void;
   /** Right-click or long-press: what to add at this point (`near` = route line or stop under it). */
   menu(lat: number, lng: number, screen: { x: number; y: number }, near: MapTarget | null): void;
+  /** Free 3D: the person tilted or turned the map; the video takes the same angle. */
+  angleChanged(pitch: number, bearing: number): void;
 }
 
 /** Something on the map: a stop (by id) or a team's leg. */
@@ -40,13 +44,25 @@ export class EditorMap {
       center: [10, 45],
       zoom: 2.5,
       attributionControl: { compact: true, customAttribution: ATTRIBUTION },
+      maxPitch: 75,
     });
-    this.map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
+    // Right mouse button is the "add here" menu, so MapLibre's right-drag (and Ctrl-drag) turning
+    // is off. In free 3D, turning and tilting go through the compass, two fingers, Shift + arrows
+    // and the sliders. Before, the map could be turned here while the video stayed flat.
+    this.map.dragRotate.disable();
+    this.applyMode("2d");
+    // A tilt or turn made by hand (not by the app) becomes the video's angle.
+    this.map.on("moveend", (event) => {
+      if (this.mode !== "free" || !(event as { originalEvent?: Event }).originalEvent) return;
+      this.handlers.angleChanged(Math.round(this.map.getPitch()), Math.round(this.map.getBearing()));
+    });
     enableMapImages(this.map);
     // Start with the attribution folded into its (i) button so it doesn't cover small maps.
     this.map.once("load", () => container.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"));
-    const showZoom = () => { zoomLabel.textContent = `Zoom ${this.map.getZoom().toFixed(1)}`; };
+    const showZoom = () => { zoomLabel.textContent = cameraLabel(this.map.getZoom(), this.map.getPitch(), this.map.getBearing()); };
     this.map.on("zoom", showZoom);
+    this.map.on("pitch", showZoom);
+    this.map.on("rotate", showZoom);
     showZoom();
     this.map.on("click", (event) => {
       const { lat, lng } = event.lngLat.wrap();
@@ -112,9 +128,55 @@ export class EditorMap {
   private pendingLook = 0;
 
   /** Restyles the map; several changes within one frame (dragging a slider) are drawn once. */
-  setLook(theme: MapTheme, view: "flat" | "globe") {
+  setLook(theme: MapTheme, video: VideoSettings) {
     cancelAnimationFrame(this.pendingLook);
-    this.pendingLook = requestAnimationFrame(() => this.map.setStyle(buildStyle(theme, view, this.data), { diff: true }));
+    this.pendingLook = requestAnimationFrame(() => this.map.setStyle(buildStyle(theme, video.view, this.data, styleExtras(video)), { diff: true }));
+  }
+
+  private mode: View3DMode = "2d";
+  private navigation: maplibregl.NavigationControl | null = null;
+
+  /** The map's tilt and turn right now (for "use the map's angle"). */
+  get angle() {
+    return { pitch: Math.round(this.map.getPitch()), bearing: Math.round(this.map.getBearing()) };
+  }
+
+  /**
+   * Shows an angle: the video's, or the open leg's own one. 2D: flat and north up, no tilting
+   * or turning. Tilted: the fixed tilt, no turning. Free: tilt and turn by hand (reported back).
+   */
+  showAngle(mode: View3DMode, pitch: number, bearing: number) {
+    const modeChanged = mode !== this.mode;
+    if (modeChanged) this.applyMode(mode);
+    const close = Math.abs(this.map.getPitch() - pitch) < 0.5 && Math.abs(((this.map.getBearing() - bearing + 540) % 360) - 180) < 0.5;
+    if (close) return;
+    this.map.easeTo({ pitch, bearing, duration: modeChanged ? 700 : 250 });
+  }
+
+  /** Which gestures may tilt and turn, and whether the compass shows. */
+  private applyMode(mode: View3DMode) {
+    this.mode = mode;
+    const free = mode === "free";
+    this.map.setMaxPitch(free ? MAX_PITCH : 75);
+    if (free) {
+      this.map.touchPitch.enable();
+      this.map.touchZoomRotate.enableRotation();
+      this.map.keyboard.enableRotation();
+    } else {
+      this.map.touchPitch.disable();
+      this.map.touchZoomRotate.disableRotation();
+      this.map.keyboard.disableRotation();
+    }
+    if (this.navigation) this.map.removeControl(this.navigation);
+    // In free 3D the compass shows the turn; drag it to turn and tilt, click it to face north.
+    this.navigation = new maplibregl.NavigationControl({ showCompass: free, visualizePitch: free });
+    this.map.addControl(this.navigation, "bottom-right");
+  }
+
+  /** The camera that shows these points at the map's current angle (the same framing as the video). */
+  private cameraFor(points: LatLng[], maxZoom: number): Camera {
+    const box = this.map.getContainer();
+    return fitPoints(points, { width: box.clientWidth, height: box.clientHeight, insetTop: 0, pitch: this.map.getPitch(), bearing: this.map.getBearing() }, maxZoom);
   }
 
   setData(data: TripData) {
@@ -247,17 +309,15 @@ export class EditorMap {
       const [lat, lng] = points[0];
       this.map.easeTo({ center: [lng, lat], zoom: Math.max(this.map.getZoom(), 12), duration: 500 });
     } else {
-      const bounds = new maplibregl.LngLatBounds();
-      points.forEach(([lat, lng]) => bounds.extend([lng, lat]));
-      this.map.fitBounds(bounds, { padding: 80, maxZoom: 10, duration: 500 });
+      const { center, zoom } = this.cameraFor(points, 10);
+      this.map.easeTo({ center: [center[1], center[0]], zoom, duration: 500 });
     }
   }
 
   fit(points: LatLng[], animate = true) {
     if (!points.length) return;
-    const bounds = new maplibregl.LngLatBounds();
-    points.forEach(([lat, lng]) => bounds.extend([lng, lat]));
-    this.map.fitBounds(bounds, { padding: 60, maxZoom: 12, animate });
+    const { center, zoom } = this.cameraFor(points, 12);
+    this.map.easeTo({ center: [center[1], center[0]], zoom, duration: animate ? 600 : 0 });
   }
 
   /** Where new pictures go: the middle of the visible map. */
@@ -275,6 +335,14 @@ export class EditorMap {
       (this.map.getSource(id) as maplibregl.GeoJSONSource | undefined)?.setData(data);
     }
   }
+}
+
+/** "Zoom 9.0", and in 3D "Zoom 9.0 · tilt 45° · turn 30°". */
+export function cameraLabel(zoom: number, pitch: number, bearing: number) {
+  const parts = [`Zoom ${zoom.toFixed(1)}`];
+  if (Math.round(pitch)) parts.push(`tilt ${Math.round(pitch)}°`);
+  if (Math.round(bearing)) parts.push(`turn ${Math.round(bearing)}°`);
+  return parts.join(" · ");
 }
 
 function pictureElement(picture: MapPicture) {

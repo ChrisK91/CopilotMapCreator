@@ -122,7 +122,7 @@ export function setupStyle(editorMap: EditorMap) {
   };
 
   function draw() {
-    renderStylePanel(root, theme(), store.project.video.view, saved, {
+    renderStylePanel(root, theme(), store.project.video, saved, {
       choosePreset(id) {
         // The place-name language is a personal choice, so it carries over.
         const next = themeFromPreset(id);

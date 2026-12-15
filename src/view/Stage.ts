@@ -1,5 +1,6 @@
 import * as maplibregl from "maplibre-gl";
-import type { MapTheme } from "../model/types";
+import type { MapTheme, VideoSettings } from "../model/types";
+import { styleExtras } from "../model/view3d";
 import { enableMapImages, imagesReady, preloadImages } from "./images";
 import { buildStyle, type SourceId, type TripData } from "./mapStyle";
 import { drawOverlay } from "./overlay";
@@ -32,6 +33,7 @@ export class Stage {
       // Lets export copy the map image after it has been drawn.
       canvasContextAttributes: { preserveDrawingBuffer: true },
       style: { version: 8, sources: {}, layers: [] },
+      maxPitch: 75,
     });
     enableMapImages(this.map);
     // Give the frame its default size right away; otherwise a 16:9 preview would stay 0 × 0.
@@ -55,9 +57,9 @@ export class Stage {
     this.resizeOverlay();
   }
 
-  setLook(theme: MapTheme, view: "flat" | "globe") {
+  setLook(theme: MapTheme, video: VideoSettings) {
     this.root.style.background = theme.space;
-    this.map.setStyle(buildStyle(theme, view, this.data), { diff: true });
+    this.map.setStyle(buildStyle(theme, video.view, this.data, styleExtras(video)), { diff: true });
     if (this.last) this.drawOverlay(this.last);
   }
 
@@ -66,7 +68,8 @@ export class Stage {
     preloadImages(frame.images);
     this.data = frame.data;
     this.applyData();
-    this.map.jumpTo({ center: [frame.camera.center[1], frame.camera.center[0]], zoom: frame.camera.zoom });
+    const { center, zoom, pitch, bearing } = frame.camera;
+    this.map.jumpTo({ center: [center[1], center[0]], zoom, pitch, bearing });
     this.drawOverlay(frame);
   }
 

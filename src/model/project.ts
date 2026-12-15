@@ -1,8 +1,9 @@
 import { MAX_DAYS } from "./clock";
+import { defaultView3D, EXAGGERATION_RANGE, MAX_PITCH, normalizeBearing, type View3D } from "./view3d";
 import { validPoint } from "./geo";
 import { MODES, defaultLeg } from "./modes";
 import { LAYERS, LAYER_IDS, PRESETS, defaultTheme, themeFromPreset, type LayerId } from "./themes";
-import type { Aspect, Leg, LatLng, LegMode, MapPicture, MapTheme, Project, Stop, Team, TimingSettings, VideoSettings } from "./types";
+import type { Aspect, Leg, LegAngle, LatLng, LegMode, MapPicture, MapTheme, Project, Stop, Team, TimingSettings, VideoSettings } from "./types";
 
 export const FORMAT = "waypoint-slop-project";
 export const VERSION = 3;
@@ -68,6 +69,7 @@ export function defaultVideo(): VideoSettings {
     photoSeconds: 2.5,
     cuts: [],
     partLabel: true,
+    view3d: defaultView3D(),
   };
 }
 
@@ -150,6 +152,16 @@ function readLeg(raw: any): Leg {
     // Minutes after midnight of the first day; later days are possible (trips from photos).
     depart: raw.depart == null ? null : number(raw.depart, 0, MAX_DAYS * 1440 - 1, 0),
     arrive: raw.arrive == null ? null : number(raw.arrive, 0, MAX_DAYS * 1440 - 1, 0),
+    angle: readAngle(raw.angle),
+  };
+}
+
+/** A leg's own 3D angle, or null (the video's). */
+function readAngle(raw: any): LegAngle | null {
+  if (!raw || typeof raw !== "object") return null;
+  return {
+    pitch: number(raw.pitch, 0, MAX_PITCH, 45),
+    bearing: raw.bearing === "route" ? "route" : normalizeBearing(number(raw.bearing, -360, 360, 0)),
   };
 }
 
@@ -249,6 +261,21 @@ function readVideo(v: any = {}): VideoSettings {
     photoSeconds: number(v.photoSeconds, 1, 10, video.photoSeconds),
     cuts: Array.isArray(v.cuts) ? v.cuts.filter((id: unknown) => typeof id === "string" && id.length <= 40).slice(0, MAX_PARTS - 1) : [],
     partLabel: bool(v.partLabel, video.partLabel),
+    view3d: readView3D(v.view3d),
+  };
+}
+
+/** 3D view from a file; anything missing or odd falls back to the flat map. */
+function readView3D(raw: any = {}): View3D {
+  const base = defaultView3D();
+  return {
+    mode: oneOf(raw?.mode, ["2d", "tilt", "free"] as const, base.mode),
+    pitch: number(raw?.pitch, 0, MAX_PITCH, base.pitch),
+    bearing: normalizeBearing(number(raw?.bearing, -360, 360, base.bearing)),
+    terrain: bool(raw?.terrain, base.terrain),
+    exaggeration: number(raw?.exaggeration, EXAGGERATION_RANGE[0], EXAGGERATION_RANGE[1], base.exaggeration),
+    buildings: bool(raw?.buildings, base.buildings),
+    turn: oneOf(raw?.turn, ["fixed", "route"] as const, base.turn),
   };
 }
 

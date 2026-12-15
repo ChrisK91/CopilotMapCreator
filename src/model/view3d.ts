@@ -1,0 +1,56 @@
+import type { VideoSettings } from "./types";
+
+// 3D view: an extra on top of the flat map, in three steps. "2d" (default) keeps the map flat
+// and north up; "tilt" leans it back by a fixed angle; "free" takes any tilt and turn.
+// Terrain and 3D buildings only apply when the map is tilted.
+
+export type View3DMode = "2d" | "tilt" | "free";
+
+export interface View3D {
+  mode: View3DMode;
+  /** Free 3D: tilt in degrees (0 = straight down) and turn (0 = north up). */
+  pitch: number;
+  bearing: number;
+  terrain: boolean;
+  /** How much higher than real the terrain is drawn. */
+  exaggeration: number;
+  buildings: boolean;
+  /** Free 3D: keep the turn, or face the way the marker travels (on legs that follow it). */
+  turn: "fixed" | "route";
+}
+
+/** The fixed tilt of "Tilted". */
+export const TILT_PITCH = 45;
+/** Steepest tilt: beyond this, mountains hide the route and the sky takes over. */
+export const MAX_PITCH = 70;
+/** Overviews (opening, ending, whole leg) tilt at most this much, so the whole stretch stays readable. */
+export const OVERVIEW_PITCH = 40;
+export const EXAGGERATION_RANGE: [number, number] = [0.5, 3];
+
+export const defaultView3D = (): View3D => ({ mode: "2d", pitch: 50, bearing: 0, terrain: true, exaggeration: 1.5, buildings: false, turn: "fixed" });
+
+/** Free 3D: legs may have their own angle and the camera may turn with the route. */
+export const isFree = (video: Pick<VideoSettings, "view3d">) => video.view3d.mode === "free";
+
+/** The tilt and turn the video and the editor map use. */
+export function cameraAngle(video: Pick<VideoSettings, "view3d">): { pitch: number; bearing: number } {
+  const { mode, pitch, bearing } = video.view3d;
+  if (mode === "tilt") return { pitch: TILT_PITCH, bearing: 0 };
+  if (mode === "free") return { pitch, bearing };
+  return { pitch: 0, bearing: 0 };
+}
+
+/** Terrain is drawn when the map is tilted (not on the globe, where MapLibre's terrain isn't reliable). */
+export const terrainOn = (video: Pick<VideoSettings, "view3d" | "view">) =>
+  video.view3d.mode !== "2d" && video.view3d.terrain && video.view !== "globe";
+
+export const buildingsOn = (video: Pick<VideoSettings, "view3d">) => video.view3d.mode !== "2d" && video.view3d.buildings;
+
+/** Keeps a turn in −180…180. */
+export const normalizeBearing = (bearing: number) => ((((bearing + 180) % 360) + 360) % 360) - 180;
+
+/** What the map style adds for the 3D view: terrain (exaggeration, or null) and extruded buildings. */
+export const styleExtras = (video: Pick<VideoSettings, "view3d" | "view">) => ({
+  terrain: terrainOn(video) ? video.view3d.exaggeration : null,
+  buildings: buildingsOn(video),
+});

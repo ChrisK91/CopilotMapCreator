@@ -33,6 +33,11 @@ export class Route {
     this.legStarts.push(1);
   }
 
+  /** Length of the whole route in degrees (the unit progress is measured in). */
+  get lengthDegrees() {
+    return this.length;
+  }
+
   get isEmpty() {
     return this.points.length < 2;
   }

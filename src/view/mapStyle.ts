@@ -168,11 +168,23 @@ export type TripData = Partial<Record<SourceId, GeoJSON.FeatureCollection>>;
  * The full map style. The current trip data is part of it, so switching styles
  * (which MapLibre does as a diff) never empties the route.
  */
-export function buildStyle(theme: MapTheme, view: "flat" | "globe", data: TripData = {}): StyleSpecification {
+export function buildStyle(theme: MapTheme, view: "flat" | "globe", data: TripData = {}, look3d: Look3D = FLAT): StyleSpecification {
+  const terrain = look3d.terrain !== null;
+  const trip = tripLayers(theme);
   return {
     version: 8,
     projection: { type: view === "globe" ? "globe" : "mercator" },
-    sky: { "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 0.8, 5, 0.6, 7, 0] },
+    // The sky shows once the map is tilted: a light tint of the water color, hazy at the horizon.
+    sky: {
+      "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 0.8, 5, 0.6, 7, 0],
+      "sky-color": blend(theme.layers.water.color, "#ffffff", 0.35),
+      "horizon-color": blend(theme.land, "#ffffff", 0.45),
+      "fog-color": theme.land,
+      "sky-horizon-blend": 0.6,
+      "horizon-fog-blend": 0.7,
+      "fog-ground-blend": 0.6,
+    },
+    ...(terrain ? { terrain: { source: "terrain", exaggeration: look3d.terrain! } } : {}),
     glyphs: GLYPHS,
     sources: {
       omt: { type: "vector", url: TILES, attribution: ATTRIBUTION },
@@ -182,9 +194,53 @@ export function buildStyle(theme: MapTheme, view: "flat" | "globe", data: TripDa
       pictures: { type: "geojson", data: data.pictures ?? emptyCollection() },
       traveler: { type: "geojson", data: data.traveler ?? emptyCollection() },
       pulses: { type: "geojson", data: data.pulses ?? emptyCollection() },
+      // Its own source: MapLibre advises against sharing one elevation source for shading and terrain.
+      ...(terrain ? { terrain: { type: "raster-dem", tiles: [DEM], tileSize: 256, maxzoom: 14, encoding: "terrarium", attribution: DEM_ATTRIBUTION } } : {}),
     },
-    layers: [...mapLayers(theme), ...tripLayers(theme)],
+    layers: [
+      ...mapLayers(theme),
+      ...(look3d.buildings ? [buildings3d(theme)] : []),
+      // On terrain, markers and names float a little above the ground instead of being cut by slopes.
+      ...(terrain ? trip.map(liftSymbol) : trip),
+    ],
   };
+}
+
+/** What the 3D view adds to the style: terrain (its exaggeration, or null) and extruded buildings. */
+export interface Look3D {
+  terrain: number | null;
+  buildings: boolean;
+}
+const FLAT: Look3D = { terrain: null, buildings: false };
+
+/** Buildings as blocks at street level, in the style's building color. */
+function buildings3d(theme: MapTheme): LayerSpecification {
+  return {
+    id: "buildings-3d", type: "fill-extrusion", source: "omt", "source-layer": "building", minzoom: 14,
+    paint: {
+      "fill-extrusion-color": theme.layers.buildings.color,
+      "fill-extrusion-height": ["coalesce", ["get", "render_height"], 8],
+      "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
+      "fill-extrusion-opacity": ["interpolate", ["linear"], ["zoom"], 14, 0, 14.5, 0.9],
+    },
+  };
+}
+
+/** About 14 screen pixels at every zoom, in meters (map units at the equator, 512 px tiles). */
+const LIFT: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"],
+  ...Array.from({ length: 23 }, (_, zoom) => [zoom, (14 * 78271.5) / 2 ** zoom]).flat()] as ExpressionSpecification;
+
+function liftSymbol(layer: LayerSpecification): LayerSpecification {
+  if (layer.type !== "symbol") return layer;
+  return { ...layer, layout: { ...layer.layout, "symbol-height-offset": LIFT } } as LayerSpecification;
+}
+
+/** Mixes two #rrggbb colors (share of `b`). */
+function blend(a: string, b: string, share: number) {
+  const parse = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const [x, y] = [parse(a), parse(b)];
+  if (x.some(Number.isNaN) || y.some(Number.isNaN)) return a;
+  return `#${x.map((value, i) => Math.round(value + (y[i] - value) * share).toString(16).padStart(2, "0")).join("")}`;
 }
 
 // --- Data for the trip layers --------------------------------------------
@@ -388,4 +444,6 @@ export const legEnds = (project: Project, teamIndex: number, legIndex: number) =
 };
 
 /** Text for the attribution line in the video. */
-export const attributionFor = (theme: MapTheme) => (theme.layers.hillshade.show ? `${ATTRIBUTION} · ${DEM_ATTRIBUTION}` : ATTRIBUTION);
+/** Credits for the video: map data, and elevation data whenever hill shading or terrain uses it. */
+export const attributionFor = (theme: MapTheme, terrain = false) =>
+  (theme.layers.hillshade.show || terrain ? `${ATTRIBUTION} · ${DEM_ATTRIBUTION}` : ATTRIBUTION);

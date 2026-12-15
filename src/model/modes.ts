@@ -42,6 +42,7 @@ export function defaultLeg(mode: LegMode = "road", duration = 6): Leg {
     track: null,
     depart: null,
     arrive: null,
+    angle: null,
   };
 }
 
