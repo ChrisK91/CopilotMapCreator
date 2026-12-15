@@ -1,30 +1,213 @@
-import type { MapColors, MapTheme } from "./types";
+import type { MapTheme } from "./types";
 
-/** Starting points for the map look. Every color can be changed afterwards. */
-export const PRESETS: Record<string, { label: string; colors: MapColors }> = {
+// The map look. Simple use: pick a style and a detail level. Fine-tuning: every layer has its
+// own switch, color, strength and the zoom level from which it appears.
+
+export type LayerId =
+  | "water" | "coastline" | "rivers" | "parks" | "urban" | "buildings" | "hillshade"
+  | "roadsMajor" | "roadsMinor" | "rail" | "borders" | "regions"
+  | "countryNames" | "cityNames" | "townNames" | "districtNames" | "streetNames" | "stationNames" | "airports" | "waterNames";
+
+export interface LayerSetting {
+  show: boolean;
+  color: string;
+  /** Zoom level from which the layer fades in (over one level). */
+  minZoom: number;
+  /** 0..1 */
+  opacity: number;
+}
+
+export type Detail = "minimal" | "balanced" | "detailed";
+
+interface LayerInfo {
+  label: string;
+  group: "Land & water" | "Roads & railways" | "Borders" | "Names";
+  /** Allowed range for "from zoom". */
+  zoomRange: [number, number];
+  /** Zoom from which the layer disappears again, if any (country names give way to cities). */
+  until?: number;
+  hint?: string;
+}
+
+/** Every layer, in drawing order within its group. The panel and the map style both use this list. */
+export const LAYERS: Record<LayerId, LayerInfo> = {
+  water: { label: "Seas & lakes", group: "Land & water", zoomRange: [0, 6] },
+  coastline: { label: "Coastlines", group: "Land & water", zoomRange: [0, 12], hint: "A thin line along every shore, like printed maps." },
+  rivers: { label: "Rivers & canals", group: "Land & water", zoomRange: [4, 14] },
+  parks: { label: "Parks & forests", group: "Land & water", zoomRange: [2, 14] },
+  urban: { label: "Built-up areas", group: "Land & water", zoomRange: [5, 14], hint: "Shows where towns and cities are." },
+  buildings: { label: "Buildings", group: "Land & water", zoomRange: [13, 17], hint: "Only at street level." },
+  hillshade: { label: "Hill shading", group: "Land & water", zoomRange: [0, 10], hint: "Elevation data from Mapzen / AWS Open Data." },
+  roadsMajor: { label: "Main roads", group: "Roads & railways", zoomRange: [3, 12] },
+  roadsMinor: { label: "Small roads", group: "Roads & railways", zoomRange: [9, 16] },
+  rail: { label: "Railways", group: "Roads & railways", zoomRange: [4, 14] },
+  borders: { label: "Country borders", group: "Borders", zoomRange: [0, 8] },
+  regions: { label: "Regions & states", group: "Borders", zoomRange: [2, 10] },
+  countryNames: { label: "Countries", group: "Names", zoomRange: [0, 5], until: 7 },
+  cityNames: { label: "Cities", group: "Names", zoomRange: [2, 10] },
+  townNames: { label: "Towns & villages", group: "Names", zoomRange: [6, 14] },
+  districtNames: { label: "Districts", group: "Names", zoomRange: [8, 16] },
+  streetNames: { label: "Streets", group: "Names", zoomRange: [10, 18] },
+  stationNames: { label: "Train stations", group: "Names", zoomRange: [6, 16], hint: "A dot and the name of each station." },
+  airports: { label: "Airports", group: "Names", zoomRange: [4, 14] },
+  waterNames: { label: "Seas & lakes", group: "Names", zoomRange: [0, 12] },
+};
+
+export const LAYER_IDS = Object.keys(LAYERS) as LayerId[];
+
+/** "From zoom" per detail level; null = hidden. */
+const DETAIL: Record<LayerId, [number | null, number | null, number | null]> = {
+  water: [0, 0, 0],
+  coastline: [null, null, null],
+  rivers: [null, 7, 6],
+  parks: [null, 5, 4],
+  urban: [null, null, 8],
+  buildings: [null, null, 14],
+  hillshade: [null, null, null],
+  roadsMajor: [null, 6, 5],
+  roadsMinor: [null, 12, 11],
+  rail: [null, null, 7],
+  borders: [0, 0, 0],
+  regions: [null, 5, 4],
+  countryNames: [0, 0, 0],
+  cityNames: [4, 4, 4],
+  townNames: [null, 9, 8],
+  districtNames: [null, null, 11],
+  streetNames: [null, null, 14],
+  stationNames: [null, null, 11],
+  airports: [null, 8, 7],
+  waterNames: [null, 2, 1],
+};
+const DETAILS: Detail[] = ["minimal", "balanced", "detailed"];
+
+interface Palette {
+  land: string; water: string; park: string; urban: string; building: string;
+  road: string; minor: string; rail: string; border: string; label: string; space: string; shade: string;
+}
+
+interface Preset {
+  label: string;
+  /** Who it's for, shown under the name. */
+  use: string;
+  palette: Palette;
+  detail: Detail;
+  /** Layers this style turns on (or moves) whatever the detail level: "from zoom". */
+  extra?: Partial<Record<LayerId, number>>;
+  glow?: boolean;
+  labelSize?: number;
+  /** Line under the route in the base color, so it stands out (off on dark styles with glow). */
+  casing?: boolean;
+}
+
+/** Styles for different uses. Each sets colors, a detail level and a few touches of its own. */
+export const PRESETS: Record<string, Preset> = {
   atlas: {
-    label: "Atlas (light)",
-    colors: { land: "#f3ede2", water: "#a9cfe8", park: "#d5e6c5", road: "#ffffff", rail: "#9a8f80", border: "#b39b86", label: "#4b4237", space: "#0d1620" },
+    label: "Atlas", use: "Any trip", detail: "balanced",
+    palette: { land: "#f3ede2", water: "#a9cfe8", park: "#d5e6c5", urban: "#ebe2d3", building: "#ddd2c1", road: "#ffffff", minor: "#ffffff", rail: "#9a8f80", border: "#b39b86", label: "#4b4237", space: "#0d1620", shade: "#5c4b37" },
   },
-  night: {
-    label: "Night",
-    colors: { land: "#1d2731", water: "#0f1820", park: "#223428", road: "#34424f", rail: "#56606b", border: "#5b6b78", label: "#c8d3dc", space: "#05080c" },
-  },
-  paper: {
-    label: "Paper (mono)",
-    colors: { land: "#f5f4f0", water: "#d9dde0", park: "#e8e8e2", road: "#ffffff", rail: "#a5a5a5", border: "#9a9a9a", label: "#3a3a3a", space: "#1a1a1a" },
+  journal: {
+    label: "Journal", use: "Travel blogs", detail: "balanced", extra: { coastline: 0 },
+    palette: { land: "#efe3c8", water: "#c9d6cf", park: "#d8dcb5", urban: "#e6d6b6", building: "#d9c7a4", road: "#f8f0dc", minor: "#f8f0dc", rail: "#8c7457", border: "#a0805b", label: "#4a3a28", space: "#2b2218", shade: "#6e5638" },
   },
   pop: {
-    label: "Pop",
-    colors: { land: "#fff4c7", water: "#53c5ef", park: "#b8e68a", road: "#ffd166", rail: "#ef476f", border: "#e07a5f", label: "#1d3557", space: "#102a43" },
+    label: "Pop", use: "YouTube & show videos", detail: "balanced", labelSize: 1.1,
+    palette: { land: "#fff4c7", water: "#53c5ef", park: "#b8e68a", urban: "#ffe7a3", building: "#f5d98a", road: "#ffd166", minor: "#fff0b8", rail: "#ef476f", border: "#e07a5f", label: "#1d3557", space: "#102a43", shade: "#7a5c1e" },
+  },
+  night: {
+    label: "Night", use: "Reels & stories", detail: "balanced", glow: true,
+    palette: { land: "#1d2731", water: "#0f1820", park: "#223428", urban: "#253240", building: "#2e3c4a", road: "#34424f", minor: "#2b3743", rail: "#56606b", border: "#5b6b78", label: "#c8d3dc", space: "#05080c", shade: "#000000" },
+  },
+  mono: {
+    label: "Mono", use: "Presentations", detail: "minimal",
+    palette: { land: "#f2f2f0", water: "#d6dadd", park: "#e6e7e3", urban: "#e8e8e6", building: "#dcdcda", road: "#ffffff", minor: "#ffffff", rail: "#9b9b9b", border: "#a8a8a8", label: "#3a3a3a", space: "#1a1a1a", shade: "#444444" },
+  },
+  pastel: {
+    label: "Pastel", use: "Lifestyle & Instagram", detail: "minimal", extra: { parks: 5, rivers: 7 },
+    palette: { land: "#fbf1ec", water: "#bfe3ec", park: "#d9f0d3", urban: "#f6e4dc", building: "#efd6cc", road: "#ffffff", minor: "#ffffff", rail: "#d8a7b1", border: "#e3b5a4", label: "#6d5a72", space: "#2d2438", shade: "#8a6c7a" },
+  },
+  outdoor: {
+    label: "Outdoor", use: "Hiking & cycling", detail: "detailed", extra: { hillshade: 0, roadsMinor: 10 },
+    palette: { land: "#eef0e2", water: "#9ec9e2", park: "#c4dcae", urban: "#e3e0d2", building: "#d6d1bf", road: "#ffffff", minor: "#fbfaf4", rail: "#8a7f6f", border: "#a58e7a", label: "#3d4a32", space: "#14201a", shade: "#3c4a2c" },
+  },
+  rail: {
+    label: "Rail", use: "Train trips", detail: "minimal", extra: { rail: 4, stationNames: 9, rivers: 7, townNames: 9 },
+    palette: { land: "#f4f2ee", water: "#cfe0ea", park: "#e7ecdf", urban: "#ebe8e2", building: "#e0ddd6", road: "#ffffff", minor: "#ffffff", rail: "#3b3f46", border: "#b9aea1", label: "#2f3338", space: "#16191d", shade: "#55524c" },
+  },
+  blueprint: {
+    label: "Blueprint", use: "Nerdy & technical", detail: "balanced", extra: { rail: 5, coastline: 0 }, glow: true,
+    palette: { land: "#0f3a66", water: "#0b2d50", park: "#134270", urban: "#16487a", building: "#1d5288", road: "#4f7fb3", minor: "#3b6a9e", rail: "#d7e6f5", border: "#8fb4da", label: "#eaf3fc", space: "#06192e", shade: "#000814" },
+  },
+  ink: {
+    label: "Ink", use: "Print & posters", detail: "minimal", extra: { coastline: 0, rivers: 6 },
+    palette: { land: "#ffffff", water: "#ffffff", park: "#ffffff", urban: "#f1f1f1", building: "#e4e4e4", road: "#d0d0d0", minor: "#e2e2e2", rail: "#111111", border: "#111111", label: "#111111", space: "#000000", shade: "#000000" },
   },
 };
 
-export function defaultTheme(): MapTheme {
-  return {
-    preset: "atlas",
-    colors: { ...PRESETS.atlas.colors },
-    show: { labels: true, roads: true, rail: false, borders: true, parks: true, hillshade: false, streetNames: false, districtNames: false },
-    labelZoom: { streets: 14, districts: 11 },
-  };
+/** The color each layer takes from a style's palette. */
+function colorFor(id: LayerId, p: Palette): string {
+  switch (id) {
+    case "water": case "rivers": return p.water;
+    case "coastline": return p.border;
+    case "parks": return p.park;
+    case "urban": return p.urban;
+    case "buildings": return p.building;
+    case "hillshade": return p.shade;
+    case "roadsMajor": return p.road;
+    case "roadsMinor": return p.minor;
+    case "rail": return p.rail;
+    case "borders": case "regions": return p.border;
+    case "districtNames": return p.border;
+    default: return p.label;
+  }
 }
+
+const OPACITY: Partial<Record<LayerId, number>> = { regions: 0.6, urban: 0.8, hillshade: 0.5, districtNames: 0.9, waterNames: 0.7 };
+
+/** Shows and hides layers for a detail level; colors stay as they are. A style's own extras stay on. */
+export function applyDetail(theme: MapTheme, detail: Detail) {
+  const level = DETAILS.indexOf(detail);
+  const extra = PRESETS[theme.preset]?.extra ?? {};
+  theme.detail = detail;
+  for (const id of LAYER_IDS) {
+    const from = extra[id] ?? DETAIL[id][level];
+    theme.layers[id].show = from !== null;
+    if (from !== null) theme.layers[id].minZoom = from;
+  }
+}
+
+/** A complete look from a style, at its own detail level unless one is given. */
+export function themeFromPreset(id: string, detail?: Detail): MapTheme {
+  const preset = PRESETS[id] ?? PRESETS.atlas;
+  const layers = Object.fromEntries(LAYER_IDS.map((layer) => [layer, {
+    show: false,
+    color: colorFor(layer, preset.palette),
+    minZoom: LAYERS[layer].zoomRange[0],
+    opacity: OPACITY[layer] ?? 1,
+  }])) as Record<LayerId, LayerSetting>;
+  const theme: MapTheme = {
+    preset: PRESETS[id] ? id : "atlas",
+    detail: preset.detail,
+    land: preset.palette.land,
+    space: preset.palette.space,
+    layers,
+    labels: { language: "english", size: preset.labelSize ?? 1 },
+    effects: { glow: preset.glow ?? false, casing: preset.casing ?? !preset.glow },
+  };
+  applyDetail(theme, detail ?? preset.detail);
+  return theme;
+}
+
+export const defaultTheme = () => themeFromPreset("atlas");
+
+/** A few colors that sum up a look, for the style previews. */
+export const swatchOf = (theme: MapTheme) => ({
+  land: theme.land,
+  water: theme.layers.water.color,
+  park: theme.layers.parks.color,
+  urban: theme.layers.urban.color,
+  road: theme.layers.roadsMajor.color,
+  rail: theme.layers.rail.color,
+  border: theme.layers.borders.color,
+  label: theme.layers.cityNames.color,
+  glow: theme.effects.glow,
+});

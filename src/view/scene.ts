@@ -197,7 +197,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       toast,
       attribution: video.credits ? attributionFor(theme) : "",
     },
-    space: theme.colors.space,
+    space: theme.space,
     images,
   };
 }

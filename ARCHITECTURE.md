@@ -11,6 +11,7 @@
 - **Teams share stops by id.** `project.stops` is a pool; each team has its own ordered `stopIds` and legs (`legs[i]` goes from `stopIds[i]` to `stopIds[i + 1]`). Where two teams list the same stops they travel the same stretch, where the lists differ the route splits, and a shared stop later joins them again. See [Teams](#teams).
 - **Undo, redo and autosave use whole-project snapshots** (the same JSON as a saved file). That is simpler and safer than recording each edit, and projects are small. Structural edits are one step each; quick style tweaks within half a second are grouped. The latest snapshot is kept in `localStorage`, in this browser only.
 - **Pictures are embedded** as small data URLs (shrunk to 256 px as WebP), so a project file stays self-contained and nothing is uploaded. Trips with pictures are usually too big for a share link and are shared as a file instead.
+- **A look is a list of layers.** `theme.layers` holds, for each of 20 layers, whether it shows, its color, its strength and the zoom it appears from (`model/themes.ts`). A style (`PRESETS`) is a palette plus a detail level and a few extras; a detail level only switches layers and their zooms, so colors survive changing it. The tab and the style builder both read the same `LAYERS` list, so adding a layer means one entry there and one in `mapLayers`/`nameLayers`. Looks from older files (eight colors and a few switches) are converted on opening. A look can also travel alone: a style file (`format: "waypoint-slop-style"`, `version: 1`, `name`, `theme`) or a `#style=` link; both are read with the same checks as a project's look (`readStyle`) and are added to the receiver's saved styles. Fine-tuning edits the project directly through `data-bind`, so the map redraws as you drag; restyles are coalesced to one per frame.
 - **Fades instead of pop-in.** Layers that start at a zoom level fade in over one zoom level (`fadeIn` in `view/mapStyle.ts`), and hill shading grows in gently. Export can't use MapLibre's time-based fading, because every frame must be complete when it is copied.
 - **Leaflet, the custom tile cache, the canvas globe and Overpass rail snapping were removed.** Rail legs are now routed along tracks with BRouter's `rail` profile.
 
@@ -40,7 +41,8 @@ routing.ts: new leg paths ──► notify("geometry")  editor.ts / player.ts re
 | File | Purpose |
 |---|---|
 | `model/types.ts` | Project, stops, teams, legs, pictures, theme, video settings |
-| `model/modes.ts`, `model/themes.ts` | Travel modes and map presets with their defaults |
+| `model/modes.ts` | Travel modes with their defaults |
+| `model/themes.ts` | Map looks: the layer list, styles (palettes for different uses), detail levels |
 | `model/project.ts` | New project, save, open (checks, migration from versions 1 and 2), team helpers: shared stops, joining, syncing shared legs |
 | `model/example.ts` | The example race offered on an empty trip |
 | `model/Route.ts` | The whole trip as one polyline, addressed by progress 0..1, with smoothing for the camera |
@@ -49,7 +51,10 @@ routing.ts: new leg paths ──► notify("geometry")  editor.ts / player.ts re
 | `model/camera.ts` | Follow / whole leg / fixed camera, "all teams" framing, blends between legs, zooms out on long jumps, keeps markers in view |
 | `model/gpx.ts` | GPX parsing |
 | `services/routing.ts`, `services/geocoding.ts` | OSRM, BRouter and Nominatim |
-| `view/mapStyle.ts` | Map style (with fades, street and district names), trip layers and their data |
+| `view/mapStyle.ts` | MapLibre style built from the look's layer settings (with fades), trip layers and their data |
+| `view/stylePanel.ts` | Map style tab: style gallery with drawn previews, detail, names, fine-tuning with zoom rulers |
+| `controller/style.ts` | Style tab actions; saved styles; style files and links |
+| `controller/links.ts` | Compressing data into share links (`#trip=…`, `#style=…`) |
 | `view/images.ts` | Picking and shrinking pictures; painting marker and picture icons for the map |
 | `view/EditorMap.ts` | Interactive map with draggable pins and pictures, zoom readout |
 | `view/timelineBar.ts` | Timeline under the map: a bar per team, drag a segment's edge to change its duration |

@@ -78,53 +78,7 @@
         </section>
 
         <section class="tab-panel" id="panel-style" role="tabpanel" aria-labelledby="tab-style" hidden>
-          <h2>Look</h2>
-          <div class="presets" id="presets" role="radiogroup" aria-label="Map look"></div>
-          <h2>Colors</h2>
-          <div class="colors">
-            <label class="color"><input type="color" data-bind="theme.colors.land"><span>Land</span></label>
-            <label class="color"><input type="color" data-bind="theme.colors.water"><span>Water</span></label>
-            <label class="color"><input type="color" data-bind="theme.colors.park"><span>Parks</span></label>
-            <label class="color"><input type="color" data-bind="theme.colors.road"><span>Roads</span></label>
-            <label class="color"><input type="color" data-bind="theme.colors.rail"><span>Rail</span></label>
-            <label class="color"><input type="color" data-bind="theme.colors.border"><span>Borders</span></label>
-            <label class="color"><input type="color" data-bind="theme.colors.label"><span>Text</span></label>
-            <label class="color"><input type="color" data-bind="theme.colors.space"><span>Space</span></label>
-          </div>
-          <h2>Show on the map</h2>
-          <div class="switches">
-            <label class="switch"><input type="checkbox" data-bind="theme.show.labels"><span>Place names</span></label>
-            <label class="switch"><input type="checkbox" data-bind="theme.show.borders"><span>Borders</span></label>
-            <label class="switch"><input type="checkbox" data-bind="theme.show.roads"><span>Roads</span></label>
-            <label class="switch"><input type="checkbox" data-bind="theme.show.rail"><span>Railways</span></label>
-            <label class="switch"><input type="checkbox" data-bind="theme.show.parks"><span>Parks &amp; forests</span></label>
-            <label class="switch"><input type="checkbox" data-bind="theme.show.hillshade"><span>Hill shading</span></label>
-          </div>
-          <details class="more more-section">
-            <summary>Street and district names</summary>
-            <div class="label-zoom">
-              <label class="switch"><input type="checkbox" data-bind="theme.show.streetNames"><span>Street names</span></label>
-              <span class="stepper" aria-label="Street names from zoom">
-                <span class="stepper-unit">from zoom</span>
-                <button class="stepper-button" type="button" data-step="-0.5" aria-label="Show street names from a lower zoom">−</button>
-                <input class="stepper-input" type="number" inputmode="decimal" min="10" max="18" step="0.5" data-bind="theme.labelZoom.streets" aria-label="Street names from zoom">
-                <button class="stepper-button" type="button" data-step="0.5" aria-label="Show street names from a higher zoom">+</button>
-              </span>
-              <label class="switch"><input type="checkbox" data-bind="theme.show.districtNames"><span>District names</span></label>
-              <span class="stepper" aria-label="District names from zoom">
-                <span class="stepper-unit">from zoom</span>
-                <button class="stepper-button" type="button" data-step="-0.5" aria-label="Show district names from a lower zoom">−</button>
-                <input class="stepper-input" type="number" inputmode="decimal" min="8" max="16" step="0.5" data-bind="theme.labelZoom.districts" aria-label="District names from zoom">
-                <button class="stepper-button" type="button" data-step="0.5" aria-label="Show district names from a higher zoom">+</button>
-              </span>
-            </div>
-            <p class="hint">Names fade in over one zoom level. The map shows its current zoom in the bottom left corner.</p>
-          </details>
-          <h2>Projection</h2>
-          <div class="segmented" role="radiogroup" aria-label="Projection">
-            <label><input type="radio" name="view" value="flat" data-bind="video.view"><span>Flat map</span></label>
-            <label><input type="radio" name="view" value="globe" data-bind="video.view"><span>Globe</span></label>
-          </div>
+          <div id="style-panel"></div>
         </section>
 
         <section class="tab-panel" id="panel-video" role="tabpanel" aria-labelledby="tab-video" hidden>

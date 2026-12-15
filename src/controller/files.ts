@@ -1,6 +1,7 @@
 import { readProject, serializeProject } from "../model/project";
 import { notify, store } from "../model/store";
 import { $, download, setStatus } from "../view/dom";
+import { compress, decompress } from "./links";
 
 const MAX_PROJECT_BYTES = 5 * 1024 * 1024;
 /** Longer links get cut off by some messengers; bigger projects (long GPX tracks) are shared as a file. */
@@ -18,27 +19,6 @@ function projectFile(type = "application/json") {
 // ---- Links: the whole project, compressed into the part after "#" ----------
 // The part after "#" never reaches a server, so a shared trip stays between the people who have the link.
 
-async function compress(text: string): Promise<string> {
-  const stream = new Blob([text]).stream().pipeThrough(new CompressionStream("deflate-raw"));
-  const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
-  let binary = "";
-  bytes.forEach((byte) => (binary += String.fromCharCode(byte)));
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-async function decompress(code: string): Promise<string> {
-  const binary = atob(code.replace(/-/g, "+").replace(/_/g, "/"));
-  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-  const reader = stream.pipeThrough(new TextDecoderStream()).getReader();
-  let text = "";
-  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
-    text += chunk.value;
-    if (text.length > MAX_PROJECT_BYTES) throw new Error("This link is too large.");
-  }
-  return text;
-}
-
 async function shareLink(): Promise<string> {
   return `${location.origin}${location.pathname}${LINK_PREFIX}${await compress(projectJson())}`;
 }
@@ -47,7 +27,7 @@ async function shareLink(): Promise<string> {
 async function openFromLink() {
   if (!location.hash.startsWith(LINK_PREFIX)) return;
   try {
-    store.project = readProject(JSON.parse(await decompress(location.hash.slice(LINK_PREFIX.length))));
+    store.project = readProject(JSON.parse(await decompress(location.hash.slice(LINK_PREFIX.length), MAX_PROJECT_BYTES)));
     store.activeTeam = 0;
     notify("load");
     setStatus("Opened the shared trip.");

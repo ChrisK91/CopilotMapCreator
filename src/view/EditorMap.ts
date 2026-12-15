@@ -52,8 +52,12 @@ export class EditorMap {
     return Math.round(this.map.getZoom() * 2) / 2;
   }
 
+  private pendingLook = 0;
+
+  /** Restyles the map; several changes within one frame (dragging a slider) are drawn once. */
   setLook(theme: MapTheme, view: "flat" | "globe") {
-    this.map.setStyle(buildStyle(theme, view, this.data), { diff: true });
+    cancelAnimationFrame(this.pendingLook);
+    this.pendingLook = requestAnimationFrame(() => this.map.setStyle(buildStyle(theme, view, this.data), { diff: true }));
   }
 
   setData(data: TripData) {

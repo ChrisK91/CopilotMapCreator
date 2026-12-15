@@ -1,3 +1,4 @@
+import type { Detail, LayerId, LayerSetting } from "./themes";
 export type LatLng = [lat: number, lng: number];
 
 /** How a leg's path is made. See `MODES` in modes.ts. */
@@ -77,33 +78,27 @@ export interface MapPicture {
   appearAt: number;
 }
 
-export interface MapColors {
+export interface MapTheme {
+  /** The style it started from (or a saved style's name). */
+  preset: string;
+  /** The detail level last picked; fine-tuning can change single layers after that. */
+  detail: Detail;
   land: string;
-  water: string;
-  park: string;
-  road: string;
-  rail: string;
-  border: string;
-  label: string;
   /** Background around the globe. */
   space: string;
-}
-
-export interface MapTheme {
-  preset: string;
-  colors: MapColors;
-  show: {
-    labels: boolean;
-    roads: boolean;
-    rail: boolean;
-    borders: boolean;
-    parks: boolean;
-    hillshade: boolean;
-    streetNames: boolean;
-    districtNames: boolean;
+  layers: Record<LayerId, LayerSetting>;
+  labels: {
+    /** "local": Wien, "english": Vienna, "both": Wien / Vienna. */
+    language: "local" | "english" | "both";
+    /** Text size factor, 0.8..1.5. */
+    size: number;
   };
-  /** Zoom level from which street and district names appear. */
-  labelZoom: { streets: number; districts: number };
+  effects: {
+    /** A soft glow under the route. */
+    glow: boolean;
+    /** A thin outline in the land color around the route. */
+    casing: boolean;
+  };
 }
 
 export type Aspect = "16:9" | "9:16" | "1:1" | "4:5";
