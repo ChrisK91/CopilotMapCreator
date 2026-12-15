@@ -6,7 +6,7 @@ import type { LegMode } from "../model/types";
 import { placeNameAt } from "../services/geocoding";
 import { photoPreview, readPhotos, type PhotoInfo } from "../services/photos";
 import { $, h, setBusy, setStatus } from "../view/dom";
-import { renderPhotoReview, type ReviewState } from "../view/photoImport";
+import { renderPhotoProblem, renderPhotoReview, type PhotoProblem, type ReviewState } from "../view/photoImport";
 
 // A trip from photos: read where and when they were taken, group them into places, let the
 // person check the result, then add it as stops. The photos stay in the browser; only the
@@ -39,7 +39,8 @@ export interface PhotoHandlers {
   apply(plan: PhotoPlan): void;
 }
 
-const isPhoto = (file: File) => file.type.startsWith("image/") || /\.(jpe?g|heic|heif)$/i.test(file.name);
+/** Photos, and files whose type the phone didn't say (Android pickers sometimes don't): they are read and checked. */
+const isPhoto = (file: File) => file.type.startsWith("image/") || file.type === "" || /\.(jpe?g|heic|heif)$/i.test(file.name);
 
 export function setupPhotos(handlers: PhotoHandlers) {
   const dialog = $<HTMLDialogElement>("#photos-panel");
@@ -69,10 +70,20 @@ export function setupPhotos(handlers: PhotoHandlers) {
     start(files);
   });
 
+  /** No photo could be placed: the dialog says what was found and why, instead of nothing happening. */
+  function showProblem(problem: PhotoProblem) {
+    renderPhotoProblem(dialog, problem, () => {
+      dialog.close();
+      input.click();
+    });
+    if (!dialog.open) dialog.showModal();
+    setStatus(problem.error ? "Photos couldn't be read." : "No locations in these photos; see the note.");
+  }
+
   async function start(all: File[]) {
     const files = all.filter(isPhoto);
     if (!files.length) {
-      setStatus("These files aren't photos. Pick JPEG or HEIC photos from your camera roll.");
+      showProblem({ files: all.length, withTime: 0, withLocation: 0, unreadable: all.length, error: "they aren't JPEG or HEIC photos" });
       return;
     }
     const current = ++session;
@@ -80,13 +91,17 @@ export function setupPhotos(handlers: PhotoHandlers) {
     let reading;
     try {
       reading = await readPhotos(files, (done) => setBusy("photos", `Reading photos ${done}/${files.length}…`));
+    } catch (error) {
+      // Never fail silently: say what went wrong in the dialog.
+      showProblem({ files: files.length, withTime: 0, withLocation: 0, unreadable: files.length, error: (error as Error).message || "unknown error" });
+      return;
     } finally {
       setBusy("photos", "");
     }
     if (current !== session) return;
     const { photos, skipped } = reading;
     if (!photos.length) {
-      setStatus(`None of these ${files.length} photos says where it was taken. Messengers and some cloud services remove that; use the originals from your camera roll, with location switched on in the camera.`);
+      showProblem({ files: files.length, withTime: reading.withTime, withLocation: reading.withLocation, unreadable: reading.unreadable, error: null });
       return;
     }
     const room = MAX_STOPS - store.project.stops.length;

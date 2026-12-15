@@ -20,6 +20,22 @@ export interface PhotoReading {
   photos: PhotoInfo[];
   /** Photos without a location or time (e.g. sent through a messenger, which removes them). */
   skipped: number;
+  /** Of all photos read: how many had a time, a location, and how many couldn't be read at all. */
+  withTime: number;
+  withLocation: number;
+  unreadable: number;
+}
+
+/**
+ * Time from a camera file name when the photo has none inside: "IMG_20261129_142938.jpg",
+ * "PXL_20261129_142938123.jpg", "20261129_142938.jpg" (Android, Pixel, Samsung).
+ */
+export function timeFromName(name: string): Date | null {
+  const match = /(?:^|[^\d])(20\d{2})(\d{2})(\d{2})[_-](\d{2})(\d{2})(\d{2})/.exec(name);
+  if (!match) return null;
+  const [, y, mo, d, h, mi, s] = match.map(Number);
+  const date = new Date(y, mo - 1, d, h, mi, s);
+  return date.getMonth() === mo - 1 && date.getDate() === d && h < 24 && mi < 60 && s < 60 ? date : null;
 }
 
 /** "+02:00" → 120 minutes. */
@@ -34,13 +50,20 @@ export async function readPhotos(files: File[], onProgress: (done: number) => vo
   const { default: exifr } = await import("exifr/dist/lite.esm.mjs");
   const photos: PhotoInfo[] = [];
   let skipped = 0;
+  let withTime = 0;
+  let withLocation = 0;
+  let unreadable = 0;
   for (const [i, file] of files.slice(0, MAX_PHOTOS).entries()) {
     try {
       const data = await exifr.parse(file, { gps: true, exif: true, tiff: true, xmp: false, icc: false, iptc: false, jfif: false, ihdr: false, ifd1: false });
-      const date: unknown = data?.DateTimeOriginal ?? data?.CreateDate ?? data?.DateTime;
+      const inside: unknown = data?.DateTimeOriginal ?? data?.CreateDate ?? data?.DateTime;
+      const date = inside instanceof Date && !Number.isNaN(inside.getTime()) ? inside : timeFromName(file.name);
       const lat = Number(data?.latitude);
       const lng = Number(data?.longitude);
-      if (!(date instanceof Date) || Number.isNaN(date.getTime()) || !validPoint(lat, lng) || (lat === 0 && lng === 0)) {
+      const located = validPoint(lat, lng) && !(lat === 0 && lng === 0);
+      if (date) withTime += 1;
+      if (located) withLocation += 1;
+      if (!date || !located) {
         skipped += 1;
       } else {
         // exifr reads the time as local time of this browser; take its wall-clock parts.
@@ -50,12 +73,13 @@ export async function readPhotos(files: File[], onProgress: (done: number) => vo
       }
     } catch {
       skipped += 1;
+      unreadable += 1;
     }
     onProgress(i + 1);
   }
   skipped += Math.max(0, files.length - MAX_PHOTOS);
   photos.sort((a, b) => (a.absolute ?? a.local) - (b.absolute ?? b.local));
-  return { photos, skipped };
+  return { photos, skipped, withTime, withLocation, unreadable };
 }
 
 /**
