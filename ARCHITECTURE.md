@@ -106,13 +106,13 @@ The default app is a single traveller with seconds per leg; teams, the trip cloc
 - **One popup** (`view/popover.ts`) serves the stop ⋯ menu, the map menu and the trip check: arrow keys, Escape, click outside, focus goes back.
 - **Trip check** (`model/check.ts`): a pure function over the project, failed legs, schedules and video length; each issue may point to a leg, stop or the Video tab. Shown as a button next to Preview only when there is something to say.
 - **Hints** (`view/tips.ts`): one at a time, chosen by the state of the trip, dismissed for good (localStorage); doing what a hint says also dismisses it.
-- **Phones** (`controller/sheet.ts`): the layout becomes a grid of top bar, map and a sheet whose height is a CSS variable (peek, half, full). The map's `ResizeObserver` keeps MapLibre's canvas in step while the sheet moves.
+- **Phones** (`controller/sheet.ts`): the layout becomes a grid of top bar, map and a sheet whose height is a CSS variable (peek, half, full). The editor map's `ResizeObserver` resizes and redraws MapLibre in the same frame while the sheet moves: resizing clears the canvas, and drawing a frame later showed empty frames (flicker).
 - **Shortcuts** (`controller/shortcuts.ts`): single keys, ignored while typing, in the preview, or when a menu or control handles the key itself.
 
 ## Export in parts
 
 - **A part is a window of the whole video's timeline** (`model/parts.ts`), cut where the reference team (the followed one, else the first) leaves a chosen stop. `video.cuts` keeps those stop ids in the project. The departure time is found by searching the timeline (`timeline.team`), so it works in seconds and trip-clock mode and includes pauses and waits; other teams simply continue in the same window.
-- **Rendering**: `describeFrame(…, at, part)` maps the part's own time to the whole timeline and gives the part its own opening and ending (same lengths as the video's), framed on `part.focus` (every team's route within the window). Earlier legs are already drawn, so each clip shows where the trip came from. The distance card only closes the last part. The exporter renders a part like the whole video, so the camera and smoothing are the same.
+- **Rendering**: `describeFrame(…, at, part)` maps the part's own time to the whole timeline and gives the part its own opening and ending (same lengths as the video's), framed on `part.focus` (every team's route within the window). Earlier legs are already drawn, so each clip shows where the trip came from. The distance card only closes the last part. Within a part the camera stays on the part's last leg (`part.lastLeg`): it doesn't start moving towards the next leg during the final pause, which belongs to the next part, so the ending zooms out once instead of in and out. The exporter renders a part like the whole video, so the camera and smoothing are the same.
 - **Automatic split** (`autoCuts`): greedy, cuts at the last stop that still fits the length; a single leg longer than a part gets a part of its own (the panel says so).
 - The parts panel is a dialog in the preview, so the plain path (one video, one button) is unchanged.
 

@@ -19,6 +19,12 @@ export interface Part {
   to: string;
   /** Points of every team's route travelled within the part, for the opening and ending view. */
   focus: LatLng[];
+  /**
+   * The cut team and its last leg in this part (null for the last part). The camera doesn't
+   * move on towards the next leg, which belongs to the next part.
+   */
+  team: number;
+  lastLeg: number | null;
 }
 
 /** The team whose stops the cuts refer to: the one the camera follows, otherwise the first. */
@@ -75,7 +81,11 @@ export function videoParts(project: Project, routes: Route[], paths: LatLng[][][
     const start = bounds[i];
     const end = bounds[i + 1];
     if (end - start < 0.5) continue;
-    parts.push({ index: parts.length, count: 0, start, end, from: names[i], to: names[i + 1], focus: focusPoints(project, routes, timeline, start, end) });
+    parts.push({
+      index: parts.length, count: 0, start, end, from: names[i], to: names[i + 1],
+      focus: focusPoints(project, routes, timeline, start, end),
+      team: teamIndex, lastLeg: i < cutLegs.length ? cutLegs[i] - 1 : null,
+    });
   }
   parts.forEach((part) => { part.count = parts.length; });
   return parts;

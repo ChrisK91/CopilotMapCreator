@@ -71,6 +71,13 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     waitingByTeam.set(team, waiting);
     return { team, route, moment, point: !route.isEmpty && team.legs.length === route.legStarts.length - 1 ? route.pointAt(moment.progress) : null };
   });
+  // In a part, the camera stays with the part's last leg instead of moving on to the next
+  // one (which opens the next part); otherwise it would zoom there and back for the ending.
+  const forCamera = (state: TeamState, t: number): TeamState => {
+    if (!part || part.lastLeg === null || t !== part.team || state.moment.legIndex < part.lastLeg) return state;
+    const beyond = state.moment.legIndex > part.lastLeg;
+    return { ...state, moment: { ...state.moment, legIndex: part.lastLeg, legT: beyond ? 1 : state.moment.legT, blend: 0 } };
+  };
   const travelled = new Map<string, number>();
   states.forEach(({ team, moment }) => team.legs.forEach((_, i) => {
     const share = i < moment.legIndex ? 1 : i > moment.legIndex ? 0 : moment.legT;
@@ -86,16 +93,17 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   let zoomLimit: number | undefined;
   if (followsAll) {
     const samples = [-1, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75, 1].map((offset) => {
-      const at = Math.max(0, Math.min(duration, time + offset));
+      // Within a part, only its own window counts.
+      const at = Math.max(part ? part.start : 0, Math.min(part ? part.end : duration, time + offset));
       return teamsZoomLimit(teams.map((team, t) => {
         const route = routes[t] ?? new Route([]);
         const { moment } = timeline.team(t, at);
-        return { team, route, moment, point: !route.isEmpty && team.legs.length === route.legStarts.length - 1 ? route.pointAt(moment.progress) : null };
+        return forCamera({ team, route, moment, point: !route.isEmpty && team.legs.length === route.legStarts.length - 1 ? route.pointAt(moment.progress) : null }, t);
       }), frame);
     }).filter(Number.isFinite);
     if (samples.length) zoomLimit = samples.reduce((sum, zoom) => sum + zoom, 0) / samples.length;
   }
-  const tripCamera = sceneCamera(states, video.follow, frame, zoomLimit);
+  const tripCamera = sceneCamera(states.map(forCamera), video.follow, frame, zoomLimit);
   const overview = (insetBottom = 0) => fitPoints(part?.focus.length ? part.focus : routes.flatMap((route) => route.points), frame, 14, insetBottom);
   // The distance card closes the whole video, or the last part.
   const showStats = video.stats && (!part || part.index === part.count - 1);
