@@ -161,7 +161,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
   const look = () => actions.legChanged(index, false);
   const number = (key: "hold" | "width" | "zoom", label: string, min: number, max: number, step = 1, unit?: string) =>
     stepper({ value: leg[key], min, max, step, label, unit, onChange: (value) => { leg[key] = value; look(); } });
-  const select = <K extends "line" | "easing" | "camera">(key: K, options: [Leg[K], string][], after?: () => void) => {
+  const select = <K extends "line" | "easing" | "camera" | "overlap">(key: K, options: [Leg[K], string][], after?: () => void) => {
     const element = h("select", { on: { change: () => { (leg as any)[key] = element.value; after?.(); look(); } } },
       ...options.map(([value, text]) => h("option", { value, selected: leg[key] === value }, text)));
     return element;
@@ -219,6 +219,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
     placeForm,
     actions.schedule() ? null : field("Pause at end", number("hold", "Pause at end", 0, 30, 0.5, "s")),
     field("Motion", select("easing", [["ease", "Smooth"], ["linear", "Steady"], ["ease-in", "Speed up"], ["ease-out", "Slow down"]])),
+    actions.teamsEnabled() ? field("Teams close together", select("overlap", [["auto", "Video setting"], ["group", "Group (+1)"], ["side", "Side by side"], ["combine", "Combined marker"]])) : null,
   );
 }
 

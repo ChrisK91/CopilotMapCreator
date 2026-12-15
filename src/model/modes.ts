@@ -33,6 +33,7 @@ export function defaultLeg(mode: LegMode = "road", duration = 6): Leg {
     width: 5,
     duration,
     autoDuration: true,
+    overlap: "auto",
     hold: 0,
     easing: "ease",
     camera: "follow",

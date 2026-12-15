@@ -134,6 +134,7 @@ function readLeg(raw: any): Leg {
     duration: number(raw.duration, 1, 60, leg.duration),
     // Files from before auto pace keep their durations.
     autoDuration: bool(raw.autoDuration, false),
+    overlap: oneOf(raw.overlap, ["auto", "group", "side", "combine"] as const, "auto"),
     hold: number(raw.hold, 0, 30, 0),
     easing: oneOf(raw.easing, ["ease", "linear", "ease-in", "ease-out"] as const, "ease"),
     camera: oneOf(raw.camera, ["follow", "overview", "fixed"] as const, "follow"),
@@ -196,7 +197,8 @@ function readVideo(v: any = {}): VideoSettings {
     routeAhead: oneOf(v.routeAhead, ["show", "faint", "hide"] as const, video.routeAhead),
     traveler: { show: bool(v.traveler?.show, true), size: number(v.traveler?.size, 0.5, 2, 1) },
     follow: text(v.follow, 40, "all") || "all",
-    overlap: oneOf(v.overlap, ["side", "merge"] as const, video.overlap),
+    // "merge" was the name of "group" for a short while.
+    overlap: oneOf(v.overlap === "merge" ? "group" : v.overlap, ["group", "side", "combine"] as const, video.overlap),
     // Older files had no opening or ending; keep them that way.
     intro: number(v.intro, 0, 10, 0),
     outro: number(v.outro, 0, 10, 0),

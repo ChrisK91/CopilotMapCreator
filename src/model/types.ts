@@ -42,6 +42,8 @@ export interface Leg {
   fixed: { name: string; lat: number; lng: number } | null;
   /** Track for `mode: "gpx"`. */
   track: LatLng[] | null;
+  /** How this team's marker meets other teams' markers on this leg; "auto" uses the video setting. */
+  overlap: Overlap | "auto";
   /** Trip clock only: time of day (minutes after midnight) the leg leaves and arrives; null = estimated. */
   depart: number | null;
   arrive: number | null;
@@ -123,8 +125,8 @@ export interface VideoSettings {
   traveler: { show: boolean; size: number };
   /** Which team the camera follows, or "all" to keep every team in view. */
   follow: string;
-  /** Markers of teams that are close: side by side, or merged into one. */
-  overlap: "side" | "merge";
+  /** Default for markers of teams that are close together (legs can override it). */
+  overlap: Overlap;
   /** Seconds of overview at the start, before the camera flies to the first leg (0 = none). */
   intro: number;
   /** Seconds of overview at the end (0 = none). */
@@ -139,6 +141,12 @@ export interface VideoSettings {
  * How the video is timed. "seconds": every leg lasts its own number of seconds, teams start together.
  * "clock": legs leave and arrive at times of day, like a timetable, and trip time is scaled to video time.
  */
+/**
+ * Markers of teams that come close: "group" slides them into the leading marker with a "+n" badge,
+ * "side" lets them travel side by side, "combine" melts them into one marker with a slice per team.
+ */
+export type Overlap = "group" | "side" | "combine";
+
 export interface TimingSettings {
   mode: "seconds" | "clock";
   /** Seconds mode: legs without a hand-set duration last longer the further they go, or all the same. */

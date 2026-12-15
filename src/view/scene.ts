@@ -93,6 +93,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       return {
         point: point!, icon: leg.icon, color: team.image || teams.length > 1 ? team.color : leg.color, image: team.image,
         badge: waiting && waiting >= 1 ? `⏸ ${formatWait(waiting)}` : "",
+        overlap: leg.overlap,
       };
     })
     : [];

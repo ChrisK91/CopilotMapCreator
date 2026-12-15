@@ -204,6 +204,7 @@ function renderFollow() {
   select.value = video.follow;
   $("#follow-field").hidden = teams.length < 2;
   $("#overlap-field").hidden = teams.length < 2;
+  $("#overlap-hint").hidden = teams.length < 2;
 }
 
 export function setupEditor() {

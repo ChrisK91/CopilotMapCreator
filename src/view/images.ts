@@ -86,7 +86,75 @@ export const travelerIcon = (emoji: string, color: string, image: string | null)
 export const stopIcon = (image: string) => `stop-img|${imageKey(image)}`;
 export const pictureIcon = (image: string) => `pic|${imageKey(image)}`;
 
-const SIZES: Record<string, number> = { traveler: 96, "traveler-img": 96, "stop-img": 72, pic: 160 };
+const SIZES: Record<string, number> = { traveler: 96, "traveler-img": 96, "stop-img": 72, pic: 160, combo: 104 };
+
+/** One slice of a combined marker. */
+interface Slice {
+  icon: string;
+  color: string;
+  image: string | null;
+  /** 0..1: how far the team has joined; the slice grows with it. */
+  share: number;
+}
+
+/**
+ * A combined marker: a circle with one slice per team. Shares are rounded to eighths so that only
+ * a few versions are ever painted. Name: "combo|<picture key or ->~<color>~<emoji>~<eighths>|…".
+ */
+export function combinedIcon(slices: Slice[]): string {
+  return `combo|${slices.map(({ icon, color, image, share }) =>
+    `${image ? imageKey(image) : "-"}~${color}~${icon}~${Math.max(1, Math.round(share * 8))}`).join("|")}`;
+}
+
+function paintCombined(context: CanvasRenderingContext2D, parts: string[], size: number) {
+  const slices = parts.map((part) => {
+    const [key, color, emoji, eighths] = part.split("~");
+    return { picture: key === "-" ? undefined : decoded.get(key), color, emoji, weight: Number(eighths) || 1 };
+  });
+  const total = slices.reduce((sum, slice) => sum + slice.weight, 0);
+  const center = size / 2;
+  const radius = size / 2 - 5;
+  let angle = -Math.PI / 2;
+  const edges: number[] = [];
+  for (const slice of slices) {
+    const sweep = (slice.weight / total) * Math.PI * 2;
+    context.save();
+    context.beginPath();
+    context.moveTo(center, center);
+    context.arc(center, center, radius, angle, angle + sweep);
+    context.closePath();
+    context.fillStyle = slice.color;
+    context.fill();
+    if (slice.picture) {
+      fillWith(context, slice.picture, 0, 0, size);
+    } else {
+      // The emoji sits in the middle of its slice, or in the centre while it is the only one.
+      const middle = angle + sweep / 2;
+      const distance = slices.length > 1 ? radius * 0.5 : 0;
+      context.font = `${size * (slices.length > 2 ? 0.3 : 0.36)}px ${EMOJI_FONT}`;
+      context.fillStyle = "#ffffff";
+      fillCentered(context, slice.emoji, center + Math.cos(middle) * distance, center + Math.sin(middle) * distance);
+    }
+    context.restore();
+    edges.push(angle);
+    angle += sweep;
+  }
+  // White lines between the slices and a white ring around the marker.
+  context.strokeStyle = "#ffffff";
+  if (slices.length > 1) {
+    context.lineWidth = 3;
+    for (const edge of edges) {
+      context.beginPath();
+      context.moveTo(center, center);
+      context.lineTo(center + Math.cos(edge) * radius, center + Math.sin(edge) * radius);
+      context.stroke();
+    }
+  }
+  context.beginPath();
+  context.arc(center, center, radius, 0, Math.PI * 2);
+  context.lineWidth = 6;
+  context.stroke();
+}
 
 /** Draws `picture` to fill the current path (cropped like CSS object-fit: cover). */
 function fillWith(context: CanvasRenderingContext2D, picture: HTMLImageElement, x: number, y: number, size: number) {
@@ -108,7 +176,9 @@ function paint(kind: string, parts: string[], size: number): ImageData {
     context.beginPath();
     context.arc(size / 2, size / 2, size / 2 - inset, 0, Math.PI * 2);
   };
-  if (kind === "traveler" || kind === "traveler-img") {
+  if (kind === "combo") {
+    paintCombined(context, parts, size);
+  } else if (kind === "traveler" || kind === "traveler-img") {
     const color = parts[1];
     circle(5);
     context.fillStyle = color;
@@ -166,8 +236,11 @@ export function enableMapImages(map: maplibregl.Map) {
     const size = SIZES[kind];
     if (!size) return;
     map.addImage(id, paint(kind, parts, size), { pixelRatio: 2 });
-    if (kind !== "traveler" && urls.has(parts[0]) && !decoded.has(parts[0])) {
-      decode(parts[0]).then(() => {
+    // Pictures that are still decoding are filled in when ready.
+    const keys = kind === "combo" ? parts.map((part) => part.split("~")[0]) : kind === "traveler" ? [] : [parts[0]];
+    const missing = keys.filter((key) => urls.has(key) && !decoded.has(key));
+    if (missing.length) {
+      Promise.all(missing.map(decode)).then(() => {
         if (map.hasImage(id)) map.updateImage(id, paint(kind, parts, size));
       });
     }
