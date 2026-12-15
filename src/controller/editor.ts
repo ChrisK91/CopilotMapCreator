@@ -4,11 +4,11 @@ import { parseGpx, MAX_GPX_BYTES } from "../model/gpx";
 import { changeMode, defaultLeg } from "../model/modes";
 import { createStop, createTeam, joinOptions, joinTeam, legKey, MAX_PICTURES, MAX_STOPS, newId, pruneStops, stopById, syncSharedLeg, teamStops } from "../model/project";
 import { activeTeam, allRoutePoints, notify, onChange, photosEnabled, store, teamsEnabled } from "../model/store";
-import { PRESETS } from "../model/themes";
 import type { Leg, LegMode, Stop, Team } from "../model/types";
 import { lookupPlace } from "../services/geocoding";
 import { applyPace } from "../model/pace";
 import { setupSearch } from "./search";
+import { setupStyle } from "./style";
 import { $, bindForms, h, isPhone, setStatus } from "../view/dom";
 import { EditorMap } from "../view/EditorMap";
 import { pickImage } from "../view/images";
@@ -175,24 +175,6 @@ function setupTabs() {
   return () => select(tabs[0]);
 }
 
-function renderPresets(refreshForms: () => void) {
-  const theme = project().theme;
-  $("#presets").replaceChildren(...Object.entries(PRESETS).map(([id, preset]) => h("button", {
-    type: "button", class: "preset", role: "radio", "aria-checked": String(theme.preset === id),
-    on: { click: () => {
-      theme.preset = id;
-      theme.colors = { ...preset.colors };
-      refreshForms();
-      renderPresets(refreshForms);
-      notify("look");
-    } },
-  },
-  h("span", { class: "swatch", "aria-hidden": "true" },
-    ...[preset.colors.land, preset.colors.water, preset.colors.park, preset.colors.border, preset.colors.label]
-      .map((color) => h("span", { style: `background:${color}` }))),
-  preset.label)));
-}
-
 /** "Camera follows" in the video tab; only useful with several teams. */
 function renderFollow() {
   const { teams, video } = project();
@@ -236,11 +218,9 @@ export function setupEditor() {
   });
 
   const showRouteTab = setupTabs();
+  const style = setupStyle(editorMap);
   const refreshForms = bindForms($(".panel"), project, (path) => {
-    if (path.startsWith("theme.colors")) {
-      project().theme.preset = "custom";
-      renderPresets(refreshForms);
-    }
+    if (path.startsWith("theme.")) style.changed();
     // Switching timing changes what the itinerary shows (seconds or times).
     notify(path === "timing.mode" ? "stops" : "look");
   });
@@ -426,7 +406,7 @@ export function setupEditor() {
         store.activeTeam = Math.min(store.activeTeam, project().teams.length - 1);
         renderFollow();
         refreshForms();
-        renderPresets(refreshForms);
+        style.draw();
         applyLook();
         drawEverything();
         $("#clock-settings").hidden = !clockMode();

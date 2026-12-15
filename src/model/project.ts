@@ -1,7 +1,7 @@
 import { validPoint } from "./geo";
 import { MODES, defaultLeg } from "./modes";
-import { PRESETS, defaultTheme } from "./themes";
-import type { Aspect, Leg, LatLng, LegMode, MapColors, MapPicture, MapTheme, Project, Stop, Team, TimingSettings, VideoSettings } from "./types";
+import { LAYERS, LAYER_IDS, PRESETS, defaultTheme, themeFromPreset, type LayerId } from "./themes";
+import type { Aspect, Leg, LatLng, LegMode, MapPicture, MapTheme, Project, Stop, Team, TimingSettings, VideoSettings } from "./types";
 
 export const FORMAT = "waypoint-slop-project";
 export const VERSION = 3;
@@ -160,25 +160,61 @@ function readTiming(raw: any): TimingSettings {
   };
 }
 
-function readColors(raw: any): MapColors {
-  const base = { ...PRESETS.atlas.colors };
-  if (raw && typeof raw === "object") {
-    for (const key of Object.keys(base) as (keyof MapColors)[]) if (isColor(raw[key])) base[key] = raw[key];
-  }
-  return base;
-}
-
+/** Reads a map look. Files from before fine-tuning (colors + a few switches) are converted. */
 function readTheme(raw: any): MapTheme {
-  const theme = defaultTheme();
-  theme.preset = oneOf(raw?.preset, [...Object.keys(PRESETS), "custom"], theme.preset);
-  theme.colors = readColors(raw?.colors);
-  for (const key of Object.keys(theme.show) as (keyof typeof theme.show)[]) {
-    theme.show[key] = bool(raw?.show?.[key], theme.show[key]);
+  if (!raw || typeof raw !== "object") return defaultTheme();
+  if (raw.layers && typeof raw.layers === "object") {
+    const theme = themeFromPreset(typeof raw.preset === "string" && PRESETS[raw.preset] ? raw.preset : "atlas");
+    theme.preset = text(raw.preset, 40, theme.preset) || theme.preset;
+    theme.detail = oneOf(raw.detail, ["minimal", "balanced", "detailed"] as const, theme.detail);
+    if (isColor(raw.land)) theme.land = raw.land;
+    if (isColor(raw.space)) theme.space = raw.space;
+    for (const id of LAYER_IDS) {
+      const layer = raw.layers[id];
+      if (!layer || typeof layer !== "object") continue;
+      const [min, max] = LAYERS[id].zoomRange;
+      theme.layers[id] = {
+        show: bool(layer.show, theme.layers[id].show),
+        color: isColor(layer.color) ? layer.color : theme.layers[id].color,
+        minZoom: number(layer.minZoom, min, max, theme.layers[id].minZoom),
+        opacity: number(layer.opacity, 0, 1, theme.layers[id].opacity),
+      };
+    }
+    theme.labels = {
+      language: oneOf(raw.labels?.language, ["local", "english", "both"] as const, theme.labels.language),
+      size: number(raw.labels?.size, 0.8, 1.5, theme.labels.size),
+    };
+    theme.effects = { glow: bool(raw.effects?.glow, theme.effects.glow), casing: bool(raw.effects?.casing, theme.effects.casing) };
+    return theme;
   }
-  theme.labelZoom = {
-    streets: number(raw?.labelZoom?.streets, 10, 18, theme.labelZoom.streets),
-    districts: number(raw?.labelZoom?.districts, 8, 16, theme.labelZoom.districts),
+  // Older look: a preset name, eight colors, a few switches and two label zooms.
+  const old: Record<string, string> = { paper: "mono" };
+  const theme = themeFromPreset(old[raw.preset] ?? (PRESETS[raw.preset] ? raw.preset : "atlas"), "balanced");
+  const color = (key: string) => (isColor(raw.colors?.[key]) ? raw.colors[key] : null);
+  const paint = (key: string, ...ids: LayerId[]) => {
+    const value = color(key);
+    if (value) ids.forEach((id) => (theme.layers[id].color = value));
   };
+  if (color("land")) theme.land = color("land")!;
+  if (color("space")) theme.space = color("space")!;
+  paint("water", "water", "rivers");
+  paint("park", "parks");
+  paint("road", "roadsMajor", "roadsMinor");
+  paint("rail", "rail");
+  paint("border", "borders", "regions", "coastline");
+  paint("label", "countryNames", "cityNames", "townNames", "streetNames", "stationNames", "airports", "waterNames");
+  const show = raw.show ?? {};
+  const set = (ids: LayerId[], on: unknown) => { if (typeof on === "boolean") ids.forEach((id) => (theme.layers[id].show = on)); };
+  set(["countryNames", "cityNames", "waterNames"], show.labels);
+  set(["roadsMajor"], show.roads);
+  set(["rail"], show.rail);
+  set(["borders", "regions"], show.borders);
+  set(["parks"], show.parks);
+  set(["hillshade"], show.hillshade);
+  set(["streetNames"], show.streetNames);
+  set(["districtNames"], show.districtNames);
+  theme.layers.streetNames.minZoom = number(raw.labelZoom?.streets, 10, 18, theme.layers.streetNames.minZoom);
+  theme.layers.districtNames.minZoom = number(raw.labelZoom?.districts, 8, 16, theme.layers.districtNames.minZoom);
   return theme;
 }
 
@@ -300,7 +336,7 @@ function readVersion1(data: any): Project {
     traveler: { show: v.showFollowMarker },
   });
   const theme = defaultTheme();
-  theme.show.hillshade = v.terrain === true;
+  theme.layers.hillshade.show = v.terrain === true;
   return singleRoute(stops, legs, theme, video);
 }
 

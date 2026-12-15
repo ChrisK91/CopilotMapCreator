@@ -56,7 +56,7 @@ export class Stage {
   }
 
   setLook(theme: MapTheme, view: "flat" | "globe") {
-    this.root.style.background = theme.colors.space;
+    this.root.style.background = theme.space;
     this.map.setStyle(buildStyle(theme, view, this.data), { diff: true });
     if (this.last) this.drawOverlay(this.last);
   }
