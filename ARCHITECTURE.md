@@ -56,11 +56,16 @@ routing.ts: new leg paths ──► notify("geometry")  editor.ts / player.ts re
 | `controller/style.ts` | Style tab actions; saved styles; style files and links |
 | `controller/links.ts` | Compressing data into share links (`#trip=…`, `#style=…`) |
 | `view/images.ts` | Picking and shrinking pictures; painting marker and picture icons for the map |
-| `view/EditorMap.ts` | Interactive map with draggable pins and pictures, zoom readout |
+| `view/EditorMap.ts` | Interactive map: selecting pins and legs, the right-click / long-press menu, draggable pins and pictures, zoom readout |
 | `view/timelineBar.ts` | Timeline under the map: a bar per team, drag a segment's edge to change its duration |
 | `view/Stage.ts`, `view/scene.ts`, `view/overlay.ts` | Video frame: map, what to show at time t, title/caption/progress/attribution |
 | `view/itinerary.ts` | Team chips and settings, stop cards, leg rows, "join another team", pictures list |
 | `view/dom.ts` | Element helper, − / + steppers, form binding, busy chip |
+| `view/popover.ts` | The one popup menu (stop ⋯ menu, map menu, trip check) |
+| `view/tips.ts` | Once-only hints |
+| `model/check.ts` | Trip check before export |
+| `controller/sheet.ts` | Phone layout: map above a resizable editor sheet |
+| `controller/shortcuts.ts` | Keyboard shortcuts and their list |
 | `controller/editor.ts` | Editing stops, legs, teams and pictures; tabs and forms |
 | `controller/history.ts` | Undo, redo, autosave (and "Undo" in status messages) |
 | `controller/search.ts` | Search box: result list with kinds and map preview, lists of places, flights, finding the right place for a stop |
@@ -87,10 +92,21 @@ The default app is a single traveller with seconds per leg; teams, the trip cloc
 
 - **Search** (`controller/search.ts`, `services/geocoding.ts`): results appear after submitting, never while typing (Nominatim's usage policy), and requests are queued one per second. Each result gets a kind from its OSM category; entrances, platforms and stops are folded into a station or airport within 800 m (`foldResults`), so a station shows once with "incl. n entrances". One clear match is added at once; more than one is a choice, previewed on the map as you move through it.
 - **Flights** (`services/flights.ts`): a flight number goes to adsbdb (free, no key; a community route list without accuracy guarantees) for its two airports; two IATA codes are looked up as airports in Nominatim. Both airports become stops, joined by a flight leg labelled with the number; the departure airport is skipped if the trip is already there. The flown path itself would need aircraft tracking data, so flights stay an arc.
-- **Add after a stop:** ＋ on a stop makes new stops (also lists and flights) go in after it; the leg that led on is split, the part to the new stop keeps its settings. Lists separated by `;`, new lines or arrows become several stops; a comma list is offered as "Add n stops" next to the normal results, because "Paris, Texas" is one place. "Find the right place" reuses the search box to move a stop.
+- **Add after a stop:** "Add stops after this" in a stop's ⋯ menu makes new stops (also lists and flights) go in after it; the leg that led on is split, the part to the new stop keeps its settings. Lists separated by `;`, new lines or arrows become several stops; a comma list is offered as "Add n stops" next to the normal results, because "Paris, Texas" is one place. "Find the right place" reuses the search box to move a stop.
 - **Auto pace** (`model/pace.ts`): legs with `autoDuration` get their seconds from the routed distance (logarithmic, about 3 s for 5 km to 10 s for 1,500 km) or a fixed 6 s, times a factor. It runs whenever paths arrive or pace settings change. Setting a leg's seconds by hand (stepper or timeline) clears `autoDuration`. Files from before this feature keep their durations.
 - **Opening and ending** wrap the trip timeline (`buildTimeline` in `model/clock.ts`): during the opening everyone waits at the start and the camera blends from the whole trip to the first leg; during the ending everyone has arrived and the camera blends back out, leaving room for the distance card. Files from before keep no opening or ending.
 - **Arrival photos** (`stop.photo`): `timeline.arrivals` gives when each team reaches each stop; the overlay shows the photo for `video.photoSeconds` or the whole pause.
+
+## Editing: short rows, one selection
+
+- **Selection** (`Selection` in `view/itinerary.ts`, kept in `controller/editor.ts`): at most one stop or leg of the active team is open. It is UI state, not part of the project, so it never lands in undo or files. Opening an item in the list, clicking a pin, a route line or a timeline segment, and `J`/`K` all set it; the list opens that item, the map rings the pin or draws the leg wider (others fainter, via `routeData`'s `selectedLeg`) and moves into view if needed, and the timeline marks the segment. It is dropped when the team changes, a project loads, or stops are moved or removed.
+- **Rows are built when opened.** Each stop and leg renders a short row; its settings are built only when it opens (`bodies` in `view/itinerary.ts`), which keeps long trips quick to redraw. Leg rows show mode, time and a routing flag that `updateLegNotes` and `updateLegTimes` change in place.
+- **Map menu** (`EditorMap` `contextmenu` and a 550 ms long press): "Add a stop here", "Add after" the open stop, "Shape this leg here" on a route line, "Send this team here too" on another team's stop. Stops placed on the map are called "Point n" at once and get a name from Nominatim's reverse lookup (one request per stop placed by the person; kept only if it wasn't renamed meanwhile).
+- **One popup** (`view/popover.ts`) serves the stop ⋯ menu, the map menu and the trip check: arrow keys, Escape, click outside, focus goes back.
+- **Trip check** (`model/check.ts`): a pure function over the project, failed legs, schedules and video length; each issue may point to a leg, stop or the Video tab. Shown as a button next to Preview only when there is something to say.
+- **Hints** (`view/tips.ts`): one at a time, chosen by the state of the trip, dismissed for good (localStorage); doing what a hint says also dismisses it.
+- **Phones** (`controller/sheet.ts`): the layout becomes a grid of top bar, map and a sheet whose height is a CSS variable (peek, half, full). The map's `ResizeObserver` keeps MapLibre's canvas in step while the sheet moves.
+- **Shortcuts** (`controller/shortcuts.ts`): single keys, ignored while typing, in the preview, or when a menu or control handles the key itself.
 
 ## Trip clock
 

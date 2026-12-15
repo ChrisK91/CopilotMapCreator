@@ -107,6 +107,8 @@ export function setupChrome() {
   });
   menu.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && menu.open) {
+      // Only the menu closes, not the open stop or leg as well.
+      event.preventDefault();
       menu.open = false;
       menu.querySelector("summary")?.focus();
     }

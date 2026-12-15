@@ -4,8 +4,14 @@ import { formatClock, type LegTimes } from "../model/clock";
 import { projectDuration, totalDuration } from "../model/timeline";
 import type { Leg, LegMode, MapPicture, Project, Stop, Team } from "../model/types";
 import { h, stepper } from "./dom";
+import { showMenu } from "./popover";
+
+/** The stop or leg that is open in the list (and highlighted on the map). */
+export type Selection = { kind: "stop" | "leg"; index: number } | null;
 
 export interface ItineraryActions {
+  /** A stop or leg was opened (or the open one closed, `null`) in the list. */
+  select(selection: Selection): void;
   /** `redraw` = pins or markers changed, otherwise only text. */
   stopChanged(redraw: boolean): void;
   moveStop(from: number, to: number): void;
@@ -26,6 +32,9 @@ export interface ItineraryActions {
   /** Zoom of the editor map, for "use the map's zoom". */
   mapZoom(): number;
   loadExample(kind: "solo" | "race"): void;
+  /** Empty trip: start by typing a place, or from a GPX file. */
+  focusSearch(): void;
+  importGpx(): void;
   /** Teams are switched on, so the race example is offered too. */
   teamsEnabled(): boolean;
   /** Ways to meet or ride along with another team from the end of this route. */
@@ -43,9 +52,8 @@ export interface LegStates {
   failed: Set<number>;
 }
 
-/** Leg and stop details stay open across re-renders. */
+/** "Style, camera & timing" panels stay open across re-renders. */
 const openLegs = new Set<string>();
-const openStops = new Set<string>();
 
 const formatTime = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}`;
 
@@ -60,55 +68,121 @@ function remembered(set: Set<string>, key: string, summary: string, ...content: 
   return details;
 }
 
+// --- One item open at a time --------------------------------------------------------
+// Each stop and leg has a short row; its settings are built when it is opened. Opening one
+// closes the one that was open, so the list stays short.
+
+const bodies = new WeakMap<HTMLElement, () => HTMLElement>();
+
+function openItem(list: HTMLElement, item: HTMLElement | null) {
+  list.querySelectorAll<HTMLElement>(":scope > .is-open").forEach((other) => {
+    if (other === item) return;
+    other.classList.remove("is-open");
+    other.querySelector(".item-body")?.replaceChildren();
+    other.querySelector("[aria-expanded]")?.setAttribute("aria-expanded", "false");
+  });
+  if (!item) return;
+  item.classList.add("is-open");
+  item.querySelector("[aria-expanded]")?.setAttribute("aria-expanded", "true");
+  const body = item.querySelector(".item-body");
+  if (body && !body.childElementCount) body.append(bodies.get(item)!());
+}
+
+/** Click on a row: open it, or close it if it was open. Tells the editor what is open now. */
+function toggle(item: HTMLElement, selection: Selection, actions: ItineraryActions) {
+  const list = item.parentElement!;
+  const opening = !item.classList.contains("is-open");
+  if (opening) openItem(list, item);
+  else {
+    item.classList.remove("is-open");
+    item.querySelector(".item-body")?.replaceChildren();
+    item.querySelector("[aria-expanded]")?.setAttribute("aria-expanded", "false");
+  }
+  actions.select(opening ? selection : null);
+}
+
+/** Clicks on the row itself (not on its fields and buttons) open and close it. */
+const onRowClick = (item: HTMLElement, selection: Selection, actions: ItineraryActions) => (event: Event) => {
+  if ((event.target as HTMLElement).closest("input, button, select, label, a, details, .item-body")) return;
+  toggle(item, selection, actions);
+};
+
+// --- Stops ---------------------------------------------------------------------------
+
+function stopMenu(stop: Stop, index: number, count: number, actions: ItineraryActions) {
+  return [
+    index < count - 1 ? { icon: "＋", label: "Add stops after this", detail: "New stops go in here, not at the end", action: () => actions.addAfter(index) } : null,
+    { icon: "📍", label: "Find the right place", detail: "Wrong town? Search again; the stop moves", action: () => actions.findAgain(stop) },
+    stop.showMarker
+      ? { icon: "○", label: "Hide marker", detail: "Keep it as a shaping point the route passes", action: () => { stop.showMarker = false; actions.stopChanged(true); } }
+      : { icon: "◉", label: "Show marker", detail: "Make it a numbered stop again", action: () => { stop.showMarker = true; actions.stopChanged(true); } },
+    { icon: "×", label: "Remove stop", danger: true, action: () => actions.removeStop(index) },
+  ].filter(Boolean) as Parameters<typeof showMenu>[1];
+}
+
+/** The settings of an open stop: label, marker picture and arrival photo. */
+function stopBody(stop: Stop, actions: ItineraryActions) {
+  const label = h("input", {
+    class: "stop-label", value: stop.label, maxLength: 40, placeholder: "e.g. Day 2, Overnight, Lunch", "aria-label": `Label for ${stop.name}`,
+    on: { change: () => { stop.label = label.value.trim(); actions.stopChanged(false); } },
+  });
+  if (!stop.showMarker) {
+    return h("div", { class: "stop-options" },
+      h("p", { class: "hint" }, "A shaping point: the route passes here, without a marker or a pause."),
+      h("div", { class: "inline-form" },
+        h("button", { type: "button", class: "button button-small", on: { click: () => { stop.showMarker = true; actions.stopChanged(true); } } }, "◉ Make it a stop")));
+  }
+  const showPhoto = actions.photosEnabled() || Boolean(stop.photo);
+  return h("div", { class: "stop-options" },
+    h("label", { class: "field" }, h("span", { class: "field-label" }, "Label"), label),
+    h("div", { class: "inline-form" },
+      h("span", { class: "field-label" }, "Marker"),
+      stop.image ? h("span", { class: "photo-thumb", style: `background-image: url("${stop.image}")`, "aria-hidden": "true" }) : null,
+      h("button", { type: "button", class: "button button-small", on: { click: () => actions.chooseStopImage(stop) } }, stop.image ? "Change picture" : "Use a picture"),
+      stop.image ? h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => { stop.image = null; actions.stopChanged(true); } } }, "Remove") : null),
+    showPhoto ? h("div", { class: "inline-form" },
+      h("span", { class: "field-label" }, "Arrival photo"),
+      stop.photo ? h("span", { class: "photo-thumb", style: `background-image: url("${stop.photo}")`, "aria-hidden": "true" }) : null,
+      h("button", { type: "button", class: "button button-small", on: { click: () => actions.choosePhoto(stop) } }, stop.photo ? "Change photo" : "Add a photo"),
+      stop.photo ? h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => { stop.photo = null; actions.stopChanged(true); } } }, "Remove") : null,
+      h("span", { class: "hint" }, "Pops up in the video when the marker arrives here.")) : null,
+  );
+}
+
 function stopItem(project: Project, team: Team, stop: Stop, index: number, number: number, actions: ItineraryActions) {
   const count = team.stopIds.length;
+  const selection: Selection = { kind: "stop", index };
   const name = h("input", {
     class: "stop-name", value: stop.name, maxLength: 200, "aria-label": `Stop ${index + 1} name`,
     on: { change: () => { stop.name = name.value.trim() || stop.name; name.value = stop.name; actions.stopChanged(false); } },
   });
-  const label = h("input", {
-    class: "stop-label", value: stop.label, maxLength: 40, placeholder: "Add a label", "aria-label": `Label for ${stop.name}`,
-    on: { change: () => { stop.label = label.value.trim(); actions.stopChanged(false); } },
-  });
-  const iconButton = (text: string, title: string, onClick: () => void, disabled = false, pressed?: boolean) =>
-    h("button", { type: "button", class: "icon-button", title, "aria-label": `${title}: ${stop.name}`, disabled, "aria-pressed": pressed === undefined ? undefined : String(pressed), on: { click: onClick } }, text);
   const shared = sharedWith(project, team, stop.id);
-  const badge = h("span", { class: "stop-badge", "aria-hidden": "true" }, stop.showMarker && !stop.image ? String(number) : "");
+  const badge = h("button", {
+    type: "button", class: "stop-badge", "aria-expanded": "false", "aria-label": `Details of ${stop.name}`, title: "Details",
+    on: { click: () => toggle(item, selection, actions) },
+  }, stop.showMarker && !stop.image ? String(number) : "");
   if (stop.image && stop.showMarker) {
     badge.classList.add("stop-badge-image");
     badge.style.backgroundImage = `url("${stop.image}")`;
   }
-  const showPhoto = actions.photosEnabled() || Boolean(stop.photo);
-  const details = remembered(openStops, stop.id, "More",
-    h("div", { class: "stop-options" },
-      h("div", { class: "inline-form" },
-        h("button", { type: "button", class: "button button-small", on: { click: () => actions.findAgain(stop) } }, "📍 Find the right place"),
-        h("span", { class: "hint" }, "Wrong town? Search again; the stop moves there.")),
-      h("div", { class: "inline-form" },
-        h("span", { class: "field-label" }, "Marker"),
-        h("button", { type: "button", class: "button button-small", on: { click: () => actions.chooseStopImage(stop) } }, stop.image ? "Change picture" : "Use a picture"),
-        stop.image ? h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => { stop.image = null; actions.stopChanged(true); } } }, "Remove") : null),
-      showPhoto ? h("div", { class: "inline-form" },
-        h("span", { class: "field-label" }, "Arrival photo"),
-        stop.photo ? h("span", { class: "photo-thumb", style: `background-image: url("${stop.photo}")`, "aria-hidden": "true" }) : null,
-        h("button", { type: "button", class: "button button-small", on: { click: () => actions.choosePhoto(stop) } }, stop.photo ? "Change photo" : "Add a photo"),
-        stop.photo ? h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => { stop.photo = null; actions.stopChanged(true); } } }, "Remove") : null,
-        h("span", { class: "hint" }, "Pops up in the video when the marker arrives here.")) : null,
-    ));
-  return h("li", { class: stop.showMarker ? "stop" : "stop stop-hidden" },
+  const subline = [stop.showMarker ? stop.label : "Shaping point", shared.length ? `Shared with ${shared.map((other) => other.name).join(", ")}` : ""].filter(Boolean);
+  const more: HTMLButtonElement = h("button", {
+    type: "button", class: "icon-button", title: "More actions", "aria-label": `More actions for ${stop.name}`, "aria-haspopup": "menu",
+    on: { click: () => showMenu(more, stopMenu(stop, index, count, actions), stop.name) },
+  }, "⋯");
+  const item = h("li", { class: stop.showMarker ? "stop" : "stop stop-hidden", "data-kind": "stop", "data-index": index },
     badge,
     h("div", { class: "stop-text" },
       name,
-      label,
-      shared.length ? h("span", { class: "stop-shared" }, `Shared with ${shared.map((other) => other.name).join(", ")}`) : null),
-    h("div", { class: "stop-tools" },
-      iconButton(stop.showMarker ? "◉" : "○", "Show marker", () => { stop.showMarker = !stop.showMarker; actions.stopChanged(true); }, false, stop.showMarker),
-      index < count - 1 ? iconButton("＋", "Add a stop after this", () => actions.addAfter(index)) : null,
-      iconButton("×", "Remove", () => actions.removeStop(index)),
-      dragHandle(stop, index, count, actions),
-    ),
-    stop.showMarker ? h("div", { class: "stop-more" }, details) : null,
+      subline.length ? h("span", { class: shared.length ? "stop-sub stop-shared" : "stop-sub" }, subline.join(" · ")) : null),
+    h("div", { class: "stop-tools" }, more, dragHandle(stop, index, count, actions)),
+    h("div", { class: "item-body stop-more" }),
   );
+  bodies.set(item, () => stopBody(stop, actions));
+  item.addEventListener("click", onRowClick(item, selection, actions));
+  // Starting to rename a stop also selects it (and shows it on the map).
+  name.addEventListener("focus", () => { if (!item.classList.contains("is-open")) toggle(item, selection, actions); });
+  return item;
 }
 
 /**
@@ -160,6 +234,8 @@ function dragHandle(stop: Stop, index: number, count: number, actions: Itinerary
   return handle;
 }
 
+// --- Legs ----------------------------------------------------------------------------
+
 function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
   const look = () => actions.legChanged(index, false);
   const number = (key: "hold" | "width" | "zoom", label: string, min: number, max: number, step = 1, unit?: string) =>
@@ -192,14 +268,9 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
     },
   }, placeInput, h("button", { type: "submit", class: "button button-small" }, "Set"), placeStatus);
 
-  const gpxInput = h("input", { type: "file", accept: ".gpx,application/gpx+xml,application/xml,text/xml", class: "sr-only",
-    on: { change: () => { const file = gpxInput.files?.[0]; if (file) actions.loadGpx(index, file); } } });
-  const gpx = leg.mode === "gpx" && h("label", { class: "file-button field-wide" }, gpxInput,
-    leg.track ? `GPX loaded (${leg.track.length} points) · replace` : "Load GPX track for this leg");
-
-  const icon = h("input", { value: leg.icon, maxLength: 8, class: "emoji-input",
+  const icon = h("input", { value: leg.icon, maxLength: 8, class: "emoji-input", "aria-label": "Marker emoji",
     on: { change: () => { leg.icon = icon.value.trim() || MODES[leg.mode].icon; icon.value = leg.icon; look(); } } });
-  const color = h("input", { type: "color", value: leg.color, on: { input: () => { leg.color = color.value; look(); } } });
+  const color = h("input", { type: "color", value: leg.color, "aria-label": "Line color", on: { input: () => { leg.color = color.value; look(); } } });
   const zoom = number("zoom", "Zoom", 1, 18, 0.5);
   const useMapZoom = h("button", {
     type: "button", class: "button button-small button-ghost", title: "Use the zoom the map shows right now",
@@ -211,67 +282,107 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
   }, "⌖ Use map zoom");
 
   return h("div", { class: "leg-details" },
-    gpx,
     field("Marker", icon),
     field("Color", color),
     field("Line", select("line", [["solid", "Solid"], ["dashed", "Dashed"], ["dotted", "Dotted"]])),
     field("Width", number("width", "Width", 1, 12)),
-    field("Camera", select("camera", [["follow", "Follow marker"], ["overview", "Show whole leg"], ["fixed", "Fixed place"]],
+    field("Camera", select("camera", [["follow", "Follow marker"], ["overview", "Whole leg"], ["fixed", "Fixed place"]],
       () => { placeForm.hidden = leg.camera !== "fixed"; })),
     h("div", { class: "field" }, h("span", { class: "field-label" }, "Zoom"), zoom, useMapZoom),
     placeForm,
     actions.schedule() ? null : field("Pause at end", number("hold", "Pause at end", 0, 30, 0.5, "s")),
     field("Motion", select("easing", [["ease", "Smooth"], ["linear", "Steady"], ["ease-in", "Speed up"], ["ease-out", "Slow down"]])),
-    actions.teamsEnabled() ? field("Teams close together", select("overlap", [["auto", "Video setting"], ["group", "Group (+1)"], ["side", "Side by side"], ["combine", "Combined marker"]])) : null,
+    actions.teamsEnabled() ? field("Teams close together", select("overlap", [["auto", "Video setting"], ["group", "Group (+1)"], ["side", "Side by side"], ["combine", "Combined marker"]]), true) : null,
   );
 }
 
 function legNote(leg: Leg, index: number, states: LegStates): [text: string, kind: string] {
   if (states.pending.has(index)) return ["Waiting for the routing server…", "hint hint-busy"];
   if (states.failed.has(index)) return ["Routing failed, drawn as a straight line.", "hint hint-warn"];
-  if (leg.mode === "gpx" && !leg.track) return ["Load a GPX track below.", "hint"];
+  if (leg.mode === "gpx" && !leg.track) return ["Load a GPX track for this leg.", "hint"];
   return [MODES[leg.mode].hint, "hint"];
 }
 
-function legItem(team: Team, leg: Leg, index: number, states: LegStates, actions: ItineraryActions) {
+/** The small flag in a closed leg's row: routing, failed, or nothing. */
+function legFlag(leg: Leg, index: number, states: LegStates): [text: string, kind: string] {
+  if (states.pending.has(index)) return ["routing…", "leg-flag is-busy"];
+  if (states.failed.has(index)) return ["⚠ straight", "leg-flag is-warn"];
+  if (leg.mode === "gpx" && !leg.track) return ["no track", "leg-flag is-warn"];
+  return ["", "leg-flag"];
+}
+
+/** The settings of an open leg: how it travels, how long, and the rest folded away. */
+function legBody(team: Team, leg: Leg, index: number, states: LegStates, actions: ItineraryActions) {
   const modes = h("div", { class: "modes", role: "radiogroup", "aria-label": `Travel mode for leg ${index + 1}` },
     ...MODE_ORDER.map((mode) => h("button", {
       type: "button", role: "radio", class: "mode", title: MODES[mode].label,
       "aria-checked": String(leg.mode === mode), "aria-label": MODES[mode].label,
       on: { click: () => actions.setMode(index, mode) },
-    }, MODES[mode].icon)));
+    }, h("span", { class: "mode-icon", "aria-hidden": "true" }, MODES[mode].icon), h("span", { class: "mode-name" }, MODES[mode].label))));
   const times = actions.schedule();
   const duration = times ? clockPanel(team, leg, index, times, actions) : legDuration(leg, index, actions);
-  const details = remembered(openLegs, `${team.id}:${index}`, "Style, camera & timing", legDetails(leg, index, actions));
-  details.classList.add("leg-more");
   const [note, noteClass] = legNote(leg, index, states);
-  return h("li", { class: "leg", style: `--leg-color: ${leg.color}`, "data-leg": index },
-    h("span", { class: `leg-line leg-line-${leg.line}`, "aria-hidden": "true" }),
-    h("div", { class: "leg-body" },
-      modes,
-      h("div", { class: "leg-info" },
-        h("p", { class: noteClass, "data-leg-note": index, role: "status" }, note, states.failed.has(index) ? " " : null, states.failed.has(index) ? retryButton() : null),
-        duration),
-      details,
-    ),
+  const gpxInput = h("input", { type: "file", accept: ".gpx,application/gpx+xml,application/xml,text/xml", class: "sr-only",
+    on: { change: () => { const file = gpxInput.files?.[0]; if (file) actions.loadGpx(index, file); } } });
+  const details = remembered(openLegs, `${team.id}:${index}`, "Style, camera & more", legDetails(leg, index, actions));
+  details.classList.add("leg-more");
+  return h("div", { class: "leg-open" },
+    modes,
+    h("p", { class: noteClass, "data-leg-note": index, role: "status" }, note, states.failed.has(index) ? " " : null, states.failed.has(index) ? retryButton() : null),
+    leg.mode === "gpx" ? h("label", { class: "file-button" }, gpxInput, leg.track ? `GPX loaded (${leg.track.length} points) · replace` : "Load GPX track for this leg") : null,
+    h("div", { class: "leg-info" }, h("span", { class: "field-label" }, times ? "Times" : "Duration"), duration),
+    details,
   );
 }
 
-export function renderItinerary(list: HTMLElement, project: Project, team: Team, states: LegStates, actions: ItineraryActions) {
+function legItem(team: Team, leg: Leg, index: number, states: LegStates, actions: ItineraryActions) {
+  const selection: Selection = { kind: "leg", index };
+  const times = actions.schedule();
+  const [flag, flagClass] = legFlag(leg, index, states);
+  const summary = h("button", {
+    type: "button", class: "leg-summary", "aria-expanded": "false",
+    "aria-label": `Leg ${index + 1}: ${MODES[leg.mode].label}. Change how it travels`,
+  },
+  h("span", { class: "leg-icon", "aria-hidden": "true" }, leg.icon),
+  h("span", { class: "leg-mode" }, MODES[leg.mode].label),
+  h("span", { class: flagClass, "data-leg-flag": index }, flag),
+  h("span", { class: "leg-time", "data-clock-summary": times ? index : undefined },
+    times ? clockSummary(times[index]) : `${leg.duration} s${leg.autoDuration ? "" : " ✎"}`),
+  h("span", { class: "leg-chevron", "aria-hidden": "true" }, "›"));
+  const item = h("li", { class: "leg", style: `--leg-color: ${leg.color}`, "data-leg": index, "data-kind": "leg", "data-index": index },
+    h("span", { class: `leg-line leg-line-${leg.line}`, "aria-hidden": "true" }),
+    h("div", { class: "leg-body" }, summary, h("div", { class: "item-body" })),
+  );
+  summary.addEventListener("click", () => toggle(item, selection, actions));
+  bodies.set(item, () => legBody(team, leg, index, states, actions));
+  return item;
+}
+
+// --- The list ------------------------------------------------------------------------
+
+/** A new, empty trip: three clear ways to start. */
+function emptyState(project: Project, team: Team, actions: ItineraryActions) {
+  if (project.teams.length > 1) {
+    return h("li", { class: "empty" }, h("p", {}, `${team.name} has no stops yet. Search a place, or right-click (long-press) a stop of another team on the map to start there.`));
+  }
+  const option = (icon: string, title: string, text: string, onClick: () => void) =>
+    h("button", { type: "button", class: "start-option", on: { click: onClick } },
+      h("span", { class: "start-icon", "aria-hidden": "true" }, icon), h("b", {}, title), h("span", {}, text));
+  return h("li", { class: "empty empty-start" },
+    h("p", { class: "start-title" }, "Where does your trip go?"),
+    h("div", { class: "start-options" },
+      option("🔍", "Search a place", "Type a city, a station, a list like “Berlin; Prague” or a flight number.", actions.focusSearch),
+      option("✦", "Start from the demo", "A ready-made trip to look at and change.", () => actions.loadExample("solo")),
+      option("⤒", "Import GPX", "A track from your watch, phone or a route planner.", actions.importGpx)),
+    actions.teamsEnabled() ? h("button", { type: "button", class: "link-button", on: { click: () => actions.loadExample("race") } }, "Or start from the team race demo") : null,
+    h("p", { class: "hint" }, "You can also right-click the map (long-press on phones) to put a stop right there."));
+}
+
+export function renderItinerary(list: HTMLElement, project: Project, team: Team, states: LegStates, actions: ItineraryActions, selected: Selection) {
   const stops = teamStops(project, team);
+  list.classList.toggle("is-empty", !stops.length);
   if (!stops.length) {
-    list.replaceChildren(h("li", { class: "empty" },
-      h("p", {}, project.teams.length > 1
-        ? `${team.name} has no stops yet. Search a place, or switch on Edit and tap a stop of another team to start there.`
-        : "No stops yet. Search a place above, or switch on Edit and tap the map."),
-      project.teams.length === 1 && !project.stops.length
-        ? h("div", { class: "examples" },
-          h("button", { type: "button", class: "button button-light", on: { click: () => actions.loadExample("solo") } }, "✦ Try an example trip"),
-          actions.teamsEnabled() ? h("button", { type: "button", class: "button button-light", on: { click: () => actions.loadExample("race") } }, "Team race example") : null)
-        : null,
-      project.teams.length === 1 && !project.stops.length
-        ? h("p", { class: "hint" }, "Tip: type several places at once, like “Berlin; Prague; Vienna”, or paste a list.")
-        : null));
+    list.replaceChildren(emptyState(project, team, actions));
     return;
   }
   let number = 0;
@@ -284,6 +395,7 @@ export function renderItinerary(list: HTMLElement, project: Project, team: Team,
   const join = joinControl(team, actions);
   if (join) items.push(join);
   list.replaceChildren(...items);
+  if (selected) openItem(list, list.querySelector<HTMLElement>(`:scope > [data-kind="${selected.kind}"][data-index="${selected.index}"]`));
 }
 
 /** "Meet Team 2 at Linz" / "Ride with Team 2 to Wien" at the end of a team's route. */
@@ -333,11 +445,9 @@ const fromInput = (value: string) => {
 const clockSummary = (times: LegTimes) =>
   `${times.conflict ? "⚠ " : ""}${times.departEstimated ? "~" : ""}${formatClock(times.depart)} → ${times.arriveEstimated ? "~" : ""}${formatClock(times.arrive)}`;
 
-/** "🕘 09:00 → ~10:25": opens the leg's leave and arrive times (empty = estimated). */
-function clockPanel(team: Team, leg: Leg, index: number, schedule: LegTimes[], actions: ItineraryActions) {
-  const key = `${team.id}:${index}`;
+/** The leave and arrive times of an open leg (empty = estimated). */
+function clockPanel(_team: Team, leg: Leg, index: number, schedule: LegTimes[], actions: ItineraryActions) {
   const times = schedule[index];
-  const summary = h("summary", { class: "clock-chip", "data-clock": index }, `🕘 ${clockSummary(times)}`);
   const timeField = (key: "depart" | "arrive", label: string) => {
     const input = h("input", { type: "time", value: toInput(leg[key]), "aria-label": `${label}, leg ${index + 1}` });
     input.addEventListener("change", () => {
@@ -350,33 +460,31 @@ function clockPanel(team: Team, leg: Leg, index: number, schedule: LegTimes[], a
     type: "button", class: "button button-small button-ghost",
     on: { click: () => { leg.depart = minutes % (24 * 60); actions.legChanged(index, true); } },
   }, `⇄ Leave with ${team.name} (${formatClock(minutes)})`));
-  const details = h("details", { class: "leg-clock", open: openClocks.has(key) },
-    summary,
-    h("div", { class: "clock-fields" },
-      timeField("depart", "Leaves"),
-      timeField("arrive", "Arrives"),
-      times.conflict ? h("span", { class: "hint hint-warn" }, "⚠ A time was earlier than possible (e.g. leaving before arriving) and was moved later.") : null,
-      ...together,
-      h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => { leg.depart = null; leg.arrive = null; actions.legChanged(index, true); } } }, "Use estimates"),
-      h("span", { class: "hint" }, "Empty times are estimated (~) from distance and mode. A later \"leaves\" than the arrival before means waiting there.")));
-  details.addEventListener("toggle", () => (details.open ? openClocks.add(key) : openClocks.delete(key)));
-  return details;
+  return h("div", { class: "clock-fields", "data-clock": index },
+    timeField("depart", "Leaves"),
+    timeField("arrive", "Arrives"),
+    times.conflict ? h("span", { class: "hint hint-warn" }, "⚠ A time was earlier than possible (e.g. leaving before arriving) and was moved later.") : null,
+    ...together,
+    h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => { leg.depart = null; leg.arrive = null; actions.legChanged(index, true); } } }, "Use estimates"),
+    h("span", { class: "hint" }, "Empty times are estimated (~) from distance and mode. A later \"leaves\" than the arrival before means waiting there."));
 }
-const openClocks = new Set<string>();
 
-/** Updates the 🕘 summaries in place (estimates change when an earlier leg changes). */
-export function updateClockChips(list: HTMLElement, schedule: LegTimes[] | null) {
-  if (!schedule) return;
-  list.querySelectorAll<HTMLElement>("[data-clock]").forEach((element) => {
-    const times = schedule[Number(element.dataset.clock)];
-    if (times) element.textContent = `🕘 ${clockSummary(times)}`;
+/** Updates the times in the leg rows in place (estimates change when an earlier leg changes). */
+export function updateLegTimes(list: HTMLElement, legs: Leg[], schedule: LegTimes[] | null) {
+  list.querySelectorAll<HTMLElement>(".leg").forEach((element) => {
+    const index = Number(element.dataset.leg);
+    const leg = legs[index];
+    const time = element.querySelector(".leg-time");
+    if (!leg || !time) return;
+    if (schedule) { if (schedule[index]) time.textContent = clockSummary(schedule[index]); }
+    else time.textContent = `${leg.duration} s${leg.autoDuration ? "" : " ✎"}`;
   });
 }
 
 /** "Try again" after a failed leg; handled by the editor (`data-retry`). */
 const retryButton = () => h("button", { type: "button", class: "link-button", "data-retry": "" }, "Try again");
 
-/** Updates only the leg notes, so typing in the list isn't interrupted while routes come in. */
+/** Updates only the leg notes and flags, so typing in the list isn't interrupted while routes come in. */
 export function updateLegNotes(list: HTMLElement, legs: Leg[], states: LegStates) {
   list.querySelectorAll<HTMLElement>("[data-leg-note]").forEach((element) => {
     const index = Number(element.dataset.legNote);
@@ -385,6 +493,13 @@ export function updateLegNotes(list: HTMLElement, legs: Leg[], states: LegStates
     element.className = kind;
     element.replaceChildren(text);
     if (states.failed.has(index)) element.append(" ", retryButton());
+  });
+  list.querySelectorAll<HTMLElement>("[data-leg-flag]").forEach((element) => {
+    const index = Number(element.dataset.legFlag);
+    if (!legs[index]) return;
+    const [text, kind] = legFlag(legs[index], index, states);
+    element.className = kind;
+    element.textContent = text;
   });
 }
 
@@ -413,7 +528,7 @@ export interface TeamActions {
 const openTeam = new Set<string>();
 
 /** Team chips above the itinerary, the active team's settings, and "add team". */
-export function renderTeams(root: HTMLElement, project: Project, active: number, enabled: boolean, actions: TeamActions) {
+export function renderTeams(root: HTMLElement, below: HTMLElement, project: Project, active: number, enabled: boolean, actions: TeamActions) {
   const team = project.teams[active];
   const chips = project.teams.map((other, index) => h("button", {
     type: "button", class: "team-chip", role: "tab", "aria-selected": String(index === active), style: `--team-color: ${other.color}`,
@@ -460,10 +575,11 @@ export function renderTeams(root: HTMLElement, project: Project, active: number,
     type: "button", class: "team-chip team-add", title: `New team, starting together with ${team.name}`,
     on: { click: () => actions.add(Math.min(1, team.stopIds.length)) },
   }, "＋ Team") : null;
-  root.replaceChildren(
-    enabled ? h("div", { class: "team-chips", "aria-label": "Teams" }, ...chips, quickAdd) : "",
-    settings,
-  );
+  // With teams, their settings sit under the team chips; travelling alone, the marker
+  // settings are an extra below the list.
+  root.replaceChildren(...(enabled ? [h("div", { class: "team-chips", "aria-label": "Teams" }, ...chips, quickAdd), settings] : []));
+  root.hidden = !enabled;
+  below.replaceChildren(...(enabled ? [] : [settings]));
 }
 
 // --- Pictures on the map --------------------------------------------------------

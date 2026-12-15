@@ -205,11 +205,12 @@ const point = ([lat, lng]: LatLng, properties: object): GeoJSON.Feature => ({
  * Route lines of all teams. A stretch that several teams share is drawn once, so the
  * line visibly splits where they go separate ways.
  * `travelled` gives, per leg key, the share already covered (for the video); null draws
- * everything as travelled (editor). `highlight` dims the other teams in the editor.
+ * everything as travelled (editor). `highlight` dims the other teams in the editor;
+ * `selectedLeg` (a leg key) is drawn wider and the rest fainter.
  */
 export function routeData(
   project: Project, routes: Route[], travelled: Map<string, number> | null,
-  ahead: "show" | "faint" | "hide", highlight: number | null = null,
+  ahead: "show" | "faint" | "hide", highlight: number | null = null, selectedLeg: string | null = null,
 ): GeoJSON.FeatureCollection {
   const features: GeoJSON.Feature[] = [];
   const aheadOpacity = { show: 1, faint: 0.35, hide: 0 }[ahead];
@@ -217,7 +218,6 @@ export function routeData(
   project.teams.forEach((team, t) => {
     const route = routes[t];
     if (!route) return;
-    const dim = highlight !== null && highlight !== t ? 0.45 : 1;
     team.legs.forEach((leg, i) => {
       const key = legKey(team, i);
       if (drawn.has(key)) return;
@@ -225,14 +225,18 @@ export function routeData(
       const from = route.legStarts[i];
       const to = route.legStarts[i + 1];
       if (from === undefined || to === undefined) return;
-      const style = { color: leg.color, width: leg.width, line: leg.line, leg: i, team: t };
+      const picked = selectedLeg === key;
+      const style = { color: leg.color, width: picked ? leg.width + 4 : leg.width, line: leg.line, leg: i, team: t, picked };
+      const dim = (highlight !== null && highlight !== t ? 0.45 : 1) * (selectedLeg && !picked ? 0.5 : 1);
       const share = travelled ? travelled.get(key) ?? 0 : 1;
       const split = from + (to - from) * share;
       if (split > from) features.push(line(route.between(from, split), { ...style, opacity: dim }));
       if (to > split && aheadOpacity > 0) features.push(line(route.between(split, to), { ...style, opacity: aheadOpacity * dim }));
     });
   });
-  return { type: "FeatureCollection", features };
+  // The selected leg is drawn last, so it lies on top.
+  const top = features.filter((feature) => feature.properties!.picked);
+  return { type: "FeatureCollection", features: [...features.filter((feature) => !feature.properties!.picked), ...top] };
 }
 
 /** Stops of all teams that show a marker. */

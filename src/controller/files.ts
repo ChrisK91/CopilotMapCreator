@@ -83,6 +83,7 @@ export function setupFiles() {
   });
 
   $("#share-project").addEventListener("click", share);
+  $("#share-item").addEventListener("click", share);
   openFromLink();
   window.addEventListener("hashchange", openFromLink);
 }
