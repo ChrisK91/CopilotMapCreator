@@ -35,6 +35,8 @@ export interface ItineraryActions {
   /** Empty trip: start by typing a place, or from a GPX file. */
   focusSearch(): void;
   importGpx(): void;
+  /** Builds the trip from the location and time of photos. */
+  fromPhotos(): void;
   /** Teams are switched on, so the race example is offered too. */
   teamsEnabled(): boolean;
   /** Ways to meet or ride along with another team from the end of this route. */
@@ -373,6 +375,7 @@ function emptyState(project: Project, team: Team, actions: ItineraryActions) {
     h("div", { class: "start-options" },
       option("🔍", "Search a place", "Type a city, a station, a list like “Berlin; Prague” or a flight number.", actions.focusSearch),
       option("✦", "Start from the demo", "A ready-made trip to look at and change.", () => actions.loadExample("solo")),
+      option("📷", "From your photos", "Pick holiday photos: where and when they were taken becomes the route.", actions.fromPhotos),
       option("⤒", "Import GPX", "A track from your watch, phone or a route planner.", actions.importGpx)),
     actions.teamsEnabled() ? h("button", { type: "button", class: "link-button", on: { click: () => actions.loadExample("race") } }, "Or start from the team race demo") : null,
     h("p", { class: "hint" }, "You can also right-click the map (long-press on phones) to put a stop right there."));

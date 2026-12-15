@@ -1,0 +1,204 @@
+import { dayOf, groupPhotos, guessMode, middlePhoto, minutesOfDay } from "../model/photoTrip";
+import { MAX_DAYS } from "../model/clock";
+import { MAX_STOPS } from "../model/project";
+import { store } from "../model/store";
+import type { LegMode } from "../model/types";
+import { placeNameAt } from "../services/geocoding";
+import { photoPreview, readPhotos, type PhotoInfo } from "../services/photos";
+import { $, h, setBusy, setStatus } from "../view/dom";
+import { renderPhotoReview, type ReviewState } from "../view/photoImport";
+
+// A trip from photos: read where and when they were taken, group them into places, let the
+// person check the result, then add it as stops. The photos stay in the browser; only the
+// position of each place goes to Nominatim, once, for its name.
+
+export interface PlannedStop {
+  name: string;
+  lat: number;
+  lng: number;
+  label: string;
+  /** Arrival photo (small data URL), or null. */
+  photo: string | null;
+  /** Trip clock minutes (after midnight of the first day) of the first and last photo here. */
+  arrive: number;
+  depart: number;
+  /** How the trip got here from the stop before. */
+  mode: LegMode;
+}
+
+export interface PhotoPlan {
+  stops: PlannedStop[];
+  useClock: boolean;
+  /** Replace the active team's route instead of adding after it. */
+  replace: boolean;
+}
+
+export interface PhotoHandlers {
+  /** The active team already has stops. */
+  hasTrip(): boolean;
+  apply(plan: PhotoPlan): void;
+}
+
+const isPhoto = (file: File) => file.type.startsWith("image/") || /\.(jpe?g|heic|heif)$/i.test(file.name);
+
+export function setupPhotos(handlers: PhotoHandlers) {
+  const dialog = $<HTMLDialogElement>("#photos-panel");
+  const input = h("input", { type: "file", multiple: true, accept: "image/*,.heic,.heif", hidden: true });
+  document.body.append(input);
+  // Each reading gets a number; lookups of an earlier one stop when a new one starts or the dialog closes.
+  let session = 0;
+
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog || (event.target as HTMLElement).closest("[data-close]")) dialog.close();
+  });
+  dialog.addEventListener("close", () => { session += 1; });
+  input.addEventListener("change", () => {
+    const files = Array.from(input.files ?? []);
+    input.value = "";
+    if (files.length) start(files);
+  });
+
+  // Photos dropped anywhere on the editor start the same way.
+  window.addEventListener("dragover", (event) => {
+    if (event.dataTransfer?.types.includes("Files") && $("#player").hidden) event.preventDefault();
+  });
+  window.addEventListener("drop", (event) => {
+    const files = Array.from(event.dataTransfer?.files ?? []).filter(isPhoto);
+    if (!files.length || !$("#player").hidden) return;
+    event.preventDefault();
+    start(files);
+  });
+
+  async function start(all: File[]) {
+    const files = all.filter(isPhoto);
+    if (!files.length) {
+      setStatus("These files aren't photos. Pick JPEG or HEIC photos from your camera roll.");
+      return;
+    }
+    const current = ++session;
+    setBusy("photos", `Reading ${files.length} photos…`);
+    let reading;
+    try {
+      reading = await readPhotos(files, (done) => setBusy("photos", `Reading photos ${done}/${files.length}…`));
+    } finally {
+      setBusy("photos", "");
+    }
+    if (current !== session) return;
+    const { photos, skipped } = reading;
+    if (!photos.length) {
+      setStatus(`None of these ${files.length} photos says where it was taken. Messengers and some cloud services remove that; use the originals from your camera roll, with location switched on in the camera.`);
+      return;
+    }
+    const room = MAX_STOPS - store.project.stops.length;
+    const groups = groupPhotos(photos).slice(0, Math.max(1, room));
+    const days = new Set(photos.map((photo) => dayOf(photo.local))).size;
+    const state: ReviewState = {
+      stops: groups.map((stop, i) => ({
+        stop, chosen: !stop.passing, name: `Place ${i + 1}`, renamed: false,
+        pick: stop.photos.indexOf(middlePhoto(stop)), preview: undefined, mode: "road", modeSet: false,
+      })),
+      used: photos.length, skipped, days,
+      hasTrip: handlers.hasTrip(),
+      useClock: !handlers.hasTrip() || store.project.timing.mode === "clock",
+      usePhotos: true,
+      dayLabels: days > 1,
+      replace: false,
+    };
+    guessModes(state, photos);
+
+    let updateRow = (_index: number) => {};
+    const draw = () => {
+      updateRow = renderPhotoReview(dialog, state, {
+        chosenChanged() {
+          guessModes(state, photos);
+          draw();
+        },
+        nextPhoto(index) {
+          const item = state.stops[index];
+          if (item.stop.photos.length < 2) return;
+          item.pick = (item.pick + 1) % item.stop.photos.length;
+          item.preview = undefined;
+          updateRow(index);
+          loadPreview(index);
+        },
+        async apply() {
+          dialog.close();
+          setBusy("photos", "Adding stops…");
+          try {
+            handlers.apply(await plan(state, photos));
+          } finally {
+            setBusy("photos", "");
+          }
+        },
+      });
+    };
+    const loadPreview = async (index: number) => {
+      const item = state.stops[index];
+      const pick = item.pick;
+      const preview = await photoPreview(photos[item.stop.photos[pick]].file);
+      if (current !== session || item.pick !== pick) return;
+      item.preview = preview;
+      updateRow(index);
+    };
+    draw();
+    dialog.showModal();
+
+    // Previews and names arrive one after another; the chosen places first.
+    const order = state.stops.map((_, i) => i).sort((a, b) => Number(state.stops[b].chosen) - Number(state.stops[a].chosen));
+    (async () => {
+      for (const index of order) {
+        if (current !== session) return;
+        await loadPreview(index);
+      }
+    })();
+    for (const index of order) {
+      if (current !== session) return;
+      const item = state.stops[index];
+      const name = await placeNameAt(item.stop.lat, item.stop.lng);
+      if (current !== session) return;
+      if (name && !item.renamed) {
+        item.name = name;
+        updateRow(index);
+      }
+    }
+  }
+
+  return {
+    /** Opens the file picker for photos. */
+    choose: () => input.click(),
+  };
+}
+
+/** Minutes after midnight of the trip's first day, so later days stay later days. */
+const clockMinutes = (local: number, firstDay: number) =>
+  Math.min(MAX_DAYS * 1440 - 1, (dayOf(local) - firstDay) * 1440 + minutesOfDay(local));
+
+/** Guesses how the trip went on between chosen places, unless the person picked it. */
+function guessModes(state: ReviewState, photos: PhotoInfo[]) {
+  let previous: ReviewState["stops"][number] | null = null;
+  for (const item of state.stops) {
+    if (!item.chosen) continue;
+    if (previous && !item.modeSet) item.mode = guessMode(photos, previous.stop, item.stop);
+    previous = item;
+  }
+}
+
+/** The stops to add, in order, with names, times, day labels and arrival photos. */
+async function plan(state: ReviewState, photos: PhotoInfo[]): Promise<PhotoPlan> {
+  const chosen = state.stops.filter((item) => item.chosen);
+  const firstDay = chosen.length ? dayOf(chosen[0].stop.firstLocal) : 0;
+  let lastDay = -1;
+  const stops: PlannedStop[] = [];
+  for (const item of chosen) {
+    const day = dayOf(item.stop.firstLocal);
+    const label = state.dayLabels && day !== lastDay ? `Day ${day - firstDay + 1}` : "";
+    lastDay = day;
+    let photo: string | null = null;
+    if (state.usePhotos) photo = item.preview ?? (await photoPreview(photos[item.stop.photos[item.pick]].file));
+    stops.push({
+      name: item.name.trim() || "Place", lat: item.stop.lat, lng: item.stop.lng, label, photo,
+      arrive: clockMinutes(item.stop.firstLocal, firstDay), depart: clockMinutes(item.stop.lastLocal, firstDay), mode: item.mode,
+    });
+  }
+  return { stops, useClock: state.useClock, replace: state.replace };
+}

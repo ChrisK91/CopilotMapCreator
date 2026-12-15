@@ -32,6 +32,12 @@ export interface LegTimes {
   conflict: boolean;
 }
 
+/** Rough travel time for a distance as the crow flies (roads and tracks wind: +30 %). */
+export function travelMinutes(mode: LegMode, straightKm: number): number {
+  const km = mode === "flight" ? straightKm : straightKm * 1.3;
+  return Math.max(1, Math.round((km / SPEED[mode]) * 60 + (EXTRA_MINUTES[mode] ?? 0)));
+}
+
 const kmCache = new WeakMap<LatLng[], number>();
 const lengthOf = (path: LatLng[] | undefined) => {
   if (!path) return 0;
@@ -43,11 +49,16 @@ const lengthOf = (path: LatLng[] | undefined) => {
 export const estimateMinutes = (leg: Leg, path: LatLng[] | undefined) =>
   Math.max(1, Math.round((lengthOf(path) / SPEED[leg.mode]) * 60 + (EXTRA_MINUTES[leg.mode] ?? 0)));
 
+/** Longest trip the clock can hold (times beyond the first day carry their day). */
+export const MAX_DAYS = 31;
+
 /**
  * A time of day placed on the trip clock at or after `after`. Up to 6 hours earlier counts as the
  * same day (a typo or a too-early entry is pulled forward to `after`); earlier than that is the next day.
+ * A time of 24 h or more already says its day (e.g. from photos), so only the "not before" rule applies.
  */
 function placeAfter(timeOfDay: number, after: number): number {
+  if (timeOfDay >= DAY) return Math.max(timeOfDay, after);
   let value = timeOfDay + DAY * Math.floor(after / DAY);
   if (value < after - 6 * 60) value += DAY;
   return Math.max(value, after);
@@ -60,7 +71,7 @@ export function teamSchedule(team: Team, paths: LatLng[][] = []): LegTimes[] {
   team.legs.forEach((leg, i) => {
     const depart = leg.depart === null ? clock : placeAfter(leg.depart, clock);
     const arrive = leg.arrive === null ? depart + estimateMinutes(leg, paths[i]) : placeAfter(leg.arrive, depart + 1);
-    const moved = (entered: number | null, placed: number) => entered !== null && placed % DAY !== entered;
+    const moved = (entered: number | null, placed: number) => entered !== null && (entered >= DAY ? placed !== entered : placed % DAY !== entered);
     times.push({
       depart, arrive, departEstimated: leg.depart === null, arriveEstimated: leg.arrive === null,
       conflict: moved(leg.depart, depart) || moved(leg.arrive, arrive),
