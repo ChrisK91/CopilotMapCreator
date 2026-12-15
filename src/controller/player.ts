@@ -5,7 +5,9 @@ import { formatTime } from "../view/itinerary";
 import { describeFrame, frameSize } from "../view/scene";
 import { Stage } from "../view/Stage";
 import { cameraLabel } from "../view/EditorMap";
-import { exportStill, exportVideo } from "./exporter";
+import { exportEstimate, exportStill, exportVideo } from "./exporter";
+import { EXPORTED_EVENT } from "./guide";
+import { heavy3d } from "../model/view3d";
 import { autoCuts, partDuration, videoParts, type Part } from "../model/parts";
 import { renderPartsPanel } from "../view/partsPanel";
 
@@ -28,8 +30,18 @@ export function setupPlayer() {
   let parts: Part[] = [];
   let part: Part | null = null;
   const duration = () => (part ? partDuration(store.project, part) : buildTimeline(store.project, store.routes, store.paths).duration);
-  const filename = (extension: string, of: Part | null = null) =>
-    `waypoint-${new Date().toISOString().slice(0, 10)}${of ? `-part-${of.index + 1}-of-${of.count}` : ""}.${extension}`;
+  const slug = (text: string) => text.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30);
+  const filename = (extension: string, of: Part | null = null, team = "") =>
+    `waypoint-${new Date().toISOString().slice(0, 10)}${team ? `-${slug(team) || "team"}` : ""}${of ? `-part-${of.index + 1}-of-${of.count}` : ""}.${extension}`;
+
+  /** "About 40 s to render · about 12 MB": shown before exporting, so a long wait is no surprise. */
+  function estimate() {
+    const { quality } = store.project.video;
+    const { renderSeconds, bytes, measured } = exportEstimate(duration(), quality, heavy3d(store.project.video));
+    const time = renderSeconds < 60 ? `${Math.max(5, Math.round(renderSeconds / 5) * 5)} s` : `${Math.round(renderSeconds / 60)} min`;
+    const size = bytes < 1e6 ? "under 1 MB" : `${Math.round(bytes / 1e6)} MB`;
+    return `${part ? `Part ${part.index + 1}` : "Video"} at ${quality === 2160 ? "4K" : `${quality}p`}: ${measured ? "" : "roughly "}${time} to render, about ${size}. Keep this tab open while it renders.`;
+  }
 
   /** Fits the frame into the available space; the map keeps its own size, only the view is scaled. */
   function layout() {
@@ -75,9 +87,11 @@ export function setupPlayer() {
 
   /** Quick "follow" switch in the player, for trips with several teams. */
   const follow = $<HTMLSelectElement>("#player-follow");
+  const teamsButton = $<HTMLButtonElement>("#teams-export");
   function renderFollow() {
     const { teams, video } = store.project;
     follow.hidden = teams.length < 2;
+    teamsButton.hidden = teams.length < 2;
     follow.replaceChildren(new Option("Follow: everyone", "all"), ...teams.map((team) => new Option(`Follow: ${team.name}`, team.id)));
     follow.value = teams.some((team) => team.id === video.follow) ? video.follow : "all";
   }
@@ -107,6 +121,7 @@ export function setupPlayer() {
     part = next;
     updateParts();
     show(0);
+    status.textContent = estimate();
   }
   function drawPanel() {
     renderPartsPanel(panel, store.project, parts, part, {
@@ -122,7 +137,7 @@ export function setupPlayer() {
       },
       exportParts(list) {
         panel.close();
-        runExport(list);
+        runExport(list.map((item) => ({ part: item })));
       },
     });
   }
@@ -149,7 +164,7 @@ export function setupPlayer() {
     const phone = isPhone();
     status.textContent = phone && store.project.video.quality > 720
       ? "Tip: on phones, export at 1080p or 4K may fail or come out gray. Pick 720p in the Video tab, or export on a computer."
-      : "";
+      : estimate();
   }
 
   function close() {
@@ -176,8 +191,11 @@ export function setupPlayer() {
     }
   });
 
-  /** Exports the whole video or the previewed part, or a list of parts one after another. */
-  async function runExport(list: (Part | null)[] = [part]) {
+  /** One video (or part) to export; `follow` makes the camera follow that team for it. */
+  interface Job { part: Part | null; follow?: string }
+
+  /** Exports the whole video or the previewed part, or a list of parts or teams one after another. */
+  async function runExport(list: Job[] = [{ part }]) {
     shareButton.hidden = true;
     if (exporting) {
       exporting.abort();
@@ -186,29 +204,39 @@ export function setupPlayer() {
     pause();
     exporting = new AbortController();
     exportButton.textContent = "Cancel";
-    const controls = [playButton, stillButton, scrubber, follow, partSelect, $<HTMLButtonElement>("#parts-button")];
+    const controls = [playButton, stillButton, scrubber, follow, partSelect, $<HTMLButtonElement>("#parts-button"), teamsButton];
+    const followBefore = store.project.video.follow;
     for (const control of controls) control.disabled = true;
     const started = performance.now();
     const previewed = part;
     const files: File[] = [];
+    let slowFrames = 0;
     try {
-      for (const [n, item] of list.entries()) {
+      for (const [n, job] of list.entries()) {
+        const item = job.part;
         part = item;
-        const what = list.length > 1 ? `part ${n + 1} of ${list.length}` : item ? `part ${item.index + 1}` : "video";
-        const blob = await exportVideo(stage, (share) => {
+        const team = job.follow ? store.project.teams.find((candidate) => candidate.id === job.follow) : undefined;
+        if (team) store.project.video.follow = team.id;
+        const what = team ? `${team.name}'s video (${n + 1} of ${list.length})` : list.length > 1 ? `part ${n + 1} of ${list.length}` : item ? `part ${item.index + 1}` : "video";
+        const result = await exportVideo(stage, (share) => {
           status.textContent = `Rendering ${what}… ${Math.round(share * 100)}%`;
           scrubber.value = String(Math.round(share * 1000));
         }, exporting.signal, item);
-        const name = filename("mp4", item);
+        const blob = result.blob;
+        slowFrames += result.slowFrames;
+        const name = filename("mp4", item, team?.name);
         download(blob, name);
         files.push(new File([blob], name, { type: "video/mp4" }));
       }
       offerShare(files);
       const seconds = Math.round((performance.now() - started) / 1000);
       const size = files.reduce((sum, file) => sum + file.size, 0);
-      status.textContent = files.length > 1
+      status.textContent = (files.length > 1
         ? `Done in ${seconds}s · ${files.length} MP4s, ${(size / 1e6).toFixed(1)} MB together.`
-        : `Done in ${seconds}s · ${(size / 1e6).toFixed(1)} MB MP4.`;
+        : `Done in ${seconds}s · ${(size / 1e6).toFixed(1)} MB MP4.`)
+        // A frame that didn't finish loading may show empty map tiles: say so instead of hiding it.
+        + (slowFrames ? ` ${slowFrames} frame${slowFrames === 1 ? "" : "s"} didn't finish loading the map in time (slow connection?) and may show gaps: watch the video, and export again if it does.` : "");
+      window.dispatchEvent(new Event(EXPORTED_EVENT));
     } catch (error) {
       if (files.length) offerShare(files);
       status.textContent = (error as Error).name === "AbortError"
@@ -217,6 +245,7 @@ export function setupPlayer() {
     } finally {
       exporting = null;
       part = previewed;
+      store.project.video.follow = followBefore;
       exportButton.textContent = part ? `Export part ${part.index + 1}` : "Export MP4";
       for (const control of controls) control.disabled = false;
       layout();
@@ -232,12 +261,15 @@ export function setupPlayer() {
     show((Number(scrubber.value) / 1000) * duration());
   });
   exportButton.addEventListener("click", () => runExport());
+  // With several teams: one video per team, each following its team (the previewed part, or the whole video).
+  teamsButton.addEventListener("click", () => runExport(store.project.teams.filter((team) => team.legs.length).map((team) => ({ part, follow: team.id }))));
   stillButton.addEventListener("click", async () => {
     pause();
     status.textContent = "Saving image…";
     try {
       download(await exportStill(stage, time, part), filename("png", part));
       status.textContent = "Image saved.";
+      window.dispatchEvent(new Event(EXPORTED_EVENT));
     } catch (error) {
       status.textContent = (error as Error).message;
     }

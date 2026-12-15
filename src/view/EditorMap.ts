@@ -327,14 +327,19 @@ export class EditorMap {
     return [lat, lng];
   }
 
+  private waiting = false;
+
   private applyData() {
-    if (!this.map.isStyleLoaded()) {
-      this.map.once("styledata", () => this.applyData());
-      return;
+    // Waits only until the sources exist: isStyleLoaded() is also false while a source is busy
+    // with earlier data, and the "styledata" it then waited for may never come.
+    const entries = Object.entries(this.data);
+    const sources = entries.map(([id]) => this.map.getSource(id) as maplibregl.GeoJSONSource | undefined);
+    // A source that isn't there yet (a new style still loading) gets its data once it is.
+    if (sources.some((source) => !source) && !this.waiting) {
+      this.waiting = true;
+      this.map.once("styledata", () => { this.waiting = false; this.applyData(); });
     }
-    for (const [id, data] of Object.entries(this.data)) {
-      (this.map.getSource(id) as maplibregl.GeoJSONSource | undefined)?.setData(data);
-    }
+    entries.forEach(([, data], i) => sources[i]?.setData(data as GeoJSON.FeatureCollection));
   }
 }
 

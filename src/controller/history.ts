@@ -8,17 +8,29 @@ import { $, setStatus, setUndoHandler } from "../view/dom";
 const STORAGE_KEY = "waypoint-slop:autosave";
 const MAX_STEPS = 80;
 
-const undoStack: string[] = [];
-const redoStack: string[] = [];
+/** A snapshot with what changed to get there and when, for the history list. */
+interface Step { json: string; label: string; at: number }
+const undoStack: Step[] = [];
+const redoStack: Step[] = [];
 let current = "";
+let currentLabel = "Start";
+let currentAt = Date.now();
 let timer = 0;
 let warnedFull = false;
 
 const snapshot = () => JSON.stringify(serializeProject(store.project));
 
+/** Browsers keep about 5 MB per site; warn well before that, while the trip is still kept. */
+const WARN_LENGTH = 3_000_000;
+let warnedBig = false;
+
 function save(json: string) {
   try {
     localStorage.setItem(STORAGE_KEY, json);
+    if (json.length > WARN_LENGTH && !warnedBig) {
+      warnedBig = true;
+      setStatus(`This trip is getting big (${(json.length / 1e6).toFixed(1)} MB, mostly photos and pictures); soon the browser can't keep it. Save it as a file (⋯ menu) to be safe.`);
+    }
   } catch {
     // Storage full (many pictures) or blocked (private mode): the trip still works, it just isn't kept.
     if (!warnedFull) setStatus("This trip is too big to keep in the browser. Use Save to keep it as a file.");
@@ -26,41 +38,102 @@ function save(json: string) {
   }
 }
 
-function record() {
+/** What changed between two snapshots, in a few words, for the history list. */
+export function describeChange(before: string, after: string): string {
+  try {
+    const a = JSON.parse(before);
+    const b = JSON.parse(after);
+    const same = (key: string) => JSON.stringify(a[key]) === JSON.stringify(b[key]);
+    const stops = (p: any) => p.teams.reduce((sum: number, team: any) => sum + team.stopIds.length, 0);
+    if (a.teams.length !== b.teams.length) return b.teams.length > a.teams.length ? "Added a team" : "Removed a team";
+    if (stops(b) > stops(a)) return stops(b) - stops(a) > 1 ? `Added ${stops(b) - stops(a)} stops` : "Added a stop";
+    if (stops(b) < stops(a)) return "Removed a stop";
+    const order = (p: any) => JSON.stringify(p.teams.map((team: any) => team.stopIds.map((id: string) => p.stops.find((stop: any) => stop.id === id)?.name)));
+    if (order(a) !== order(b)) return "Changed stops";
+    if (!same("stops")) return "Edited a stop";
+    if (!same("teams")) {
+      const legs = (p: any) => JSON.stringify(p.teams.map((team: any) => team.legs));
+      return legs(a) !== legs(b) ? "Changed a leg" : "Changed a team";
+    }
+    if (!same("pictures")) return "Changed pictures";
+    if (!same("theme")) return "Map style";
+    if (!same("timing")) return "Timing";
+    if (!same("video")) return "Video settings";
+  } catch { /* unreadable: a generic label */ }
+  return "Change";
+}
+
+function record(label?: string) {
   const next = snapshot();
   if (next === current) return;
   if (current) {
-    undoStack.push(current);
+    undoStack.push({ json: current, label: currentLabel, at: currentAt });
     if (undoStack.length > MAX_STEPS) undoStack.shift();
+    currentLabel = label ?? describeChange(current, next);
   }
+  currentAt = Date.now();
   redoStack.length = 0;
   current = next;
   save(next);
   updateButtons();
 }
 
-function restore(json: string) {
-  store.project = readProject(JSON.parse(json));
-  current = json;
-  save(json);
+function restore(step: Step) {
+  store.project = readProject(JSON.parse(step.json));
+  // Opening gives stops new ids, so the restored trip is the snapshot of what is now live,
+  // not the stored text: comparing with the stored text made every later undo a "new" edit.
+  current = snapshot();
+  currentLabel = step.label;
+  currentAt = step.at;
+  save(current);
   notify("history");
+  updateButtons();
+}
+
+/**
+ * Takes in a change the app made by itself after an edit (automatic seconds once routes
+ * arrive) without making it an undo step: otherwise every undo would bring the routed
+ * durations back as a "new" edit, and Undo could never get past it.
+ */
+export function absorb() {
+  if (timer || !current) return; // a pending step will include it
+  const next = snapshot();
+  if (next === current) return;
+  current = next;
+  save(next);
   updateButtons();
 }
 
 export function undo() {
   clearTimeout(timer);
+  timer = 0;
   record(); // keep an edit that hasn't been recorded yet
   const previous = undoStack.pop();
   if (!previous) return;
-  redoStack.push(current);
+  redoStack.push({ json: current, label: currentLabel, at: currentAt });
   restore(previous);
   setStatus("Undone.");
+}
+
+/** The steps that can be undone, newest first, and the current state. */
+export function historySteps() {
+  return {
+    now: { label: currentLabel, at: currentAt },
+    past: undoStack.map((step) => ({ label: step.label, at: step.at })).reverse(),
+    future: redoStack.length,
+  };
+}
+
+/** Goes back `count` steps at once (from the history list). */
+export function undoSteps(count: number) {
+  for (let i = 0; i < count; i += 1) undo();
+  setStatus(count > 1 ? `Went back ${count} steps.` : "Undone.");
 }
 
 export function redo() {
   const next = redoStack.pop();
   if (!next) return;
-  undoStack.push(current);
+  undoStack.push({ json: current, label: currentLabel, at: currentAt });
   restore(next);
   setStatus("Redone.");
 }
@@ -86,8 +159,8 @@ export function setupHistory() {
     clearTimeout(timer);
     // Structural edits (stops, teams, loading) are one undo step each. Quick style tweaks,
     // like dragging a color or typing a title, are grouped into one step.
-    if (change === "look") timer = window.setTimeout(record, 500);
-    else record();
+    if (change === "look") timer = window.setTimeout(() => { timer = 0; record(); }, 500);
+    else record(change === "load" ? "Opened a trip" : undefined);
     $<HTMLButtonElement>("#undo-button").disabled = false;
   });
   setUndoHandler(undo);

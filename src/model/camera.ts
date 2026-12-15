@@ -1,7 +1,8 @@
 import { normalizeLongitude, wrappedLongitudeDelta } from "./geo";
 import type { Route } from "./Route";
 import type { Moment } from "./timeline";
-import type { CameraShot, LatLng, Leg, Team } from "./types";
+import type { Run } from "./runs";
+import type { CameraShot, LatLng, Leg, Team, VideoCamera } from "./types";
 import { OVERVIEW_PITCH } from "./view3d";
 
 export interface Camera {
@@ -28,7 +29,14 @@ export interface FrameSize {
   free?: boolean;
   /** Free 3D: legs that follow the marker face the way it travels. */
   turnWithRoute?: boolean;
+  /** The video's camera, used by legs without their own view or zoom. */
+  camera?: VideoCamera;
 }
+
+/** The view a leg actually uses: its own, or the video's. */
+export const legMode = (leg: Leg, frame: Pick<FrameSize, "camera">) => (leg.camera === "auto" ? frame.camera?.mode ?? "follow" : leg.camera);
+/** The zoom a leg actually uses: its own, or the video's. */
+export const legZoom = (leg: Leg, frame: Pick<FrameSize, "camera">) => leg.zoom ?? frame.camera?.zoom ?? 6;
 
 /** Overviews tilt less, so a whole leg or trip stays readable. */
 export const overviewFrame = (frame: FrameSize): FrameSize => ({ ...frame, pitch: Math.min(frame.pitch, OVERVIEW_PITCH) });
@@ -194,38 +202,65 @@ export function headingAt(route: Route, progress: number, zoom: number, radiusPx
   return (Math.atan2(bx - ax, -(by - ay)) * 180) / Math.PI;
 }
 
-function legCamera(index: number, progress: number, legs: Leg[], route: Route, frame: FrameSize, legT = 0): Camera {
+/**
+ * The camera of leg `index` at `progress`. `run` is the stretch the viewer sees as this leg
+ * (legs joined at bend points): "whole leg" and "fixed" frame all of it, and a zoom change
+ * spans it (`legT` is the progress through the run).
+ */
+function legCamera(index: number, progress: number, legs: Leg[], route: Route, frame: FrameSize, legT = 0, run: Run = { first: index, last: index }): Camera {
   const leg = legs[index];
-  const from = route.legStarts[index];
-  const to = route.legStarts[index + 1];
+  const from = route.legStarts[run.first];
+  const to = route.legStarts[run.last + 1];
   // A leg's own angle (free 3D) wins over the video's.
   const own = frame.free ? leg.angle : null;
   const pitch = own ? own.pitch : frame.pitch;
   const turn = own ? own.bearing : frame.turnWithRoute ? "route" : frame.bearing;
   // Overviews and fixed views don't travel, so "with the route" keeps the video's turn there.
   const bearing = typeof turn === "number" ? turn : frame.bearing;
-  if (leg.camera === "overview") {
+  const mode = legMode(leg, frame);
+  const baseZoom = legZoom(leg, frame);
+  if (mode === "overview") {
     const view = own ? { ...frame, pitch, bearing } : overviewFrame({ ...frame, bearing });
-    const key = `${index}|${view.width}|${view.height}|${view.insetTop}|${view.pitch}|${view.bearing}`;
+    const key = `${run.first}-${run.last}|${view.width}|${view.height}|${view.insetTop}|${view.pitch}|${view.bearing}`;
     let cache = overviewCache.get(route);
     if (!cache) overviewCache.set(route, (cache = new Map()));
     if (!cache.has(key)) cache.set(key, fitPoints(route.between(from, to), view));
     return cache.get(key)!;
   }
-  if (leg.camera === "fixed") {
+  if (mode === "fixed") {
     // A fixed camera stands still for the whole leg: the leg's zoom, or less if the leg wouldn't
     // fit around the place. (Before, it zoomed out bit by bit to keep the marker in view.)
     const center: LatLng = leg.fixed ? [leg.fixed.lat, leg.fixed.lng] : route.pointAt((from + to) / 2);
-    const key = `fixed|${index}|${frame.width}|${frame.height}|${frame.insetTop}|${pitch}|${bearing}|${center}|${leg.zoom}`;
+    const key = `fixed|${run.first}-${run.last}|${frame.width}|${frame.height}|${frame.insetTop}|${pitch}|${bearing}|${center}|${baseZoom}`;
     let cache = overviewCache.get(route);
     if (!cache) overviewCache.set(route, (cache = new Map()));
-    if (!cache.has(key)) cache.set(key, keepInView({ center, zoom: leg.zoom, pitch, bearing }, route.between(from, to), frame));
+    if (!cache.has(key)) cache.set(key, keepInView({ center, zoom: baseZoom, pitch, bearing }, route.between(from, to), frame));
     return cache.get(key)!;
   }
   // The zoom can change along the leg (e.g. out once the marker has left a city, in on an airport).
-  const zoom = leg.zoomEnd === null ? leg.zoom : leg.zoom + (leg.zoomEnd - leg.zoom) * smoothStep(legT);
+  const zoom = leg.zoomEnd === null ? baseZoom : baseZoom + (leg.zoomEnd - baseZoom) * smoothStep(legT);
   const heading = turn === "route" ? headingAt(route, progress, zoom) : null;
-  return { center: route.smoothedPointAt(progress, zoom), zoom, pitch, bearing: heading ?? bearing };
+  const look = frame.camera;
+  // Look ahead: the camera leads the marker along the route (not beyond the leg's end).
+  const ahead = look?.lookAhead && route.lengthDegrees > 0
+    ? (look.lookAhead * frame.width * 360) / (TILE * 2 ** zoom) / route.lengthDegrees
+    : 0;
+  const camera: Camera = { center: route.smoothedPointAt(Math.min(to, progress + ahead), zoom), zoom, pitch, bearing: heading ?? bearing };
+  // Marker position: the frame moves so the marker sits off the middle by the chosen share.
+  if (look && (look.offsetX || look.offsetY)) {
+    const target: [number, number] = [look.offsetX * frame.width, look.offsetY * frame.height];
+    const marker = route.pointAt(progress);
+    camera.center = unproject(camera, [-target[0], -target[1]], frame);
+    // Tilted, perspective stretches the shift; a few corrections put the marker where it was asked.
+    for (let round = 0; round < 3 && pitch; round += 1) {
+      const at = project(camera, marker, frame);
+      if (!at) break;
+      const miss: [number, number] = [at[0] - target[0], at[1] - target[1]];
+      if (Math.hypot(miss[0], miss[1]) < 1) break;
+      camera.center = unproject(camera, miss, frame);
+    }
+  }
+  return camera;
 }
 
 /**
@@ -274,8 +309,11 @@ function shotCamera(shot: CameraShot, route: Route, frame: FrameSize): Camera {
 export function cameraAt(moment: Moment, legs: Leg[], route: Route, frame: FrameSize): Camera {
   if (!legs.length || route.isEmpty) return fitPoints(route.points, frame);
   const i = moment.legIndex;
-  const current = legCamera(i, moment.progress, legs, route, frame, moment.legT);
-  const next = i + 1 < legs.length ? legCamera(i + 1, route.legStarts[i + 1], legs, route, frame) : null;
+  const run = moment.run ?? { first: i, last: i, t: moment.legT, next: i + 1 < legs.length ? { first: i + 1, last: i + 1 } : null };
+  const current = legCamera(i, moment.progress, legs, route, frame, run.t, run);
+  // The camera moves on to the next run (the next leg the viewer sees), not into a bend point.
+  const nextRun = run.next;
+  const next = nextRun ? legCamera(nextRun.first, route.legStarts[nextRun.first], legs, route, frame, 0, nextRun) : null;
   // A camera shot during the pause: move to it, hold it, then move on to the next leg.
   const shot = legs[i].shot;
   if (shot && moment.pause !== undefined) {
@@ -288,7 +326,7 @@ export function cameraAt(moment: Moment, legs: Leg[], route: Route, frame: Frame
   // From one following camera to the next, keep following the marker and only blend zoom,
   // tilt and turn. Blending towards the next leg's start (where the marker will be) made the
   // camera race ahead at high zoom, so the marker shot across the screen.
-  if (legs[i].camera === "follow" && legs[i + 1].camera === "follow") return mix(current, { ...next, center: current.center }, moment.blend, frame);
+  if (legMode(legs[i], frame) === "follow" && nextRun && legMode(legs[nextRun.first], frame) === "follow") return mix(current, { ...next, center: current.center }, moment.blend, frame);
   return mix(current, next, moment.blend, frame);
 }
 

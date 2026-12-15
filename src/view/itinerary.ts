@@ -1,8 +1,8 @@
 import { MODES, MODE_ORDER } from "../model/modes";
-import { cleanMark, MAX_TEAMS, sharedWith, teamStops, type JoinOption } from "../model/project";
+import { cleanMark, MAX_STOP_PHOTOS, MAX_TEAMS, sharedWith, teamStops, type JoinOption } from "../model/project";
 import { formatClock, type LegTimes } from "../model/clock";
 import { projectDuration, totalDuration } from "../model/timeline";
-import type { Leg, LegMode, MapPicture, Project, Stop, Team } from "../model/types";
+import type { Leg, LegMode, MapPicture, Project, Stop, Team, VideoCamera } from "../model/types";
 import { h, stepper } from "./dom";
 import { MAX_PITCH } from "../model/view3d";
 import { showMenu } from "./popover";
@@ -23,6 +23,10 @@ export interface ItineraryActions {
   /** New stops go in after this stop (search box shows where). */
   addAfter(index: number): void;
   choosePhoto(stop: Stop): void;
+  /** The video's camera, which legs use unless they set their own. */
+  videoCamera(): VideoCamera;
+  /** Leg `index` is part of a longer leg with bend points: its first and last stop names, and whether it ends at a bend point. */
+  runOf(index: number): { from: string; to: string; endsAtBend: boolean } | null;
   /** The arrival photo feature is switched on (⋯ menu). */
   photosEnabled(): boolean;
   removeStop(index: number): void;
@@ -132,7 +136,7 @@ function stopMenu(stop: Stop, index: number, count: number, actions: ItineraryAc
     { icon: "📍", label: "Find the right place", detail: "Wrong town? Search again; the stop moves", action: () => actions.findAgain(stop) },
     index > 0 ? { icon: "📷", label: "Show an area here…", detail: "The camera frames an island, a city… while the marker waits", action: () => actions.openShot(index) } : null,
     stop.showMarker
-      ? { icon: "○", label: "Hide marker", detail: "Keep it as a shaping point the route passes", action: () => { stop.showMarker = false; actions.stopChanged(true); } }
+      ? { icon: "○", label: "Hide marker", detail: "Make it a bend point: the route still passes here", action: () => { stop.showMarker = false; actions.stopChanged(true); } }
       : { icon: "◉", label: "Show marker", detail: "Make it a numbered stop again", action: () => { stop.showMarker = true; actions.stopChanged(true); } },
     { icon: "×", label: "Remove stop", danger: true, action: () => actions.removeStop(index) },
   ].filter(Boolean) as Parameters<typeof showMenu>[1];
@@ -146,11 +150,12 @@ function stopBody(stop: Stop, actions: ItineraryActions) {
   });
   if (!stop.showMarker) {
     return h("div", { class: "stop-options" },
-      h("p", { class: "hint" }, "A shaping point: the route passes here, without a marker or a pause."),
+      h("p", { class: "hint" }, "A bend point: the route passes here without a marker, a pause or a caption of its own."),
       h("div", { class: "inline-form" },
         h("button", { type: "button", class: "button button-small", on: { click: () => { stop.showMarker = true; actions.stopChanged(true); } } }, "◉ Make it a stop")));
   }
-  const showPhoto = actions.photosEnabled() || Boolean(stop.photo);
+  const showPhoto = actions.photosEnabled() || stop.photos.length > 0;
+  const full = stop.photos.length >= MAX_STOP_PHOTOS;
   return h("div", { class: "stop-options" },
     h("label", { class: "field" }, h("span", { class: "field-label" }, "Label"), label),
     h("div", { class: "inline-form" },
@@ -158,12 +163,18 @@ function stopBody(stop: Stop, actions: ItineraryActions) {
       stop.image ? h("span", { class: "photo-thumb", style: `background-image: url("${stop.image}")`, "aria-hidden": "true" }) : null,
       h("button", { type: "button", class: "button button-small", on: { click: () => actions.chooseStopImage(stop) } }, stop.image ? "Change picture" : "Use a picture"),
       stop.image ? h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => { stop.image = null; actions.stopChanged(true); } } }, "Remove") : null),
-    showPhoto ? h("div", { class: "inline-form" },
-      h("span", { class: "field-label" }, "Arrival photo"),
-      stop.photo ? h("span", { class: "photo-thumb", style: `background-image: url("${stop.photo}")`, "aria-hidden": "true" }) : null,
-      h("button", { type: "button", class: "button button-small", on: { click: () => actions.choosePhoto(stop) } }, stop.photo ? "Change photo" : "Add a photo"),
-      stop.photo ? h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => { stop.photo = null; actions.stopChanged(true); } } }, "Remove") : null,
-      h("span", { class: "hint" }, "Pops up in the video when the marker arrives here.")) : null,
+    showPhoto ? h("div", { class: "field field-wide stop-photos" },
+      h("span", { class: "field-label" }, stop.photos.length > 1 ? `Arrival photos (${stop.photos.length})` : "Arrival photos"),
+      h("div", { class: "inline-form" },
+        ...stop.photos.map((photo, k) => h("span", { class: "photo-thumb photo-thumb-removable", style: `background-image: url("${photo}")` },
+          h("button", {
+            type: "button", class: "photo-remove", "aria-label": `Remove photo ${k + 1}`, title: "Remove this photo",
+            on: { click: () => { stop.photos.splice(k, 1); actions.stopChanged(true); } },
+          }, "×"))),
+        full ? null : h("button", { type: "button", class: "button button-small", on: { click: () => actions.choosePhoto(stop) } }, stop.photos.length ? "＋ Add photos" : "Add photos")),
+      h("span", { class: "hint" }, stop.photos.length > 1
+        ? "They pop up one after another when the marker arrives here (during its pause, if it has one)."
+        : `Pops up in the video when the marker arrives here. Up to ${MAX_STOP_PHOTOS} photos make a short slideshow.`)) : null,
   );
 }
 
@@ -183,7 +194,7 @@ function stopItem(project: Project, team: Team, stop: Stop, index: number, numbe
     badge.classList.add("stop-badge-image");
     badge.style.backgroundImage = `url("${stop.image}")`;
   }
-  const subline = [stop.showMarker ? stop.label : "Shaping point", shared.length ? `Shared with ${shared.map((other) => other.name).join(", ")}` : ""].filter(Boolean);
+  const subline = [stop.showMarker ? stop.label : "Bend point", shared.length ? `Shared with ${shared.map((other) => other.name).join(", ")}` : ""].filter(Boolean);
   const more: HTMLButtonElement = h("button", {
     type: "button", class: "icon-button", title: "More actions", "aria-label": `More actions for ${stop.name}`, "aria-haspopup": "menu",
     on: { click: () => showMenu(more, stopMenu(stop, index, count, actions), stop.name) },
@@ -256,7 +267,7 @@ function dragHandle(stop: Stop, index: number, count: number, actions: Itinerary
 
 function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
   const look = () => actions.legChanged(index, false);
-  const number = (key: "hold" | "width" | "zoom", label: string, min: number, max: number, step = 1, unit?: string) =>
+  const number = (key: "hold" | "width", label: string, min: number, max: number, step = 1, unit?: string) =>
     stepper({ value: leg[key], min, max, step, label, unit, onChange: (value) => { leg[key] = value; look(); } });
   const select = <K extends "line" | "easing" | "camera" | "overlap">(key: K, options: [Leg[K], string][], after?: () => void) => {
     const element = h("select", { on: { change: () => { (leg as any)[key] = element.value; after?.(); look(); } } },
@@ -289,25 +300,67 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
   const icon = h("input", { value: leg.icon, maxLength: 8, class: "emoji-input", "aria-label": "Marker emoji",
     on: { change: () => { leg.icon = icon.value.trim() || MODES[leg.mode].icon; icon.value = leg.icon; look(); } } });
   const color = h("input", { type: "color", value: leg.color, "aria-label": "Line color", on: { input: () => { leg.color = color.value; look(); } } });
-  const zoom = number("zoom", "Zoom", 1, 18, 0.5);
-  const useMapZoom = h("button", {
-    type: "button", class: "button button-small button-ghost", title: "Use the zoom the map shows right now",
-    on: { click: () => {
-      leg.zoom = actions.mapZoom();
-      (zoom.querySelector("input") as HTMLInputElement).value = String(leg.zoom);
-      look();
-    } },
-  }, "⌖ Use map zoom");
+  const video = actions.videoCamera();
+  const mode = () => (leg.camera === "auto" ? video.mode : leg.camera);
+  // Zoom: the video's (shown, with a way to set the leg's own) or the leg's own (with a way back).
+  const zoomRow = h("div", { class: "inline-form" });
+  const drawZoom = () => {
+    const useMapZoom = h("button", {
+      type: "button", class: "button button-small button-ghost", title: "Use the zoom the map shows right now",
+      on: { click: () => { leg.zoom = actions.mapZoom(); drawZoom(); look(); } },
+    }, "⌖ Use map zoom");
+    zoomRow.replaceChildren(...(leg.zoom === null
+      ? [h("span", { class: "hint" }, `Video setting: ${video.zoom}`),
+        h("button", { type: "button", class: "button button-small", on: { click: () => { leg.zoom = video.zoom; drawZoom(); look(); } } }, "Set its own"),
+        useMapZoom]
+      : [stepper({ value: leg.zoom, min: 1, max: 18, step: 0.5, label: "Zoom", onChange: (value) => { leg.zoom = value; look(); } }),
+        useMapZoom,
+        h("button", {
+          type: "button", class: "stepper-button stepper-reset", title: "Back to the video's zoom", "aria-label": "Use the video's zoom",
+          on: { click: () => { leg.zoom = null; drawZoom(); look(); } },
+        }, "↺")]));
+  };
+  drawZoom();
 
   // Grouped by what they change: how the leg looks, what the camera does, and the timing.
   const group = (title: string, ...children: (HTMLElement | null | false)[]) =>
     h("div", { class: "detail-group" }, h("h3", {}, title), h("div", { class: "detail-grid" }, ...children));
   const zoomEnd = zoomEndField(leg, index, actions);
-  const camera = select("camera", [["follow", "Follow the marker"], ["overview", "Show the whole leg"], ["fixed", "Look at a fixed place"]],
-    () => {
-      placeForm.hidden = leg.camera !== "fixed";
-      zoomEnd.hidden = leg.camera !== "follow";
-    });
+  const endsAtBend = Boolean(actions.runOf(index)?.endsAtBend);
+  const holdStepper = number("hold", "Pause at end", 0, 30, 0.5, "s");
+  // A challenge, penalty or note: shown as a caption when the marker arrives. It needs a moment
+  // on screen, so a leg without a pause gets one (seconds mode).
+  const eventInput = h("input", {
+    type: "text", value: leg.event, maxLength: 80, placeholder: "e.g. 🎯 Challenge: find a pretzel",
+    "aria-label": "Event shown when the marker arrives at the end of this leg",
+    on: { change: () => {
+      leg.event = eventInput.value.trim();
+      // The row's ⚑ shows at once (the list isn't rebuilt for small changes).
+      const row = eventInput.closest(".leg");
+      row?.querySelector(".leg-event")?.remove();
+      if (leg.event) row?.querySelector(".leg-mode")?.after(h("span", { class: "leg-event", title: `Event: ${leg.event}` }, "⚑"));
+      if (leg.event && !actions.schedule() && leg.hold < 2) {
+        leg.hold = 3;
+        (holdStepper.querySelector("input") as HTMLInputElement).value = "3";
+      }
+      look();
+    } },
+  });
+  const zoomField = h("div", { class: "field field-wide", hidden: mode() === "overview" }, h("span", { class: "field-label" }, "Zoom"), zoomRow, zoomEnd);
+  const camera = select("camera", [
+    ["auto", `Video setting (${video.mode === "follow" ? "follow the marker" : "whole leg"})`],
+    ["follow", "Follow the marker"], ["overview", "Show the whole leg"], ["fixed", "Look at a fixed place"]],
+  () => {
+    placeForm.hidden = leg.camera !== "fixed";
+    zoomEnd.hidden = mode() !== "follow";
+    // "Whole leg" fits the leg into the frame, so a zoom would do nothing there.
+    zoomField.hidden = mode() === "overview";
+  });
+  const blend = h("select", {
+    "aria-label": "When the camera moves on to the next leg",
+    on: { change: () => { leg.blend = blend.value === "auto" ? null : Number(blend.value); look(); } },
+  }, ...([["auto", `Video setting (last ${Math.round(video.blend * 100)} %)`], ["0.1", "Late (last 10 %)"], ["0.2", "Normal (last 20 %)"], ["0.35", "Early (last 35 %)"], ["0.5", "Very early (last half)"]] as const)
+    .map(([value, text]) => h("option", { value, selected: value === "auto" ? leg.blend === null : leg.blend === Number(value) }, text)));
   return h("div", { class: "leg-details" },
     group("Look",
       emojiField(icon, actions),
@@ -317,12 +370,13 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
     group("Camera",
       field("View", camera, true),
       placeForm,
-      h("div", { class: "field field-wide" }, h("span", { class: "field-label" }, "Zoom"),
-        h("div", { class: "inline-form" }, zoom, useMapZoom), zoomEnd),
-      shotField(leg, index, actions),
+      zoomField,
+      actions.runOf(index)?.endsAtBend || leg.hold > 0 ? null : field("Moves on", blend, true),
+      actions.runOf(index)?.endsAtBend ? null : shotField(leg, index, actions),
       actions.freeView() ? angleFields(leg, index, actions) : null),
     group("Timing",
-      actions.schedule() ? null : field("Pause at end", number("hold", "Pause at end", 0, 30, 0.5, "s")),
+      actions.schedule() || endsAtBend ? null : field("Pause at end", holdStepper),
+      endsAtBend ? null : field("Event at the end", eventInput, true),
       field("Motion", select("easing", [["ease", "Smooth"], ["linear", "Steady"], ["ease-in", "Speed up"], ["ease-out", "Slow down"]]))),
     actions.teamsEnabled() ? group("Teams", field("Teams close together", select("overlap", [["auto", "Video setting"], ["group", "Group (+1)"], ["side", "Side by side"], ["combine", "Combined marker"]]), true)) : null,
   );
@@ -357,17 +411,19 @@ function emojiField(icon: HTMLInputElement, actions: ItineraryActions) {
 /** Follow camera: optionally a different zoom at the end of the leg (out after a city, in on an airport). */
 function zoomEndField(leg: Leg, index: number, actions: ItineraryActions) {
   const changed = () => actions.legChanged(index, false);
+  const video = actions.videoCamera();
+  const baseZoom = () => leg.zoom ?? video.zoom;
   const end = h("span", { class: "zoom-end", hidden: leg.zoomEnd === null },
     h("span", { class: "mini-label" }, "→ at the end"),
-    stepper({ value: leg.zoomEnd ?? leg.zoom, min: 1, max: 18, step: 0.5, label: "Zoom at the end of the leg", onChange: (value) => { leg.zoomEnd = value; changed(); } }));
+    stepper({ value: leg.zoomEnd ?? baseZoom(), min: 1, max: 18, step: 0.5, label: "Zoom at the end of the leg", onChange: (value) => { leg.zoomEnd = value; changed(); } }));
   const box = h("input", { type: "checkbox", checked: leg.zoomEnd !== null, on: { change: () => {
-    leg.zoomEnd = box.checked ? Math.max(1, leg.zoom - 2) : null;
+    leg.zoomEnd = box.checked ? Math.max(1, baseZoom() - 2) : null;
     end.hidden = !box.checked;
-    (end.querySelector("input") as HTMLInputElement).value = String(leg.zoomEnd ?? leg.zoom);
+    (end.querySelector("input") as HTMLInputElement).value = String(leg.zoomEnd ?? baseZoom());
     changed();
   } } });
   // Only the following camera travels, so only it can change its zoom on the way.
-  return h("div", { class: "zoom-change", hidden: leg.camera !== "follow" }, h("label", { class: "switch" }, box, h("span", {}, "Zoom changes along the leg")), end);
+  return h("div", { class: "zoom-change", hidden: (leg.camera === "auto" ? video.mode : leg.camera) !== "follow" }, h("label", { class: "switch" }, box, h("span", {}, "Zoom changes along the leg")), end);
 }
 
 /**
@@ -498,8 +554,10 @@ function legBody(team: Team, leg: Leg, index: number, states: LegStates, actions
     on: { change: () => { const file = gpxInput.files?.[0]; if (file) actions.loadGpx(index, file); } } });
   const details = remembered(openLegs, `${team.id}:${index}`, "Style, camera & more", legDetails(leg, index, actions));
   details.classList.add("leg-more");
+  const run = actions.runOf(index);
   return h("div", { class: "leg-open" },
     modes,
+    run ? h("p", { class: "hint leg-run-note" }, `Part of one leg from ${run.from} to ${run.to} through bend points: its look, camera and motion apply to all of it${run.endsAtBend ? ", and it pauses only at the end" : ""}.`) : null,
     h("p", { class: noteClass, "data-leg-note": index, role: "status" }, note, states.failed.has(index) ? " " : null, states.failed.has(index) ? retryButton() : null),
     leg.mode === "gpx" ? h("label", { class: "file-button" }, gpxInput, leg.track ? `GPX loaded (${leg.track.length} points) · replace` : "Load GPX track for this leg") : null,
     h("div", { class: "leg-info" }, h("span", { class: "field-label" }, times ? "Times" : "Duration"), duration),
@@ -517,6 +575,7 @@ function legItem(team: Team, leg: Leg, index: number, states: LegStates, actions
   },
   h("span", { class: "leg-icon", "aria-hidden": "true" }, leg.icon),
   h("span", { class: "leg-mode" }, MODES[leg.mode].label),
+  leg.event ? h("span", { class: "leg-event", title: `Event: ${leg.event}` }, "⚑") : null,
   h("span", { class: flagClass, "data-leg-flag": index }, flag),
   h("span", { class: "leg-time", "data-clock-summary": times ? index : undefined },
     times ? clockSummary(times[index]) : `${leg.duration} s${leg.autoDuration ? "" : " ✎"}`),

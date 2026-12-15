@@ -7,27 +7,30 @@ import { VIEW3D_EVENT } from "../view/stylePanel";
 import { exampleProject } from "../model/example";
 import { parseGpx, MAX_GPX_BYTES } from "../model/gpx";
 import { changeMode, defaultLeg } from "../model/modes";
-import { createStop, createTeam, joinOptions, joinTeam, legKey, MAX_PICTURES, MAX_STOPS, newId, pruneStops, stopById, syncSharedLeg, teamStops } from "../model/project";
+import { createStop, createTeam, joinOptions, joinTeam, legKey, moveStopInTeam, removeStopFromTeam, MAX_PICTURES, MAX_STOP_PHOTOS, MAX_STOPS, newId, pruneStops, stopById, syncSharedLeg, teamStops } from "../model/project";
 import { activeTeam, allRoutePoints, notify, onChange, photosEnabled, store, teamsEnabled } from "../model/store";
 import type { Leg, LegMode, Stop, Team } from "../model/types";
 import { lookupPlace, placeNameAt } from "../services/geocoding";
 import type { Airport } from "../services/flights";
 import { pathKm } from "../model/geo";
 import { applyPace } from "../model/pace";
+import { legRuns, syncRun, tidyRuns } from "../model/runs";
 import { setupSearch } from "./search";
+import { setupGuide } from "./guide";
 import { setupPhotos, type PhotoPlan } from "./photos";
 import { ensureSheet, setupSheet } from "./sheet";
 import { setupShortcuts } from "./shortcuts";
 import { setupStyle } from "./style";
 import { $, bindForms, h, isPhone, setStatus } from "../view/dom";
 import { EditorMap, type MapTarget } from "../view/EditorMap";
-import { pickImage } from "../view/images";
+import { pickImage, pickImages } from "../view/images";
 import { openLegSettings, openTeamSettings, renderItinerary, renderPictures, renderSummary, renderTeams, updateLegNotes, updateLegTimes, type ItineraryActions, type PictureActions, type Selection, type TeamActions } from "../view/itinerary";
 import { showMenu, type MenuItem } from "../view/popover";
 import { markTip, renderTip } from "../view/tips";
 import { routeData } from "../view/mapStyle";
 import { renderTimeline } from "../view/timelineBar";
 import { legStates, retryRouting, scheduleRouting } from "./routing";
+import { absorb } from "./history";
 
 const project = () => store.project;
 const clockMode = () => project().timing.mode === "clock";
@@ -127,7 +130,7 @@ function insertStop(teamIndex: number, legIndex: number, lat: number, lng: numbe
   }
   if (project().stops.length >= MAX_STOPS) return;
   const key = legKey(clicked, legIndex);
-  const point = createStop("Shaping point", lat, lng, false);
+  const point = createStop("Bend point", lat, lng, false);
   project().stops.push(point);
   for (const team of project().teams) {
     const index = team.legs.findIndex((_, i) => legKey(team, i) === key);
@@ -224,6 +227,14 @@ async function choosePicture(apply: (image: string) => void) {
   }
 }
 
+/** After a leg changed: the rest of its run (bend points) and the teams sharing those legs follow. */
+function syncRunAndShared(index: number) {
+  const team = activeTeam();
+  syncRun(project(), team, index);
+  const run = legRuns(project(), team)[index];
+  for (let k = run?.first ?? index; k <= (run?.last ?? index); k += 1) syncSharedLeg(project(), team, k);
+}
+
 // --- Wiring -----------------------------------------------------------------
 
 let fitNext = true;
@@ -266,6 +277,7 @@ function renderFollow() {
   $("#follow-field").hidden = teams.length < 2;
   $("#overlap-field").hidden = teams.length < 2;
   $("#overlap-hint").hidden = teams.length < 2;
+  $("#leaderboard-field").hidden = teams.length < 2;
 }
 
 export function setupEditor() {
@@ -324,8 +336,22 @@ export function setupEditor() {
   const refreshForms = bindForms($(".panel"), project, (path) => {
     if (path.startsWith("theme.")) style.changed();
     if (path === "video.view") document.dispatchEvent(new Event(VIEW3D_EVENT));
+    // Open legs say what the video's camera is ("Video setting: 6").
+    if (path.startsWith("video.camera")) drawList();
     // Switching timing changes what the itinerary shows (seconds or times).
     notify(path === "timing.mode" ? "stops" : "look");
+  });
+
+  $("#camera-map-zoom").addEventListener("click", () => {
+    project().video.camera.zoom = editorMap.zoom;
+    refreshForms();
+    drawList();
+    notify("look");
+  });
+  $("#camera-center").addEventListener("click", () => {
+    Object.assign(project().video.camera, { offsetX: 0, offsetY: 0, lookAhead: 0 });
+    refreshForms();
+    notify("look");
   });
 
   const search = setupSearch({
@@ -364,7 +390,7 @@ export function setupEditor() {
     planned.forEach((place, k) => {
       const stop = createStop(place.name, place.lat, place.lng);
       stop.label = place.label;
-      stop.photo = place.photo;
+      stop.photos = place.photos;
       project().stops.push(stop);
       team.stopIds.push(stop.id);
       if (team.stopIds.length < 2) return;
@@ -398,6 +424,16 @@ export function setupEditor() {
 
   // --- Actions for the views ---
 
+  const guide = setupGuide({
+    tab(index) {
+      showTab(index);
+      ensureSheet("half");
+    },
+    search: () => actions.focusSearch(),
+    preview: () => $<HTMLButtonElement>("#preview-button").click(),
+  });
+  $("#guide-item").addEventListener("click", () => guide.show());
+
   const actions: ItineraryActions = {
     select(selection) {
       selected = selection;
@@ -413,35 +449,56 @@ export function setupEditor() {
     fromPhotos: () => photos.choose(),
     stopChanged: (redraw) => notify(redraw ? "stops" : "look"),
     moveStop(from, to) {
-      const ids = activeTeam().stopIds;
-      ids.splice(to, 0, ...ids.splice(from, 1));
+      const team = activeTeam();
+      const name = stopById(project(), team.stopIds[from])?.name ?? "The stop";
+      const dropped = moveStopInTeam(team, from, to);
       selected = null;
+      setInsertAfter(null);
       notify("route");
+      setStatus(`${name} moved, with the leg that leads to it.${dropped ? " A GPX track no longer fitted and is now a straight line." : ""}`, true);
     },
     removeStop(index) {
       selected = null;
+      setInsertAfter(null);
       const team = activeTeam();
       const name = stopById(project(), team.stopIds[index])?.name ?? "Stop";
-      team.stopIds.splice(index, 1);
-      team.legs.splice(Math.max(0, index - 1), 1);
+      const dropped = removeStopFromTeam(team, index);
       pruneStops(project());
       notify("route");
-      setStatus(`Removed ${name}.`, true);
+      setStatus(`Removed ${name}.${dropped ? " The GPX track after it no longer fitted and is now a straight line." : ""}`, true);
     },
     findAgain: (stop) => search.replaceStop(stop),
     addAfter: (index) => setInsertAfter(index),
-    choosePhoto: (stop) => choosePicture((image) => { stop.photo = image; }),
+    videoCamera: () => project().video.camera,
+    runOf(index) {
+      const team = activeTeam();
+      const run = legRuns(project(), team)[index];
+      if (!run || run.first === run.last) return null;
+      const name = (i: number) => stopById(project(), team.stopIds[i])?.name ?? "";
+      return { from: name(run.first), to: name(run.last + 1), endsAtBend: index < run.last };
+    },
+    async choosePhoto(stop) {
+      try {
+        const room = MAX_STOP_PHOTOS - stop.photos.length;
+        const images = await pickImages(room);
+        if (!images.length) return;
+        stop.photos.push(...images.slice(0, room));
+        notify("stops");
+      } catch (error) {
+        setStatus((error as Error).message);
+      }
+    },
     photosEnabled,
     teamsEnabled,
     markerTeam: () => ({ team: activeTeam(), multi: project().teams.length > 1 }),
     chooseStopImage: (stop) => choosePicture((image) => { stop.image = image; }),
     setMode(index: number, mode: LegMode) {
       changeMode(activeTeam().legs[index], mode);
-      syncSharedLeg(project(), activeTeam(), index);
+      syncRunAndShared(index);
       notify("route");
     },
     legChanged: (index, route) => {
-      syncSharedLeg(project(), activeTeam(), index);
+      syncRunAndShared(index);
       notify(route ? "route" : "look");
     },
     joinOptions: () => (teamsEnabled() ? joinOptions(project(), activeTeam()) : []),
@@ -670,7 +727,7 @@ export function setupEditor() {
         items.push({ icon: "↳", label: `Add after ${nameAt(after)}`, action: () => { here(); addStopHere(lat, lng, after, renamed); } });
       }
       if (near?.kind === "leg") {
-        items.push({ icon: "○", label: "Shape this leg here", detail: "A hidden point the route has to pass", action: () => { here(); insertStop(near.teamIndex, near.legIndex, lat, lng); } });
+        items.push({ icon: "○", label: "Bend the route here", detail: "The route passes this point; no stop, no pause", action: () => { here(); insertStop(near.teamIndex, near.legIndex, lat, lng); } });
       }
     }
     if (!items.length) return;
@@ -758,6 +815,8 @@ export function setupEditor() {
   // A flag marker's picture arrives a moment after it is typed: show it everywhere.
   onFlagReady(() => notify("team"));
   onChange((change) => {
+    // A leg into a bend point has no pause or camera step of its own (they belong to the end of the leg).
+    if (change === "route" || change === "stops" || change === "load") tidyRuns(project());
     if (change !== "geometry" && change !== "notes") renderVideoSummaries(project(), photosEnabled());
     switch (change) {
       case "load":
@@ -783,6 +842,8 @@ export function setupEditor() {
         break;
       case "stops":
       case "team":
+        // Hiding or showing a stop joins or splits legs, which changes their automatic seconds.
+        if (applyPace(project(), store.paths)) absorb();
         drawEverything();
         drawRoute();
         $("#photo-seconds-field").hidden = !photosEnabled();
@@ -794,7 +855,7 @@ export function setupEditor() {
         drawCheck();
         break;
       case "look":
-        if (applyPace(project(), store.paths)) drawList();
+        if (applyPace(project(), store.paths)) { absorb(); drawList(); }
         applyLook();
         renderFollow();
         drawTimeline();
@@ -808,6 +869,7 @@ export function setupEditor() {
       case "geometry": {
         // Automatic durations follow the routed distances.
         if (applyPace(project(), store.paths)) {
+          absorb();
           drawList();
           drawTimeline();
         }

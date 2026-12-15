@@ -1,5 +1,6 @@
 import { pathKm } from "./geo";
 import type { LatLng, Project } from "./types";
+import { legRuns } from "./runs";
 
 // Auto pace: a short hop shouldn't take as long as a cross-country flight. Legs whose duration
 // wasn't set by hand get one from their distance, growing slowly (logarithmically) so long legs
@@ -18,16 +19,31 @@ export function applyPace(project: Project, paths: LatLng[][][]): boolean {
   if (project.timing.mode !== "seconds") return false;
   const { pace, paceFactor } = project.timing;
   let changed = false;
-  project.teams.forEach((team, t) => team.legs.forEach((leg, i) => {
-    if (!leg.autoDuration) return;
-    const path = paths[t]?.[i];
-    if (pace === "distance" && !path) return;
-    const base = pace === "even" ? EVEN_SECONDS : secondsForDistance(pathKm(path!));
-    const seconds = Math.max(1, Math.min(60, Math.round(base * paceFactor * 2) / 2));
-    if (seconds !== leg.duration) {
-      leg.duration = seconds;
-      changed = true;
-    }
-  }));
+  project.teams.forEach((team, t) => {
+    const runs = legRuns(project, team);
+    team.legs.forEach((leg, i) => {
+      if (!leg.autoDuration) return;
+      // Legs joined at bend points are timed as one leg, shared out by distance, so the
+      // marker keeps an even speed through the bend points.
+      const run = runs[i];
+      const kms: number[] = [];
+      for (let k = run.first; k <= run.last; k += 1) {
+        const path = paths[t]?.[k];
+        if (pace === "distance" && !path) return;
+        kms.push(path ? pathKm(path) : 0);
+      }
+      const total = kms.reduce((sum, km) => sum + km, 0);
+      const share = run.first === run.last ? 1 : total > 0 ? kms[i - run.first] / total : 1 / kms.length;
+      const base = (pace === "even" ? EVEN_SECONDS : secondsForDistance(total)) * paceFactor;
+      // A single leg rounds to half seconds; a part of a longer leg to tenths.
+      const seconds = run.first === run.last
+        ? Math.max(1, Math.min(60, Math.round(base * 2) / 2))
+        : Math.max(0.2, Math.min(60, Math.round(base * share * 10) / 10));
+      if (seconds !== leg.duration) {
+        leg.duration = seconds;
+        changed = true;
+      }
+    });
+  });
   return changed;
 }

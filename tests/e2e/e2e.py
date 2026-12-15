@@ -160,7 +160,7 @@ def route(r):
         return r.fulfill(json={"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"profile": q["profile"][0]}, "geometry": {"type": "LineString", "coordinates": coords}}]}, headers=CORS)
     return r.abort()
 
-from PIL import Image as _I, ImageDraw as _D
+from PIL import Image as _I, ImageDraw as _D, ImageChops as _IC
 import numpy as _np
 _dem_cache = {}
 def dem_tile(z, x, y):
@@ -478,13 +478,18 @@ def suite_editor(browser):
 
     open_leg(page, 0).locator(".leg-more summary").click()
     details = page.locator(".leg").nth(0).locator(".leg-details")
-    details.locator("select").nth(1).select_option("overview")
-    details.locator('input[aria-label="Pause at end"]').fill("2"); details.locator('input[aria-label="Pause at end"]').blur()
-    ok("Leg details: camera and pause", page.locator(".leg").nth(0).locator(".leg-details").is_visible())
+    ok("A new leg uses the video's camera and zoom", details.locator("select").nth(1).input_value() == "auto" and "Video setting" in details.inner_text())
+    details.locator("select").nth(1).select_option("follow")
     details.locator("text=Use map zoom").click()
     map_zoom = float(page.inner_text("#zoom-readout").split()[1])
-    leg_zoom = float(details.locator('.stepper input').nth(1).input_value())
+    leg_zoom = float(details.locator('input[aria-label="Zoom"]').input_value())
     ok("Use map zoom copies the map's zoom", abs(leg_zoom - round(map_zoom * 2) / 2) < 0.01, f"map {map_zoom}, leg {leg_zoom}")
+    details.locator('button[aria-label="Use the video\'s zoom"]').click()
+    ok("↺ gives the zoom back to the video setting", details.locator('input[aria-label="Zoom"]').count() == 0 and "Video setting" in details.inner_text())
+    details.locator("select").nth(1).select_option("overview")
+    ok("A whole-leg view has no zoom to set", not details.locator("text=Use map zoom").is_visible())
+    details.locator('input[aria-label="Pause at end"]').fill("2"); details.locator('input[aria-label="Pause at end"]').blur()
+    ok("Leg details: camera and pause", page.locator(".leg").nth(0).locator(".leg-details").is_visible())
     dur = page.locator(".leg-duration input").nth(0)
     before_dur = float(dur.input_value())
     page.locator(".leg-duration").nth(0).locator('button[aria-label^="More"]').click()
@@ -841,7 +846,7 @@ def suite_solo(browser):
     page.click("#menu summary"); page.locator("#photos-switch").check(); page.keyboard.press("Escape")
     open_stop(page, 1)
     with page.expect_file_chooser() as fc:
-        page.locator(".stop").nth(1).locator("text=Add a photo").click()
+        page.locator(".stop").nth(1).get_by_role("button", name="Add photos").click()
     fc.value.set_files(files=[{"name": "berlin.png", "mimeType": "image/png", "buffer": png("#d5a")}])
     page.wait_for_selector(".photo-thumb", timeout=5000)
     ok("Arrival photo added to a stop", page.locator(".photo-thumb").count() == 1)
@@ -1090,6 +1095,33 @@ def suite_marker(browser):
     ok("Fixes: at zoom 15 the marker stays in view and steady in the preview", len(seen) == len(track) and max(moves) < 20, f"{len(seen)}/{len(track)} frames, max move {max(moves) if moves else 0:.0f}px")
     mctx.close()
 
+    # Reopening the preview must show the same map as a fresh page: no frozen copy of an emoji
+    # marker left by the restyle, and the travelled route drawn up to the marker.
+    rctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    rctx.route("**/*", route)
+    page = rctx.new_page(); watch(page)
+    page.goto(f"http://localhost:{PORT}/")
+    page.wait_for_selector("#editor-map canvas", state="attached")
+    page.locator("text=Start from the demo").click(); route_ready(page, 20000)
+    if not page.evaluate("document.getElementById('team-settings').open"): page.locator(".team-more summary").click()
+    mark = page.locator(".mark-input"); mark.fill("🦊"); mark.blur(); page.wait_for_timeout(400)
+    def map_only(at):
+        page.click("#preview-button"); page.wait_for_timeout(600)
+        page.locator("#scrubber").fill(at); page.wait_for_timeout(1500)
+        page.add_style_tag(content="#stage canvas.stage-overlay { opacity: 0 }"); page.wait_for_timeout(300)
+        shot = _I.open(_io.BytesIO(page.locator("#stage").screenshot())).convert("RGB")
+        page.click("#close-player"); page.wait_for_timeout(300)
+        return shot
+    map_only("500")
+    again = map_only("520")
+    page.reload(); page.wait_for_selector("#editor-map canvas", state="attached"); page.wait_for_timeout(2500)
+    fresh = map_only("520")
+    diff = _IC.difference(again, fresh).convert("L").point(lambda v: 255 if v > 40 else 0)
+    changed = sum(1 for v in diff.getdata() if v)
+    if changed >= 50: again.save(f"{OUT}/reopen-again.png"); fresh.save(f"{OUT}/reopen-fresh.png")
+    ok("Fixes: reopening the preview leaves no frozen marker and draws the travelled route", changed < 50, f"{changed} pixels differ from a fresh page")
+    rctx.close()
+
 def suite_review(browser):
     """One marker identity, team settings, timeline labels, folded video sections."""
     vctx = browser.new_context(viewport={"width": 1440, "height": 900}, accept_downloads=True)
@@ -1130,7 +1162,7 @@ def suite_review(browser):
     page.click("#tab-video")
     closed = page.evaluate("[...document.querySelectorAll('#panel-video details.video-more')].map(d => d.open)")
     values = page.locator("#panel-video .summary-value").all_inner_texts()
-    ok("Review: video fine-tuning is folded away, showing current values", closed == [False, False, False] and values[0].startswith("Start") and values[2] in ("Seconds per leg", "Trip clock"), f"{closed} {values}")
+    ok("Review: video fine-tuning is folded away, showing current values", closed == [False] * 4 and values[0].startswith("Follow") and values[1].startswith("Start") and values[3] in ("Seconds per leg", "Trip clock"), f"{closed} {values}")
     page.locator("#route-section summary").click()
     page.locator('input[name="ahead"][value="faint"] + span').click(); page.wait_for_timeout(300)
     ok("Review: a section's summary follows its setting", "faint" in page.locator('[data-summary="route"]').inner_text())
@@ -1169,7 +1201,7 @@ def suite_photos(browser):
        and page.locator(".stop-sub").all_inner_texts() == ["Day 1", "Day 2"] and leg_mode(page, 0) == "Rail" and times[0] == "11:55 → 15:30", str(times))
     ok("Photos: an overnight stay is a wait, not a long drive", times[1].endswith("12:20 (+1d)") and "(+1d) →" in times[1], times[1])
     open_stop(page, 1)
-    ok("Photos: each stop gets its arrival photo", page.locator(".stop.is-open .photo-thumb").count() == 1)
+    ok("Photos: each stop gets its arrival photos (the chosen one and up to two more)", 1 <= page.locator(".stop.is-open .photo-thumb").count() <= 3, str(page.locator(".stop.is-open .photo-thumb").count()))
     page.click("#preview-button"); page.wait_for_timeout(800)
     total = page.inner_text("#time").split("/")[1].strip()
     ok("Photos: the video stays short (waits are skipped)", total < "1:40", total)
@@ -1336,7 +1368,9 @@ def run_worker(names):
             try:
                 SUITES[name](browser)
             except Exception as e:  # a failed step ends the suite, not the run
-                ok(f"{name}: suite ran to the end", False, f"{type(e).__name__}: {str(e).splitlines()[0][:300]}")
+                import traceback
+                here = [f for f in traceback.extract_tb(e.__traceback__) if f.filename.endswith("e2e.py")][-1]
+                ok(f"{name}: suite ran to the end", False, f"{type(e).__name__} at line {here.lineno} ({here.line}): {str(e).splitlines()[0][:300]}")
             ok(f"{name}: no errors in the browser", not errors, str(errors[:3]))
         browser.close()
     sys.exit(0 if all(r[1] for r in results) else 1)

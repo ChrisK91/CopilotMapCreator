@@ -3,13 +3,15 @@ import { defaultView3D, EXAGGERATION_RANGE, MAX_PITCH, normalizeBearing, type Vi
 import { validPoint } from "./geo";
 import { MODES, defaultLeg } from "./modes";
 import { LAYERS, LAYER_IDS, PRESETS, defaultTheme, themeFromPreset, type LayerId, LABEL_LANGUAGES } from "./themes";
-import type { Aspect, CameraShot, Leg, LegAngle, LatLng, LegMode, MapPicture, MapTheme, Project, Stop, Team, TimingSettings, VideoSettings } from "./types";
+import type { Aspect, VideoCamera, CameraShot, Leg, LegAngle, LatLng, LegMode, MapPicture, MapTheme, Project, Stop, Team, TimingSettings, VideoSettings } from "./types";
 
 export const FORMAT = "waypoint-slop-project";
 export const VERSION = 3;
 export const MAX_STOPS = 100;
 export const MAX_TEAMS = 12;
 export const MAX_PICTURES = 30;
+/** Photos per stop: a short slideshow while the marker waits there. */
+export const MAX_STOP_PHOTOS = 6;
 export const MAX_TRACK_POINTS = 10000;
 /** Pictures are shrunk before they are stored, so this only rejects broken or hand-made files. */
 const MAX_IMAGE_LENGTH = 400_000;
@@ -24,7 +26,7 @@ let nextId = 0;
 export const newId = () => `i${Date.now().toString(36)}${(nextId++).toString(36)}`;
 
 export function createStop(name: string, lat: number, lng: number, showMarker = true): Stop {
-  return { id: newId(), name, lat, lng, label: "", showMarker, image: null, photo: null };
+  return { id: newId(), name, lat, lng, label: "", showMarker, image: null, photos: [] };
 }
 
 /** Color for the n-th team: the fixed palette first, then evenly spread hues. */
@@ -66,14 +68,18 @@ export function defaultVideo(): VideoSettings {
     intro: 2,
     outro: 3,
     stats: true,
+    leaderboard: true,
     photoSeconds: 2.5,
     cuts: [],
     partLabel: true,
     partIntro: true,
     partOutro: true,
     view3d: defaultView3D(),
+    camera: defaultVideoCamera(),
   };
 }
+
+export const defaultVideoCamera = (): VideoCamera => ({ mode: "follow", zoom: 6, offsetX: 0, offsetY: 0, lookAhead: 0, blend: 0.2, blendCurve: "ease" });
 
 export function defaultTiming(): TimingSettings {
   return { mode: "seconds", pace: "distance", paceFactor: 1, scale: 8, skipQuiet: true, showClock: true, showWaiting: true, showMeetups: true };
@@ -124,7 +130,8 @@ function readStop(raw: any): Stop {
     label: text(raw.label, 40),
     showMarker: bool(raw.showMarker, true),
     image: image(raw.image),
-    photo: image(raw.photo),
+    // Files from before several photos per stop had one `photo`.
+    photos: (Array.isArray(raw.photos) ? raw.photos : [raw.photo]).slice(0, MAX_STOP_PHOTOS).map(image).filter(Boolean) as string[],
   };
 }
 
@@ -141,14 +148,17 @@ function readLeg(raw: any): Leg {
     color: isColor(raw.color) ? raw.color : leg.color,
     line: oneOf(raw.line, ["solid", "dashed", "dotted"] as const, leg.line),
     width: number(raw.width, 1, 12, leg.width),
-    duration: number(raw.duration, 1, 60, leg.duration),
+    // Parts of a leg with bend points can be shorter than a second.
+    duration: number(raw.duration, 0.2, 60, leg.duration),
     // Files from before auto pace keep their durations.
     autoDuration: bool(raw.autoDuration, false),
     overlap: oneOf(raw.overlap, ["auto", "group", "side", "combine"] as const, "auto"),
     hold: number(raw.hold, 0, 30, 0),
     easing: oneOf(raw.easing, ["ease", "linear", "ease-in", "ease-out"] as const, "ease"),
-    camera: oneOf(raw.camera, ["follow", "overview", "fixed"] as const, "follow"),
-    zoom: number(raw.zoom, 1, 18, leg.zoom),
+    // Files from before the video-wide camera kept the camera and zoom on every leg.
+    camera: oneOf(raw.camera, ["auto", "follow", "overview", "fixed"] as const, raw.camera === undefined ? "auto" : "follow"),
+    zoom: raw.zoom === null ? null : typeof raw.zoom === "number" ? number(raw.zoom, 1, 18, 6) : null,
+    blend: raw.blend == null ? null : number(raw.blend, 0.05, 0.5, 0.2),
     fixed,
     track: mode === "gpx" ? track(raw.track) : null,
     // Minutes after midnight of the first day; later days are possible (trips from photos).
@@ -157,6 +167,7 @@ function readLeg(raw: any): Leg {
     angle: readAngle(raw.angle),
     zoomEnd: raw.zoomEnd == null ? null : number(raw.zoomEnd, 1, 18, 6),
     shot: readShot(raw.shot),
+    event: text(raw.event, 80).trim(),
   };
 }
 
@@ -272,12 +283,27 @@ function readVideo(v: any = {}): VideoSettings {
     intro: number(v.intro, 0, 10, 0),
     outro: number(v.outro, 0, 10, 0),
     stats: bool(v.stats, video.stats),
+    leaderboard: bool(v.leaderboard, video.leaderboard),
     photoSeconds: number(v.photoSeconds, 1, 10, video.photoSeconds),
     cuts: Array.isArray(v.cuts) ? v.cuts.filter((id: unknown) => typeof id === "string" && id.length <= 40).slice(0, MAX_PARTS - 1) : [],
     partLabel: bool(v.partLabel, video.partLabel),
     partIntro: bool(v.partIntro, video.partIntro),
     partOutro: bool(v.partOutro, video.partOutro),
     view3d: readView3D(v.view3d),
+    camera: readVideoCamera(v.camera),
+  };
+}
+
+function readVideoCamera(raw: any = {}): VideoCamera {
+  const base = defaultVideoCamera();
+  return {
+    mode: oneOf(raw?.mode, ["follow", "overview"] as const, base.mode),
+    zoom: number(raw?.zoom, 1, 18, base.zoom),
+    offsetX: number(raw?.offsetX, -0.35, 0.35, 0),
+    offsetY: number(raw?.offsetY, -0.35, 0.35, 0),
+    lookAhead: number(raw?.lookAhead, 0, 0.35, 0),
+    blend: number(raw?.blend, 0.05, 0.5, base.blend),
+    blendCurve: oneOf(raw?.blendCurve, ["ease", "linear", "ease-in", "ease-out"] as const, base.blendCurve),
   };
 }
 
@@ -509,4 +535,48 @@ export function readStyle(data: any): { name: string; theme: MapTheme } {
     throw new Error("This is not a Waypoint Slop style file.");
   }
   return { name: text(data.name, 30, "Shared style").trim() || "Shared style", theme: readTheme(data.theme) };
+}
+
+// --- Moving and removing stops ------------------------------------------------
+// A stop keeps the leg that leads to it: moved, it takes that leg along, so a flight stays the
+// flight to the same airport. A leg whose start changed can't keep a GPX track (it no longer
+// fits) or its timetable times (they were for the old way).
+
+/** Puts the leg's start somewhere new: drops what only fitted the old way. True if a GPX track was dropped. */
+function newStart(leg: Leg): boolean {
+  leg.depart = null;
+  leg.arrive = null;
+  if (leg.mode !== "gpx") return false;
+  leg.mode = "line";
+  leg.track = null;
+  return true;
+}
+
+/** Moves stop `from` to position `to`. Returns the number of GPX tracks that no longer fit. */
+export function moveStopInTeam(team: Team, from: number, to: number): number {
+  const order = team.stopIds.map((_, i) => i);
+  order.splice(to, 0, ...order.splice(from, 1));
+  const incoming = team.stopIds.map((_, i) => (i > 0 ? team.legs[i - 1] : null));
+  // The stop that is now first has no leg to it; its old leg goes to the old first stop.
+  const spare = incoming[order[0]];
+  let dropped = 0;
+  team.legs = order.slice(1).map((stop, j) => {
+    const leg = incoming[stop] ?? spare ?? defaultLeg(team.legs[0]?.mode ?? "road");
+    // The leg now starts at a different stop than before.
+    if (order[j] !== stop - 1 && newStart(leg)) dropped += 1;
+    return leg;
+  });
+  team.stopIds = order.map((i) => team.stopIds[i]);
+  return dropped;
+}
+
+/** Removes stop `index`; the leg to it goes too. Returns the number of GPX tracks that no longer fit. */
+export function removeStopFromTeam(team: Team, index: number): number {
+  team.stopIds.splice(index, 1);
+  if (!team.legs.length) return 0;
+  // The first stop has no leg to it: its leg away goes instead.
+  team.legs.splice(Math.max(0, index - 1), 1);
+  // In the middle, the next leg now starts at the stop before.
+  const next = index > 0 ? team.legs[index - 1] : undefined;
+  return next && index < team.stopIds.length && newStart(next) ? 1 : 0;
 }

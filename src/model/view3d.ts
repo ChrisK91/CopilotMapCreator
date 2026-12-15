@@ -54,3 +54,6 @@ export const styleExtras = (video: Pick<VideoSettings, "view3d" | "view">) => ({
   terrain: terrainOn(video) ? video.view3d.exaggeration : null,
   buildings: buildingsOn(video),
 });
+
+/** Terrain or buildings: much slower to render, so export estimates are kept apart. */
+export const heavy3d = (video: Pick<VideoSettings, "view3d" | "view">) => terrainOn(video) || buildingsOn(video);

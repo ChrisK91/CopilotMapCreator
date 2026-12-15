@@ -18,8 +18,8 @@ export interface Stop {
   showMarker: boolean;
   /** Custom marker picture (small data URL), or null for the default dot. */
   image: string | null;
-  /** Photo shown as a card when a marker arrives here (advanced feature), or null. */
-  photo: string | null;
+  /** Photos shown one after another as a card when a marker arrives here (small data URLs). */
+  photos: string[];
 }
 
 /** The way from one stop to the next. `team.legs[i]` connects `team.stopIds[i]` and `team.stopIds[i + 1]`. */
@@ -37,8 +37,12 @@ export interface Leg {
   /** Seconds the marker waits at the end of the leg. */
   hold: number;
   easing: Easing;
-  camera: CameraMode;
-  zoom: number;
+  /** "auto": the video's camera (`video.camera.mode`). */
+  camera: CameraMode | "auto";
+  /** null: the video's zoom (`video.camera.zoom`). */
+  zoom: number | null;
+  /** Share of the leg (0.05..0.5) in which the camera moves on to the next leg; null = the video's. */
+  blend: number | null;
   /** Camera target for `camera: "fixed"`; null means the middle of the leg. */
   fixed: { name: string; lat: number; lng: number } | null;
   /** Track for `mode: "gpx"`. */
@@ -52,8 +56,26 @@ export interface Leg {
   angle: LegAngle | null;
   /** Follow camera: the zoom it ends the leg at (changes smoothly from `zoom`); null = no change. */
   zoomEnd: number | null;
+  /** Shown as a caption when the marker arrives at the end of the leg, e.g. "🎯 Challenge: find a pretzel" ("" = none). */
+  event: string;
   /** Camera shot after arriving: during the pause (or wait) the camera shows this, then moves on. */
   shot: CameraShot | null;
+}
+
+/** The video-wide camera. Legs use it unless they set their own view, zoom or camera move. */
+export interface VideoCamera {
+  /** Follow the marker, or show each whole leg. */
+  mode: "follow" | "overview";
+  zoom: number;
+  /** Where the followed marker sits in the frame, as a share of its width and height from the middle (−0.35..0.35). */
+  offsetX: number;
+  offsetY: number;
+  /** Look ahead: the camera leads the marker by this share of the frame width (0..0.35). */
+  lookAhead: number;
+  /** Share of each leg (0.05..0.5) in which the camera moves on to the next leg's view. */
+  blend: number;
+  /** How that move speeds up and slows down. */
+  blendCurve: Easing;
 }
 
 /** What a camera shot shows: a searched place or area (e.g. an island), or the whole trip. */
@@ -156,6 +178,8 @@ export interface VideoSettings {
   outro: number;
   /** Distance and stops card during the ending. */
   stats: boolean;
+  /** Several teams: a ranking in the corner (who leads, who has finished). */
+  leaderboard: boolean;
   /** How long an arrival photo stays on screen (seconds). */
   photoSeconds: number;
   /** Export in parts: stops (ids) where a new part begins. Empty = one video. */
@@ -167,6 +191,8 @@ export interface VideoSettings {
   partOutro: boolean;
   /** 3D view: tilt, turn, terrain and buildings (2D by default). */
   view3d: View3D;
+  /** The camera every leg uses unless it has its own. */
+  camera: VideoCamera;
 }
 
 /**

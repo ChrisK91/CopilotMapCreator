@@ -110,7 +110,7 @@ export function renderPhotoReview(root: HTMLElement, state: ReviewState, actions
     h("ol", { class: "photo-stops" }, ...items),
     h("div", { class: "photo-options" },
       option("useClock", "Use the photo times (trip clock)"),
-      option("usePhotos", "Show a photo when the marker arrives"),
+      option("usePhotos", "Show photos when the marker arrives"),
       state.days > 1 ? option("dayLabels", "Label stops with the day (Day 2, Day 3…)") : null,
       where),
     h("p", { class: "hint" }, "Your photos stay on this device. Only the location of each place is sent to OpenStreetMap's Nominatim, once, for its name."),
