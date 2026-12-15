@@ -827,3 +827,12 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1.5px so
 .part-options { display: grid; gap: 0; }
 .part-options .hint { margin: 2px 0 0; }
 .mark-input { width: 110px; flex: none !important; font-weight: 700; text-align: center; }
+
+/* ---- Leg settings: grouped (Look, Camera, Timing, Teams) ---------------------- */
+.leg-open .leg-details { display: grid; grid-template-columns: 1fr; gap: 12px; }
+.detail-group h3 { margin: 0 0 6px; font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.detail-grid { display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 6px 10px; }
+.detail-grid > .field { margin: 0; }
+.detail-grid .field-wide, .detail-grid .shot-field, .detail-grid > form { grid-column: 1 / -1; }
+.detail-grid select { width: 100%; }
+.detail-group + .detail-group { padding-top: 10px; border-top: 1px solid var(--line); }

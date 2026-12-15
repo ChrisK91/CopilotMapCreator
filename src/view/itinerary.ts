@@ -295,26 +295,37 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
     } },
   }, "⌖ Use map zoom");
 
+  // Grouped by what they change: how the leg looks, what the camera does, and the timing.
+  const group = (title: string, ...children: (HTMLElement | null | false)[]) =>
+    h("div", { class: "detail-group" }, h("h3", {}, title), h("div", { class: "detail-grid" }, ...children));
+  const zoomEnd = zoomEndField(leg, index, actions);
+  const camera = select("camera", [["follow", "Follow the marker"], ["overview", "Show the whole leg"], ["fixed", "Look at a fixed place"]],
+    () => {
+      placeForm.hidden = leg.camera !== "fixed";
+      zoomEnd.hidden = leg.camera !== "follow";
+    });
   return h("div", { class: "leg-details" },
-    field("Marker", icon),
-    field("Color", color),
-    field("Line", select("line", [["solid", "Solid"], ["dashed", "Dashed"], ["dotted", "Dotted"]])),
-    field("Width", number("width", "Width", 1, 12)),
-    field("Camera", select("camera", [["follow", "Follow marker"], ["overview", "Whole leg"], ["fixed", "Fixed place"]],
-      () => { placeForm.hidden = leg.camera !== "fixed"; })),
-    h("div", { class: "field" }, h("span", { class: "field-label" }, "Zoom"), zoom, useMapZoom, zoomEndField(leg, index, actions)),
-    placeForm,
-    actions.schedule() ? null : field("Pause at end", number("hold", "Pause at end", 0, 30, 0.5, "s")),
-    field("Motion", select("easing", [["ease", "Smooth"], ["linear", "Steady"], ["ease-in", "Speed up"], ["ease-out", "Slow down"]])),
-    shotField(leg, index, actions),
-    actions.freeView() ? angleFields(leg, index, actions) : null,
-    actions.teamsEnabled() ? field("Teams close together", select("overlap", [["auto", "Video setting"], ["group", "Group (+1)"], ["side", "Side by side"], ["combine", "Combined marker"]]), true) : null,
+    group("Look",
+      field("Emoji", icon),
+      field("Color", color),
+      field("Line", select("line", [["solid", "Solid"], ["dashed", "Dashed"], ["dotted", "Dotted"]])),
+      field("Width", number("width", "Width", 1, 12))),
+    group("Camera",
+      field("View", camera, true),
+      placeForm,
+      h("div", { class: "field field-wide" }, h("span", { class: "field-label" }, "Zoom"),
+        h("div", { class: "inline-form" }, zoom, useMapZoom), zoomEnd),
+      shotField(leg, index, actions),
+      actions.freeView() ? angleFields(leg, index, actions) : null),
+    group("Timing",
+      actions.schedule() ? null : field("Pause at end", number("hold", "Pause at end", 0, 30, 0.5, "s")),
+      field("Motion", select("easing", [["ease", "Smooth"], ["linear", "Steady"], ["ease-in", "Speed up"], ["ease-out", "Slow down"]]))),
+    actions.teamsEnabled() ? group("Teams", field("Teams close together", select("overlap", [["auto", "Video setting"], ["group", "Group (+1)"], ["side", "Side by side"], ["combine", "Combined marker"]]), true)) : null,
   );
 }
 
 /** Follow camera: optionally a different zoom at the end of the leg (out after a city, in on an airport). */
 function zoomEndField(leg: Leg, index: number, actions: ItineraryActions) {
-  if (leg.camera !== "follow") return null;
   const changed = () => actions.legChanged(index, false);
   const end = h("span", { class: "zoom-end", hidden: leg.zoomEnd === null },
     h("span", { class: "mini-label" }, "→ at the end"),
@@ -325,7 +336,8 @@ function zoomEndField(leg: Leg, index: number, actions: ItineraryActions) {
     (end.querySelector("input") as HTMLInputElement).value = String(leg.zoomEnd ?? leg.zoom);
     changed();
   } } });
-  return h("div", { class: "zoom-change" }, h("label", { class: "switch" }, box, h("span", {}, "Zoom changes along the leg")), end);
+  // Only the following camera travels, so only it can change its zoom on the way.
+  return h("div", { class: "zoom-change", hidden: leg.camera !== "follow" }, h("label", { class: "switch" }, box, h("span", {}, "Zoom changes along the leg")), end);
 }
 
 /**
@@ -365,8 +377,13 @@ function shotField(leg: Leg, index: number, actions: ItineraryActions) {
       actions.legChanged(index, true);
     } else actions.legChanged(index, false);
   };
+  // The explanation only matters once a camera step is chosen.
+  const explain = h("span", { class: "hint", hidden: !leg.shot }, clock
+    ? "The camera shows it while the marker waits here, then moves on."
+    : "The camera shows it during the pause at the end (3 s if there was none), then moves on.");
   kind.addEventListener("change", () => {
     form.hidden = kind.value !== "area";
+    explain.hidden = kind.value === "none";
     if (kind.value === "none") { leg.shot = null; actions.legChanged(index, false); return; }
     if (kind.value === "trip") { leg.shot = { kind: "trip", name: "", bounds: null }; ensurePause(); return; }
     input.focus();
@@ -375,9 +392,7 @@ function shotField(leg: Leg, index: number, actions: ItineraryActions) {
     h("span", { class: "field-label" }, "After arriving"),
     kind,
     form,
-    h("span", { class: "hint" }, clock
-      ? "The camera shows it while the marker waits here, then moves on."
-      : "The camera shows it during the pause at the end (3 s if there was none), then moves on."));
+    explain);
 }
 
 /**

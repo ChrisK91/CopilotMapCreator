@@ -112,8 +112,24 @@ export function setupSearch(handlers: SearchHandlers) {
     results.querySelector<HTMLButtonElement>("button")?.focus();
   }
 
+  /** Places already found for a query (an airport-looking place name), so it isn't searched twice. */
+  let prefetched: { query: string; places: Place[] } | null = null;
+
   async function searchFlight(query: string) {
     const pair = airportPairIn(query);
+    // "Neu-Ulm" looks like two codes (NEU-ULM). Only clear code input counts as airports at once:
+    // capitals, spaces around the dash, an arrow or "to". Otherwise places come first.
+    const clearlyCodes = pair && (query.trim() === query.trim().toUpperCase() || /\s(?:-|–|—|→|>|to)\s|→|>|\sto\s/i.test(query));
+    if (pair && !clearlyCodes) {
+      setBusy("search", `Searching “${query.slice(0, 40)}”…`);
+      const places = await searchPlaces(query).catch(() => [] as Place[]);
+      setBusy("search", "");
+      if (places.length) {
+        // The normal search below uses these instead of asking again.
+        prefetched = { query, places };
+        return false;
+      }
+    }
     if (pair) {
       setBusy("search", `Looking up ${pair[0]} and ${pair[1]}…`);
       try {
@@ -160,7 +176,8 @@ export function setupSearch(handlers: SearchHandlers) {
     const listNames = commaParts.length > 1 && !replacing ? commaParts : null;
     setBusy("search", `Searching “${query.slice(0, 40)}”…`);
     try {
-      const places = await searchPlaces(query);
+      const places = prefetched?.query === query ? prefetched.places : await searchPlaces(query);
+      prefetched = null;
       // One clear match is added right away; anything more is a choice.
       if (places.length === 1 && !listNames) choose(places[0]);
       else showResults(places, listNames, null);
