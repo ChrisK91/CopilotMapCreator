@@ -131,8 +131,17 @@ export class EditorMap {
   /** Restyles the map; several changes within one frame (dragging a slider) are drawn once. */
   setLook(theme: MapTheme, video: VideoSettings) {
     cancelAnimationFrame(this.pendingLook);
-    this.pendingLook = requestAnimationFrame(() => this.map.setStyle(buildStyle(theme, video.view, this.data, styleExtras(video)), { diff: true }));
+    this.pendingLook = requestAnimationFrame(() => {
+      const style = buildStyle(theme, video.view, this.data, styleExtras(video));
+      // Many video settings (follow, captions, pace) don't change the map: skip the restyle.
+      const key = JSON.stringify({ ...style, sources: Object.keys(style.sources) });
+      if (key === this.lookKey) return;
+      this.lookKey = key;
+      this.map.setStyle(style, { diff: true });
+    });
   }
+
+  private lookKey = "";
 
   private mode: View3DMode = "2d";
   private navigation: maplibregl.NavigationControl | null = null;

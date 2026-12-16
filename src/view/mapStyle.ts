@@ -478,7 +478,6 @@ export const legEnds = (project: Project, teamIndex: number, legIndex: number) =
   return [stopById(project, team.stopIds[legIndex]), stopById(project, team.stopIds[legIndex + 1])] as const;
 };
 
-/** Text for the attribution line in the video. */
 /** Credits for the video: map data, and elevation data whenever hill shading or terrain uses it. */
 export const attributionFor = (theme: MapTheme, terrain = false) =>
   (theme.layers.hillshade.show || terrain ? `${ATTRIBUTION} · ${DEM_ATTRIBUTION}` : ATTRIBUTION);

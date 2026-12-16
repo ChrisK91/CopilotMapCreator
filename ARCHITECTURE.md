@@ -49,7 +49,8 @@ routing.ts: new leg paths ──► notify("geometry")  editor.ts / player.ts re
 | `model/Route.ts` | The whole trip as one polyline, addressed by progress 0..1, with smoothing for the camera |
 | `model/timeline.ts` | Seconds mode: time → leg, progress and camera blend |
 | `model/clock.ts` | Trip clock: schedules, estimates, trip ↔ video time, meet-ups; `buildTimeline` for both modes |
-| `model/camera.ts` | Follow / whole leg / fixed camera, "all teams" framing, blends between legs, zooms out on long jumps, keeps markers in view |
+| `model/runs.ts` | Legs joined at bend points (`legRuns`): one leg to the viewer; keeping their settings in step (`syncRun`, `tidyRuns`) |
+| `model/camera.ts` | Follow / whole leg / fixed camera, the video-wide camera that legs inherit (`legMode`, `legZoom`), marker offset and look-ahead, "all teams" framing, blends between legs, zooms out on long jumps, keeps markers in view |
 | `model/gpx.ts` | GPX parsing |
 | `services/routing.ts`, `services/geocoding.ts` | OSRM, BRouter and Nominatim |
 | `view/mapStyle.ts` | MapLibre style built from the look's layer settings (with fades), trip layers and their data |
@@ -72,7 +73,10 @@ routing.ts: new leg paths ──► notify("geometry")  editor.ts / player.ts re
 | `controller/sheet.ts` | Phone layout: map above a resizable editor sheet |
 | `controller/shortcuts.ts` | Keyboard shortcuts and their list |
 | `controller/editor.ts` | Editing stops, legs, teams and pictures; tabs and forms |
-| `controller/history.ts` | Undo, redo, autosave (and "Undo" in status messages) |
+| `controller/history.ts` | Undo, redo, autosave (and "Undo" in status messages); labelled steps for the history list |
+| `controller/versions.ts` | History & versions dialog: the undo steps, named versions in IndexedDB |
+| `controller/guide.ts` | The four steps to a video (Places, Look, Format, Export) under the tabs |
+| `controller/miniPreview.ts` | The small live video next to the editor (its own `Stage`) |
 | `controller/search.ts` | Search box: result list with kinds and map preview, lists of places, flights, finding the right place for a stop |
 | `services/flights.ts` | Flight numbers and airport codes to airports |
 | `model/pace.ts` | Automatic leg seconds from distance |
@@ -175,4 +179,35 @@ While a leg waits, its note in the itinerary says so and a chip on the map shows
 
 ## Camera
 
-Each leg picks a camera: **follow** (smoothed position along the route, so small zigzags don't shake the picture), **whole leg** (fits the leg into the frame, below the title) or **fixed**. In the last 20 % of a leg — or during its pause — the camera blends to the next leg's view. If the two views are far apart, the zoom dips in the middle like a short flight instead of panning fast.
+Each leg picks a camera: **follow** (smoothed position along the route, so small zigzags don't shake the picture), **whole leg** (fits the leg into the frame, below the title) or **fixed**. In the last part of a leg (20 % by default; the video camera's *blend* share and curve, or the leg's own) — or during its pause — the camera blends to the next leg's view; legs joined at a bend point don't blend between them. If the two views are far apart, the zoom dips in the middle like a short flight instead of panning fast.
+
+## Legs with bend points
+
+A hidden stop (`showMarker: false`) is a bend point. The legs on both sides of it form a **run** (`legRuns` in `model/runs.ts`), which the video plays as one leg:
+
+- **Motion:** one easing curve over the whole run (`Moment.run`), so the marker doesn't slow down at a bend. In clock mode the run eases from its first departure to its last arrival.
+- **Pace:** automatic seconds come from the run's whole distance and are shared out by distance (`applyPace`).
+- **Caption, camera and timeline:** the caption goes from the run's first to its last stop; overview and fixed views frame the whole run; the camera blends, pauses and takes camera steps only at the run's end. The timeline names each part after the run's destination.
+- **Settings stay in step:** changing a part's mode, look, motion or camera changes the whole run (`syncRun`; GPX parts keep their own mode). `tidyRuns` clears pause, camera step and event on legs that end at a bend point, because those belong to the run's end.
+
+## Video camera
+
+`video.camera` is the default for every leg: view (follow or whole leg), zoom, where the marker sits in the frame (`offsetX`, `offsetY`, shares of the frame), how far a following camera looks ahead along the route (`lookAhead`, clamped to the run's end) and how it moves on to the next leg (`blend`, the share of the leg, and `blendCurve`). Legs store `camera: "auto"`, `zoom: null` and `blend: null` for "Video setting"; `legMode` and `legZoom` resolve them. Files from before keep their explicit per-leg values. The offset is applied with `unproject`; tilted, a few correction rounds make the marker land where asked.
+
+## Undo history and versions
+
+Each undo step carries a label from `describeChange` ("Added a stop", "Changed a leg", "Map style") and a time, listed in *History & versions* (⋯ menu); clicking a step goes back to before it. Changes the app makes by itself after an edit (automatic seconds once routes arrive) are taken into the current step (`absorb`), not made into new ones. Restoring a snapshot reads it like a file, which gives stops new ids, so the restored trip's own snapshot becomes the current one; comparing with the stored text made every later undo look like a new edit, and Undo got stuck. Named versions are whole-project snapshots in IndexedDB (this browser only, at most 30).
+
+## Reordering stops
+
+A moved stop brings the leg that leads to it (`moveStopInTeam`); removing a stop keeps the leg into the next one (`removeStopFromTeam`). A leg whose start changed loses its clock times, and a GPX leg whose ends changed falls back to a straight line, because its track no longer fits; the status says so and offers Undo.
+
+## Teams in the video
+
+- **Leaderboard** (`video.leaderboard`, shown with two or more teams): finished teams in finish order with 🏁, then the rest by progress along their own route. Hidden during the opening.
+- **Events** (`leg.event`): a banner above the caption when the team arrives at the end of that leg, for at least 3 s (`EVENT_SECONDS`); in seconds mode, setting one gives the leg a pause of 3 s if it has less than 2 s.
+- **Per team:** the preview exports one video per team, each following its team (`video.follow` is restored afterwards); file names end with the team's name.
+
+## Export confidence
+
+The exporter counts frames that didn't finish loading in time (`slowFrames`) and says so afterwards. It keeps the screen awake (Wake Lock) and learns how fast this device renders (`localStorage`, per quality, separately for 3D), so the preview can estimate time and file size before the export starts (`exportEstimate`).

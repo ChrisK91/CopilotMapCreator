@@ -9,7 +9,8 @@ import { stopById } from "../model/project";
 import type { Aspect, LatLng, Project } from "../model/types";
 import { attributionFor, legEnds, pictureData, routeData, stopData, travelerData, type TripData } from "./mapStyle";
 import type { OverlayInfo } from "./overlay";
-import { markerLook, markerName } from "./marker";
+import { hasOwnMarker, markerLook, markerName } from "./marker";
+import { legRuns } from "../model/runs";
 import { partDuration, type Part } from "../model/parts";
 
 /** Frame sizes in CSS pixels; the short side is always 540 so preview and export match. */
@@ -152,11 +153,15 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   let caption: OverlayInfo["caption"] = null;
   if (video.legCaption && followed && !quiet) {
     const t = teams.indexOf(followed.team);
-    const leg = followed.team.legs[followed.moment.legIndex];
+    // In a part, the caption stays with the part's last leg, like the camera: the next leg
+    // belongs to the next part.
+    const index = forCamera(followed, t).moment.legIndex;
+    const leg = followed.team.legs[index];
     // Legs joined at bend points are one leg to the viewer: from its first stop to its last.
-    const run = followed.moment.run;
-    const [from, to] = run ? [stopById(project, followed.team.stopIds[run.first]), stopById(project, followed.team.stopIds[run.last + 1])] : legEnds(project, t, followed.moment.legIndex);
-    if (leg && from && to) caption = { icon: leg.icon, text: `${from.name} → ${to.name}`, color: leg.color };
+    const run = index === followed.moment.legIndex ? followed.moment.run : legRuns(project, followed.team).find((r) => r.first <= index && index <= r.last);
+    const [from, to] = run ? [stopById(project, followed.team.stopIds[run.first]), stopById(project, followed.team.stopIds[run.last + 1])] : legEnds(project, t, index);
+    // A team with its own marker shows it here too, so the caption matches the map.
+    if (leg && from && to) caption = { icon: leg.icon, text: `${from.name} → ${to.name}`, color: leg.color, ...(hasOwnMarker(followed.team) ? { marker: markerName(markerLook(followed.team, leg, teams.length > 1)) } : {}) };
   }
   const legend = video.legCaption && !followed && !quiet && moving.length > 1
     ? moving.map(({ team, moment }) => {

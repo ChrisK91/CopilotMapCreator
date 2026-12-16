@@ -7,6 +7,24 @@ import type { LatLng, LegMode, Team } from "../model/types";
 import { knownPath, MAX_STOPS_PER_REQUEST, routeLegs } from "../services/routing";
 import { setBusy, setStatus } from "../view/dom";
 
+/**
+ * Progress messages ("Routing 2 legs…", "Route ready.") replace only earlier routing messages
+ * or an empty line. A note just given about the edit (e.g. "Moved … Undo") stays readable:
+ * "Route ready." is added after it. Failures are always shown.
+ */
+let lastRoutingText = "";
+function routingStatus(message: string) {
+  const status = document.getElementById("status");
+  const shown = status?.textContent ?? "";
+  if (!status || !shown || shown === lastRoutingText || shown.startsWith("Routing ")) {
+    setStatus(message);
+    lastRoutingText = message;
+  } else if (message === "Route ready." && !shown.endsWith(message)) {
+    status.append(` ${message}`);
+    lastRoutingText = status.textContent ?? "";
+  }
+}
+
 /** Routing state per team: legs waiting for a server, and legs drawn straight because routing failed. */
 const pending = new Map<string, Set<number>>();
 const failed = new Map<string, Set<number>>();
@@ -99,11 +117,11 @@ async function recalculate() {
   notify("notes");
   showBusy();
   if (!jobs.length) {
-    if (project.teams.some((team) => team.legs.length)) setStatus("Route ready.");
+    if (project.teams.some((team) => team.legs.length)) routingStatus("Route ready.");
     return;
   }
 
-  setStatus(`Routing ${waitingCount()} leg${waitingCount() > 1 ? "s" : ""}…`);
+  routingStatus(`Routing ${waitingCount()} leg${waitingCount() > 1 ? "s" : ""}…`);
   await Promise.all(jobs.map(async ({ team, t, points, snap, group }) => {
     try {
       const parts = await routeLegs(team.legs[group[0]].mode, points, snap, signal);
@@ -126,7 +144,7 @@ async function recalculate() {
   const failures = project.teams.flatMap((team) => [...failed.get(team.id)!].map((i) =>
     `${project.teams.length > 1 ? `${team.name} ` : ""}leg ${i + 1} (${MODES[team.legs[i].mode].label.toLowerCase()})`));
   if (!failures.length) {
-    setStatus("Route ready.");
+    routingStatus("Route ready.");
   } else if (autoRetries > 0) {
     autoRetries -= 1;
     timer = window.setTimeout(recalculate, AUTO_RETRY_MS);

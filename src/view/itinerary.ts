@@ -27,6 +27,8 @@ export interface ItineraryActions {
   videoCamera(): VideoCamera;
   /** Leg `index` is part of a longer leg with bend points: its first and last stop names, and whether it ends at a bend point. */
   runOf(index: number): { from: string; to: string; endsAtBend: boolean } | null;
+  /** Names of the other teams that also stop here (a stop's look is shared with them). */
+  otherTeamsAt(stopId: string): string[];
   /** The arrival photo feature is switched on (⋯ menu). */
   photosEnabled(): boolean;
   removeStop(index: number): void;
@@ -130,14 +132,18 @@ const onRowClick = (item: HTMLElement, selection: Selection, actions: ItineraryA
 
 // --- Stops ---------------------------------------------------------------------------
 
+/** Stops are shared: hiding one hides it for every team that stops there, so say so. */
+const sharedNote = (text: string, others: string[]) =>
+  others.length ? `${text}. Also for ${others.length === 1 ? others[0] : `${others.length} other teams`}` : text;
+
 function stopMenu(stop: Stop, index: number, count: number, actions: ItineraryActions) {
   return [
     index < count - 1 ? { icon: "＋", label: "Add stops after this", detail: "New stops go in here, not at the end", action: () => actions.addAfter(index) } : null,
     { icon: "📍", label: "Find the right place", detail: "Wrong town? Search again; the stop moves", action: () => actions.findAgain(stop) },
     index > 0 ? { icon: "📷", label: "Show an area here…", detail: "The camera frames an island, a city… while the marker waits", action: () => actions.openShot(index) } : null,
     stop.showMarker
-      ? { icon: "○", label: "Hide marker", detail: "Make it a bend point: the route still passes here", action: () => { stop.showMarker = false; actions.stopChanged(true); } }
-      : { icon: "◉", label: "Show marker", detail: "Make it a numbered stop again", action: () => { stop.showMarker = true; actions.stopChanged(true); } },
+      ? { icon: "○", label: "Hide marker", detail: sharedNote("Make it a bend point: the route still passes here", actions.otherTeamsAt(stop.id)), action: () => { stop.showMarker = false; actions.stopChanged(true); } }
+      : { icon: "◉", label: "Show marker", detail: sharedNote("Make it a numbered stop again", actions.otherTeamsAt(stop.id)), action: () => { stop.showMarker = true; actions.stopChanged(true); } },
     { icon: "×", label: "Remove stop", danger: true, action: () => actions.removeStop(index) },
   ].filter(Boolean) as Parameters<typeof showMenu>[1];
 }

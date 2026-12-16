@@ -196,15 +196,15 @@ export interface VideoSettings {
 }
 
 /**
- * How the video is timed. "seconds": every leg lasts its own number of seconds, teams start together.
- * "clock": legs leave and arrive at times of day, like a timetable, and trip time is scaled to video time.
- */
-/**
  * Markers of teams that come close: "group" slides them into the leading marker with a "+n" badge,
  * "side" lets them travel side by side, "combine" melts them into one marker with a slice per team.
  */
 export type Overlap = "group" | "side" | "combine";
 
+/**
+ * How the video is timed. "seconds": every leg lasts its own number of seconds, teams start together.
+ * "clock": legs leave and arrive at times of day, like a timetable, and trip time is scaled to video time.
+ */
 export interface TimingSettings {
   mode: "seconds" | "clock";
   /** Seconds mode: legs without a hand-set duration last longer the further they go, or all the same. */

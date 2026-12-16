@@ -53,8 +53,9 @@ export function setupGuide(go: { tab(index: number): void; search(): void; previ
           class: `guide-step${step.done ? " is-done" : ""}${i === current ? " is-current" : ""}`,
           "aria-current": i === current ? "step" : undefined,
           "data-step": step.id,
+          title: step.title,
           on: { click: step.run },
-        }, h("span", { class: "guide-number", "aria-hidden": "true" }, step.done ? "✓" : String(i + 1)), step.title,
+        }, h("span", { class: "guide-number", "aria-hidden": "true" }, step.done ? "✓" : String(i + 1)), h("span", { class: "guide-title" }, step.title),
         h("span", { class: "sr-only" }, step.done ? " (done)" : ""))))),
       h("button", {
         type: "button", class: "icon-button guide-close", title: "Hide the steps", "aria-label": "Hide the steps",

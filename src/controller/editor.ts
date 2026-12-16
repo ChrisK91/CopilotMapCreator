@@ -90,8 +90,18 @@ function addStop(name: string, lat: number, lng: number, mode?: LegMode, label =
   const stop = createStop(name, lat, lng);
   stop.label = label;
   project().stops.push(stop);
-  placeStop(activeTeam(), stop, mode);
+  // A stop put into a stretch that other teams share makes this team's route split there.
+  const team = activeTeam();
+  const at = insertAfter;
+  const splits = at !== null && at < team.legs.length
+    ? project().teams.filter((other) => other !== team && other.legs.some((_, i) => legKey(other, i) === legKey(team, at))).map((other) => other.name)
+    : [];
+  placeStop(team, stop, mode);
   notify("route");
+  // After the caller's own "Added …" message, which this note includes.
+  if (splits.length) {
+    window.setTimeout(() => setStatus(`Added ${stop.name}: only ${team.name} goes via there; ${splits.join(" and ")} still go${splits.length === 1 ? "es" : ""} straight on.`, true));
+  }
   return stop;
 }
 
@@ -154,7 +164,11 @@ function insertStop(teamIndex: number, legIndex: number, lat: number, lng: numbe
 function addStopHere(lat: number, lng: number, after: number | null | undefined, onNamed: () => void) {
   const before = insertAfter;
   if (after !== undefined) insertAfter = after;
-  const placeholder = `Point ${teamStops(project(), activeTeam()).length + 1}`;
+  // The first free number: after a removal, the count alone would repeat a name in use.
+  const taken = new Set(project().stops.map((stop) => stop.name));
+  let number = teamStops(project(), activeTeam()).length + 1;
+  while (taken.has(`Point ${number}`)) number += 1;
+  const placeholder = `Point ${number}`;
   const stop = addStop(placeholder, lat, lng);
   if (after !== undefined) setInsertAfter(before);
   if (!stop) return;
@@ -470,6 +484,9 @@ export function setupEditor() {
     findAgain: (stop) => search.replaceStop(stop),
     addAfter: (index) => setInsertAfter(index),
     videoCamera: () => project().video.camera,
+    otherTeamsAt(stopId) {
+      return project().teams.filter((team) => team !== activeTeam() && team.stopIds.includes(stopId)).map((team) => team.name);
+    },
     runOf(index) {
       const team = activeTeam();
       const run = legRuns(project(), team)[index];
