@@ -202,6 +202,9 @@ const MARKER_FADE = 0.5;
 
 /** Shortest time an event caption stays on screen (longer if the marker waits longer). */
 const EVENT_SECONDS = 3;
+/** Longest an event caption stays, even during a long wait (a banner that stays on clutters the picture). */
+const EVENT_LONGEST = 6;
+const eventLength = (hold: number) => Math.max(EVENT_SECONDS, Math.min(EVENT_LONGEST, hold));
 
 /** How long the "Part 2/4 · Berlin → Prague" label stays at the start of a part. */
 const PART_LABEL_SECONDS = 3;
@@ -218,7 +221,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   const awards = timedAwards(project, timeline);
   const followPlan = teams.length > 1 ? withVisits(video, [
     ...timeline.arrivals.filter((arrival) => teams[arrival.team].legs[arrival.leg]?.event)
-      .map((arrival) => ({ at: arrival.at, team: teams[arrival.team].id, length: Math.max(EVENT_SECONDS, arrival.hold) })),
+      .map((arrival) => ({ at: arrival.at, team: teams[arrival.team].id, length: eventLength(arrival.hold) })),
     ...awards.filter((award) => award.note).map((award) => ({ at: award.time, team: teams[award.team].id, length: AWARD_SECONDS })),
   ]) : video;
   const duration = timeline.duration;
@@ -552,17 +555,20 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   // Events: when a team reaches the end of a leg with an event, its text shows for the pause
   // (or wait), and at least a few seconds. The newest one wins when several overlap.
   let event: OverlayInfo["event"] = null;
+  let eventAt = -Infinity;
   for (const arrival of timeline.arrivals) {
     const team = teams[arrival.team];
     const leg = team.legs[arrival.leg];
     if (!leg?.event) continue;
     const age = time - arrival.at;
-    const length = Math.max(EVENT_SECONDS, arrival.hold);
-    if (age < 0 || age > length) continue;
+    const length = eventLength(arrival.hold);
+    if (age < 0 || age > length || arrival.at < eventAt) continue;
+    // The newest one wins when several overlap.
+    eventAt = arrival.at;
     event = { text: elsewhere(arrival.team, leg.event), color: team.color, opacity: Math.min(1, age / 0.3, (length - age) / 0.3) };
   }
   // Points scoring: an award with a note shows as a banner too ("Fox +3 · Challenge won").
-  let latestEvent = event ? Math.max(...timeline.arrivals.filter((arrival) => teams[arrival.team].legs[arrival.leg]?.event && arrival.at <= time).map((arrival) => arrival.at)) : -Infinity;
+  let latestEvent = eventAt;
   for (const award of awards) {
     const age = time - award.time;
     if (!award.note || age < 0 || age > AWARD_SECONDS || award.time < latestEvent) continue;

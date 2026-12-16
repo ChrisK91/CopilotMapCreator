@@ -37,7 +37,7 @@ export const EXAGGERATION_RANGE: [number, number] = [0.5, 3];
 export const defaultView3D = (): View3D => ({ mode: "2d", pitch: 50, bearing: 0, terrain: true, exaggeration: 1.5, buildings: false, turn: "fixed", smoothing: 2, arc: 0.08 });
 
 /** Choices for the camera height on terrain (seconds of smoothing). */
-export const HEIGHT_SMOOTHING = [[0, "Ground"], [2, "Smooth"], [5, "Very smooth"]] as const;
+export const HEIGHT_SMOOTHING = [[0, "Ground"], [2, "Smooth"], [5, "Smoother"]] as const;
 export const MAX_ARC = 0.25;
 
 /** Free 3D: legs may have their own angle and the camera may turn with the route. */

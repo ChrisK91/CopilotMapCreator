@@ -72,6 +72,8 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
   - Terrain has a height factor (0.5–3), and 3D buildings can be switched on.
   - "Turn with the route" gives a chase view. Each leg can have its own angle (Free 3D only).
   - Markers and names must sit clearly above the ground.
+  - **Camera height on terrain** (`view3d.smoothing`): *Smooth* (default) averages the ground under the frame over time from height tiles the app reads itself (`services/elevation.ts`), never strays far from the ground there and never lets terrain come between camera and target; *Ground* is MapLibre's own rule (jumps at ridges). Markers average their ground height along the way.
+  - **Flight arcs** (`view3d.arc`, share of the flight's length, default 8 %): the plane and its arc are drawn on the overlay above the map; the map line stays as a shadow; the camera rises with the plane.
 - **Teams** (switched on in the ⋯ menu):
   - Teams run at the same time. Shared stops make routes split and join, and shared stretches stay in sync (`legKey` / `syncSharedLeg`).
   - When teams come close: *Group* (one marker with "+n"), *Side by side*, or *Combined* (one marker with a slice per team).
@@ -82,6 +84,7 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
   - A leaderboard in the video (two or more teams), events at the end of a leg (a banner, at least 3 s), and perspectives in the preview's **More** dialog (one video per team or everyone in view, without the follow switches).
   - **Points scoring** (advanced, a switch next to the leaderboard, `video.points`): awards on legs (`leg.points`: a share of the leg, ±points, a note; `model/points.ts`). The leaderboard ranks by points with a "+n" pill, a note shows as a banner. Given in a leg's Teams group (works on phones) or at the moment on screen in the preview's 🎥 bar. Tied to the leg, so they stay in place when pace or times change.
   - Hiding a shared stop, or putting a stop into a shared stretch, says what it does to the other teams.
+  - **News from other teams** (`video.news`, Video tab, shown when the camera follows a team): *Fly there* (new projects) visits a team for its event or noted points and flies back (`withVisits`); *Short note* keeps the camera ("Meanwhile · …"); *Show all* is how files from before behave. Photos show only for the team on screen. A banner shows 3–6 s, the newest wins.
 - **Trip clock** (advanced timing): legs leave and arrive at times of day. It handles waits, late starts and meet-ups (a ring and a note), with a clock overlay in the video. Up to 31 days.
 - **Export:**
   - Frame by frame with WebCodecs: H.264, or VP9 as the fallback. Mediabunny is loaded lazily.
@@ -142,6 +145,9 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
 - Flag emoji: Windows renders them as letters, in the DOM and on canvas, and therefore in exported videos too.
 - Two places used to decide the marker (leg emoji vs team marker), which confused users. Keep one source of truth and explain the relationship where both appear.
 
+- **Never trust the map's own camera height on terrain.** MapLibre clamps the camera's target to the loaded terrain at the current tile zoom: it jumped up to 997 m between frames over the Alps. The scene now gives a smoothed `camera.elevation` from its own height tiles.
+- **Without terrain, `map.project` ignores heights:** it projects every place at the camera's height. While the camera is raised (following a plane), ground markers are projected by the app (`onGround`).
+
 **Data and services**
 - When loading a project, cuts (part boundaries) must be remapped through the new ids, or the parts are lost.
 - **Undo restores through `readProject`, which gives stops new ids.** The current snapshot must be taken from the restored project, not the stored text, or every next Undo sees a "change" and gets stuck. Automatic changes after an edit (pace after routing) go into the current step (`absorb`), never a new one.
@@ -167,7 +173,7 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
 - **Browser tests: `tests/e2e/`** (see its README). It is a Playwright (Python) suite with fake servers for vector tiles, routing (BRouter), Overpass (rail stations), Nominatim (search and reverse lookups), adsbdb and terrarium elevation tiles.
   - It covers routing, rendering, camera steadiness, phone layouts and real MP4 exports.
   - It is split into 18 independent suites (`--list`). They run 4 at a time, so a full run takes about 2 minutes. While working, run only the suites you touch (`--only editor,view3d`); run everything before a commit.
-  - Last run: 311/311 passing (18 suites, about 4 minutes). The `editing` suite covers follow switches, perspectives, timecodes, markers, chapters, arrival pictures, text-only video and points. The `camera` suite also covers the tile-level fades. The `creator` suite covers presets, zoom names, the frame-guide dot, camera moves, frame rate, green screen and in/out points. The `features` suite covers the guided start, mini preview, history and versions, bend-point legs, the video camera and the team extras.
+  - Last run: 323/323 passing (18 suites, about 4 minutes). The `editing` suite covers follow switches, perspectives, timecodes, markers, chapters, arrival pictures, text-only video and points. The `camera` suite also covers the tile-level fades. The `creator` suite covers presets, zoom names, the frame-guide dot, camera moves, frame rate, green screen and in/out points. The `features` suite covers the guided start, mini preview, history and versions, bend-point legs, the video camera and the team extras.
   - Run after `npm run build`: `python3 -I tests/e2e/e2e.py dist <chrome-executable> <screenshot-dir> [--only a,b]`. In the cloud container, Chrome is `/opt/pw-browsers/chromium`.
   - Add a check for every fix or feature, in the suite for its area. Every check is an `ok(name, condition, detail)` line. Keep exports to a few seconds, and wait for conditions rather than fixed times.
 - When changing the map, camera or export, check route creation, rendering, camera movement and an MP4 export in a real browser, as AGENTS.md requires.
@@ -183,6 +189,8 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
 - For the expert: bend-point legs as one leg, the video-wide camera (offset, look-ahead, blend share and curve), per-team export, leaderboard, events, the history list and named versions, reordering that carries legs.
 - Fixes: stuck Undo, the frozen marker copy, the undrawn route after reopening the preview, stalls at bend points, `insertAfter` drift, zoom shown for whole-leg views, a part's caption at its end, the team marker in the caption, unique "Point n" names, Escape in dialogs, status notes overwritten by "Route ready.", dark timeline badges, the touch drag handle.
 - The owner did **not** want a music track: don't add features that weren't asked for.
+
+**Built after PR #22's review (Dec 2026):** smoothed camera and marker heights on terrain, flight arcs in 3D, news for the team on screen (camera visits), banners capped at 6 s with the newest winning, and the epic video re-scripted as a game show (three acts, calmer, photos only where they show the stop).
 
 **To verify:**
 - Export with a flag marker on Windows.

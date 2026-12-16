@@ -222,7 +222,7 @@ function view3dSection(video: VideoSettings) {
   // Planes fly in an arc as high as a share of the flight's length.
   const arcOutput = h("output", { class: "slider-value" });
   const arcInput = h("input", { type: "range", min: 0, max: MAX_ARC, step: 0.01, value: v.arc, "data-bind": "video.view3d.arc", "aria-label": "Flight arc" });
-  const showArc = () => { const value = Number(arcInput.value); arcOutput.textContent = value ? `${Math.round(value * 100)} % of the distance` : "On the ground"; };
+  const showArc = () => { const value = Number(arcInput.value); arcOutput.textContent = value ? `${Math.round(value * 100)} %` : "Flat"; };
   arcInput.addEventListener("input", showArc);
   showArc();
   const arcSlider = h("label", { class: "field field-row slider-row arc-row", "data-show": "3d" }, h("span", { class: "field-label" }, "Flight arc"), arcInput, arcOutput);
@@ -251,10 +251,10 @@ function view3dSection(video: VideoSettings) {
         ...HEIGHT_SMOOTHING.map(([value, label]) => h("label", {},
           h("input", { type: "radio", name: "view3d-smoothing", value, checked: v.smoothing === value, "data-bind": "video.view3d.smoothing", "data-type": "number" }),
           h("span", {}, label))))),
-    h("p", { class: "hint", "data-show": "terrain" }, "Smooth: the camera and the marker glide over ridges and valleys instead of following every bump. Ground: the camera sits on the ground under the middle of the frame at every moment."),
+    h("p", { class: "hint", "data-show": "terrain" }, "Smooth and Smoother: the camera and the marker glide over ridges and valleys instead of following every bump. Ground: the camera sits on the ground under the middle of the frame at every moment."),
     arcSlider,
     h("p", { class: "hint", "data-show": "globe-terrain" }, "Terrain shows on the flat map only, not on the globe."),
-    h("p", { class: "hint", "data-show": "3d" }, "The route lies on the ground like paint; markers and names float just above it. Planes fly in an arc above the map, their line on the ground stays as a faint shadow. Steep tilts let mountains hide parts of the route. Terrain and buildings take longer to draw and export, especially on phones."));
+    h("p", { class: "hint", "data-show": "3d" }, "The route lies on the ground like paint; markers and names float just above it. Planes fly in an arc as high as the share of the flight's length set above (Flat: on the ground); their line on the map stays as a faint shadow. Steep tilts let mountains hide parts of the route. Terrain and buildings take longer to draw and export, especially on phones."));
   // Shows the controls of the chosen step (after the form binding has stored the change).
   const update = () => {
     const mode = video.view3d.mode;

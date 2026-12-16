@@ -23,12 +23,12 @@ Each suite starts from a fresh page and runs in its own browser process, so suit
 | `teams` | Request batching, share links, teams (split, ride along, meet, delete), autosave, dark mode | ~25 s |
 | `clock` | Trip clock: estimates, waits, conflicts, leaving together, clock video export | ~60 s |
 | `solo` | Solo demo: opening, ending, arrival photo, export in parts, pace, credits, GPX, old and invalid files, globe | ~60 s |
-| `view3d` | 3D: tilted and free views, angles in the video, turning with the route, per-leg angles | ~25 s |
+| `view3d` | 3D: tilted and free views, angles in the video, turning with the route, per-leg angles, smoothed camera heights on terrain, flight arcs | ~65 s |
 | `fixes` | Auto pace marks, label languages, camera steps, parts without overviews | ~10 s |
 | `marker` | The moving marker stays steady with the camera at high zoom, through the opening flight and leg changes | ~30 s |
 | `camera` | Video camera extras: slider readouts, speed limit on fast legs, every team in view with camera steps, opening and ending timing, the still end, stop names clear of the marker, layer order, tile levels fading in as the camera zooms, no wavering across a tile level on fast legs | ~65 s |
 | `creator` | For amateurs and creators: camera presets, zoom names, the marker dot in the frame guide, camera moves along a leg, their timeline ticks, adding a move from the preview, the out-of-frame warning, 25 fps, high quality, green-screen video without text, in and out points | ~35 s |
-| `editing` | For video editors: follow switches (preview bar, Video tab, timeline), perspectives, timecode tracks, markers CSV, YouTube chapters, pictures at every arrival, text-only video on a key colour, points scoring | ~45 s |
+| `editing` | For video editors: follow switches (preview bar, Video tab, timeline), perspectives, timecode tracks, markers CSV, YouTube chapters, pictures at every arrival, text-only video on a key colour, points scoring, news from other teams (camera visits, notes, banner length) | ~55 s |
 | `review` | One marker identity, team settings, timeline labels, folded video sections | ~10 s |
 | `photos` | Trip from photos, in another time zone, and photos without location (Android) | ~10 s |
 | `phone` | Phone layout: sheet, tabs, menu above the sheet, full-screen preview | ~15 s |

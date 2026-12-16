@@ -2176,6 +2176,15 @@ def suite_editing(browser):
     page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
     scrub(page, 4.6); staying = center_lng(page); banner = page.locator("#stage").get_attribute("data-banner")
     ok("News: as a short note the camera stays and the banner says where", staying > 12 and banner == "Meanwhile · Team B: Lost the tickets", f"{staying:.2f} {banner}")
+    page.click("#close-player"); page.wait_for_timeout(300)
+    # A long wait doesn't keep the banner on screen: at most 6 s.
+    news["teams"][1]["legs"][0]["hold"] = 10
+    news["video"]["news"] = "note"
+    load(page, news); route_ready(page)
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    scrub(page, 9.5); early = page.locator("#stage").get_attribute("data-banner")
+    scrub(page, 10.6); late = page.locator("#stage").get_attribute("data-banner")
+    ok("News: a banner stays at most 6 s, even during a long wait", "Lost the tickets" in early and late == "", f"{early!r} then {late!r}")
     ctx.close()
 
 def suite_screens(browser):

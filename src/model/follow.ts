@@ -55,8 +55,8 @@ export function followTargets(video: Pick<Video, "follow" | "switches">) {
 
 /** Seconds the camera stays with a team it visits for its news (at least; longer for a longer event). */
 export const VISIT_SECONDS = 3;
-/** Longest stay on a visit. */
-const VISIT_LONGEST = 5;
+/** Longest stay on a visit (as long as the longest event banner). */
+const VISIT_LONGEST = 6;
 
 /** Something that happens to a team: an event, noted points. */
 export interface NewsItem {

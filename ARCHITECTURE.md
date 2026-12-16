@@ -144,6 +144,16 @@ The default app is a single traveller with seconds per leg; teams, the trip cloc
 - **Review first** (`view/photoImport.ts`, `controller/photos.ts`): nothing is added before "Add". Names come from one Nominatim reverse lookup per place (the same polite queue as searches); previews are made one after another (HEIC without browser support falls back to the embedded thumbnail, else a 📷).
 - **Times**: legs arrive with the first photo at a place and leave as long before as the trip probably took (`travelMinutes`, straight line +30 %), but not before the last photo at the place before. So an overnight stay is a wait (shortened by "skip quiet parts"), not an 18-hour drive. Times are minutes after midnight of the first day; the trip clock takes values beyond 24 h as already dated (up to `MAX_DAYS`).
 
+## Heights in 3D
+
+- **Camera height on terrain** (`view3d.smoothing`, seconds: Ground 0, Smooth 2 (default), Smoother 5). MapLibre puts the point the camera looks at on the ground under the frame's middle, using whatever terrain tiles are loaded: at every ridge the whole picture jumped (measured with real tiles on the Alpine route: up to 997 m between two samples a tenth of a second apart, the marker moving 18 px). `services/elevation.ts` reads the same terrarium tiles at one fixed level (9) in the browser, so a height at a place is the same in preview and export. `smoothHeight` (`view/scene.ts`) averages the ground under the camera's middle over ± the chosen seconds (on the 0.1 s grid the level fades already sample), keeps it within 12 % of the frame height of the ground there (the marker can't drift out of the frame), and raises it wherever the terrain would come between the camera and that point (`sightLine` in `model/camera.ts`). The Stage switches `centerClampedToGround` off and sets `elevation`. Same route afterwards: at most 21 m between samples, the marker within 1 px. Frames whose heights are still loading say so (`heightsMissing`); the export waits and draws them again.
+- **Markers on terrain** take the average ground height along their way over ±0.6 s (`trail`, from the map's own terrain where the route is drawn), at most 10 px off the ground, so they don't bob with every bump of a road at close zoom.
+- **Flight arcs** (`view3d.arc`, a share of the flight's length, default 8 %; tilted views only). A plane's marker is drawn at its height with `projectRaised` (the perspective with a height term), and its arc is drawn on the overlay from the airport heights; MapLibre can't raise lines, so the line on the map stays as a faint shadow (`routeData(…, airborne)`). The camera following a plane rises with it (its `elevation`), so the marker stays where the camera keeps it. Without terrain MapLibre projects every place at the camera's height, so the Stage projects ground markers itself while the camera is raised (`onGround`).
+
+## News for the team on screen
+
+`video.news` decides what happens to another team's news (events, noted points, arrival photos) while the camera follows one team. *Fly there* (new projects): `withVisits` (`model/follow.ts`) adds follow switches so the camera arrives as the banner shows, stays as long as it shows (3–6 s) and flies back; a visit that would start during another is left out (its news becomes a note), and the video's own switches inside a visit wait for its end. *Short note*: the camera stays and the banner starts "Meanwhile · Team X:". *Show all* (files from before): everything shows wherever the camera is. A team counts as on screen when the camera follows it or its marker is in the frame; photos of teams off screen don't show. Perspective exports use *Short note*.
+
 ## Camera steps and the moving marker
 
 - **Fixed camera** (`legCamera`): stands still for the whole leg, at the leg's zoom or less if the leg wouldn't fit around the place (it used to zoom out frame by frame to keep the marker in view).
@@ -224,7 +234,7 @@ A moved stop brings the leg that leads to it (`moveStopInTeam`); removing a stop
 ## Teams in the video
 
 - **Leaderboard** (`video.leaderboard`, shown with two or more teams): finished teams in finish order with 🏁, then the rest by progress along their own route. Hidden during the opening.
-- **Events** (`leg.event`): a banner above the caption when the team arrives at the end of that leg, for at least 3 s (`EVENT_SECONDS`); in seconds mode, setting one gives the leg a pause of 3 s if it has less than 2 s.
+- **Events** (`leg.event`): a banner above the caption when the team arrives at the end of that leg, for at least 3 s (`EVENT_SECONDS`) and at most 6 s even during a long wait (`EVENT_LONGEST`); the newest wins when banners overlap; in seconds mode, setting one gives the leg a pause of 3 s if it has less than 2 s.
 - **Per team:** the preview exports one video per team, each following its team (`video.follow` is restored afterwards); file names end with the team's name.
 
 ## Fast legs
