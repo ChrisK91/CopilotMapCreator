@@ -13,6 +13,7 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
 
 - Reply in English. Everything in the repository is in English: identifiers, comments, UI text, docs, commit messages and test names. The first Copilot-built version was German; that is gone from the code (checked Dec 2026) and only survives in old git history. Real place names stay as they are (München, Wien), and old file formats keep their original keys so older project files still open.
 - **Simple first.** The default app must be very easy to use. Advanced features are hidden but easy to find: in a disclosure, a menu, a flyout or a page of their own. They should be intuitive and give fine-grained control.
+- **Check before building.** Before implementing a feature (or adding one to `TODO.md`), check that it isn't already possible with what the app has, e.g. a leg's pause, camera steps or camera moves. If it is, say how, and build or list only the part that is missing.
 - Ask when a request is genuinely ambiguous. Before building something big (3D, camera steps), think through the pitfalls and inconsistencies first, and write code after that.
 - **One PR per feature batch**, unless the owner says to keep things in the same PR. When asked to stop after creating a PR for review, stop.
 - Make commits as `Claude <noreply@anthropic.com>`. Run `npm run build` before every commit.
@@ -194,17 +195,7 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
 
 **Built after PR #22's review (Dec 2026):** smoothed camera and marker heights on terrain, flight arcs in 3D, news for the team on screen (camera visits), banners capped at 6 s with the newest winning, and the epic video re-scripted as a game show (three acts, calmer, photos only where they show the stop).
 
-**To verify:**
-- Export with a flag marker on Windows.
-- 3D pop-in with real tiles.
-- Export estimates and the wake lock on real phones.
-
-**Ideas, not built yet:**
-- day markers taken from trip-clock dates;
-- importing each team's real GPX track as its own timeline;
-- leaderboard gaps (by how much a team leads) and finish times;
-- overlay-only video with real transparency (WebM alpha or a PNG sequence); now a key colour instead;
-- waits shown as captioned pauses (events cover challenges and penalties).
+**Open ideas and checks on real devices:** see `TODO.md` (by area). Remove an item there when it is built.
 
 **For video editors and experts (Dec 2026, after PR #21):** camera steadiness, follow switches, perspectives, timecode tracks, markers and chapters, pictures at every arrival, text-only video on a key colour, points scoring. The preview's "Save image" is an icon on phones, so the bar keeps two rows with ⋯ More.
 
