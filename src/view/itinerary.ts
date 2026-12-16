@@ -1,4 +1,5 @@
 import { MODES, MODE_ORDER } from "../model/modes";
+import { freeKeyAt, insertKey } from "../model/cameraKeys";
 import { zoomName } from "../model/cameraPresets";
 import { cleanMark, MAX_CAMERA_KEYS, MAX_STOP_PHOTOS, MAX_TEAMS, sharedWith, teamStops, type JoinOption } from "../model/project";
 import { formatClock, type LegTimes } from "../model/clock";
@@ -466,20 +467,6 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
   };
   /** Zoom the camera has just before `at` (for a new move's starting values). */
   const zoomBefore = (at: number) => [...leg.keys].reverse().find((key) => key.at <= at && key.zoom !== null)?.zoom ?? leg.zoom ?? video.zoom;
-  /**
-   * Two moves at the same point would be a hard cut: the nearest free 5 % step instead,
-   * searching outwards (later first) from `wanted`.
-   */
-  const freeAt = (wanted: number, except?: CameraKey) => {
-    const taken = (at: number) => leg.keys.some((key) => key !== except && Math.abs(key.at - at) < 0.001);
-    for (let step = 0; step <= 18; step += 1) {
-      for (const at of [wanted + step * 0.05, wanted - step * 0.05]) {
-        const rounded = Math.round(at * 20) / 20;
-        if (rounded >= 0.05 && rounded <= 0.95 && !taken(rounded)) return rounded;
-      }
-    }
-    return null;
-  };
   const keyRow = (key: CameraKey, k: number) => {
     const zoomBox = h("input", { type: "checkbox", checked: key.zoom !== null, "aria-label": `Move ${k + 1}: change the zoom` });
     const zoomStepper = stepper({ value: key.zoom ?? zoomBefore(key.at), min: 1, max: 18, step: 0.5, label: `Zoom of move ${k + 1}`, describe: zoomName, onChange: (value) => { key.zoom = value; changed(); } });
@@ -534,10 +521,10 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
       use.addEventListener("click", take);
       return h("div", { class: "key-line" }, h("label", { class: "switch" }, box, h("span", {}, "Tilt and turn")), value, use);
     })() : null;
-    const atStepper = stepper({ value: Math.round(key.at * 100), min: 5, max: 95, step: 5, unit: "%", label: `Where move ${k + 1} is, in % of the leg`,
+    const atStepper = stepper({ value: Math.round(key.at * 100), min: 1, max: 99, step: 1, unit: "%", label: `Where move ${k + 1} is, in % of the leg`,
       onChange: (value) => {
         // Moving past another move swaps their order; landing on one takes the next free step.
-        key.at = freeAt(value / 100, key) ?? key.at;
+        key.at = freeKeyAt(leg.keys, value / 100, 0.01, key) ?? key.at;
         leg.keys.sort((a, b) => a.at - b.at);
         changed();
         draw();
@@ -555,17 +542,16 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
     // A new move goes halfway between the last one and the end of the leg, at a free step,
     // and zooms out a little, so it does something visible at once (like "Zoom changes along the leg").
     const last = leg.keys.at(-1)?.at ?? 0;
-    const at = freeAt(Math.min(0.95, (last + 1) / 2));
+    const at = freeKeyAt(leg.keys, Math.min(0.95, (last + 1) / 2));
     if (at === null) return;
-    leg.keys.push({ at, zoom: Math.max(1, zoomBefore(at) - 2), angle: null, look: leg.keys.at(-1)?.look ?? null });
-    leg.keys.sort((a, b) => a.at - b.at);
+    insertKey(leg, at, { zoom: Math.max(1, zoomBefore(at) - 2), angle: null, look: leg.keys.at(-1)?.look ?? null });
     changed();
     draw();
     details.open = true;
   });
   const details = h("details", { class: "more camera-moves", open: leg.keys.length > 0 },
     h("summary", {}, "Camera moves ", count),
-    h("p", { class: "hint" }, "Change the zoom, the angle or what the camera looks at anywhere along the leg. Each move eases from the one before; after the last one the camera holds."),
+    h("p", { class: "hint" }, "Change the zoom, the angle or what the camera looks at anywhere along the leg. Each move eases from the one before; after the last one the camera holds. In the preview, 🎥 Move adds one at the moment you are watching."),
     list, add);
   // Moves only work while the leg follows the marker; switched to another view, they are kept
   // and the leg says so instead of hiding them.

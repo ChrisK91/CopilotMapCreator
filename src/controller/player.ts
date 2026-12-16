@@ -1,12 +1,19 @@
 import { notify, onChange, store } from "../model/store";
 import { buildTimeline } from "../model/clock";
-import { $, download, isPhone } from "../view/dom";
+import { $, download, h, isPhone, stepper } from "../view/dom";
+import { cameraTeam, insertKey, moveSpot } from "../model/cameraKeys";
+import { zoomName } from "../model/cameraPresets";
+import { syncRun } from "../model/runs";
 import { formatTime } from "../view/itinerary";
 import { describeFrame, frameSize } from "../view/scene";
 import { Stage } from "../view/Stage";
 import { cameraLabel } from "../view/EditorMap";
 import { exportEstimate, exportStill, exportVideo, type Range } from "./exporter";
 import { EXPORTED_EVENT } from "./guide";
+import { MAX_CAMERA_KEYS } from "../model/project";
+
+/** Camera moves changed in the preview: the editor redraws its list. */
+export const MOVES_EVENT = "camera-moves-changed";
 import { heavy3d } from "../model/view3d";
 import { autoCuts, partDuration, videoParts, type Part } from "../model/parts";
 import { renderPartsPanel } from "../view/partsPanel";
@@ -105,6 +112,73 @@ export function setupPlayer() {
   $("#mark-out").addEventListener("click", () => mark("out"));
   $("#clear-range").addEventListener("click", clearRange);
 
+  // --- Camera moves at the moment on screen ---
+
+  const moveBar = $("#move-bar");
+  const moveButton = $<HTMLButtonElement>("#move-button");
+  /** A move was added, changed or removed: keep the run's legs in step and redraw the frame and the editor. */
+  function movesChanged(team: number, leg: number) {
+    syncRun(store.project, store.project.teams[team], leg);
+    notify("look");
+    document.dispatchEvent(new Event(MOVES_EVENT));
+  }
+  /**
+   * The move bar for the moment on screen: why there can't be a move here, "Add a camera move
+   * here", or the move that is here with its zoom (changed live) and Remove.
+   */
+  function drawMove() {
+    if (moveBar.hidden) return;
+    if (playing) {
+      moveBar.replaceChildren(h("span", { class: "range-text" }, "Pause where the camera should change, then add a move there."));
+      return;
+    }
+    const spot = moveSpot(store.project, buildTimeline(store.project, store.routes, store.paths), time, part, cameraTeam(store.project, store.activeTeam));
+    if (!spot.ok) {
+      moveBar.replaceChildren(h("span", { class: "range-text", role: "status" }, spot.reason));
+      return;
+    }
+    const team = store.project.teams[spot.team];
+    const leg = team.legs[spot.leg];
+    const where = `${store.project.teams.length > 1 ? `${team.name} · ` : ""}leg ${spot.leg + 1} at ${Math.round(spot.at * 100)} %`;
+    const key = spot.key;
+    if (!key) {
+      const full = leg.keys.length >= MAX_CAMERA_KEYS;
+      moveBar.replaceChildren(
+        h("button", {
+          type: "button", class: "button button-light button-small", disabled: full,
+          on: { click: () => {
+            // The new move keeps the zoom on screen, so nothing jumps; change it here once added.
+            const before = [...leg.keys].reverse().find((candidate) => candidate.at < spot.at);
+            if (!insertKey(leg, spot.at, { zoom: Math.round(spot.zoom * 2) / 2, angle: null, look: before?.look ?? null }, 0.01)) return;
+            movesChanged(spot.team, spot.leg);
+            drawMove();
+            (moveBar.querySelector(".stepper-input") as HTMLInputElement | null)?.focus();
+          } },
+        }, "＋ Add a camera move here"),
+        h("span", { class: "range-text", role: "status" }, full ? `This leg already has ${MAX_CAMERA_KEYS} moves.` : `${where[0].toUpperCase()}${where.slice(1)}. The move keeps the zoom you see; change it once added.`));
+      return;
+    }
+    const index = leg.keys.indexOf(key);
+    moveBar.replaceChildren(
+      h("span", { class: "range-text", role: "status" }, `Move ${index + 1} · ${where}`),
+      h("span", { class: "mini-label" }, "Zoom"),
+      stepper({ value: key.zoom ?? Math.round(spot.zoom * 2) / 2, min: 1, max: 18, step: 0.5, label: `Zoom of move ${index + 1}`, describe: zoomName,
+        onChange: (value) => { key.zoom = value; movesChanged(spot.team, spot.leg); } }),
+      h("button", { type: "button", class: "link-button", on: { click: () => {
+        leg.keys.splice(leg.keys.indexOf(key), 1);
+        movesChanged(spot.team, spot.leg);
+        drawMove();
+      } } }, "Remove"),
+      ...(key.look || key.angle ? [h("span", { class: "range-text" }, [key.look ? `looks at ${key.look.name}` : "", key.angle ? `${key.angle.pitch}° tilt` : ""].filter(Boolean).join(" · ") + " (in the leg's settings)")] : []));
+  }
+  function toggleMoves(open = moveBar.hidden) {
+    pause();
+    moveBar.hidden = !open;
+    moveButton.setAttribute("aria-expanded", String(open));
+    drawMove();
+  }
+  moveButton.addEventListener("click", () => toggleMoves());
+
   function show(at: number) {
     time = Math.max(0, Math.min(duration(), at));
     const frame = describeFrame(store.project, store.routes, store.paths, time, part);
@@ -119,6 +193,7 @@ export function setupPlayer() {
     cancelAnimationFrame(frameRequest);
     playButton.textContent = "▶\uFE0E";
     playButton.setAttribute("aria-label", "Play");
+    drawMove();
   }
 
   function play() {
@@ -126,6 +201,7 @@ export function setupPlayer() {
     const end = range ? range.to : duration();
     if (time >= end - 0.01 || (range && time < range.from)) time = range ? range.from : 0;
     playing = true;
+    drawMove();
     playButton.textContent = "❚❚";
     playButton.setAttribute("aria-label", "Pause");
     const startedAt = performance.now() - time * 1000;
@@ -175,6 +251,7 @@ export function setupPlayer() {
     part = next;
     updateParts();
     show(0);
+    drawMove();
     status.textContent = estimate();
   }
   function drawPanel() {
@@ -260,7 +337,7 @@ export function setupPlayer() {
     pause();
     exporting = new AbortController();
     exportButton.textContent = "Cancel";
-    const controls = [playButton, stillButton, scrubber, follow, partSelect, $<HTMLButtonElement>("#parts-button"), teamsButton, rangeButton, $<HTMLButtonElement>("#mark-in"), $<HTMLButtonElement>("#mark-out"), $<HTMLButtonElement>("#clear-range")];
+    const controls = [playButton, stillButton, scrubber, follow, partSelect, $<HTMLButtonElement>("#parts-button"), teamsButton, rangeButton, moveButton, $<HTMLButtonElement>("#mark-in"), $<HTMLButtonElement>("#mark-out"), $<HTMLButtonElement>("#clear-range")];
     const followBefore = store.project.video.follow;
     for (const control of controls) control.disabled = true;
     const started = performance.now();
@@ -315,6 +392,7 @@ export function setupPlayer() {
   scrubber.addEventListener("input", () => {
     pause();
     show((Number(scrubber.value) / 1000) * duration());
+    drawMove();
   });
   exportButton.addEventListener("click", () => runExport());
   // With several teams: one video per team, each following its team (the previewed part, or the whole video).
@@ -341,6 +419,7 @@ export function setupPlayer() {
     if (!exporting && !typing && !event.ctrlKey && !event.metaKey && !event.altKey) {
       if (event.key === "i" || event.key === "I") mark("in");
       if (event.key === "o" || event.key === "O") mark("out");
+      if (event.key === "m" || event.key === "M") toggleMoves();
     }
     if (event.key === " " && event.target === player) {
       event.preventDefault();

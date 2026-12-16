@@ -52,6 +52,7 @@ routing.ts: new leg paths ──► notify("geometry")  editor.ts / player.ts re
 | `model/runs.ts` | Legs joined at bend points (`legRuns`): one leg to the viewer; keeping their settings in step (`syncRun`, `tidyRuns`) |
 | `model/camera.ts` | Follow / whole leg / fixed camera, the video-wide camera that legs inherit (`legMode`, `legZoom`), marker offset and look-ahead, the speed limit, "all teams" framing from each team's leg camera (`teamArea`), blends between legs (van Wijk flights), keeps markers in view |
 | `model/cameraPresets.ts` | Camera presets (camera and 3D angle in one click) and zoom names |
+| `model/cameraKeys.ts` | Camera moves: free positions, adding a move, the spot for a preview moment, move times for the timeline |
 | `model/gpx.ts` | GPX parsing |
 | `services/routing.ts`, `services/geocoding.ts` | OSRM, BRouter and Nominatim |
 | `view/mapStyle.ts` | MapLibre style built from the look's layer settings (with fades), trip layers and their data |
@@ -229,6 +230,8 @@ Four presets (`model/cameraPresets.ts`) set the video camera and the 3D angle to
 ## Camera moves along a leg
 
 `leg.keys` (at most 8, sorted) are keyframes on a following leg (or a leg with bend points: `at` is a share of the whole run, and `syncRun` keeps the moves on every part). Each property is its own track: a move with a zoom changes the zoom, one with an angle (Free 3D) tilts and turns, and every move says what the camera looks at (the marker, or a searched place). Between moves the value eases (smooth step) from the move before; before the first move it starts from the leg's own values (zoom, angle, the heading when turning with the route; `zoomEnd` is a last zoom move at 100 %), after the last it holds. Looking at a place mixes the following camera and the place's view along the van Wijk path; while it does, the camera is a `shot`, so `keepInView` doesn't pull it back to the marker, also during the move on to the next leg (without that the zoom snapped out as the move on began). With every team in view, a leg looking at a place asks for the place too.
+
+**Placing moves while watching.** `model/cameraKeys.ts` holds the shared helpers: `freeKeyAt` (moves never share a point; the list uses 5 % steps, the preview 1 %), `insertKey`, `moveSpot` (the followed team's run and eased share at a preview time, with the reason when a move can't go there) and `moveTimes` (the same moves in time, undoing the motion curve, for the timeline's ticks). The preview's move bar edits the run's first leg and `syncRun` copies it along. A new move takes the zoom the leg asks for there (`zoomAlong`, before the speed limit), so adding it changes nothing until the zoom is changed. `markerLeaves` says when the marker offset plus look-ahead can run the marker out of the frame; the frame guide and the Camera section show it.
 
 ## Export options and ranges
 

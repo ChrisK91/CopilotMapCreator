@@ -25,6 +25,8 @@ import { setupStyle } from "./style";
 import { $, bindForms, h, isPhone, setStatus } from "../view/dom";
 import { EditorMap, type MapTarget } from "../view/EditorMap";
 import { pickImage, pickImages } from "../view/images";
+import { MOVES_EVENT } from "./player";
+import { markerLeaves } from "../model/camera";
 import { openLegSettings, openTeamSettings, renderItinerary, renderPictures, renderSummary, renderTeams, updateLegNotes, updateLegTimes, type ItineraryActions, type PictureActions, type Selection, type TeamActions } from "../view/itinerary";
 import { showMenu, type MenuItem } from "../view/popover";
 import { markTip, renderTip } from "../view/tips";
@@ -671,6 +673,8 @@ export function setupEditor() {
   list.addEventListener("click", (event) => {
     if ((event.target as HTMLElement).closest("[data-retry]")) retryRouting();
   });
+  // Camera moves added or changed in the preview: the open leg shows them on return.
+  document.addEventListener(MOVES_EVENT, () => drawList());
   const drawList = () => {
     // A selection that no longer exists (stops removed, undo) is dropped.
     if (selected && !(selected.kind === "stop" ? activeTeam().stopIds[selected.index] : activeTeam().legs[selected.index])) selected = null;
@@ -830,7 +834,20 @@ export function setupEditor() {
   const frame = $("#frame-guide");
   const frameBox = $("#frame-box");
   const cameraSection = $<HTMLDetailsElement>("#camera-section");
+  /** Marker far off the middle plus look-ahead: the camera can run the marker out of the frame. Say so. */
+  function drawEdgeWarning() {
+    const { camera, aspect, traveler } = project().video;
+    const sides = camera.mode === "follow" || project().teams.some((team) => team.legs.some((leg) => leg.camera === "follow")) ? markerLeaves(camera, aspect, traveler.size) : [];
+    const warning = $("#camera-edge-warning");
+    warning.hidden = !sides.length;
+    if (sides.length) {
+      const list = sides.length > 1 ? `${sides.slice(0, -1).join(", ")} or ${sides.at(-1)}` : sides[0];
+      warning.textContent = `In ${aspect}, the marker can slip out of the frame at the ${list} edge when the camera looks ahead of it. Move the marker towards the middle or look less far ahead.`;
+    }
+    return sides;
+  }
   function drawFrame() {
+    const sides = drawEdgeWarning();
     const visible = document.body.dataset.tab === "video" && project().teams.some((team) => team.stopIds.length);
     frame.hidden = !visible;
     if (!visible) return;
@@ -852,7 +869,8 @@ export function setupEditor() {
     const diameter = 2 * camera.lookAhead * Math.floor(w * scale);
     ahead.hidden = diameter < 4;
     ahead.style.width = ahead.style.height = `${diameter}px`;
-    $("#frame-marker-label").textContent = camera.lookAhead ? "marker · looks ahead" : "marker";
+    ahead.classList.toggle("is-out", sides.length > 0);
+    $("#frame-marker-label").textContent = sides.length ? "marker · can leave the frame" : camera.lookAhead ? "marker · looks ahead" : "marker";
   }
   cameraSection.addEventListener("toggle", drawFrame);
   window.addEventListener("tabchange", drawFrame);

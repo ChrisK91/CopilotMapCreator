@@ -178,6 +178,7 @@
             <label class="field field-row range-row"><span class="field-label">Up ↕ down</span><input type="range" min="-0.15" max="0.15" step="0.05" data-bind="video.camera.offsetY" data-readout="height" aria-label="Marker position from top to bottom"><output class="range-value" aria-hidden="true"></output></label>
             <label class="field field-row range-row"><span class="field-label">Look ahead</span><input type="range" min="0" max="0.25" step="0.05" data-bind="video.camera.lookAhead" data-readout="percent" aria-label="How far the camera leads the marker"><output class="range-value" aria-hidden="true"></output></label>
             <p class="hint">Look ahead keeps more of the way in front of the marker on screen. <button class="link-button" id="camera-center" type="button">Back to the middle</button></p>
+            <p class="hint hint-note hint-edge" id="camera-edge-warning" role="status" hidden></p>
             <label class="field field-row"><span class="field-label">Moves on in</span>
               <select data-bind="video.camera.blend" data-type="number" aria-label="Share of each leg in which the camera moves on">
                 <option value="0.1">the last 10 % of a leg</option>
@@ -368,6 +369,7 @@
             <select class="player-follow" id="part-select" aria-label="Which part to preview and export" hidden></select>
             <button class="button button-light" id="parts-button" type="button" title="Cut the video into short parts" aria-haspopup="dialog">✂ Parts</button>
             <button class="button button-light" id="range-button" type="button" title="Export only a stretch: set where it starts and ends (I and O)" aria-expanded="false" aria-controls="range-bar">In/out</button>
+            <button class="button button-light" id="move-button" type="button" title="Add or change a camera move at this moment (M)" aria-expanded="false" aria-controls="move-bar" aria-label="Camera move">🎥<span class="wide-only"> Move</span></button>
             <button class="button button-light" id="still-button" type="button">Save image</button>
             <button class="button button-light" id="teams-export" type="button" title="One video per team, each following its team" hidden>Per team</button>
             <button class="button button-primary" id="export-button" type="button">Export MP4</button>
@@ -379,6 +381,7 @@
             <button class="button button-light button-small" id="mark-out" type="button" title="The clip ends here (O)">Set out ⇥</button>
             <button class="link-button" id="clear-range" type="button" hidden>Whole video again</button>
           </div>
+          <div class="range-bar move-bar" id="move-bar" hidden></div>
           <p class="export-status" id="export-status" role="status" aria-live="polite"></p>
           <button class="button button-primary share-video" id="share-video" type="button" hidden>Share video…</button>
           <dialog class="shortcuts parts-panel" id="parts-panel" aria-labelledby="parts-title"></dialog>
@@ -392,7 +395,7 @@
     <dialog class="shortcuts" id="shortcuts" aria-labelledby="shortcuts-title">
       <div class="dialog-head"><h2 id="shortcuts-title">Keyboard shortcuts</h2><button class="icon-button" type="button" data-close aria-label="Close">×</button></div>
       <ul class="shortcut-list"></ul>
-      <p class="hint">They work when you're not typing in a field. In the preview: Space plays and pauses, I and O mark where an export starts and ends, Esc closes.</p>
+      <p class="hint">They work when you're not typing in a field. In the preview: Space plays and pauses, I and O mark where an export starts and ends, M adds a camera move, Esc closes.</p>
     </dialog>
   </body>
 </html>

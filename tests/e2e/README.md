@@ -27,7 +27,7 @@ Each suite starts from a fresh page and runs in its own browser process, so suit
 | `fixes` | Auto pace marks, label languages, camera steps, parts without overviews | ~10 s |
 | `marker` | The moving marker stays steady with the camera at high zoom, through the opening flight and leg changes | ~30 s |
 | `camera` | Video camera extras: slider readouts, speed limit on fast legs, every team in view with camera steps, opening and ending timing, the still end, stop names clear of the marker, layer order | ~45 s |
-| `creator` | For amateurs and creators: camera presets, zoom names, the marker dot in the frame guide, camera moves along a leg, 25 fps, high quality, green-screen video without text, in and out points | ~35 s |
+| `creator` | For amateurs and creators: camera presets, zoom names, the marker dot in the frame guide, camera moves along a leg, their timeline ticks, adding a move from the preview, the out-of-frame warning, 25 fps, high quality, green-screen video without text, in and out points | ~35 s |
 | `review` | One marker identity, team settings, timeline labels, folded video sections | ~10 s |
 | `photos` | Trip from photos, in another time zone, and photos without location (Android) | ~10 s |
 | `phone` | Phone layout: sheet, tabs, menu above the sheet, full-screen preview | ~15 s |

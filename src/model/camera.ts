@@ -36,6 +36,29 @@ export interface FrameSize {
 /** The view a leg actually uses: its own, or the video's. */
 export const legMode = (leg: Leg, frame: Pick<FrameSize, "camera">) => (leg.camera === "auto" ? frame.camera?.mode ?? "follow" : leg.camera);
 /** The zoom a leg actually uses: its own, or the video's. */
+/**
+ * Where a following camera can lead the marker out of the frame: the marker sits off the middle
+ * by the offset, and on a straight stretch the camera runs ahead of it by the look-ahead, so the
+ * marker can drift that far towards the side it comes from. Returns the sides it can leave by
+ * (with room for the marker itself, about 5 % of the short side at size 1).
+ */
+export function markerLeaves(camera: Pick<VideoCamera, "offsetX" | "offsetY" | "lookAhead">, aspect: string, markerSize = 1) {
+  const [w, h] = aspect.split(":").map(Number);
+  const short = Math.min(w, h);
+  const width = w / short;
+  const height = h / short;
+  const lead = camera.lookAhead * width;
+  const room = 0.05 * markerSize;
+  const x = (0.5 + camera.offsetX) * width;
+  const y = (0.5 + camera.offsetY) * height;
+  const sides: ("left" | "right" | "top" | "bottom")[] = [];
+  if (x - lead - room < 0) sides.push("left");
+  if (x + lead + room > width) sides.push("right");
+  if (y - lead - room < 0) sides.push("top");
+  if (y + lead + room > height) sides.push("bottom");
+  return sides;
+}
+
 export const legZoom = (leg: Leg, frame: Pick<FrameSize, "camera">) => leg.zoom ?? frame.camera?.zoom ?? 6;
 
 /** Overviews tilt less, so a whole leg or trip stays readable. */
@@ -244,9 +267,7 @@ function legCamera(index: number, progress: number, legs: Leg[], route: Route, f
   // still follows the marker, with smoothing, look-ahead and offset measured at that zoom.
   // Camera moves (`leg.keys`) can change it at any point too.
   const keys = leg.keys;
-  const zoomTrack = [{ at: 0, value: baseZoom }, ...keys.flatMap((key) => (key.zoom === null ? [] : [{ at: key.at, value: key.zoom }])), ...(leg.zoomEnd === null ? [] : [{ at: 1, value: leg.zoomEnd }])];
-  const zooming = between(zoomTrack, legT);
-  const wanted = zooming.a + (zooming.b - zooming.a) * zooming.s;
+  const wanted = zoomAlong(leg, legT, baseZoom);
   const zoom = angle ? angle.zoom : speedLimit(wanted, route, progress, speed, frame.camera?.maxSpeed ?? 0);
   let heading = angle ? angle.bearing : turn === "route" ? headingAt(route, progress, zoom, 260, sweep) : null;
   // Camera moves can also tilt and turn (Free 3D), from the angle the leg has at its start.
@@ -294,6 +315,16 @@ function legCamera(index: number, progress: number, legs: Leg[], route: Route, f
  * A value along a leg from its camera moves: the moves just before and after `t` (points sorted,
  * the first at 0), and how far between them (eased). After the last move the value holds.
  */
+/**
+ * The zoom a following leg asks for at `t` (a share of its run): from its own zoom through its
+ * camera moves to `zoomEnd`, before the speed limit lowers it.
+ */
+export function zoomAlong(leg: Leg, t: number, baseZoom: number) {
+  const track = [{ at: 0, value: baseZoom }, ...leg.keys.flatMap((key) => (key.zoom === null ? [] : [{ at: key.at, value: key.zoom }])), ...(leg.zoomEnd === null ? [] : [{ at: 1, value: leg.zoomEnd }])];
+  const { a, b, s } = between(track, t);
+  return a + (b - a) * s;
+}
+
 function between<T>(points: { at: number; value: T }[], t: number): { a: T; b: T; s: number } {
   let k = 0;
   while (k + 1 < points.length && points[k + 1].at <= t) k += 1;

@@ -63,7 +63,8 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
   - Opening hold, ending flight and the still end of an export are adjustable (Opening & ending → Camera timing).
   - **Camera presets** (in view in the Video tab, `model/cameraPresets.ts`) set the video camera and the 3D angle at once; the matching one is marked, any other values read "Your own camera". Every zoom shows a name (World … Street, `zoomName`).
   - **Camera moves** (`leg.keys`, a following leg's "Camera moves" fold): at a share of the leg the camera eases to a new zoom, angle (Free 3D) or place to look at, from the move before, and holds after the last. Looking at a place lets the marker leave the frame (`shot`).
-  - While the Camera section is open, the frame guide on the editor map shows where the marker sits and how far the camera looks ahead.
+  - While the Camera section is open, the frame guide on the editor map shows where the marker sits and how far the camera looks ahead. When offset and look-ahead together can run the marker out of the frame, the circle turns orange and the section says which edge.
+  - Camera moves show as ticks on the timeline, and the preview's **🎥 Move** (key M) adds or edits a move at the moment on screen: it keeps the zoom you see, and its zoom changes live (`model/cameraKeys.ts`, `moveSpot`). Opening, ending, pauses and legs that don't follow say why there can be no move.
 - **3D** (hidden behind Projection):
   - 2D is the default. *Tilted* is 45°. *Free 3D* tilts up to 70° and turns freely.
   - Terrain has a height factor (0.5–3), and 3D buildings can be switched on.
@@ -153,7 +154,7 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
 - **Browser tests: `tests/e2e/`** (see its README). It is a Playwright (Python) suite with fake servers for vector tiles, routing (BRouter), Overpass (rail stations), Nominatim (search and reverse lookups), adsbdb and terrarium elevation tiles.
   - It covers routing, rendering, camera steadiness, phone layouts and real MP4 exports.
   - It is split into 17 independent suites (`--list`). They run 4 at a time, so a full run takes about 2 minutes. While working, run only the suites you touch (`--only editor,view3d`); run everything before a commit.
-  - Last run: 267/267 passing (17 suites, about 3 minutes). The `creator` suite covers presets, zoom names, the frame-guide dot, camera moves, frame rate, green screen and in/out points. The `features` suite covers the guided start, mini preview, history and versions, bend-point legs, the video camera and the team extras.
+  - Last run: 276/276 passing (17 suites, about 3 minutes). The `creator` suite covers presets, zoom names, the frame-guide dot, camera moves, frame rate, green screen and in/out points. The `features` suite covers the guided start, mini preview, history and versions, bend-point legs, the video camera and the team extras.
   - Run after `npm run build`: `python3 -I tests/e2e/e2e.py dist <chrome-executable> <screenshot-dir> [--only a,b]`. In the cloud container, Chrome is `/opt/pw-browsers/chromium`.
   - Add a check for every fix or feature, in the suite for its area. Every check is an `ok(name, condition, detail)` line. Keep exports to a few seconds, and wait for conditions rather than fixed times.
 - When changing the map, camera or export, check route creation, rendering, camera movement and an MP4 export in a real browser, as AGENTS.md requires.
@@ -183,4 +184,5 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
 
 **Built from the camera and export review (Dec 2026), on PR #20:**
 - For the amateur: camera presets ("Calm overview", "Close follow", "Chase cam", "Cinematic"), zoom names next to every zoom, a marker dot and look-ahead circle in the frame guide, a link from the camera settings to tilt and turn.
+- From the UX review: camera-move ticks on the timeline, "🎥 Move" in the preview (add a move at this moment), a warning when the marker can leave the frame.
 - For the expert and content creator: 25 / 30 / 60 fps, a bitrate choice ("High · for editing"), in and out points in the preview, camera moves along a leg (zoom, angle, look at a place), and map-only, plain-ground and green-screen videos.
