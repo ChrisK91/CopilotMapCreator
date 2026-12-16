@@ -52,6 +52,92 @@ const fadeIn = (from: number, to = 1, until?: number): ExpressionSpecification =
     ? ["interpolate", ["linear"], ["zoom"], from, 0, from + 1, to]
     : ["interpolate", ["linear"], ["zoom"], from, 0, from + 1, to, until, to, until + 1, 0]) as ExpressionSpecification;
 
+/**
+ * Tile levels that bring new features. Vector tiles switch to the next level at every whole zoom,
+ * and each level adds whole classes of features at once (secondary roads at 9, minor roads at 12,
+ * small villages at 8 to 10, measured on OpenFreeMap's tiles). Without help they all pop in during
+ * a single frame. Their layers' opacity is multiplied by `["global-state", "level<n>"]`, which the
+ * video sets from the camera's zoom over time (`levelFades` in `view/scene.ts`): features fade in
+ * after the camera crosses into their level and fade out before it leaves. Editor maps keep the
+ * default of 1, and a settled camera looks the same as without it.
+ */
+export const FADE_LEVELS = [6, 7, 8, 9, 10, 11, 12, 13] as const;
+export const levelKey = (level: number) => `level${level}`;
+
+/** Multiplies an opacity (a number or a zoom curve) by its tile level's fade. */
+function atLevel(opacity: unknown, level: number): unknown {
+  const fade = ["global-state", levelKey(level)];
+  if (typeof opacity === "number") return ["*", opacity, fade];
+  const curve = opacity as unknown[];
+  if (Array.isArray(curve) && curve[0] === "interpolate") {
+    return [...curve.slice(0, 3), ...curve.slice(3).map((value, i) => (i % 2 ? ["*", value, fade] : value))];
+  }
+  return opacity;
+}
+
+const OPACITY = ["fill-opacity", "line-opacity", "text-opacity", "icon-opacity", "circle-opacity", "circle-stroke-opacity"];
+
+/**
+ * Splits a layer into the features that come with later tile levels (`groups`: level and filter)
+ * and the rest. The later groups lie below and are placed after the rest, so names keep their
+ * priority. Each group's opacity follows its level's fade; changes to it apply at once.
+ */
+function byLevel(layer: LayerSpecification, groups: [number, ExpressionSpecification | null][]): LayerSpecification[] {
+  const base = (layer as { filter?: FilterSpecification }).filter;
+  const join = (filter: ExpressionSpecification | null): FilterSpecification | undefined =>
+    (filter === null ? base : base ? ["all", base, filter] : filter) as FilterSpecification | undefined;
+  // A group without a filter is the whole layer: nothing is left for the rest.
+  const whole = groups.some(([, filter]) => filter === null);
+  const rest = ["!", ["any", ...groups.map(([, filter]) => filter)]] as ExpressionSpecification;
+  const sorted = [...groups].sort((a, b) => b[0] - a[0]);
+  return [
+    ...sorted.map(([level, filter]) => {
+      const paint: Record<string, unknown> = { ...(layer as { paint?: Record<string, unknown> }).paint };
+      for (const key of OPACITY) {
+        if (key in paint) {
+          paint[key] = atLevel(paint[key], level);
+          paint[`${key}-transition`] = { duration: 0, delay: 0 };
+        }
+      }
+      return { ...layer, id: `${layer.id}-l${level}`, filter: join(filter), paint } as LayerSpecification;
+    }),
+    ...(whole ? [] : [{ ...layer, filter: join(rest) } as LayerSpecification]),
+  ];
+}
+
+const rankIn = (low: number, high: number): ExpressionSpecification => ["all", [">=", ["to-number", ["get", "rank"], 0], low], ["<=", ["to-number", ["get", "rank"], 0], high]] as ExpressionSpecification;
+const isClass = (...classes: string[]): ExpressionSpecification => ["in", ["get", "class"], ["literal", classes]];
+
+/** Which features of a layer first come with which tile level (OpenMapTiles, measured). */
+const LEVEL_GROUPS: Record<string, [number, ExpressionSpecification | null][]> = {
+  // Woods and grass come all at once at 7 (park areas earlier).
+  parks: [[7, null]],
+  roadsMajor: [[7, isClass("primary")], [9, isClass("secondary")]],
+  roadsMinor: [[11, isClass("tertiary")], [12, isClass("minor")], [13, isClass("service")]],
+  rail: [[8, isClass("rail")], [11, isClass("transit")]],
+  rivers: [[12, isClass("canal")]],
+  "stationNames-dots": [[12, null]],
+  stationNames: [[12, null]],
+  "airports-dots": [[8, isClass("international")], [10, ["!", isClass("international")]]],
+  airports: [[8, isClass("international")], [10, ["!", isClass("international")]]],
+  // Straits (sounds and channels) come as a batch of small names at 8; only the largest seas earlier.
+  waterNames: [[8, isClass("strait")]],
+  // Names by rank bands whose members all arrive with that level (a few change rank and dip briefly).
+  cityNames: [[6, rankIn(7, 7)], [7, rankIn(8, 99)]],
+  townNames: [
+    [7, ["all", isClass("town"), rankIn(8, 14)]],
+    [8, ["all", isClass("village"), rankIn(11, 14)]],
+    [9, rankIn(15, 18)],
+    [10, ["all", isClass("village"), rankIn(19, 22)]],
+  ],
+};
+
+/** A map layer, split by the tile level its features come with. */
+function withLevels(layer: LayerSpecification): LayerSpecification[] {
+  const groups = LEVEL_GROUPS[layer.id];
+  return groups ? byLevel(layer, groups) : [layer];
+}
+
 /** A layer without id and minzoom; those come from the layer settings. */
 type LayerBody = Record<string, unknown>;
 
@@ -66,7 +152,7 @@ function mapLayers(theme: MapTheme): LayerSpecification[] {
   const fade = (id: LayerId) => fadeIn(from(id), L[id].opacity, LAYERS[id].until);
   const layers: LayerSpecification[] = [{ id: "land", type: "background", paint: { "background-color": theme.land } }];
   const add = (id: LayerId, layer: LayerBody) => {
-    if (on(id)) layers.push({ ...layer, id, minzoom: from(id) } as LayerSpecification);
+    if (on(id)) layers.push(...withLevels({ ...layer, id, minzoom: from(id) } as LayerSpecification));
   };
 
   // Land and water.
@@ -103,7 +189,7 @@ function nameLayers(theme: MapTheme): LayerSpecification[] {
   const text = (id: LayerId) => ({ "text-color": L[id].color, "text-halo-color": theme.land, "text-halo-width": 1.4, "text-opacity": fade(id) });
   const layers: LayerSpecification[] = [];
   const add = (id: LayerId, layer: LayerBody, suffix = "") => {
-    if (L[id].show) layers.push({ ...layer, id: id + suffix, minzoom: from(id), ...(LAYERS[id].until ? { maxzoom: LAYERS[id].until! + 1 } : {}) } as LayerSpecification);
+    if (L[id].show) layers.push(...withLevels({ ...layer, id: id + suffix, minzoom: from(id), ...(LAYERS[id].until ? { maxzoom: LAYERS[id].until! + 1 } : {}) } as LayerSpecification));
   };
   add("waterNames", { type: "symbol", source: "omt", "source-layer": "water_name", layout: { "text-field": name, "text-font": ITALIC, "text-size": 12 * k, "text-letter-spacing": 0.15, "text-max-width": 8 }, paint: { ...text("waterNames"), "text-halo-color": L.water.color } });
   add("streetNames", { type: "symbol", source: "omt", "source-layer": "transportation_name", filter: ["!", ["in", ["get", "class"], ["literal", ["rail", "transit", "ferry"]]]], layout: { "symbol-placement": "line", "text-field": LOCAL, "text-font": REGULAR, "text-size": size("streetNames", 10, 14), "text-max-angle": 30 }, paint: text("streetNames") });
@@ -214,6 +300,8 @@ export function buildStyle(theme: MapTheme, view: "flat" | "globe", data: TripDa
     },
     ...(terrain ? { terrain: { source: "terrain", exaggeration: look3d.terrain! } } : {}),
     glyphs: GLYPHS,
+    // Every tile level's fade starts fully shown (see FADE_LEVELS).
+    state: Object.fromEntries(FADE_LEVELS.map((level) => [levelKey(level), { default: 1 }])),
     sources: {
       omt: { type: "vector", url: TILES, attribution: ATTRIBUTION },
       ...(theme.layers.hillshade.show ? { dem: { type: "raster-dem", tiles: [DEM], tileSize: 256, maxzoom: 14, encoding: "terrarium", attribution: DEM_ATTRIBUTION } } : {}),

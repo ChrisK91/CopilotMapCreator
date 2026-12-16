@@ -390,6 +390,14 @@ def suite_routing(browser):
     page.wait_for_timeout(600)
     page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=10000)
     ok("Switching modes back and forth reuses routed legs", len(requests) == before and page.locator(".hint-warn").count() == 0, f"{len(requests) - before} new requests")
+    # Routed legs are kept in the browser: after a reload the same trip needs no routing request.
+    page.wait_for_timeout(500)
+    before = len([u for u in requests if "brouter" in u or "route/v1" in u or "overpass" in u])
+    page.reload(); page.wait_for_selector("#editor-map canvas", state="attached")
+    page.wait_for_function("document.querySelectorAll('.leg').length == 2 && !document.querySelector('.leg-flag.is-busy')", timeout=10000)
+    page.wait_for_timeout(1500)
+    after = len([u for u in requests if "brouter" in u or "route/v1" in u or "overpass" in u])
+    ok("Routed legs are kept in the browser: a reload asks no router", after == before and page.locator(".hint-warn").count() == 0, f"{after - before} new routing requests")
 
     # A rail leg the server can't route in one go is split at a station in the middle.
     rail_limit["km"] = 150
@@ -1509,7 +1517,7 @@ def suite_features(browser):
     ctx.close()
 
 def suite_camera(browser):
-    """Video camera extras: slider readouts, speed limit, every team in view, opening and ending timing, stop names, layer order."""
+    """Video camera extras: slider readouts, speed limit, every team in view, opening and ending timing, stop names, layer order, tile-level fades."""
     def load(page, data):
         page.set_input_files("#project-file", {"name": "f.json", "mimeType": "application/json", "buffer": json.dumps(data).encode()})
         page.wait_for_timeout(1500)
@@ -1553,7 +1561,8 @@ def suite_camera(browser):
     ok("Camera: the folded section says when the zoom is kept on fast legs", "keeps zoom" in section.locator(".summary-value").inner_text(), section.locator(".summary-value").inner_text())
 
     # Opening and ending timing; the still end of the video.
-    data["video"]["camera"]["maxSpeed"] = 480
+    # The speed limit is off here: this is about the opening's hold, not about how far the camera zooms.
+    data["video"]["camera"]["maxSpeed"] = 0
     data["video"].update({"intro": 2, "introHold": 0.7})
     load(page, data); total = 2 + 4 * len(data["teams"][0]["legs"])
     page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
@@ -1637,6 +1646,57 @@ def suite_camera(browser):
     arriving, shot = zoom_at(page, 3.9, total), zoom_at(page, 5.5, total)
     page.click("#close-player")
     ok("Every team in view: a camera step shows its area while all teams stay in view", shot < arriving - 1, f"arriving {arriving}, during the step {shot}")
+    ctx.close()
+
+    # Tile levels: features that come with a new level fade in as the camera zooms into it, instead
+    # of popping up in one frame; a camera that stays on one level fades nothing.
+    ctx, page = new_page(browser, **DESKTOP)
+    page.locator("text=Start from the demo").click(); route_ready(page, 20000)
+    data = fixed(save_project(page, "camera-levels.json"))
+    data["video"].update({"intro": 3, "introHold": 0, "outro": 0, "headline": "", "subtitle": ""})
+    data["video"]["camera"].update({"zoom": 10, "maxSpeed": 0})
+    total = 3 + 4 * len(data["teams"][0]["legs"])
+    load(page, data)
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    samples = []
+    for k in range(0, 61):
+        at = k * 0.05
+        zoom = zoom_at(page, at, total)
+        fades = {int(a): float(b) for a, b in (item.split(":") for item in page.locator("#stage").get_attribute("data-level-fade").split())}
+        samples.append((at, zoom, fades))
+    settled = (zoom_at(page, 5, total), page.locator("#stage").get_attribute("data-level-fade"))
+    page.click("#close-player")
+    # Just after the zoom passes 9, level 9's features are still faint; a little later they are full.
+    after = [fades.get(9, 1) for at, zoom, fades in samples if 9.0 <= zoom < 9.6]
+    ok("Tile levels: new features fade in after the camera zooms into their level", bool(after) and min(after) < 0.5 and max(after) > min(after), f"level 9 fades while at zoom 9 to 9.6: {after}")
+    # Only levels on screen in both frames count (below a level, its features aren't drawn at all);
+    # the zoom readout is rounded to 0.1.
+    steps = [abs(b[2].get(level, 1) - a[2].get(level, 1)) for a, b in zip(samples, samples[1:]) for level in range(6, 14) if level <= min(a[1], b[1]) - 0.05]
+    ok("Tile levels: the fade is gradual, not a jump", max(steps) < 0.6, f"largest change between frames 0.05 s apart: {max(steps):.2f}")
+    ok("Tile levels: a camera that stays on one level fades nothing", settled[1] == "", f"zoom {settled[0]}, fading '{settled[1]}'")
+    ctx.close()
+
+    # A fast-leg zoom-out that wavers around a whole zoom stays on it, instead of switching tile
+    # levels back and forth every few seconds ("Close follow" on the demo: 9.02, 8.98, 9.02 …).
+    ctx, page = new_page(browser, **DESKTOP)
+    page.locator("text=Start from the demo").click(); route_ready(page, 20000)
+    page.click("#tab-video")
+    page.locator("#camera-presets .preset-button", has_text="Close follow").click(); page.wait_for_timeout(300)
+    data = save_project(page, "camera-hover.json")
+    data["video"].update({"intro": 0, "outro": 0})
+    load(page, data)
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    total = float(page.inner_text("#time").split("/ ")[1].split(":")[0]) * 60 + float(page.inner_text("#time").split("/ ")[1].split(":")[1])
+    zooms = []
+    for k in range(0, 1001, 4):
+        page.evaluate("v => { const s = document.querySelector('#scrubber'); s.value = String(v); s.dispatchEvent(new Event('input')); }", k)
+        zooms.append(float(page.locator("#stage").get_attribute("data-zoom")))
+    page.click("#close-player")
+    # Back-and-forth: the level changes and changes back within 8 s of video.
+    changes = [i for i in range(1, len(zooms)) if math.floor(zooms[i] + 1e-6) != math.floor(zooms[i - 1] + 1e-6)]
+    step = total / 250
+    wavers = sum(1 for a, b in zip(changes, changes[1:]) if (b - a) * step < 8 and math.floor(zooms[a - 1] + 1e-6) == math.floor(zooms[b] + 1e-6))
+    ok("Fast legs: the zoom doesn't waver across a tile level", wavers <= 1, f"{len(changes)} level changes in {total:.0f} s, {wavers} back and forth: {[(round(i * step, 1), zooms[i]) for i in changes][:12]}")
     ctx.close()
 
 def suite_creator(browser):
