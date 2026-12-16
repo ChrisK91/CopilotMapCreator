@@ -36,8 +36,9 @@ export function defaultLeg(mode: LegMode = "road", duration = 6): Leg {
     overlap: "auto",
     hold: 0,
     easing: "ease",
-    camera: "follow",
-    zoom: 6,
+    camera: "auto",
+    zoom: null,
+    blend: null,
     fixed: null,
     track: null,
     depart: null,
@@ -45,6 +46,7 @@ export function defaultLeg(mode: LegMode = "road", duration = 6): Leg {
     angle: null,
     zoomEnd: null,
     shot: null,
+    event: "",
   };
 }
 

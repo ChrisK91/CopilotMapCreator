@@ -19,11 +19,14 @@ export interface OverlayInfo {
   legend: Chip[] | null;
   /** Trip clock, e.g. "09:40" (trip clock mode). */
   clock: string | null;
-  /** Short note at the top, e.g. a meet-up. */
   /** A short note at the top: a meet-up (🤝) or the part label (🎬). */
   toast: { text: string; opacity: number; icon: string } | null;
   /** Ending card with the distance travelled. */
   stats: { big: string; small: string; opacity: number } | null;
+  /** Several teams: who leads, who has finished. */
+  leaderboard: { rank: number; name: string; value: string; color: string; marker: string; done: boolean }[] | null;
+  /** A challenge, penalty or other event at the end of a leg, as a banner above the caption. */
+  event: { text: string; color: string; opacity: number } | null;
   /** Arrival photo card. */
   photo: { image: string; title: string; opacity: number } | null;
   attribution: string;
@@ -171,6 +174,40 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
     context.restore();
   }
 
+  // Leaderboard, top right under the clock and note: rank, marker, team, share done or 🏁.
+  if (info.leaderboard?.length) {
+    const rowHeight = u(26);
+    context.font = `700 ${u(13)}px ${FONT}`;
+    const nameWidth = Math.min(u(120), Math.max(...info.leaderboard.map((row) => context.measureText(row.name).width)));
+    const boxWidth = u(28) + u(24) + nameWidth + u(58);
+    const x = width - pad - boxWidth;
+    let y = right + (info.toast && info.toast.opacity > 0 ? u(40) : 0);
+    context.fillStyle = "rgba(17, 17, 17, 0.82)";
+    roundedRect(context, x, y, boxWidth, rowHeight * info.leaderboard.length + u(10), u(10));
+    y += u(5);
+    context.textBaseline = "middle";
+    for (const row of info.leaderboard) {
+      const middle = y + rowHeight / 2;
+      context.fillStyle = row.done ? "#ffd166" : "#d8d3c8";
+      context.font = `700 ${u(12)}px ${MONO}`;
+      context.textAlign = "right";
+      context.fillText(String(row.rank), x + u(22), middle);
+      context.textAlign = "left";
+      const marker = iconCanvas(row.marker);
+      if (marker) context.drawImage(marker, x + u(26), middle - u(11), u(22), u(22));
+      context.fillStyle = "#ffffff";
+      context.font = `700 ${u(13)}px ${FONT}`;
+      context.fillText(row.name, x + u(52), middle, nameWidth);
+      context.fillStyle = row.done ? "#ffd166" : "#d8d3c8";
+      context.font = `600 ${u(12)}px ${MONO}`;
+      context.textAlign = "right";
+      context.fillText(row.value, x + boxWidth - u(10), middle);
+      context.textAlign = "left";
+      y += rowHeight;
+    }
+    context.textBaseline = "top";
+  }
+
   // Leg caption, bottom left: "🚆 Berlin → Paris". With several teams: a row of team chips.
   const bottom = height - pad - (info.progress !== null ? u(10) : 0);
   const drawChip = (chipInfo: Chip, x: number, y: number, maxText: number) => {
@@ -216,6 +253,28 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
       }
       x += drawChip(chip, x, y, u(160)) + u(6);
     }
+  }
+
+  // Event banner: centered above the caption row, in the team's colour.
+  if (info.event && info.event.opacity > 0) {
+    context.save();
+    context.globalAlpha = info.event.opacity;
+    context.font = `800 ${u(19)}px ${FONT}`;
+    const lines = wrap(context, info.event.text, Math.min(width - pad * 2, u(560)) - u(40), 2);
+    const textWidth = Math.max(...lines.map((line) => context.measureText(line).width));
+    const boxWidth = textWidth + u(40);
+    const boxHeight = lines.length * u(24) + u(22);
+    const x = (width - boxWidth) / 2;
+    const y = bottom - chipHeight - u(14) - boxHeight;
+    context.fillStyle = "rgba(17, 17, 17, 0.9)";
+    roundedRect(context, x, y, boxWidth, boxHeight, u(10));
+    context.fillStyle = info.event.color;
+    roundedRect(context, x, y, u(6), boxHeight, u(3));
+    context.fillStyle = "#ffffff";
+    context.textAlign = "center";
+    lines.forEach((line, k) => context.fillText(line, width / 2 + u(3), y + u(11) + k * u(24)));
+    context.restore();
+    context.textBaseline = "top";
   }
 
   // Arrival photo: a white card with the photo and the stop name, right of center.

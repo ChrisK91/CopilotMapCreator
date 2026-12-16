@@ -3,6 +3,7 @@ import { buildTimeline } from "../model/clock";
 import { partDuration, type Part } from "../model/parts";
 import { describeFrame, frameSize, SHORT_SIDE } from "../view/scene";
 import type { Stage } from "../view/Stage";
+import { heavy3d } from "../model/view3d";
 
 export const FPS = 30;
 /** The last frame stays on screen a little longer so the video doesn't end abruptly. */
@@ -13,7 +14,55 @@ const END_PAUSE = 1;
  * has no H.264 encoder). Every frame waits until the map has loaded, so nothing is
  * dropped or half-drawn, however slow the device or network.
  */
-export async function exportVideo(stage: Stage, onProgress: (share: number) => void, signal: AbortSignal, part: Part | null = null): Promise<Blob> {
+export interface ExportResult {
+  blob: Blob;
+  /** Frames whose map hadn't finished loading in time (slow network); they may show gaps. */
+  slowFrames: number;
+  frames: number;
+}
+
+// What the last exports took, per quality, so the estimate before the next one is close.
+const SPEED_KEY = "waypoint-slop:export-speed";
+interface Speed { msPerFrame: number; bytesPerSecond: number }
+/** First guesses until this browser has exported once. */
+const GUESS: Record<number, Speed> = {
+  720: { msPerFrame: 45, bytesPerSecond: 300_000 },
+  1080: { msPerFrame: 80, bytesPerSecond: 600_000 },
+  2160: { msPerFrame: 300, bytesPerSecond: 2_200_000 },
+};
+function speeds(): Record<string, Speed> {
+  try { return JSON.parse(localStorage.getItem(SPEED_KEY) ?? "{}"); } catch { return {}; }
+}
+const speedKey = (quality: number, heavy: boolean) => `${quality}${heavy ? "-3d" : ""}`;
+function learn(key: string, speed: Speed) {
+  const all = speeds();
+  const before = all[key];
+  // Blend with the last measurement, so one odd run doesn't swing the estimate.
+  all[key] = before ? { msPerFrame: (before.msPerFrame + speed.msPerFrame) / 2, bytesPerSecond: (before.bytesPerSecond + speed.bytesPerSecond) / 2 } : speed;
+  try { localStorage.setItem(SPEED_KEY, JSON.stringify(all)); } catch { /* estimate stays a guess */ }
+}
+
+/** Rough render time (seconds) and file size (bytes) of an export of `seconds` of video. */
+export function exportEstimate(seconds: number, quality: number, heavy: boolean) {
+  const known = speeds()[speedKey(quality, heavy)];
+  const speed = known ?? GUESS[quality] ?? GUESS[1080];
+  const frames = Math.ceil((seconds + END_PAUSE) * FPS);
+  // 3D terrain and buildings take much longer per frame.
+  const measured = Boolean(known);
+  return { renderSeconds: (frames * speed.msPerFrame * (heavy && !measured ? 4 : 1)) / 1000, bytes: (seconds + END_PAUSE) * speed.bytesPerSecond, measured };
+}
+
+/** Keeps a phone's screen on while it renders (where the browser allows it). */
+async function stayAwake(): Promise<(() => void) | null> {
+  try {
+    const lock = await (navigator as Navigator & { wakeLock?: { request(type: "screen"): Promise<{ release(): Promise<void> }> } }).wakeLock?.request("screen");
+    return lock ? () => { lock.release().catch(() => undefined); } : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function exportVideo(stage: Stage, onProgress: (share: number) => void, signal: AbortSignal, part: Part | null = null): Promise<ExportResult> {
   // Loaded only when needed; it is not used anywhere else.
   const { BufferTarget, CanvasSource, getFirstEncodableVideoCodec, Mp4OutputFormat, Output, QUALITY_HIGH } = await import("mediabunny");
   const project = store.project;
@@ -28,20 +77,25 @@ export async function exportVideo(stage: Stage, onProgress: (share: number) => v
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext("2d", { alpha: false })!;
-  const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: new BufferTarget() });
+  const format = new Mp4OutputFormat({ fastStart: "in-memory" });
+  const output = new Output({ format, target: new BufferTarget() });
   const source = new CanvasSource(canvas, { codec, bitrate: QUALITY_HIGH, keyFrameInterval: 2 });
   output.addVideoTrack(source, { frameRate: FPS });
+  const duration = part ? partDuration(project, part) : buildTimeline(project, store.routes, store.paths).duration;
 
   const previousRatio = stage.map.getPixelRatio();
   stage.setPixelRatio(scale);
+  const release = await stayAwake();
+  let slowFrames = 0;
+  let frames = 0;
+  const started = performance.now();
   try {
     await output.start();
-    const duration = part ? partDuration(project, part) : buildTimeline(project, store.routes, store.paths).duration;
-    const frames = Math.ceil((duration + END_PAUSE) * FPS);
+    frames = Math.ceil((duration + END_PAUSE) * FPS);
     for (let i = 0; i < frames; i += 1) {
       if (signal.aborted) throw new DOMException("Export cancelled.", "AbortError");
       stage.render(describeFrame(project, store.routes, store.paths, Math.min(duration, i / FPS), part));
-      await stage.settle();
+      if (!(await stage.settle())) slowFrames += 1;
       stage.composite(context, scale);
       await source.add(i / FPS, 1 / FPS);
       onProgress((i + 1) / frames);
@@ -51,9 +105,12 @@ export async function exportVideo(stage: Stage, onProgress: (share: number) => v
     await output.cancel().catch(() => undefined);
     throw error;
   } finally {
+    release?.();
     stage.setPixelRatio(previousRatio);
   }
-  return new Blob([output.target.buffer!], { type: "video/mp4" });
+  const blob = new Blob([output.target.buffer!], { type: "video/mp4" });
+  learn(speedKey(project.video.quality, heavy3d(project.video)), { msPerFrame: (performance.now() - started) / frames, bytesPerSecond: blob.size / (frames / FPS) });
+  return { blob, slowFrames, frames };
 }
 
 /** One frame at export resolution as PNG. */

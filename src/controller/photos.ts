@@ -17,8 +17,8 @@ export interface PlannedStop {
   lat: number;
   lng: number;
   label: string;
-  /** Arrival photo (small data URL), or null. */
-  photo: string | null;
+  /** Arrival photos (small data URLs): the chosen one first. */
+  photos: string[];
   /** Trip clock minutes (after midnight of the first day) of the first and last photo here. */
   arrive: number;
   depart: number;
@@ -198,6 +198,9 @@ function guessModes(state: ReviewState, photos: PhotoInfo[]) {
   }
 }
 
+/** Photos added per place besides the chosen one (a short slideshow). */
+const EXTRA_PHOTOS = 2;
+
 /** The stops to add, in order, with names, times, day labels and arrival photos. */
 async function plan(state: ReviewState, photos: PhotoInfo[]): Promise<PhotoPlan> {
   const chosen = state.stops.filter((item) => item.chosen);
@@ -208,10 +211,20 @@ async function plan(state: ReviewState, photos: PhotoInfo[]): Promise<PhotoPlan>
     const day = dayOf(item.stop.firstLocal);
     const label = state.dayLabels && day !== lastDay ? `Day ${day - firstDay + 1}` : "";
     lastDay = day;
-    let photo: string | null = null;
-    if (state.usePhotos) photo = item.preview ?? (await photoPreview(photos[item.stop.photos[item.pick]].file));
+    const pictures: string[] = [];
+    if (state.usePhotos) {
+      // The chosen photo first, then up to two more from the place, spread over the visit.
+      const picked = item.preview ?? (await photoPreview(photos[item.stop.photos[item.pick]].file));
+      if (picked) pictures.push(picked);
+      const others = item.stop.photos.filter((_, k) => k !== item.pick);
+      const extra = Math.min(EXTRA_PHOTOS, others.length);
+      for (let k = 0; k < extra; k += 1) {
+        const preview = await photoPreview(photos[others[Math.floor(((k + 0.5) * others.length) / extra)]].file);
+        if (preview) pictures.push(preview);
+      }
+    }
     stops.push({
-      name: item.name.trim() || "Place", lat: item.stop.lat, lng: item.stop.lng, label, photo,
+      name: item.name.trim() || "Place", lat: item.stop.lat, lng: item.stop.lng, label, photos: pictures,
       arrive: clockMinutes(item.stop.firstLocal, firstDay), depart: clockMinutes(item.stop.lastLocal, firstDay), mode: item.mode,
     });
   }

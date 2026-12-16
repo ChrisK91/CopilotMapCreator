@@ -2,6 +2,7 @@ import { formatClock, type LegTimes } from "../model/clock";
 import { legKey, stopById } from "../model/project";
 import { markerLook, markerPreview } from "./marker";
 import { totalDuration, projectDuration } from "../model/timeline";
+import { legRuns } from "../model/runs";
 import type { Project } from "../model/types";
 import { h } from "./dom";
 
@@ -54,6 +55,10 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
   }
   const rows = project.teams.map((team, t) => {
     const track = h("div", { class: "timeline-track" });
+    // A leg into a bend point is labelled with where the whole leg goes, numbered like the map pins.
+    const runs = legRuns(project, team);
+    let visible = 0;
+    const pinNumber = team.stopIds.map((id) => (stopById(project, id)?.showMarker === false ? visible : (visible += 1)));
     team.legs.forEach((leg, i) => {
       const width = () => `${((leg.duration + leg.hold) / longest) * 100}%`;
       const together = several && (keyCount.get(legKey(team, i)) ?? 0) > 1;
@@ -61,8 +66,9 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
       // ✎: seconds set by hand. They stay when the pace changes; only "auto" legs follow it
       // (bars are drawn relative to the total, so a kept leg's bar still gets shorter or longer).
       const text = (value: number) => `${value}s${leg.autoDuration ? "" : " ✎"}`;
-      const to = destination(project, team.stopIds[i + 1]);
-      const { label, setValue } = segmentLabel(`${together ? "👥" : ""}${leg.icon}`, to, text(leg.duration), i + 2);
+      const end = runs[i]?.last ?? i;
+      const to = destination(project, team.stopIds[end + 1]);
+      const { label, setValue } = segmentLabel(`${together ? "👥" : ""}${leg.icon}`, to, text(leg.duration), pinNumber[end + 1]);
       const segment = h("div", {
         class: `segment${together ? " is-together" : ""}${meets ? " meets" : ""}`, style: `--leg-color: ${leg.color}; width: ${width()}`,
         title: `Leg ${i + 1}${to ? ` to ${to}` : ""}: ${leg.duration}s${leg.autoDuration ? " (auto)" : " (set by hand: keeps its seconds when the pace changes)"}${leg.hold ? ` + ${leg.hold}s pause` : ""}${together ? " · travelling together" : ""}${meets ? " · meets another team at the end" : ""}`,

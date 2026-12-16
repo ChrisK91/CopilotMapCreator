@@ -131,8 +131,17 @@ export class EditorMap {
   /** Restyles the map; several changes within one frame (dragging a slider) are drawn once. */
   setLook(theme: MapTheme, video: VideoSettings) {
     cancelAnimationFrame(this.pendingLook);
-    this.pendingLook = requestAnimationFrame(() => this.map.setStyle(buildStyle(theme, video.view, this.data, styleExtras(video)), { diff: true }));
+    this.pendingLook = requestAnimationFrame(() => {
+      const style = buildStyle(theme, video.view, this.data, styleExtras(video));
+      // Many video settings (follow, captions, pace) don't change the map: skip the restyle.
+      const key = JSON.stringify({ ...style, sources: Object.keys(style.sources) });
+      if (key === this.lookKey) return;
+      this.lookKey = key;
+      this.map.setStyle(style, { diff: true });
+    });
   }
+
+  private lookKey = "";
 
   private mode: View3DMode = "2d";
   private navigation: maplibregl.NavigationControl | null = null;
@@ -327,14 +336,19 @@ export class EditorMap {
     return [lat, lng];
   }
 
+  private waiting = false;
+
   private applyData() {
-    if (!this.map.isStyleLoaded()) {
-      this.map.once("styledata", () => this.applyData());
-      return;
+    // Waits only until the sources exist: isStyleLoaded() is also false while a source is busy
+    // with earlier data, and the "styledata" it then waited for may never come.
+    const entries = Object.entries(this.data);
+    const sources = entries.map(([id]) => this.map.getSource(id) as maplibregl.GeoJSONSource | undefined);
+    // A source that isn't there yet (a new style still loading) gets its data once it is.
+    if (sources.some((source) => !source) && !this.waiting) {
+      this.waiting = true;
+      this.map.once("styledata", () => { this.waiting = false; this.applyData(); });
     }
-    for (const [id, data] of Object.entries(this.data)) {
-      (this.map.getSource(id) as maplibregl.GeoJSONSource | undefined)?.setData(data);
-    }
+    entries.forEach(([, data], i) => sources[i]?.setData(data as GeoJSON.FeatureCollection));
   }
 }
 

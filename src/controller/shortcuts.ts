@@ -43,7 +43,7 @@ export function setupShortcuts(hooks: ShortcutHooks) {
 
   document.addEventListener("keydown", (event) => {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (typing(event.target) || !$("#player").hidden || dialog.open) return;
+    if (typing(event.target) || !$("#player").hidden || document.querySelector("dialog[open]")) return;
     // Keys pressed on buttons and handles keep their own meaning (Space, arrows).
     const onControl = (event.target as HTMLElement).closest?.("button, summary, [role=slider]");
     const click = (selector: string) => {

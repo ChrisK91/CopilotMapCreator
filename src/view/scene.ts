@@ -9,7 +9,8 @@ import { stopById } from "../model/project";
 import type { Aspect, LatLng, Project } from "../model/types";
 import { attributionFor, legEnds, pictureData, routeData, stopData, travelerData, type TripData } from "./mapStyle";
 import type { OverlayInfo } from "./overlay";
-import { markerLook, markerName } from "./marker";
+import { hasOwnMarker, markerLook, markerName } from "./marker";
+import { legRuns } from "../model/runs";
 import { partDuration, type Part } from "../model/parts";
 
 /** Frame sizes in CSS pixels; the short side is always 540 so preview and export match. */
@@ -25,7 +26,7 @@ export function frameSize(project: Project): FrameSize {
   const [width, height] = ASPECT_SIZE[project.video.aspect];
   const hasTitle = Boolean(project.video.headline || project.video.subtitle);
   const free = isFree(project.video);
-  return { width, height, insetTop: hasTitle ? 0.18 : 0, ...cameraAngle(project.video), free, turnWithRoute: free && project.video.view3d.turn === "route" };
+  return { width, height, insetTop: hasTitle ? 0.18 : 0, ...cameraAngle(project.video), free, turnWithRoute: free && project.video.view3d.turn === "route", camera: project.video.camera };
 }
 
 /** Everything needed to draw one video frame. */
@@ -43,6 +44,9 @@ const MEETUP_SECONDS = 2.2;
 
 /** Seconds over which the marker fades into a new leg's look. */
 const MARKER_FADE = 0.5;
+
+/** Shortest time an event caption stays on screen (longer if the marker waits longer). */
+const EVENT_SECONDS = 3;
 
 /** How long the "Part 2/4 · Berlin → Prague" label stays at the start of a part. */
 const PART_LABEL_SECONDS = 3;
@@ -149,9 +153,15 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   let caption: OverlayInfo["caption"] = null;
   if (video.legCaption && followed && !quiet) {
     const t = teams.indexOf(followed.team);
-    const leg = followed.team.legs[followed.moment.legIndex];
-    const [from, to] = legEnds(project, t, followed.moment.legIndex);
-    if (leg && from && to) caption = { icon: leg.icon, text: `${from.name} → ${to.name}`, color: leg.color };
+    // In a part, the caption stays with the part's last leg, like the camera: the next leg
+    // belongs to the next part.
+    const index = forCamera(followed, t).moment.legIndex;
+    const leg = followed.team.legs[index];
+    // Legs joined at bend points are one leg to the viewer: from its first stop to its last.
+    const run = index === followed.moment.legIndex ? followed.moment.run : legRuns(project, followed.team).find((r) => r.first <= index && index <= r.last);
+    const [from, to] = run ? [stopById(project, followed.team.stopIds[run.first]), stopById(project, followed.team.stopIds[run.last + 1])] : legEnds(project, t, index);
+    // A team with its own marker shows it here too, so the caption matches the map.
+    if (leg && from && to) caption = { icon: leg.icon, text: `${from.name} → ${to.name}`, color: leg.color, ...(hasOwnMarker(followed.team) ? { marker: markerName(markerLook(followed.team, leg, teams.length > 1)) } : {}) };
   }
   const legend = video.legCaption && !followed && !quiet && moving.length > 1
     ? moving.map(({ team, moment }) => {
@@ -211,19 +221,63 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     };
   }
 
-  // Arrival photo: shown for a few seconds (or the whole pause) after a marker reaches a stop with a photo.
+  // Arrival photos: after a marker reaches a stop, its photos show one after another, each for
+  // a few seconds, stretched over the whole pause if that is longer. Bend points show none.
   let photo: OverlayInfo["photo"] = null;
   for (const arrival of timeline.arrivals) {
     const stop = stopById(project, arrival.stopId);
-    if (!stop?.photo) continue;
+    if (!stop?.photos.length || !stop.showMarker) continue;
+    const count = stop.photos.length;
     const age = time - arrival.at;
-    const length = Math.max(video.photoSeconds, arrival.hold);
+    const length = Math.max(video.photoSeconds * count, arrival.hold);
     if (age < 0 || age > length) continue;
-    photo = { image: stop.photo, title: stop.label ? `${stop.name} · ${stop.label}` : stop.name, opacity: Math.min(1, age / 0.35, (length - age) / 0.35) };
+    const slot = length / count;
+    const k = Math.min(count - 1, Math.floor(age / slot));
+    const local = age - k * slot;
+    const title = stop.label ? `${stop.name} · ${stop.label}` : stop.name;
+    photo = {
+      image: stop.photos[k],
+      title: count > 1 ? `${title}  ${k + 1}/${count}` : title,
+      opacity: Math.min(1, local / 0.35, (slot - local) / 0.35),
+    };
+  }
+
+  // Events: when a team reaches the end of a leg with an event, its text shows for the pause
+  // (or wait), and at least a few seconds. The newest one wins when several overlap.
+  let event: OverlayInfo["event"] = null;
+  for (const arrival of timeline.arrivals) {
+    const team = teams[arrival.team];
+    const leg = team.legs[arrival.leg];
+    if (!leg?.event) continue;
+    const age = time - arrival.at;
+    const length = Math.max(EVENT_SECONDS, arrival.hold);
+    if (age < 0 || age > length) continue;
+    event = { text: leg.event, color: team.color, opacity: Math.min(1, age / 0.3, (length - age) / 0.3) };
+  }
+
+  // Leaderboard: finished teams in the order they arrived, then the others by how much of
+  // their own route is done.
+  let leaderboard: OverlayInfo["leaderboard"] = null;
+  if (video.leaderboard && teams.length > 1 && phase.intro === null) {
+    const finish = teams.map((_, t) => {
+      const own = timeline.arrivals.filter((arrival) => arrival.team === t);
+      return own.length ? own[own.length - 1].at : 0;
+    });
+    const standing = teams.map((team, t) => ({ team, t, done: team.legs.length > 0 && time >= finish[t], share: states[t].moment.progress }))
+      .filter((entry) => entry.team.legs.length > 0)
+      .sort((a, b) => (a.done !== b.done ? (a.done ? -1 : 1) : a.done ? finish[a.t] - finish[b.t] : b.share - a.share));
+    leaderboard = standing.map((entry, k) => ({
+      rank: k + 1,
+      name: entry.team.name,
+      value: entry.done ? "🏁" : `${Math.round(entry.share * 100)}%`,
+      color: entry.team.color,
+      marker: markerName(markerLook(entry.team, entry.team.legs[Math.min(entry.team.legs.length - 1, states[entry.t].moment.legIndex)], true)),
+      done: entry.done,
+    }));
   }
 
   const images = [
-    ...project.stops.flatMap((stop) => (stop.photo ? [stop.photo] : [])),
+    ...project.stops.flatMap((stop) => stop.photos),
     ...project.stops.flatMap((stop) => (stop.image ? [stop.image] : [])),
     ...project.pictures.map((picture) => picture.image),
     ...teams.flatMap((team) => (team.image ? [team.image] : [])),
@@ -243,6 +297,8 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       progress: !video.progressBar ? null : part ? Math.min(1, at / partDuration(project, part)) : duration ? Math.min(1, time / duration) : null,
       caption,
       legend,
+      leaderboard,
+      event,
       stats,
       photo,
       clock: clock === null ? null : formatClock(clock),

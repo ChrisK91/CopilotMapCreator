@@ -49,6 +49,30 @@ export const decodedImage = (url: string) => decoded.get(imageKey(url));
 export const imagesReady = () => Promise.all(loading.values()).then(() => undefined);
 
 /** Lets the person pick an image file and returns it shrunk to at most 256 px as a data URL. */
+/** Several pictures at once (e.g. photos for a stop), each shrunk like `pickImage`; at most `max`. */
+export function pickImages(max: number): Promise<string[]> {
+  return new Promise((resolve, reject) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*";
+    input.multiple = true;
+    input.addEventListener("change", async () => {
+      const files = Array.from(input.files ?? []).slice(0, max);
+      try {
+        const images: string[] = [];
+        for (const file of files) {
+          if (file.size > MAX_FILE_BYTES) throw new Error("Pictures can be up to 15 MB.");
+          images.push(await shrink(file));
+        }
+        resolve(images);
+      } catch (error) {
+        reject(error instanceof Error ? error : new Error("This picture can't be read."));
+      }
+    });
+    input.click();
+  });
+}
+
 export function pickImage(): Promise<string | null> {
   return new Promise((resolve, reject) => {
     const input = document.createElement("input");

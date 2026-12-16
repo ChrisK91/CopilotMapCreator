@@ -1,6 +1,7 @@
 import { easedProgress } from "./geo";
 import type { Route } from "./Route";
-import type { Leg, Project } from "./types";
+import type { Easing, Leg, Project, VideoCamera } from "./types";
+import { singleRuns, type Run } from "./runs";
 
 /** Where the animation stands at a given time. */
 export interface Moment {
@@ -16,10 +17,15 @@ export interface Moment {
   pause?: number;
   /** Video seconds since the leg started (for fading the marker into the leg's look). */
   elapsed?: number;
+  /** The run (legs joined at bend points) the leg belongs to, and the eased progress through it. */
+  run?: { first: number; last: number; t: number; next: Run | null };
 }
 
 /** Share of a leg's travel time used to move the camera on when the leg has no hold. */
 const BLEND_SHARE = 0.2;
+
+/** The camera's move on to the next leg, shaped by the chosen curve. */
+export const blendCurve = (t: number, curve: Easing) => easedProgress(Math.max(0, Math.min(1, t)), curve);
 
 const smooth = (t: number) => {
   const x = Math.max(0, Math.min(1, t));
@@ -31,28 +37,50 @@ export const totalDuration = (legs: Leg[]) => legs.reduce((sum, leg) => sum + le
 /** Teams travel at the same time; the video lasts as long as the slowest team. */
 export const projectDuration = (project: Project) => Math.max(0, ...project.teams.map((team) => totalDuration(team.legs)));
 
-export function momentAt(time: number, legs: Leg[], route: Route): Moment {
+/**
+ * Where a team is at `time` (seconds mode). Legs joined at bend points (`runs`) travel as one:
+ * the motion curve spans the whole run, and the camera moves on only at its end. Within a run,
+ * each leg still takes its own seconds.
+ */
+export function momentAt(time: number, legs: Leg[], route: Route, runs: Run[] = singleRuns(legs), camera?: Pick<VideoCamera, "blend" | "blendCurve">): Moment {
   let start = 0;
-  for (let i = 0; i < legs.length; i += 1) {
-    const leg = legs[i];
-    const end = start + leg.duration + leg.hold;
-    const isLast = i === legs.length - 1;
+  let i = 0;
+  while (i < legs.length) {
+    const run = runs[i] ?? { first: i, last: i };
+    let travel = 0;
+    for (let k = run.first; k <= run.last; k += 1) travel += legs[k].duration;
+    const hold = legs[run.last].hold;
+    const end = start + travel + hold;
+    const isLast = run.last === legs.length - 1;
     if (time < end || isLast) {
       const local = Math.max(0, time - start);
-      const rawT = Math.min(1, local / leg.duration);
-      const legT = easedProgress(rawT, leg.easing);
-      const from = route.legStarts[i] ?? 0;
-      const to = route.legStarts[i + 1] ?? 1;
+      const raw = Math.min(1, local / travel);
+      const eased = easedProgress(raw, legs[run.first].easing);
+      // The eased time within the run, then the leg it falls in.
+      let within = eased * travel;
+      let k = run.first;
+      while (k < run.last && within >= legs[k].duration) {
+        within -= legs[k].duration;
+        k += 1;
+      }
+      const legT = Math.min(1, within / legs[k].duration);
+      const from = route.legStarts[k] ?? 0;
+      const to = route.legStarts[k + 1] ?? 1;
       let blend = 0;
       if (!isLast) {
-        blend = leg.hold > 0
-          ? smooth((local - leg.duration) / leg.hold)
-          : smooth((rawT - (1 - BLEND_SHARE)) / BLEND_SHARE);
+        // The camera moves on during the pause, or else during the last share of the leg.
+        const share = legs[run.last].blend ?? camera?.blend ?? BLEND_SHARE;
+        const curve = camera?.blendCurve ?? "ease";
+        blend = hold > 0
+          ? blendCurve((local - travel) / hold, curve)
+          : blendCurve((raw - (1 - share)) / share, curve);
       }
-      const pause = leg.hold > 0 && local >= leg.duration ? Math.min(1, (local - leg.duration) / leg.hold) : undefined;
-      return { time, legIndex: i, legT, progress: from + (to - from) * legT, blend, pause, elapsed: local };
+      const pause = hold > 0 && local >= travel ? Math.min(1, (local - travel) / hold) : undefined;
+      const next = runs[run.last + 1] ?? (isLast ? null : { first: run.last + 1, last: run.last + 1 });
+      return { time, legIndex: k, legT, progress: from + (to - from) * legT, blend, pause, elapsed: local, run: { first: run.first, last: run.last, t: eased, next } };
     }
     start = end;
+    i = run.last + 1;
   }
   return { time, legIndex: 0, legT: 0, progress: 0, blend: 0 };
 }

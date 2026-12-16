@@ -30,9 +30,11 @@
               <button class="menu-item" id="new-project" type="button">New trip</button>
               <button class="menu-item" id="open-project" type="button">Open file…</button>
               <button class="menu-item" id="save-project" type="button">Save as file</button>
+              <button class="menu-item" id="history-item" type="button">History &amp; versions…</button>
               <button class="menu-item" id="photos-item" type="button">Trip from photos…</button>
               <button class="menu-item phone-only" id="share-item" type="button">Share a link</button>
               <button class="menu-item" id="shortcuts-item" type="button">Keyboard shortcuts <kbd>?</kbd></button>
+              <button class="menu-item" id="guide-item" type="button">Show the steps to a video</button>
               <p class="menu-label">Features</p>
               <label class="switch menu-switch"><input type="checkbox" id="teams-switch"><span>Teams</span></label>
               <p class="menu-note" id="teams-switch-note"></p>
@@ -58,6 +60,7 @@
           <button class="tab" role="tab" id="tab-style" aria-controls="panel-style" aria-selected="false" tabindex="-1">Map style</button>
           <button class="tab" role="tab" id="tab-video" aria-controls="panel-video" aria-selected="false" tabindex="-1">Video</button>
         </div>
+        <nav class="guide" id="guide" aria-label="Steps to your video" hidden></nav>
 
         <section class="tab-panel" id="panel-route" role="tabpanel" aria-labelledby="tab-route">
           <p class="insert-chip" id="insert-chip" role="status" hidden></p>
@@ -125,6 +128,7 @@
             <label class="switch"><input type="checkbox" data-bind="video.stopNames"><span>Stop names</span></label>
             <label class="switch"><input type="checkbox" data-bind="video.traveler.show"><span>Moving marker</span></label>
             <label class="switch"><input type="checkbox" data-bind="video.credits"><span>Map credits</span></label>
+            <label class="switch" id="leaderboard-field" hidden><input type="checkbox" data-bind="video.leaderboard"><span>Leaderboard</span></label>
           </div>
           <label class="field field-row"><span class="field-label">Marker size</span><input type="range" min="0.5" max="2" step="0.1" data-bind="video.traveler.size"></label>
           <p class="hint">Map credits are required by the map data licences whenever you share or publish the video. Turn them off only for strictly private use.</p>
@@ -145,6 +149,47 @@
             <p class="hint">Applies to automatic legs. Legs whose seconds you set yourself (marked ✎) keep them; ↺ in the leg makes it automatic again.</p>
           </div>
           <h2>Fine-tuning</h2>
+          <details class="more more-section video-more" id="camera-section">
+            <summary><span class="summary-title">Camera</span><span class="summary-value" data-summary="camera"></span></summary>
+            <p class="hint">What every leg does unless it has its own setting (open a leg, then “Style, camera &amp; more”).</p>
+            <span class="field-label">View</span>
+            <div class="segmented" role="radiogroup" aria-label="Camera view">
+              <label><input type="radio" name="camera-mode" value="follow" data-bind="video.camera.mode"><span>Follow the marker</span></label>
+              <label><input type="radio" name="camera-mode" value="overview" data-bind="video.camera.mode"><span>Show each whole leg</span></label>
+            </div>
+            <div class="field field-row"><span class="field-label">Zoom</span>
+              <span class="inline-form">
+                <span class="stepper">
+                  <button class="stepper-button" type="button" data-step="-0.5" aria-label="Zoom out">−</button>
+                  <input class="stepper-input" type="number" inputmode="decimal" min="1" max="18" step="0.5" data-bind="video.camera.zoom" aria-label="Camera zoom">
+                  <button class="stepper-button" type="button" data-step="0.5" aria-label="Zoom in">+</button>
+                </span>
+                <button class="button button-small button-ghost" id="camera-map-zoom" type="button" title="Use the zoom the map shows right now">⌖ Use map zoom</button>
+              </span>
+            </div>
+            <span class="field-label">Marker position (following camera)</span>
+            <label class="field field-row"><span class="field-label">Left ↔ right</span><input type="range" min="-0.3" max="0.3" step="0.05" data-bind="video.camera.offsetX" aria-label="Marker position from left to right"></label>
+            <label class="field field-row"><span class="field-label">Up ↕ down</span><input type="range" min="-0.15" max="0.15" step="0.05" data-bind="video.camera.offsetY" aria-label="Marker position from top to bottom"></label>
+            <label class="field field-row"><span class="field-label">Look ahead</span><input type="range" min="0" max="0.25" step="0.05" data-bind="video.camera.lookAhead" aria-label="How far the camera leads the marker"></label>
+            <p class="hint">Look ahead keeps more of the way in front of the marker on screen. <button class="link-button" id="camera-center" type="button">Back to the middle</button></p>
+            <label class="field field-row"><span class="field-label">Moves on in</span>
+              <select data-bind="video.camera.blend" data-type="number" aria-label="Share of each leg in which the camera moves on">
+                <option value="0.1">the last 10 % of a leg</option>
+                <option value="0.2">the last 20 % of a leg</option>
+                <option value="0.35">the last 35 % of a leg</option>
+                <option value="0.5">the last half of a leg</option>
+              </select>
+            </label>
+            <label class="field field-row"><span class="field-label">Camera move</span>
+              <select data-bind="video.camera.blendCurve" aria-label="How the camera move speeds up and slows down">
+                <option value="ease">Smooth</option>
+                <option value="linear">Steady</option>
+                <option value="ease-in">Starts slowly</option>
+                <option value="ease-out">Ends slowly</option>
+              </select>
+            </label>
+            <p class="hint">After a pause the camera moves on during the pause instead.</p>
+          </details>
           <details class="more more-section video-more" id="ending-section">
             <summary><span class="summary-title">Opening &amp; ending</span><span class="summary-value" data-summary="ending"></span></summary>
           <div class="pair-fields">
@@ -222,10 +267,12 @@
             <button class="button button-light trip-check" id="trip-check" type="button" title="Trip check" hidden></button>
             <button class="button button-light" id="edit-button" type="button" aria-pressed="false" title="Click the map to add stops, drag pins (E)"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19.5h4l10-10-4-4-10 10z"/><path d="M13 7l4 4"/></svg><span class="tool-label">Edit on map</span></button>
             <button class="button button-light" id="fit-button" type="button" title="Fit the trip on the map (F)"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 9.5v-5h5M19.5 9.5v-5h-5M4.5 14.5v5h5M19.5 14.5v5h-5"/></svg><span class="tool-label">Fit</span></button>
+            <button class="button button-light desktop-only" id="mini-button" type="button" aria-pressed="false" title="A small video that plays while you edit"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6.5" width="17" height="11" rx="1.5"/><path class="filled" d="M10.5 9.5v5l4-2.5z"/></svg><span class="tool-label">Mini</span></button>
             <button class="button button-primary preview-button" id="preview-button" type="button" disabled title="Preview & export (P)"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path class="filled" d="M8.6 5.2v13.6L19.6 12z"/></svg><span class="tool-label">Preview &amp; export</span></button>
           </div>
+          <div class="mini-preview" id="mini-preview" hidden title="Open the preview"><div class="stage" id="mini-stage"></div><button class="icon-button mini-close" id="mini-close" type="button" aria-label="Close the small video">×</button></div>
           <p class="zoom-readout" id="zoom-readout" aria-live="off">Zoom 2.5</p>
-          <p class="map-hint" id="map-hint" hidden>Edit mode: tap the map to add a stop, tap the route to add a hidden shaping point, drag pins and pictures to move them, tap another team's dot to send this team there too.</p>
+          <p class="map-hint" id="map-hint" hidden>Edit mode: tap the map to add a stop, tap the route to bend it through that point, drag pins and pictures to move them, tap another team's dot to send this team there too.</p>
         </div>
         <div class="timeline" id="timeline" aria-label="Timeline: drag a segment's right edge to change its duration" hidden></div>
 
@@ -240,6 +287,7 @@
             <select class="player-follow" id="part-select" aria-label="Which part to preview and export" hidden></select>
             <button class="button button-light" id="parts-button" type="button" title="Cut the video into short parts" aria-haspopup="dialog">✂ Parts</button>
             <button class="button button-light" id="still-button" type="button">Save image</button>
+            <button class="button button-light" id="teams-export" type="button" title="One video per team, each following its team" hidden>Per team</button>
             <button class="button button-primary" id="export-button" type="button">Export MP4</button>
             <button class="button button-round button-close" id="close-player" type="button" aria-label="Close preview">×</button>
           </div>
@@ -250,6 +298,7 @@
       </main>
     </div>
 
+    <dialog class="shortcuts history-panel" id="history-panel" aria-labelledby="history-title"></dialog>
     <dialog class="shortcuts photo-panel" id="photos-panel" aria-labelledby="photos-title"></dialog>
 
     <dialog class="shortcuts" id="shortcuts" aria-labelledby="shortcuts-title">

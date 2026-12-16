@@ -27,7 +27,7 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
 2. **Progressive disclosure.**
    - Each stop and leg in the list is one short row, and only one is open at a time.
    - Leg extras sit under "Style, camera & more", grouped as Look, Camera, Timing and Teams.
-   - In the Video tab, format, text, on-screen options and pace stay in view. "Fine-tuning" folds away Opening & ending, Route & photos and Timing.
+   - In the Video tab, format, text, on-screen options and pace stay in view. "Fine-tuning" folds away Camera, Opening & ending, Route & photos and Timing.
    - A folded section always **shows its current value**, so nothing hides behind a closed row.
 3. **Automatic by default, manual when the user says so.**
    - Leg durations are automatic ("auto") until the user changes one. A changed leg is marked ✎ in the timeline, and ↺ makes it automatic again.
@@ -45,14 +45,17 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
 - **Itinerary.**
   - Stops and legs alternate in the list.
   - Each leg has a travel mode, an emoji, a colour, a line style and width, a camera, a zoom, a pause, a motion curve and an optional GPX track.
-  - Hidden stops (`showMarker: false`) are shaping points.
-  - Right-click or long-press the map to add a stop. "Edit on map" lets you drag pins and add shaping points.
+  - Hidden stops (`showMarker: false`) are **bend points**. The legs on both sides form a run that plays as one leg: one easing curve, pace shared by distance, one caption, and the camera blend, pause, camera step and event only at the run's end (`model/runs.ts`). Changing one part changes the run (`syncRun`).
+  - A moved stop brings its incoming leg along; a removed stop keeps the leg into the next one.
+  - Right-click or long-press the map to add a stop. "Edit on map" lets you drag pins and add bend points.
+  - A stop can have up to six arrival photos (a slideshow during the pause).
 - **Search.**
   - Place searches go to Nominatim.
   - A flight number (LH400) or two airport codes (FRA - JFK) add both airports.
   - Only text that is clearly codes goes straight to the airports. "Neu-Ulm" looks like two codes, so it is searched as a place first, and that result is reused (one request).
 - **Camera.**
-  - Each leg's camera is one of: follow the marker, show the whole leg, or look at a fixed place (which stands still for the whole leg).
+  - The Video tab's **Camera** section is the default for all legs (`video.camera`): follow or whole leg, zoom, marker offset in the frame, look-ahead, and the blend share and curve. Legs store `camera: "auto"`, `zoom: null`, `blend: null` for "Video setting".
+  - A leg's own camera is one of: follow the marker, show the whole leg, or look at a fixed place (which stands still for the whole leg).
   - A followed leg can change its zoom along the way (`zoomEnd`).
   - **Camera steps** (`leg.shot`) show an area (from Nominatim's bounding box) or the whole trip during the pause at the end of a leg: 30 % moving there, a hold, 30 % moving on.
   - The camera can follow one team or keep all teams in view.
@@ -68,11 +71,14 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
   - A single flag emoji is drawn from a bundled flag picture, because Windows shows flags as two letters.
   - The chips, settings, timeline and video legend all show the real marker.
   - Tapping the active team's chip opens its settings, and a new team opens its settings straight away.
+  - A leaderboard in the video (two or more teams), events at the end of a leg (a banner, at least 3 s), and **Per team** in the preview (one video per team, each following its team).
+  - Hiding a shared stop, or putting a stop into a shared stretch, says what it does to the other teams.
 - **Trip clock** (advanced timing): legs leave and arrive at times of day. It handles waits, late starts and meet-ups (a ring and a note), with a clock overlay in the video. Up to 31 days.
 - **Export:**
   - Frame by frame with WebCodecs: H.264, or VP9 as the fallback. Mediabunny is loaded lazily.
   - Formats 16:9, 9:16, 1:1 and 4:5, at 720p, 1080p or 4K.
   - On phones, 1080p and 4K can fail. The app says so.
+  - The preview estimates render time and file size (learned per device), the export keeps the screen awake, and it warns when frames didn't finish loading.
   - **Parts** (✂ in the preview) export the trip as several videos, e.g. one per day. Each part can start and end on an overview of its stretch; both are switches. In a part, the marker keeps the look of the part's last leg.
 - **On screen:** a caption for the current leg (with several teams, a team legend instead), a progress bar, stop names, the moving marker and its size, and the map credits.
   - The credits switch stays on by default, with its note about private use.
@@ -80,7 +86,8 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
   - "Route ahead of the marker" is *Show*, *Faint* or *Draw as it goes*.
 - **Photos:**
   - *From your photos* builds a trip from where and when the photos were taken: places, names, "Day 2" labels, an arrival photo per stop, and trip-clock times.
-  - The arrival photo pops up when the marker arrives.
+  - The arrival photos (up to six per stop) play as a slideshow when the marker arrives. Bend points never show photos.
+- **Getting started:** a row of four steps under the tabs (Places, Look, Format, Export), closable and back in the ⋯ menu; **Mini** (desktop) plays a small live video while editing; **History & versions** (⋯ menu) lists undo steps and keeps named versions in IndexedDB.
 - **Map labels:** *Local*, *Translated* (22 Latin, Greek and Cyrillic languages, via `name:xx` with a fallback) or *Both*. The app itself stays in English.
 - **Style:** presets, place-name size and detail level, projection (including globe), hill shading, and pictures placed on the map.
 
@@ -95,6 +102,8 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
 - 3D water and label pop-in is reduced (tile detail-level settings) but couldn't be verified with fake tiles. Labels can still switch, because MapLibre re-places symbols every frame.
 - MapLibre can't raise lines, so lines are draped on the terrain. Symbols get `symbol-height-offset` (about 14 px). Terrain is off on the globe.
 - The video-frame guide dims its surroundings with a huge box-shadow. The map stage must clip it, or it greys the sidebar on desktop.
+- **Never hand the moving marker's data to a map style.** `Stage.setLook` used to pass the last frame's `traveler` data into `buildStyle`, which left a frozen copy of the marker on the map (preview, export, mini preview), most visible with a team's own emoji marker.
+- **Don't wait on `isStyleLoaded()` to set source data.** It is also false while a source is still processing earlier data, and the `styledata` event it then waited for may never come: after reopening the preview, the travelled route stayed undrawn. `applyData` now sets data on every source that exists and waits only for missing ones. Restyles are skipped when nothing in the style changed (the Follow switch and captions don't change the map).
 
 **UI**
 - Re-rendering segmented controls or the bottom sheet made the sheet jump to the top, and moving the sheet made the map flicker. Use `position: relative` containers, keep the scroll position, and don't rebuild whole panels on every change.
@@ -105,6 +114,8 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
 
 **Data and services**
 - When loading a project, cuts (part boundaries) must be remapped through the new ids, or the parts are lost.
+- **Undo restores through `readProject`, which gives stops new ids.** The current snapshot must be taken from the restored project, not the stored text, or every next Undo sees a "change" and gets stuck. Automatic changes after an edit (pace after routing) go into the current step (`absorb`), never a new one.
+- Routing's "Route ready." is added after a note that is showing instead of replacing it (the note may carry an Undo button).
 - The Android system photo picker removes the location from photos (a privacy rule). On iPhone, the user must switch on *Options → Location* in the picker. Without a location, the app says why.
 - adsbdb's route data may not be copied into other databases: only look up what the user asks for.
 - Airport-code detection must not swallow hyphenated place names (Neu-Ulm).
@@ -114,41 +125,39 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
 - Every exported second is 30 rendered frames. A 30-second clock export used to take more than a minute of the test run; keep test exports short.
 - Test locators should match exact labels. "marker" matched a menu item's description; use "Hide marker" or "Show marker".
 - In the Python test harness, never name a variable `box`: it shadows shapely's `box`.
+- Check that a new test fails without the fix. The first frozen-marker check passed on the broken build, because a picture marker is never drawn by the map; it needed an emoji marker and a comparison with a fresh page.
+- A suite that stops early now reports the test line it stopped at.
 
 ## 5. Testing
 
 - `npm run build` runs the type check and the build. `npm run dev` is for manual checks.
 - **Browser tests: `tests/e2e/`** (see its README). It is a Playwright (Python) suite with fake servers for vector tiles, routing (BRouter), Overpass (rail stations), Nominatim (search and reverse lookups), adsbdb and terrarium elevation tiles.
   - It covers routing, rendering, camera steadiness, phone layouts and real MP4 exports.
-  - It is split into 14 independent suites (`--list`). They run 4 at a time, so a full run takes about 2 minutes. While working, run only the suites you touch (`--only editor,view3d`); run everything before a commit.
-  - Last run: 194/194 passing (14 suites, about 2 minutes).
+  - It is split into 15 independent suites (`--list`). They run 4 at a time, so a full run takes about 2 minutes. While working, run only the suites you touch (`--only editor,view3d`); run everything before a commit.
+  - Last run: 223/223 passing (15 suites, about 2 minutes). The `features` suite covers the guided start, mini preview, history and versions, bend-point legs, the video camera and the team extras.
   - Run after `npm run build`: `python3 -I tests/e2e/e2e.py dist <chrome-executable> <screenshot-dir> [--only a,b]`. In the cloud container, Chrome is `/opt/pw-browsers/chromium`.
   - Add a check for every fix or feature, in the suite for its area. Every check is an `ok(name, condition, detail)` line. Keep exports to a few seconds, and wait for conditions rather than fixed times.
 - When changing the map, camera or export, check route creation, rendering, camera movement and an MP4 export in a real browser, as AGENTS.md requires.
 - For UX work, run the `screens` suite: it saves desktop (1440×900) and phone (390×844) screenshots, light and dark, of the empty start, the demo, an open leg, the Style and Video tabs, the preview and the team race demo. Look at them before calling the work done.
 - **Design:** follow DESIGN.md. Colours, font sizes, radii, shadows and timings are tokens at the top of `styles.css`; `design.html` shows them all with every control, in light and dark. The `design` suite fails on a raw colour or font size outside the token block.
 
-## 6. Status and backlog (as of 15 Dec 2026)
+## 6. Status and backlog (as of 16 Dec 2026)
 
-**Merged:** everything up to PR #16 (merged 15 Dec 2026, `30caf76`). No PR is open. PR #16 contained:
-- review bug fixes: timeline marks, phone Save/Load, fixed-camera zoom, the ↺ button;
-- camera steps, label languages, and switches for part overviews;
-- the steady overlay marker, the crossfade between legs, team markers and flags;
-- the Neu-Ulm search fix;
-- two UX review rounds: grouped leg settings, findable team settings, the folded Video tab, the labelled timeline, and the frame-guide fix.
+**Merged:** everything up to PR #18 (faster e2e suites, English-only code, the design toolkit).
+
+**This batch (branch `claude/gallant-hawking-gpjaqe`, one PR):** improvements for both users and the bugs from the review.
+- For the amateur: the four steps to a video, the mini preview, export estimates with a wake lock and a slow-frame warning, several photos per stop, "bend point" wording.
+- For the expert: bend-point legs as one leg, the video-wide camera (offset, look-ahead, blend share and curve), per-team export, leaderboard, events, the history list and named versions, reordering that carries legs.
+- Fixes: stuck Undo, the frozen marker copy, the undrawn route after reopening the preview, stalls at bend points, `insertAfter` drift, zoom shown for whole-leg views, a part's caption at its end, the team marker in the caption, unique "Point n" names, Escape in dialogs, status notes overwritten by "Route ready.", dark timeline badges, the touch drag handle.
+- The owner did **not** want a music track: don't add features that weren't asked for.
 
 **To verify:**
 - Export with a flag marker on Windows.
 - 3D pop-in with real tiles.
+- Export estimates and the wake lock on real phones.
 
-**Next-level ideas, not built yet.** For the amateur:
-- photos shown at stops in the video, during the pause;
-- a background music track mixed into the MP4;
-- a guided start (places → style → export);
-- day markers taken from trip-clock dates.
-
-For the expert:
+**Ideas, not built yet:**
+- day markers taken from trip-clock dates;
 - importing each team's real GPX track as its own timeline;
-- a leaderboard overlay (who leads and by how much, finish order and times);
-- exporting one video per team automatically;
-- timeline events: challenges, penalties and waits shown as captioned pauses.
+- leaderboard gaps (by how much a team leads) and finish times;
+- waits shown as captioned pauses (events cover challenges and penalties).

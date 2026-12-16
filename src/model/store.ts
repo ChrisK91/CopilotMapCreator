@@ -31,7 +31,7 @@ export const store = {
 };
 
 /** Arrival photos show when switched on, and always for trips that already have some. */
-export const photosEnabled = () => store.photosWanted || store.project.stops.some((stop) => stop.photo);
+export const photosEnabled = () => store.photosWanted || store.project.stops.some((stop) => stop.photos.length > 0);
 
 /** Team controls show when switched on, and always for trips that already have several teams. */
 export const teamsEnabled = () => store.teamsWanted || store.project.teams.length > 1;

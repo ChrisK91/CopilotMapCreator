@@ -197,7 +197,9 @@ export function themeFromPreset(id: string, detail?: Detail): MapTheme {
   return theme;
 }
 
-export const defaultTheme = () => themeFromPreset("atlas");
+/** The style a new trip starts with. */
+export const DEFAULT_PRESET = "atlas";
+export const defaultTheme = () => themeFromPreset(DEFAULT_PRESET);
 
 /** A few colors that sum up a look, for the style previews. */
 /**

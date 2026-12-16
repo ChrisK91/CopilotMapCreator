@@ -171,6 +171,32 @@ h2 {
   cursor: pointer;
 }
 .tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+
+/* Steps to a video: a quiet row under the tabs until the first export. */
+.guide { display: flex; align-items: center; gap: 6px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
+.guide-steps { display: flex; flex: 1; gap: 4px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.guide-steps li { flex: 1; min-width: 0; }
+.guide-step {
+  display: flex; align-items: center; gap: 6px; width: 100%; padding: 5px 8px;
+  border: var(--border-soft) solid var(--line); border-radius: var(--radius-pill); background: var(--card);
+  color: var(--muted); font: inherit; font-size: var(--text-md); font-weight: 700; cursor: pointer; white-space: nowrap; overflow: hidden;
+}
+.guide-step:hover { border-color: var(--ink); color: var(--ink); }
+.guide-step.is-current { border-color: var(--ink); color: var(--ink); box-shadow: 2px 2px 0 var(--ink); }
+.guide-number {
+  display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 50%;
+  background: var(--line); color: var(--ink); font-size: var(--text-2xs); font-weight: 800;
+}
+.guide-step.is-current .guide-number { background: var(--accent); color: var(--on-accent); }
+.guide-step.is-done .guide-number { background: var(--ink); color: var(--paper); }
+.guide-close { flex: none; }
+/* Narrow sheets: only the current step keeps its name; the others are their number. */
+@media (max-width: 480px) {
+  .guide-steps li { flex: none; }
+  .guide-steps li:has(.is-current) { flex: 1; }
+  .guide-step:not(.is-current) { padding: 5px; }
+  .guide-step:not(.is-current) .guide-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 .tab-panel { flex: 1; overflow-y: auto; padding: 14px 18px 28px; }
 .tab-panel > h2:first-child { margin-top: 4px; }
 
@@ -377,6 +403,11 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 
 .map-tools { position: absolute; top: 12px; right: 12px; display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; z-index: 2; }
 .map-tools .button { box-shadow: 0 2px 0 var(--ink); }
+/* The small looping video while you edit (desktop). */
+.mini-preview { position: absolute; right: 52px; bottom: 12px; z-index: 2; overflow: hidden; border: var(--border) solid var(--ink); border-radius: var(--radius-md); background: var(--stage-bg); box-shadow: var(--shadow-map-strong); cursor: pointer; }
+.mini-preview[hidden] { display: none; }
+.mini-preview .stage { box-shadow: none; pointer-events: none; }
+.mini-close { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; background: var(--scrim-strong); color: var(--on-map); }
 .map-hint { position: absolute; left: 12px; bottom: 40px; right: 60px; max-width: 420px; margin: 0; padding: 8px 12px; border-radius: var(--radius-lg); background: var(--ink); color: var(--paper); font-size: var(--text-md); z-index: 2; }
 .pin {
   display: grid;
@@ -531,6 +562,11 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .segment-handle::after { content: ""; position: absolute; top: 5px; bottom: 5px; left: 7px; width: 4px; border-radius: 2px; background: var(--on-map); box-shadow: var(--shadow-hairline); opacity: 0; transition: opacity var(--quick); }
 .segment:hover .segment-handle::after, .segment-handle:focus-visible::after, .is-dragging .segment-handle::after { opacity: 1; }
 .segment:last-child .segment-handle { right: 0; }
+/* Fingers need a wider grip, and there is no hover to show where it is. */
+@media (pointer: coarse) {
+  .segment-handle { right: -14px; width: 28px; }
+  .segment-handle::after { left: 12px; opacity: 0.55; }
+}
 .segment.is-together .segment-travel { background-image: repeating-linear-gradient(90deg, transparent 0 10px, color-mix(in srgb, var(--on-map) 13%, transparent) 10px 12px); }
 .segment.meets::after { content: ""; position: absolute; right: -6px; top: 50%; z-index: 2; width: 10px; height: 10px; margin-top: -5px; border: 2.5px solid var(--ink); border-radius: 50%; background: var(--card); pointer-events: none; }
 .segment.meets:last-child::after { right: 2px; }
@@ -557,6 +593,13 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .stop-options .inline-form { margin: 0; }
 .stop-options .field-label { min-width: 54px; }
 .photo-thumb { width: 34px; height: 34px; border-radius: var(--radius-sm); background: center / cover no-repeat; border: 2px solid var(--line); }
+.leg-event { color: var(--accent-dark); font-weight: 800; }
+.photo-thumb-removable { position: relative; flex: none; }
+.photo-remove {
+  position: absolute; top: -7px; right: -7px; display: grid; place-items: center; width: 18px; height: 18px; padding: 0;
+  border: 0; border-radius: 50%; background: var(--ink); color: var(--paper); font-size: var(--text-sm); line-height: 1; cursor: pointer;
+}
+.stop-photos .inline-form { flex-wrap: wrap; gap: 10px; }
 .examples { display: flex; flex-wrap: wrap; gap: 8px; }
 .pair-fields { display: flex; flex-wrap: wrap; gap: 10px 18px; margin-bottom: 8px; }
 .pace-factor { margin-top: 10px; }
@@ -725,6 +768,15 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1.5px so
 .shortcuts::backdrop { background: var(--scrim); }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; }
 .dialog-head h2 { margin: 0; }
+.history-panel h3 { margin: 14px 0 6px; font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.history-list, .version-list { display: grid; gap: 4px; max-height: 34vh; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+.history-now { padding: 6px 10px; border-radius: var(--radius-md); background: var(--paper); font-size: var(--text-md); }
+.history-step { display: flex; justify-content: space-between; gap: 10px; width: 100%; padding: 6px 10px; border: 0; border-radius: var(--radius-md); background: none; color: var(--ink); font: inherit; font-size: var(--text-md); text-align: left; cursor: pointer; }
+.history-step:hover, .history-step:focus-visible { background: var(--paper); }
+.version-list li { display: flex; align-items: center; gap: 6px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.version-name { display: grid; flex: 1; min-width: 0; font-size: var(--text-md); }
+.version-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-panel .inline-form input { flex: 1; min-width: 0; }
 .shortcut-list { display: grid; gap: 8px; margin: 14px 0 10px; padding: 0; list-style: none; font-size: var(--text-base); }
 .shortcut-list li { display: grid; grid-template-columns: 120px 1fr; align-items: center; gap: 10px; }
 .keys { color: var(--muted); font-size: var(--text-sm); }
@@ -733,6 +785,7 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1.5px so
 /* All phone layout lives here. Small phone tweaks of one component sit next to that component. */
 
 .sheet-handle, .phone-only { display: none; }
+@media (max-width: 760px) { .desktop-only, .mini-preview { display: none !important; } }
 @media (max-width: 760px) {
   .phone-only { display: block; }
   /* The ⋯ menu opens above the editor sheet (it used to open behind it). */
@@ -910,7 +963,7 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1.5px so
 @container (max-width: 44px) { .segment-value { display: none; } }
 
 /* The destination's stop number (as on the map pins) where the name doesn't fit. */
-.segment-num { display: none; flex-shrink: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--radius-md); background: var(--on-map); color: var(--ink); font: 700 var(--text-2xs)/16px var(--mono); text-align: center; text-shadow: none; }
+.segment-num { display: none; flex-shrink: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--radius-md); background: var(--on-map); color: var(--stage-bg); font: 700 var(--text-2xs)/16px var(--mono); text-align: center; text-shadow: none; }
 @container (max-width: 88px) { .segment-num { display: inline-block; } }
 @container (max-width: 44px) { .segment-num { display: none; } }
 @media (max-width: 760px) {

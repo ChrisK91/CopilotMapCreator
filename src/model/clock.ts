@@ -1,6 +1,7 @@
 import { easedProgress, pathKm } from "./geo";
 import type { Route } from "./Route";
-import { momentAt, totalDuration, type Moment } from "./timeline";
+import { blendCurve, momentAt, totalDuration, type Moment } from "./timeline";
+import { legRuns } from "./runs";
 import type { LatLng, Leg, LegMode, Project, Team } from "./types";
 
 // Trip clock: legs leave and arrive at times of day, like a timetable. Teams then wait,
@@ -169,7 +170,8 @@ export interface Timeline {
   team(index: number, time: number): TeamFrame;
   meetUps: MeetUp[];
   /** Video second at which each team arrives at each stop after its first (for arrival photos). */
-  arrivals: { at: number; team: number; stopId: string; hold: number }[];
+  /** When each team reaches the end of each of its legs (`leg`), and how long it stays. */
+  arrivals: { at: number; team: number; leg: number; stopId: string; hold: number }[];
   /** Per team, the leg times (clock mode only). */
   schedules: LegTimes[][] | null;
   /** Opening (overview before the trip) and ending (overview with stats): share 0..1, or null outside them. */
@@ -210,12 +212,13 @@ type MainTimeline = Omit<Timeline, "phase">;
 /** The trip itself, in seconds mode or clock mode. */
 function buildMainTimeline(project: Project, routes: Route[], paths: LatLng[][][]): MainTimeline {
   const { teams, timing } = project;
+  const runs = teams.map((team) => legRuns(project, team));
   if (timing.mode !== "clock") {
     const arrivals = teams.flatMap((team, t) => {
       let clock = 0;
       return team.legs.map((leg, i) => {
         clock += leg.duration;
-        const arrival = { at: clock, team: t, stopId: team.stopIds[i + 1], hold: leg.hold };
+        const arrival = { at: clock, team: t, leg: i, stopId: team.stopIds[i + 1], hold: leg.hold };
         clock += leg.hold;
         return arrival;
       });
@@ -223,7 +226,7 @@ function buildMainTimeline(project: Project, routes: Route[], paths: LatLng[][][
     return {
       duration: Math.max(0, ...teams.map((team) => totalDuration(team.legs))),
       clockAt: () => null,
-      team: (index, time) => ({ moment: momentAt(time, teams[index].legs, routes[index]), waiting: null }),
+      team: (index, time) => ({ moment: momentAt(time, teams[index].legs, routes[index], runs[index], project.video.camera), waiting: null }),
       meetUps: [],
       arrivals,
       schedules: null,
@@ -244,21 +247,38 @@ function buildMainTimeline(project: Project, routes: Route[], paths: LatLng[][][
       return { moment: { time, legIndex: 0, legT: 0, progress: 0, blend: 0 }, waiting: times[0].depart - trip };
     }
     for (let i = 0; i < legs.length; i += 1) {
-      const { depart, arrive } = times[i];
-      const next = times[i + 1];
+      // Legs joined at bend points travel as one run: one motion curve from its first
+      // departure to its last arrival (a wait at a bend point is a stop of the marker).
+      const run = runs[index][i];
+      const { depart } = times[run.first];
+      const { arrive } = times[run.last];
+      const next = times[run.last + 1];
+      const nextRun = runs[index][run.last + 1] ?? null;
       if (trip < arrive) {
         const raw = (trip - depart) / Math.max(1e-6, arrive - depart);
-        const legT = easedProgress(Math.max(0, raw), legs[i].easing);
+        const eased = easedProgress(Math.max(0, raw), legs[run.first].easing);
+        const reached = depart + eased * (arrive - depart);
+        let k = run.first;
+        while (k < run.last && reached >= times[k].arrive) k += 1;
+        const legT = Math.max(0, Math.min(1, (reached - times[k].depart) / Math.max(1e-6, times[k].arrive - times[k].depart)));
         // Without a wait at the next stop, the camera moves on during the last part of the leg.
-        const blend = next && next.depart <= arrive ? smooth((raw - (1 - BLEND_SHARE)) / BLEND_SHARE) : 0;
-        return { moment: { time, legIndex: i, legT, progress: at(i) + (at(i + 1) - at(i)) * legT, blend, elapsed: time - map.toVideo(depart) }, waiting: null };
+        const share = legs[run.last].blend ?? project.video.camera.blend;
+        const blend = next && next.depart <= arrive ? blendCurve((raw - (1 - share)) / share, project.video.camera.blendCurve) : 0;
+        return {
+          moment: { time, legIndex: k, legT, progress: at(k) + (at(k + 1) - at(k)) * legT, blend, elapsed: time - map.toVideo(depart), run: { first: run.first, last: run.last, t: eased, next: nextRun } },
+          waiting: null,
+        };
       }
+      i = run.last;
       if (next && trip < next.depart) {
         // Waiting at the stop between leg i and i + 1; the camera moves on during the wait.
         const from = map.toVideo(arrive);
         const until = map.toVideo(next.depart);
-        const blend = smooth((time - from) / Math.max(1e-6, until - from));
-        return { moment: { time, legIndex: i, legT: 1, progress: at(i + 1), blend, pause: Math.min(1, (time - from) / Math.max(1e-6, until - from)) }, waiting: next.depart - trip };
+        const blend = blendCurve((time - from) / Math.max(1e-6, until - from), project.video.camera.blendCurve);
+        return {
+          moment: { time, legIndex: i, legT: 1, progress: at(i + 1), blend, pause: Math.min(1, (time - from) / Math.max(1e-6, until - from)), run: { first: run.first, last: run.last, t: 1, next: nextRun } },
+          waiting: next.depart - trip,
+        };
       }
     }
     const last = legs.length - 1;
@@ -273,7 +293,7 @@ function buildMainTimeline(project: Project, routes: Route[], paths: LatLng[][][
     arrivals: teams.flatMap((team, t) => schedules[t].map((times, i) => {
       const next = schedules[t][i + 1];
       const at = map.toVideo(times.arrive);
-      return { at, team: t, stopId: team.stopIds[i + 1], hold: next ? map.toVideo(next.depart) - at : 0 };
+      return { at, team: t, leg: i, stopId: team.stopIds[i + 1], hold: next ? map.toVideo(next.depart) - at : 0 };
     })),
     schedules,
   };

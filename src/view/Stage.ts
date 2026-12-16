@@ -17,6 +17,8 @@ export class Stage {
   private width = 960;
   private height = 540;
   private data: TripData = {};
+  private lookKey = "";
+  private waiting = false;
   private last: FrameState | null = null;
 
   constructor(readonly root: HTMLElement) {
@@ -61,7 +63,17 @@ export class Stage {
 
   setLook(theme: MapTheme, video: VideoSettings) {
     this.root.style.background = theme.space;
-    this.map.setStyle(buildStyle(theme, video.view, this.data, styleExtras(video)), { diff: true });
+    // The moving marker is drawn on the overlay, never by the map: passing its data into the
+    // style left a frozen copy on the map (most visible with a team's own marker).
+    const style = buildStyle(theme, video.view, { ...this.data, traveler: undefined }, styleExtras(video));
+    // Unchanged looks are left alone (opening the preview asks every time); a restyle
+    // carries the trip data of its moment, so the latest data is applied again after it.
+    const key = JSON.stringify({ ...style, sources: Object.keys(style.sources) });
+    if (key !== this.lookKey) {
+      this.lookKey = key;
+      this.map.setStyle(style, { diff: true });
+      this.map.once("styledata", () => this.applyData());
+    }
     if (this.last) this.drawOverlay(this.last);
   }
 
@@ -122,15 +134,19 @@ export class Stage {
   }
 
   private applyData() {
-    if (!this.map.isStyleLoaded()) {
-      this.map.once("styledata", () => this.applyData());
-      return;
-    }
-    for (const [id, data] of Object.entries(this.data) as [SourceId, GeoJSON.FeatureCollection][]) {
+    // Waits only until the trip's sources exist. isStyleLoaded() is also false while a source
+    // is still busy with the previous frame's data, and the "styledata" it then waited for
+    // may never come: the route stayed as it was (seen after reopening the preview).
+    const entries = (Object.entries(this.data) as [SourceId, GeoJSON.FeatureCollection][])
       // The moving marker is drawn on the overlay instead (see placeMarkers).
-      if (id === "traveler") continue;
-      (this.map.getSource(id) as maplibregl.GeoJSONSource | undefined)?.setData(data);
+      .filter(([id]) => id !== "traveler");
+    const sources = entries.map(([id]) => this.map.getSource(id) as maplibregl.GeoJSONSource | undefined);
+    // A source that isn't there yet (a new style still loading) gets its data once it is.
+    if (sources.some((source) => !source) && !this.waiting) {
+      this.waiting = true;
+      this.map.once("styledata", () => { this.waiting = false; this.applyData(); });
     }
+    entries.forEach(([, data], i) => sources[i]?.setData(data));
   }
 
   private resizeOverlay() {
