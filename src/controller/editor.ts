@@ -290,6 +290,8 @@ function setupTabs() {
 function renderSwitches() {
   const { teams, video } = project();
   const list = $("#switch-list");
+  // With switches, the select is who the camera follows until the first one.
+  $("#follow-field .field-label").textContent = video.switches.length ? "Camera follows at the start" : "Camera follows";
   list.hidden = teams.length < 2;
   if (list.hidden) return list.replaceChildren();
   const changed = () => { tidySwitches(video); notify("look"); renderSwitches(); };

@@ -422,7 +422,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     leaderboard = standing.map((entry, k) => ({
       rank: k + 1,
       name: entry.team.name,
-      value: video.points ? `${entry.done ? "🏁 " : ""}${scores[entry.t]}` : entry.done ? "🏁" : `${Math.round(entry.share * 100)}%`,
+      value: video.points ? `${entry.done ? "🏁 " : ""}${scores[entry.t] < 0 ? `−${-scores[entry.t]}` : scores[entry.t]}` : entry.done ? "🏁" : `${Math.round(entry.share * 100)}%`,
       gain: video.points ? gainOf(entry.t) : null,
       color: entry.team.color,
       marker: markerName(markerLook(entry.team, entry.team.legs[Math.min(entry.team.legs.length - 1, states[entry.t].moment.legIndex)], true)),

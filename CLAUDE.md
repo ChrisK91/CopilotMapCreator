@@ -62,6 +62,8 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
   - **Fast legs:** a following camera zooms out when the map would scroll too fast (`video.camera.maxSpeed`, default 480 px/s; "Keep my zoom" turns it off; old files keep their zoom).
   - Opening hold, ending flight and the still end of an export are adjustable (Opening & ending → Camera timing).
   - **Camera presets** (in view in the Video tab, `model/cameraPresets.ts`) set the video camera and the 3D angle at once; the matching one is marked, any other values read "Your own camera". Every zoom shows a name (World … Street, `zoomName`).
+  - **Steadiness** (`video.camera.damping`, seconds; Normal 0, Steady 1, Very steady 2.5): a following camera aims at a weighted average of where the marker is over ±that time (`moment.trail`, sampled every 0.125 s; coarser samples aliased with tight bends), so serpentines don't sway it.
+  - **Follow switches** (`video.switches`, `model/follow.ts`): the camera follows another team (or everyone) from a moment of the video, flying over in 1.5 s (`followAt`, a `mix` of both cameras). Added in the preview's 🎥 bar ("Follow from here"), listed and edited under Camera follows in the Video tab, marked 📹 on the timeline. `video.follow` is who it follows at the start.
   - **Camera moves** (`leg.keys`, a following leg's "Camera moves" fold): at a share of the leg the camera eases to a new zoom, angle (Free 3D) or place to look at, from the move before, and holds after the last. Looking at a place lets the marker leave the frame (`shot`).
   - While the Camera section is open, the frame guide on the editor map shows where the marker sits and how far the camera looks ahead. When offset and look-ahead together can run the marker out of the frame, the circle turns orange and the section says which edge.
   - Camera moves show as ticks on the timeline, and the preview's **🎥 Move** (key M) adds or edits a move at the moment on screen: it keeps the zoom you see, and its zoom changes live (`model/cameraKeys.ts`, `moveSpot`). Opening, ending, pauses and legs that don't follow say why there can be no move.
@@ -77,7 +79,8 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
   - A single flag emoji is drawn from a bundled flag picture, because Windows shows flags as two letters.
   - The chips, settings, timeline and video legend all show the real marker.
   - Tapping the active team's chip opens its settings, and a new team opens its settings straight away.
-  - A leaderboard in the video (two or more teams), events at the end of a leg (a banner, at least 3 s), and **Per team** in the preview (one video per team, each following its team).
+  - A leaderboard in the video (two or more teams), events at the end of a leg (a banner, at least 3 s), and perspectives in the preview's **More** dialog (one video per team or everyone in view, without the follow switches).
+  - **Points scoring** (advanced, a switch next to the leaderboard, `video.points`): awards on legs (`leg.points`: a share of the leg, ±points, a note; `model/points.ts`). The leaderboard ranks by points with a "+n" pill, a note shows as a banner. Given in a leg's Teams group (works on phones) or at the moment on screen in the preview's 🎥 bar. Tied to the leg, so they stay in place when pace or times change.
   - Hiding a shared stop, or putting a stop into a shared stretch, says what it does to the other teams.
 - **Trip clock** (advanced timing): legs leave and arrive at times of day. It handles waits, late starts and meet-ups (a ring and a note), with a clock overlay in the video. Up to 31 days.
 - **Export:**
@@ -86,6 +89,8 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
   - On phones, 1080p and 4K can fail. The app says so.
   - The preview estimates render time and file size (learned per device), the export keeps the screen awake, and it warns when frames didn't finish loading.
   - Fine-tuning → **Export**: 25, 30 (default) or 60 fps; a small, standard (default) or high ("for editing", a key frame every second) file; and what the video shows: everything, the map without text, or route and markers on a plain or keying-green ground (#00B140) for compositing.
+  - Also: "Text only, on a key colour" (`layers: "overlay"`, the cards without map, route or markers) and a key colour for the keyed grounds (`video.keyColor`: green, blue, magenta, black); a **timecode** track (`video.timecode`, from 00:00:00:00 or 01:00:00:00; `model/timecode.ts` adds a QuickTime `tmcd` track to Mediabunny's MP4, because Mediabunny can't write one). A clip's timecode starts at its place in the whole video, so parts, stretches and perspectives line up.
+  - **More** in the preview: perspectives, a markers CSV (arrivals, events, switches, score changes, with timecodes), YouTube chapters (first at 0:00, at least three of 10 s; says why when there are too few) and a picture a moment after every arrival in a ZIP (`model/markers.ts`, `model/zip.ts`, `view/exportsPanel.ts`).
   - **In/out** in the preview (keys I and O) exports only a marked stretch, exactly, without the still end; it is editing state, not saved.
   - **Parts** (✂ in the preview) export the trip as several videos, e.g. one per day. Each part can start and end on an overview of its stretch; both are switches. In a part, the marker keeps the look of the part's last leg.
 - **On screen:** a caption for the current leg (with several teams, a team legend instead), a progress bar, stop names, the moving marker and its size, and the map credits.
@@ -161,8 +166,8 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
 - `npm run build` runs the type check and the build. `npm run dev` is for manual checks.
 - **Browser tests: `tests/e2e/`** (see its README). It is a Playwright (Python) suite with fake servers for vector tiles, routing (BRouter), Overpass (rail stations), Nominatim (search and reverse lookups), adsbdb and terrarium elevation tiles.
   - It covers routing, rendering, camera steadiness, phone layouts and real MP4 exports.
-  - It is split into 17 independent suites (`--list`). They run 4 at a time, so a full run takes about 2 minutes. While working, run only the suites you touch (`--only editor,view3d`); run everything before a commit.
-  - Last run: 281/281 passing (17 suites, about 3 minutes). The `camera` suite also covers the tile-level fades. The `creator` suite covers presets, zoom names, the frame-guide dot, camera moves, frame rate, green screen and in/out points. The `features` suite covers the guided start, mini preview, history and versions, bend-point legs, the video camera and the team extras.
+  - It is split into 18 independent suites (`--list`). They run 4 at a time, so a full run takes about 2 minutes. While working, run only the suites you touch (`--only editor,view3d`); run everything before a commit.
+  - Last run: 311/311 passing (18 suites, about 4 minutes). The `editing` suite covers follow switches, perspectives, timecodes, markers, chapters, arrival pictures, text-only video and points. The `camera` suite also covers the tile-level fades. The `creator` suite covers presets, zoom names, the frame-guide dot, camera moves, frame rate, green screen and in/out points. The `features` suite covers the guided start, mini preview, history and versions, bend-point legs, the video camera and the team extras.
   - Run after `npm run build`: `python3 -I tests/e2e/e2e.py dist <chrome-executable> <screenshot-dir> [--only a,b]`. In the cloud container, Chrome is `/opt/pw-browsers/chromium`.
   - Add a check for every fix or feature, in the suite for its area. Every check is an `ok(name, condition, detail)` line. Keep exports to a few seconds, and wait for conditions rather than fixed times.
 - When changing the map, camera or export, check route creation, rendering, camera movement and an MP4 export in a real browser, as AGENTS.md requires.
@@ -188,7 +193,10 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
 - day markers taken from trip-clock dates;
 - importing each team's real GPX track as its own timeline;
 - leaderboard gaps (by how much a team leads) and finish times;
+- overlay-only video with real transparency (WebM alpha or a PNG sequence); now a key colour instead;
 - waits shown as captioned pauses (events cover challenges and penalties).
+
+**For video editors and experts (Dec 2026, after PR #21):** camera steadiness, follow switches, perspectives, timecode tracks, markers and chapters, pictures at every arrival, text-only video on a key colour, points scoring. The preview's "Save image" is an icon on phones, so the bar keeps two rows with ⋯ More.
 
 **Built from the camera and export review (Dec 2026), on PR #20:**
 - For the amateur: camera presets ("Calm overview", "Close follow", "Chase cam", "Cinematic"), zoom names next to every zoom, a marker dot and look-ahead circle in the frame guide, a link from the camera settings to tilt and turn.

@@ -22,7 +22,7 @@ Almost all of the code was written by AI coding assistants (first GitHub Copilot
 
 [![Road trip through Portugal](docs/readme/road-trip.webp)](docs/readme/road-trip.mp4)
 
-**Everything turned up.** Three teams race from Munich to Venice by car, bike and plane. 3D terrain, a camera that turns with the road, camera moves, a leaderboard, events and arrival photos.
+**Everything turned up.** Three teams race from Munich to Venice by car, bike and plane. 3D terrain, a steady camera that turns with the road and switches teams for the flight, camera moves, a points leaderboard, events and arrival photos.
 
 [![The Alpine Race](docs/readme/alpine-race.webp)](docs/readme/alpine-race.mp4)
 
@@ -45,12 +45,13 @@ The simple path stays simple. The extras sit in folded sections, menus and the p
 
 | | |
 |---|---|
-| **Camera** | Presets (Calm overview, Close follow, Chase cam, Cinematic), or set zoom, marker position and look-ahead yourself. Each leg can follow the marker, show the whole leg or look at a fixed place. Add camera moves at any moment from the preview. |
+| **Camera** | Presets (Calm overview, Close follow, Chase cam, Cinematic), or set zoom, marker position, look-ahead and how steady it stays on winding roads yourself. Each leg can follow the marker, show the whole leg or look at a fixed place. Add camera moves at any moment from the preview. |
 | **3D** | Tilt the map, turn it with the route, add terrain and 3D buildings. |
-| **Teams** | Several markers race at once. Routes split and join, a leaderboard keeps score, and events like "Penalty: flat tyre" show as banners. |
+| **Teams** | Several markers race at once. Routes split and join, a leaderboard keeps score (by progress, or by points you give for challenges and penalties), and events like "Penalty: flat tyre" show as banners. The camera can switch from one team to another at any moment. |
 | **Trip clock** | Give legs real times of day. Teams can wait, start late and meet up. |
 | **Photos** | Up to six photos per stop play when the marker arrives. Your photos never leave your browser. |
-| **Export** | 720p, 1080p or 4K at 25, 30 or 60 fps. Export a marked stretch, split the trip into parts, or render only the route on green screen for your own edit. |
+| **Export** | 720p, 1080p or 4K at 25, 30 or 60 fps. Export a marked stretch or split the trip into parts. |
+| **For your own edit** | One video per camera (each team, everyone in view) to cut between, a timecode track, a marker list and YouTube chapters, a picture at every arrival, and the route or the text alone on a key colour. |
 | **Map style** | Fine-tune 20 map layers: colour, strength and from which zoom they show. Save and share your styles. |
 
 <p>

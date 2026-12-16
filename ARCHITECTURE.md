@@ -53,6 +53,12 @@ routing.ts: new leg paths ──► notify("geometry")  editor.ts / player.ts re
 | `model/camera.ts` | Follow / whole leg / fixed camera, the video-wide camera that legs inherit (`legMode`, `legZoom`), marker offset and look-ahead, the speed limit, "all teams" framing from each team's leg camera (`teamArea`), blends between legs (van Wijk flights), keeps markers in view |
 | `model/cameraPresets.ts` | Camera presets (camera and 3D angle in one click) and zoom names |
 | `model/cameraKeys.ts` | Camera moves: free positions, adding a move, the spot for a preview moment, move times for the timeline |
+| `model/follow.ts` | Follow switches: who the camera follows at a moment, and the blend from the team before |
+| `model/points.ts` | Points scoring: awards in video time, scores at a moment |
+| `model/markers.ts` | Markers of a file (arrivals, events, switches, score changes), the markers CSV and YouTube chapters |
+| `model/timecode.ts` | Timecode labels and the QuickTime timecode track added to an exported MP4 |
+| `model/zip.ts` | A small store-only ZIP writer (pictures at every arrival) |
+| `view/exportsPanel.ts` | The preview's "More exports" dialog: perspectives, markers and chapters, pictures |
 | `model/gpx.ts` | GPX parsing |
 | `services/routing.ts`, `services/geocoding.ts` | OSRM, BRouter and Nominatim |
 | `services/routeCache.ts` | Routed legs kept in the browser (IndexedDB) |
@@ -196,6 +202,16 @@ A hidden stop (`showMarker: false`) is a bend point. The legs on both sides of i
 ## Video camera
 
 `video.camera` is the default for every leg: view (follow or whole leg), zoom, where the marker sits in the frame (`offsetX`, `offsetY`, shares of the frame), how far a following camera looks ahead along the route (`lookAhead`; the lead grows from nothing over three times its length after a run starts and shrinks the same way before it ends, so the camera arrives with the marker and never jumps ahead at the next leg) and how it moves on to the next leg (`blend`, the share of the leg, and `blendCurve`). Legs store `camera: "auto"`, `zoom: null` and `blend: null` for "Video setting"; `legMode` and `legZoom` resolve them. Files from before keep their explicit per-leg values. The offset is applied with `unproject`; tilted, a few correction rounds make the marker land where asked.
+
+## For video editors
+
+- **Steadiness** (`video.camera.damping`): a following camera aims at the raised-cosine weighted average of the marker's route position over ± the chosen seconds (`moment.trail`, set by the scene every 0.125 s; `dampedCenter` in `model/camera.ts`). On a GPX serpentine at zoom 12 the camera's sideways travel fell from 1.48° to 0.03° with "Very steady". It is still a pure function of time, so preview, scrubbing and export agree.
+- **Follow switches** (`video.switches`): `followAt` gives who the camera follows at a moment and, for 1.5 s after a switch, the team before; the scene mixes both teams' cameras along the van Wijk path. Captions follow whoever the blend is closer to. Readers remap switches to unknown teams to "everyone" and drop ones that change nothing.
+- **Perspectives** run the normal export once per camera, with `video.follow` set and the switches cleared, then put both back. Every file has the same timing, and with a timecode the same timecode.
+- **Timecode:** Mediabunny writes no timecode, so `addTimecodeTrack` rewrites the finished MP4: a `tmcd` track (one sample, the first frame number, in a new `mdat` at the end), a `tref` from the video track to it, a higher `next_track_ID`, and every chunk offset after the movie header moved by what it grew. Files it doesn't recognise are left unchanged. Checked with ffprobe (`timecode: 01:00:02:00` on both tracks).
+- **Markers and chapters** come from the timeline (`arrivals`, events, switches, awards), in the file's own seconds; parts and in/out stretches shift and trim them. Chapters use the opening, the followed team's arrivals and the ending, merged to YouTube's 10 s minimum.
+- **Text only** (`layers: "overlay"`) keeps the overlay and empties every trip source; the ground is the key colour (`video.keyColor`). Real transparency would need WebM alpha or a PNG sequence, which browsers don't encode reliably.
+- **Points** (`video.points`, `leg.points`): an award sits at a share of its leg's travel (1 = on arrival), so it moves with pace and trip-clock changes; `timedAwards` finds its video time by searching the timeline once per change (memoised). The leaderboard then ranks by points (ties: finish order, then progress) and shows a "+n" for 3 s; a note becomes a banner like an event.
 
 ## Undo history and versions
 
