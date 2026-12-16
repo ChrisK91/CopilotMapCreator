@@ -110,6 +110,9 @@ function cameraKey(project: Project, part: Part | null): string {
   ]);
 }
 
+/** Seconds between the samples of a damped camera's time window. */
+const DAMPING_STEP = 0.125;
+
 /** How long a meet-up stays highlighted (video seconds). */
 const MEETUP_SECONDS = 2.2;
 
@@ -157,6 +160,13 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
    * and the speed limit zooms out by its pace (`speed`).
    */
   const withMotion = (moment: Moment, t: number, at: number) => {
+    const damping = frame.camera?.damping ?? 0;
+    if (damping > 0) {
+      // Where the marker is from `damping` seconds before to after: the camera aims at their average.
+      // Dense enough that tight bends don't alias into a slow sway (every 1/8 s).
+      const half = Math.ceil(damping / DAMPING_STEP);
+      moment.trail = Array.from({ length: 2 * half + 1 }, (_, i) => timeline.team(t, at + (i - half) * (damping / half)).moment.progress);
+    }
     if (!frame.turnWithRoute && !((frame.camera?.maxSpeed ?? 0) > 0)) return moment;
     const progress = (time: number) => timeline.team(t, time).moment.progress;
     const spanAt = (time: number) => Math.abs(progress(time + SWEEP_SECONDS) - progress(time - SWEEP_SECONDS));

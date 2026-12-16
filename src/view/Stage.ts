@@ -89,6 +89,7 @@ export class Stage {
     this.fadeLevels(frame.levels);
     // The exact zoom, readable for checks (the preview shows it rounded).
     this.root.dataset.zoom = zoom.toFixed(4);
+    this.root.dataset.center = `${center[0].toFixed(6)},${center[1].toFixed(6)}`;
     this.map.jumpTo({ center: [center[1], center[0]], zoom, pitch, bearing });
     this.markers = this.placeMarkers(frame);
     this.drawOverlay(frame);

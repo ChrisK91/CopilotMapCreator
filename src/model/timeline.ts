@@ -21,6 +21,11 @@ export interface Moment {
   sweep?: number;
   /** Route progress per second around this moment (set by the scene for the speed limit). */
   speed?: number;
+  /**
+   * Route progress at evenly spaced times from `damping` seconds before to after this moment
+   * (set by the scene when the camera is damped); the camera aims at their weighted average.
+   */
+  trail?: number[];
   /** The run (legs joined at bend points) the leg belongs to, and the eased progress through it. */
   run?: { first: number; last: number; t: number; next: Run | null };
 }

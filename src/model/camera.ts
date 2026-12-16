@@ -228,11 +228,37 @@ export function headingAt(route: Route, progress: number, zoom: number, radiusPx
 }
 
 /**
+ * Where a following camera aims: the route around the marker (plus the look-ahead), smoothed
+ * along the road. Damped (`trail`), it is the weighted average of that point over the
+ * surrounding seconds, so a winding road doesn't sway the camera with every bend. The samples
+ * are taken in time across legs and pauses, so the camera stays continuous from leg to leg;
+ * at a stop the marker waits, and the average settles on it.
+ */
+function dampedCenter(route: Route, progress: number, ahead: number, zoom: number, trail?: number[]): LatLng {
+  const here = route.smoothedPointAt(progress + ahead, zoom);
+  if (!trail || trail.length < 2) return here;
+  let lat = 0;
+  let lng = 0;
+  let weights = 0;
+  const middle = (trail.length - 1) / 2;
+  trail.forEach((sample, i) => {
+    // A raised cosine: the moment itself counts most, the ends fade to nothing.
+    const weight = 0.5 + 0.5 * Math.cos((Math.PI * (i - middle)) / (middle + 1));
+    // The samples are dense in time, which smooths them already; only the middle one is smoothed along the road.
+    const point = i === middle ? here : route.pointAt(sample + ahead);
+    lat += point[0] * weight;
+    lng += (here[1] + wrappedLongitudeDelta(here[1], point[1])) * weight;
+    weights += weight;
+  });
+  return [lat / weights, normalizeLongitude(lng / weights)];
+}
+
+/**
  * The camera of leg `index` at `progress`. `run` is the stretch the viewer sees as this leg
  * (legs joined at bend points): "whole leg" and "fixed" frame all of it, and a zoom change
  * spans it (`legT` is the progress through the run).
  */
-function legCamera(index: number, progress: number, legs: Leg[], route: Route, frame: FrameSize, legT = 0, run: Run = { first: index, last: index }, { angle, sweep = 0, speed = 0 }: { angle?: Pick<Camera, "zoom" | "pitch" | "bearing">; sweep?: number; speed?: number } = {}): Camera {
+function legCamera(index: number, progress: number, legs: Leg[], route: Route, frame: FrameSize, legT = 0, run: Run = { first: index, last: index }, { angle, sweep = 0, speed = 0, trail }: { angle?: Pick<Camera, "zoom" | "pitch" | "bearing">; sweep?: number; speed?: number; trail?: number[] } = {}): Camera {
   const leg = legs[index];
   const from = route.legStarts[run.first];
   const to = route.legStarts[run.last + 1];
@@ -285,7 +311,7 @@ function legCamera(index: number, progress: number, legs: Leg[], route: Route, f
   const lead = look?.lookAhead ? look.lookAhead * frame.width * route.progressPerPixel(progress, zoom) : 0;
   // Over three times its length, so the camera never moves more than half again as fast as the marker.
   const ahead = lead ? lead * Math.min(smoothStep((progress - from) / (3 * lead)), smoothStep((to - progress) / (3 * lead))) : 0;
-  const camera: Camera = { center: route.smoothedPointAt(progress + ahead, zoom), zoom, pitch: angle ? angle.pitch : keyPitch, bearing: heading ?? bearing };
+  const camera: Camera = { center: dampedCenter(route, progress, ahead, zoom, trail), zoom, pitch: angle ? angle.pitch : keyPitch, bearing: heading ?? bearing };
   // Marker position: the frame moves so the marker sits off the middle by the chosen share.
   if (look && (look.offsetX || look.offsetY)) {
     const target: [number, number] = [look.offsetX * frame.width, look.offsetY * frame.height];
@@ -469,7 +495,7 @@ export function cameraAt(moment: Moment, legs: Leg[], route: Route, frame: Frame
   if (!legs.length || route.isEmpty) return fitPoints(route.points, frame);
   const i = moment.legIndex;
   const run = moment.run ?? { first: i, last: i, t: moment.legT, next: i + 1 < legs.length ? { first: i + 1, last: i + 1 } : null };
-  const motion = { sweep: moment.sweep ?? 0, speed: moment.speed ?? 0 };
+  const motion = { sweep: moment.sweep ?? 0, speed: moment.speed ?? 0, trail: moment.trail };
   const current = legCamera(i, moment.progress, legs, route, frame, run.t, run, motion);
   // The camera moves on to the next run (the next leg the viewer sees), not into a bend point.
   const nextRun = run.next;

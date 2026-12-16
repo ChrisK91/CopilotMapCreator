@@ -205,6 +205,14 @@
               </select>
             </label>
             <p class="hint">On a long, fast leg a close camera would race across the map, blur and wait for it to load. The camera zooms out while the marker is fast and back in as it slows down.</p>
+            <label class="field field-row"><span class="field-label">Steadiness</span>
+              <select data-bind="video.camera.damping" data-type="number" aria-label="How calmly a following camera moves on winding roads">
+                <option value="0">Normal</option>
+                <option value="1">Steady</option>
+                <option value="2.5">Very steady</option>
+              </select>
+            </label>
+            <p class="hint">On winding roads and serpentines a steadier camera follows the general direction instead of every bend. The marker then moves a little within the frame.</p>
             <p class="hint camera-angle">Tilt and turn: <b id="camera-angle-value"></b> <button class="link-button" id="camera-angle-open" type="button">Change in Map style → 3D view</button></p>
           </details>
           <details class="more more-section video-more" id="ending-section">

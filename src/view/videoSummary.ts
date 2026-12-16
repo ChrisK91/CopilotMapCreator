@@ -29,6 +29,7 @@ export function renderVideoSummaries(project: Project, photos: boolean) {
       video.camera.offsetX || video.camera.offsetY ? "off-centre" : "",
       video.camera.lookAhead ? "looks ahead" : "",
       video.camera.mode === "follow" && !video.camera.maxSpeed ? "keeps zoom on fast legs" : "",
+      video.camera.mode === "follow" && video.camera.damping ? (video.camera.damping > 1.5 ? "very steady" : "steady") : "",
     ].filter(Boolean).join(" · "),
   };
   // With the map only or a plain ground, the on-screen text switches have no effect: say so there.

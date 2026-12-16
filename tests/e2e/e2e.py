@@ -1699,6 +1699,40 @@ def suite_camera(browser):
     ok("Fast legs: the zoom doesn't waver across a tile level", wavers <= 1, f"{len(changes)} level changes in {total:.0f} s, {wavers} back and forth: {[(round(i * step, 1), zooms[i]) for i in changes][:12]}")
     ctx.close()
 
+    # Damping: on a serpentine, a steady camera follows the general direction instead of every bend.
+    ctx, page = new_page(browser, **DESKTOP)
+    page.locator("text=Start from the demo").click(); route_ready(page, 20000)
+    data = save_project(page, "camera-steady.json")
+    team = data["teams"][0]
+    team["stopIds"] = team["stopIds"][:2]
+    a = next(s for s in data["stops"] if s["id"] == team["stopIds"][0]); b = next(s for s in data["stops"] if s["id"] == team["stopIds"][1])
+    a.update({"lat": 47.0, "lng": 11.0}); b.update({"lat": 47.3, "lng": 11.0})
+    # A road that swings 2 km left and right every 1.5 km.
+    track = [[47.0 + i * 0.3 / 400, 11.0 + 0.027 * math.sin(i / 400 * 2 * math.pi * 22)] for i in range(401)]
+    leg = team["legs"][0]
+    team["legs"] = [leg]
+    leg.update({"mode": "gpx", "track": track, "duration": 20, "autoDuration": False, "hold": 0, "camera": "auto", "zoom": None, "keys": [], "zoomEnd": None, "shot": None, "event": ""})
+    data["video"].update({"intro": 0, "outro": 0})
+    data["video"]["camera"].update({"mode": "follow", "zoom": 12, "lookAhead": 0, "offsetX": 0, "offsetY": 0, "maxSpeed": 0})
+    def sway(damping):
+        data["video"]["camera"]["damping"] = damping
+        load(page, data)
+        page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+        xs = []
+        for k in range(150, 851, 5):
+            page.evaluate("v => { const s = document.querySelector('#scrubber'); s.value = String(v); s.dispatchEvent(new Event('input')); }", k)
+            xs.append(float(page.locator("#stage").get_attribute("data-center").split(",")[1]))
+        page.click("#close-player")
+        # Sideways swing of the camera: how far it goes left and right in total (degrees of longitude).
+        return sum(abs(b - a) for a, b in zip(xs, xs[1:]))
+    normal, steady = sway(0), sway(2.5)
+    ok("Damping: a very steady camera sways far less on a serpentine", steady < normal * 0.35, f"sideways travel {normal:.4f}° normal, {steady:.4f}° very steady")
+    page.click("#tab-video")
+    section = page.locator("#camera-section")
+    if not section.evaluate("d => d.open"): section.locator("summary").click()
+    ok("Damping: the Camera section names it when folded", "very steady" in page.locator('[data-summary="camera"]').inner_text(), page.locator('[data-summary="camera"]').inner_text())
+    ctx.close()
+
 def suite_creator(browser):
     """For amateurs and creators: camera presets, zoom names, the marker in the frame guide, camera moves along a leg, frame rate, bitrate, map-only and green-screen video, in and out points."""
     def load(page, data):

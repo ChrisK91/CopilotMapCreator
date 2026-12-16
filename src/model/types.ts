@@ -97,6 +97,11 @@ export interface VideoCamera {
    * (CSS pixels of the frame per second, short side 540); 0 = off, the zoom is kept.
    */
   maxSpeed: number;
+  /**
+   * Damping: a following camera aims at where the marker is on average over this many seconds
+   * before and after the moment (0 = off), so it doesn't sway with every bend of a winding road.
+   */
+  damping: number;
 }
 
 /** What a camera shot shows: a searched place or area (e.g. an island), or the whole trip. */
