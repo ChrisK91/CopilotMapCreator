@@ -14,6 +14,11 @@ export function renderVideoSummaries(project: Project, photos: boolean) {
       photos ? `photos ${video.photoSeconds} s` : "",
     ].filter(Boolean).join(" · "),
     timing: timing.mode === "clock" ? "Trip clock" : "Seconds per leg",
+    export: [
+      `${video.fps} fps`,
+      { small: "small file", standard: "standard quality", high: "high quality for editing" }[video.bitrate],
+      { all: "", map: "map only, no text", plain: "route on a plain ground", key: "route on green" }[video.layers],
+    ].filter(Boolean).join(" · "),
     endingTiming: [
       video.introHold ? `holds ${Math.round(video.introHold * 100)} %` : "flies in at once",
       `flies out in ${Math.round(video.outroMove * 100)} %`,

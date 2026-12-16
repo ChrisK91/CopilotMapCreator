@@ -51,6 +51,7 @@ routing.ts: new leg paths ──► notify("geometry")  editor.ts / player.ts re
 | `model/clock.ts` | Trip clock: schedules, estimates, trip ↔ video time, meet-ups; `buildTimeline` for both modes |
 | `model/runs.ts` | Legs joined at bend points (`legRuns`): one leg to the viewer; keeping their settings in step (`syncRun`, `tidyRuns`) |
 | `model/camera.ts` | Follow / whole leg / fixed camera, the video-wide camera that legs inherit (`legMode`, `legZoom`), marker offset and look-ahead, the speed limit, "all teams" framing from each team's leg camera (`teamArea`), blends between legs (van Wijk flights), keeps markers in view |
+| `model/cameraPresets.ts` | Camera presets (camera and 3D angle in one click) and zoom names |
 | `model/gpx.ts` | GPX parsing |
 | `services/routing.ts`, `services/geocoding.ts` | OSRM, BRouter and Nominatim |
 | `view/mapStyle.ts` | MapLibre style built from the look's layer settings (with fades), trip layers and their data |
@@ -220,6 +221,18 @@ Smoothing, look-ahead, the chase view's heading window and the speed limit are s
 
 - Stop names sit right of their stop by default; *Route & photos → Stop names* puts them left, above, below or "where there is room" (MapLibre's variable anchors). The moving marker is drawn on the overlay, so the map can't avoid it: the name's offset clears the marker's size instead (`stopNameLayout`, from `styleExtras`). It used to cover the start of the name when the marker arrived ("raha hl.n."). The editor map uses the same style, so it matches the video.
 - Layer order: the map's place names lie over the route (towns stay readable). *Style → Fine-tune every layer → Route → Route over place names* (`theme.effects.routeOnTop`) swaps them; it is part of the look, so style files carry it.
+
+## Camera presets and zoom names
+
+Four presets (`model/cameraPresets.ts`) set the video camera and the 3D angle together: *Calm overview* (whole legs, flat), *Close follow* (zoom 11, flat), *Chase cam* (Free 3D, 60° tilt, turning with the route, marker low in the frame) and *Cinematic* (tilted, zoom 9, look-ahead, long slow moves, early speed limit). They sit in view in the Video tab; the one the settings match is marked, so after fine-tuning the row says "Your own camera". Legs with their own camera keep it. Every zoom in the editor (camera, legs, map readout, preview) carries a name from World to Street (`zoomName`). The Camera section links to Map style → 3D view, where tilt and "Turn with the route" live, and says what they are set to. While it is open, the frame guide shows a dot where a following camera keeps the marker and a circle as wide as the look-ahead.
+
+## Camera moves along a leg
+
+`leg.keys` (at most 8, sorted) are keyframes on a following leg (or a leg with bend points: `at` is a share of the whole run, and `syncRun` keeps the moves on every part). Each property is its own track: a move with a zoom changes the zoom, one with an angle (Free 3D) tilts and turns, and every move says what the camera looks at (the marker, or a searched place). Between moves the value eases (smooth step) from the move before; before the first move it starts from the leg's own values (zoom, angle, the heading when turning with the route; `zoomEnd` is a last zoom move at 100 %), after the last it holds. Looking at a place mixes the following camera and the place's view along the van Wijk path; while it does, the camera is a `shot`, so `keepInView` doesn't pull it back to the marker, also during the move on to the next leg (without that the zoom snapped out as the move on began). With every team in view, a leg looking at a place asks for the place too.
+
+## Export options and ranges
+
+*Fine-tuning → Export* holds the frame rate (25, 30, 60 fps), the file (mediabunny quality 0.5 / 0.75 / 1, a little more at 60 fps; "High" also sets a key frame every second for editing) and what the video shows (`video.layers`): everything, the map without any text card ("map"), or route and markers alone on the land colour ("plain") or on keying green #00B140 ("key"). The grounds come from `videoTheme`, which hides every map layer and turns terrain off; the overlay drops every card but the credits, which follow their switch. Estimates learn sizes as if at standard quality and 30 fps and scale them for the choice. In the preview, *In/out* (I and O) marks a stretch; it is exported exactly (no still end), plays as a clip, shows on the scrubber, and is cleared when the previewed part changes. It also applies to *Per team*.
 
 ## Export confidence
 

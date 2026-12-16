@@ -1,8 +1,9 @@
 import { MODES, MODE_ORDER } from "../model/modes";
-import { cleanMark, MAX_STOP_PHOTOS, MAX_TEAMS, sharedWith, teamStops, type JoinOption } from "../model/project";
+import { zoomName } from "../model/cameraPresets";
+import { cleanMark, MAX_CAMERA_KEYS, MAX_STOP_PHOTOS, MAX_TEAMS, sharedWith, teamStops, type JoinOption } from "../model/project";
 import { formatClock, type LegTimes } from "../model/clock";
 import { projectDuration, totalDuration } from "../model/timeline";
-import type { Leg, LegMode, MapPicture, Project, Stop, Team, VideoCamera } from "../model/types";
+import type { CameraKey, Leg, LegMode, MapPicture, Project, Stop, Team, VideoCamera } from "../model/types";
 import { h, stepper } from "./dom";
 import { MAX_PITCH } from "../model/view3d";
 import { showMenu } from "./popover";
@@ -318,10 +319,10 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
       on: { click: () => { leg.zoom = actions.mapZoom(); drawZoom(); look(); } },
     }, "⌖ Use map zoom");
     zoomRow.replaceChildren(...(leg.zoom === null
-      ? [h("span", { class: "hint" }, `Video setting: ${video.zoom}`),
+      ? [h("span", { class: "hint" }, `Video setting: ${video.zoom} (${zoomName(video.zoom)})`),
         h("button", { type: "button", class: "button button-small", on: { click: () => { leg.zoom = video.zoom; drawZoom(); look(); } } }, "Set its own"),
         useMapZoom]
-      : [stepper({ value: leg.zoom, min: 1, max: 18, step: 0.5, label: "Zoom", onChange: (value) => { leg.zoom = value; look(); } }),
+      : [stepper({ value: leg.zoom, min: 1, max: 18, step: 0.5, label: "Zoom", describe: zoomName, onChange: (value) => { leg.zoom = value; look(); } }),
         useMapZoom,
         h("button", {
           type: "button", class: "stepper-button stepper-reset", title: "Back to the video's zoom", "aria-label": "Use the video's zoom",
@@ -334,6 +335,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
   const group = (title: string, ...children: (HTMLElement | null | false)[]) =>
     h("div", { class: "detail-group" }, h("h3", {}, title), h("div", { class: "detail-grid" }, ...children));
   const zoomEnd = zoomEndField(leg, index, actions);
+  const moves = keysField(leg, index, actions);
   const endsAtBend = Boolean(actions.runOf(index)?.endsAtBend);
   const holdStepper = number("hold", "Pause at end", 0, 30, 0.5, "s");
   // A challenge, penalty or note: shown as a caption when the marker arrives. It needs a moment
@@ -361,6 +363,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
   () => {
     placeForm.hidden = leg.camera !== "fixed";
     zoomEnd.hidden = mode() !== "follow";
+    moves.hidden = mode() !== "follow";
     // "Whole leg" fits the leg into the frame, so a zoom would do nothing there.
     zoomField.hidden = mode() === "overview";
   });
@@ -379,6 +382,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
       field("View", camera, true),
       placeForm,
       zoomField,
+      moves,
       actions.runOf(index)?.endsAtBend || leg.hold > 0 ? null : field("Moves on", blend, true),
       actions.runOf(index)?.endsAtBend ? null : shotField(leg, index, actions),
       actions.freeView() ? angleFields(leg, index, actions) : null,
@@ -425,15 +429,118 @@ function zoomEndField(leg: Leg, index: number, actions: ItineraryActions) {
   const baseZoom = () => leg.zoom ?? video.zoom;
   const end = h("span", { class: "zoom-end", hidden: leg.zoomEnd === null },
     h("span", { class: "mini-label" }, "→ at the end"),
-    stepper({ value: leg.zoomEnd ?? baseZoom(), min: 1, max: 18, step: 0.5, label: "Zoom at the end of the leg", onChange: (value) => { leg.zoomEnd = value; changed(); } }));
+    stepper({ value: leg.zoomEnd ?? baseZoom(), min: 1, max: 18, step: 0.5, label: "Zoom at the end of the leg", describe: zoomName, onChange: (value) => { leg.zoomEnd = value; changed(); } }));
   const box = h("input", { type: "checkbox", checked: leg.zoomEnd !== null, on: { change: () => {
     leg.zoomEnd = box.checked ? Math.max(1, baseZoom() - 2) : null;
     end.hidden = !box.checked;
     (end.querySelector("input") as HTMLInputElement).value = String(leg.zoomEnd ?? baseZoom());
+    const words = end.querySelector("output");
+    if (words) words.value = zoomName(leg.zoomEnd ?? baseZoom());
     changed();
   } } });
   // Only the following camera travels, so only it can change its zoom on the way.
   return h("div", { class: "zoom-change", hidden: (leg.camera === "auto" ? video.mode : leg.camera) !== "follow" }, h("label", { class: "switch" }, box, h("span", {}, "Zoom changes along the leg")), end);
+}
+
+/**
+ * Camera moves along a following leg (keyframes): at a share of the leg, the camera eases to a
+ * new zoom, a new angle (Free 3D) or a place to look at, from the move before; after the last
+ * it holds. Folded away like the other extras; its summary says how many there are.
+ */
+function keysField(leg: Leg, index: number, actions: ItineraryActions) {
+  const changed = () => actions.legChanged(index, false);
+  const video = actions.videoCamera();
+  const list = h("div", { class: "camera-keys" });
+  const count = h("span", { class: "more-value" });
+  const add = h("button", { type: "button", class: "button button-small" }, "＋ Add a camera move");
+  const draw = () => {
+    count.textContent = leg.keys.length ? `${leg.keys.length} move${leg.keys.length === 1 ? "" : "s"}` : "none";
+    add.hidden = leg.keys.length >= MAX_CAMERA_KEYS;
+    list.replaceChildren(...leg.keys.map((key, k) => keyRow(key, k)));
+  };
+  /** Zoom the camera has just before `at` (for a new move's starting values). */
+  const zoomBefore = (at: number) => [...leg.keys].reverse().find((key) => key.at <= at && key.zoom !== null)?.zoom ?? leg.zoom ?? video.zoom;
+  const keyRow = (key: CameraKey, k: number) => {
+    const zoomBox = h("input", { type: "checkbox", checked: key.zoom !== null, "aria-label": `Move ${k + 1}: change the zoom` });
+    const zoomStepper = stepper({ value: key.zoom ?? zoomBefore(key.at), min: 1, max: 18, step: 0.5, label: `Zoom of move ${k + 1}`, describe: zoomName, onChange: (value) => { key.zoom = value; changed(); } });
+    zoomStepper.hidden = key.zoom === null;
+    zoomBox.addEventListener("change", () => {
+      key.zoom = zoomBox.checked ? Number((zoomStepper.querySelector("input") as HTMLInputElement).value) : null;
+      zoomStepper.hidden = !zoomBox.checked;
+      changed();
+    });
+    // What the camera looks at: the marker, or a place (searched like a fixed view's place).
+    const target = h("select", { "aria-label": `Move ${k + 1}: the camera looks at` },
+      h("option", { value: "marker", selected: !key.look }, "The marker"),
+      h("option", { value: "place", selected: Boolean(key.look) }, "A place…"));
+    const placeInput = h("input", { type: "search", placeholder: "e.g. Neuschwanstein, Lake Bled", value: key.look?.name ?? "", maxLength: 100, "aria-label": `Move ${k + 1}: place to look at` });
+    const placeStatus = h("span", { class: "hint", role: "status" }, key.look ? "" : "Search a place: the camera turns to it and lets the marker go on.");
+    const placeForm = h("form", {
+      class: "inline-form", hidden: !key.look,
+      on: { submit: async (event: Event) => {
+        event.preventDefault();
+        const query = placeInput.value.trim();
+        if (!query) return;
+        placeStatus.textContent = "Searching…";
+        try {
+          key.look = await actions.findPlace(query);
+          placeInput.value = key.look.name;
+          placeStatus.textContent = "";
+          changed();
+        } catch (error) {
+          placeStatus.textContent = (error as Error).message;
+        }
+      } },
+    }, placeInput, h("button", { type: "submit", class: "button button-small" }, "Set"), placeStatus);
+    target.addEventListener("change", () => {
+      placeForm.hidden = target.value !== "place";
+      if (target.value === "marker") { key.look = null; changed(); } else placeInput.focus();
+    });
+    // Free 3D: tilt and turn to the map's angle at this move.
+    const angleRow = actions.freeView() ? (() => {
+      const box = h("input", { type: "checkbox", checked: Boolean(key.angle), "aria-label": `Move ${k + 1}: change tilt and turn` });
+      const value = h("span", { class: "hint" }, key.angle ? `${key.angle.pitch}° tilt · ${key.angle.bearing}° turn` : "");
+      const use = h("button", { type: "button", class: "button button-small button-ghost", hidden: !key.angle, title: "Tilt and turn the map, then take its angle" }, "⌖ Use the map's angle");
+      const take = () => {
+        const { pitch, bearing } = actions.mapAngle();
+        key.angle = { pitch: Math.round(pitch), bearing: Math.round(bearing) };
+        value.textContent = `${key.angle.pitch}° tilt · ${key.angle.bearing}° turn`;
+        changed();
+      };
+      box.addEventListener("change", () => {
+        if (box.checked) take(); else { key.angle = null; value.textContent = ""; changed(); }
+        use.hidden = !box.checked;
+      });
+      use.addEventListener("click", take);
+      return h("div", { class: "key-line" }, h("label", { class: "switch" }, box, h("span", {}, "Tilt and turn")), value, use);
+    })() : null;
+    const atStepper = stepper({ value: Math.round(key.at * 100), min: 5, max: 95, step: 5, unit: "%", label: `Where move ${k + 1} is, in % of the leg`,
+      onChange: (value) => { key.at = value / 100; leg.keys.sort((a, b) => a.at - b.at); changed(); draw(); } });
+    return h("div", { class: "camera-key", "data-key": k },
+      h("div", { class: "key-line" }, h("b", {}, `Move ${k + 1} at`), atStepper,
+        h("button", { type: "button", class: "icon-button key-remove", "aria-label": `Remove move ${k + 1}`, title: "Remove this move",
+          on: { click: () => { leg.keys.splice(k, 1); changed(); draw(); } } }, "×")),
+      h("div", { class: "key-line" }, h("label", { class: "switch" }, zoomBox, h("span", {}, "Zoom")), zoomStepper),
+      h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "Looks at"), target),
+      placeForm,
+      angleRow);
+  };
+  add.addEventListener("click", () => {
+    // A new move goes halfway between the last one and the end of the leg.
+    const last = leg.keys.at(-1)?.at ?? 0;
+    const at = Math.min(0.95, Math.round(((last + 1) / 2) * 20) / 20 || 0.5);
+    leg.keys.push({ at, zoom: null, angle: null, look: leg.keys.at(-1)?.look ?? null });
+    leg.keys.sort((a, b) => a.at - b.at);
+    changed();
+    draw();
+    details.open = true;
+  });
+  const details = h("details", { class: "more camera-moves", open: leg.keys.length > 0 },
+    h("summary", {}, "Camera moves ", count),
+    h("p", { class: "hint" }, "Change the zoom, the angle or what the camera looks at anywhere along the leg. Each move eases from the one before; after the last one the camera holds."),
+    list, add);
+  draw();
+  return h("div", { class: "field field-wide", hidden: (leg.camera === "auto" ? video.mode : leg.camera) !== "follow" }, details);
 }
 
 /**

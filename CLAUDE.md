@@ -61,6 +61,9 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
   - The camera can follow one team or keep all teams in view. With all teams in view, each leg's camera still widens the frame (whole leg, fixed place, camera step); tilt and turn stay the video's, and the UI says so.
   - **Fast legs:** a following camera zooms out when the map would scroll too fast (`video.camera.maxSpeed`, default 480 px/s; "Keep my zoom" turns it off; old files keep their zoom).
   - Opening hold, ending flight and the still end of an export are adjustable (Opening & ending → Camera timing).
+  - **Camera presets** (in view in the Video tab, `model/cameraPresets.ts`) set the video camera and the 3D angle at once; the matching one is marked, any other values read "Your own camera". Every zoom shows a name (World … Street, `zoomName`).
+  - **Camera moves** (`leg.keys`, a following leg's "Camera moves" fold): at a share of the leg the camera eases to a new zoom, angle (Free 3D) or place to look at, from the move before, and holds after the last. Looking at a place lets the marker leave the frame (`shot`).
+  - While the Camera section is open, the frame guide on the editor map shows where the marker sits and how far the camera looks ahead.
 - **3D** (hidden behind Projection):
   - 2D is the default. *Tilted* is 45°. *Free 3D* tilts up to 70° and turns freely.
   - Terrain has a height factor (0.5–3), and 3D buildings can be switched on.
@@ -81,6 +84,8 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
   - Formats 16:9, 9:16, 1:1 and 4:5, at 720p, 1080p or 4K.
   - On phones, 1080p and 4K can fail. The app says so.
   - The preview estimates render time and file size (learned per device), the export keeps the screen awake, and it warns when frames didn't finish loading.
+  - Fine-tuning → **Export**: 25, 30 (default) or 60 fps; a small, standard (default) or high ("for editing", a key frame every second) file; and what the video shows: everything, the map without text, or route and markers on a plain or keying-green ground (#00B140) for compositing.
+  - **In/out** in the preview (keys I and O) exports only a marked stretch, exactly, without the still end; it is editing state, not saved.
   - **Parts** (✂ in the preview) export the trip as several videos, e.g. one per day. Each part can start and end on an overview of its stretch; both are switches. In a part, the marker keeps the look of the part's last leg.
 - **On screen:** a caption for the current leg (with several teams, a team legend instead), a progress bar, stop names, the moving marker and its size, and the map credits.
   - The credits switch stays on by default, with its note about private use.
@@ -106,6 +111,8 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
 - **Screen distances must use the Mercator stretch** (`Route.progressPerPixel`): route progress is in ground degrees, so equator pixels made smoothing and look-ahead twice as large at 60° N.
 - **The map can't avoid the moving marker** (it is on the overlay): keep stop names clear of it by offset, sized by the marker.
 - Check camera changes frame by frame (`suite_marker` scrubs the preview and tracks a picture marker): a still frame or a short export hides jumps.
+- **A camera move that looks at a place carries `shot` through the move on to the next leg.** Without it, `keepInView` snapped the zoom out to the marker the moment the move on began (found frame by frame).
+- A nested fold inside a leg's "Style, camera & more" (Camera moves) makes `.leg-more summary` match twice: tests use `.leg-more > summary`.
 - `keepInView` pulls the camera towards the marker. Camera steps set `camera.shot` so they aren't pulled; without that, an island showed at zoom 2.
 - A fixed camera must be static. It used to zoom out frame by frame (9 → 5.3 → 8 …).
 - `map.setSourceTileLodParams` calls `_update(true)`, which loops if it is triggered from `styledata`. Call it **once per new source object** (a WeakSet).
@@ -145,8 +152,8 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
 - `npm run build` runs the type check and the build. `npm run dev` is for manual checks.
 - **Browser tests: `tests/e2e/`** (see its README). It is a Playwright (Python) suite with fake servers for vector tiles, routing (BRouter), Overpass (rail stations), Nominatim (search and reverse lookups), adsbdb and terrarium elevation tiles.
   - It covers routing, rendering, camera steadiness, phone layouts and real MP4 exports.
-  - It is split into 16 independent suites (`--list`). They run 4 at a time, so a full run takes about 2 minutes. While working, run only the suites you touch (`--only editor,view3d`); run everything before a commit.
-  - Last run: 237/237 passing (16 suites, about 3 minutes). The `features` suite covers the guided start, mini preview, history and versions, bend-point legs, the video camera and the team extras.
+  - It is split into 17 independent suites (`--list`). They run 4 at a time, so a full run takes about 2 minutes. While working, run only the suites you touch (`--only editor,view3d`); run everything before a commit.
+  - Last run: 261/261 passing (17 suites, about 3 minutes). The `creator` suite covers presets, zoom names, the frame-guide dot, camera moves, frame rate, green screen and in/out points. The `features` suite covers the guided start, mini preview, history and versions, bend-point legs, the video camera and the team extras.
   - Run after `npm run build`: `python3 -I tests/e2e/e2e.py dist <chrome-executable> <screenshot-dir> [--only a,b]`. In the cloud container, Chrome is `/opt/pw-browsers/chromium`.
   - Add a check for every fix or feature, in the suite for its area. Every check is an `ok(name, condition, detail)` line. Keep exports to a few seconds, and wait for conditions rather than fixed times.
 - When changing the map, camera or export, check route creation, rendering, camera movement and an MP4 export in a real browser, as AGENTS.md requires.
@@ -174,15 +181,6 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
 - leaderboard gaps (by how much a team leads) and finish times;
 - waits shown as captioned pauses (events cover challenges and penalties).
 
-**Suggested by the camera and export review (Dec 2026), to build later when the owner asks:**
-- For the amateur:
-  - camera presets that set several values at once ("Calm overview", "Close follow", "Chase cam", "Cinematic");
-  - zoom names next to the number (Country, Region, City, Street);
-  - a frame diagram, or a marker dot in the frame guide, that shows the marker position and look-ahead while dragging the sliders;
-  - a link from the Video tab's camera to "Turn with the route", which lives in the Style tab under Projection.
-- For the expert and content creator:
-  - 60 fps (smooth pans) and 25 fps (PAL) export;
-  - a bitrate choice (or "high quality for editing");
-  - exporting a time range (in and out points) besides Parts;
-  - camera moves at any point of a leg (keyframes: zoom, angle, look-at), not only at leg ends;
-  - a "map only" export without overlays and with a plain or green background, for compositing in an editor.
+**Built from the camera and export review (Dec 2026), on PR #20:**
+- For the amateur: camera presets ("Calm overview", "Close follow", "Chase cam", "Cinematic"), zoom names next to every zoom, a marker dot and look-ahead circle in the frame guide, a link from the camera settings to tilt and turn.
+- For the expert and content creator: 25 / 30 / 60 fps, a bitrate choice ("High · for editing"), in and out points in the preview, camera moves along a leg (zoom, angle, look at a place), and map-only, plain-ground and green-screen videos.

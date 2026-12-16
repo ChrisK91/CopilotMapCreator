@@ -8,7 +8,7 @@ import { buildTimeline, formatClock, formatWait } from "../model/clock";
 import { stopById } from "../model/project";
 import type { Aspect, LatLng, Project } from "../model/types";
 import type { Moment } from "../model/timeline";
-import { attributionFor, legEnds, pictureData, routeData, stopData, travelerData, type TripData } from "./mapStyle";
+import { attributionFor, groundOnly, legEnds, videoTheme, pictureData, routeData, stopData, travelerData, type TripData } from "./mapStyle";
 import type { OverlayInfo } from "./overlay";
 import { hasOwnMarker, markerLook, markerName } from "./marker";
 import { legRuns } from "../model/runs";
@@ -311,7 +311,9 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       traveler: travelerData(marks, video.traveler.size, camera, video.overlap),
       pulses: { type: "FeatureCollection", features: pulses },
     },
-    overlay: {
+    // "Map only" and the plain or green grounds leave out every text card (for compositing);
+    // the map credits still follow their own switch.
+    overlay: video.layers === "all" ? {
       headline: video.headline.trim(),
       subtitle: video.subtitle.trim(),
       progress: !video.progressBar ? null : part ? Math.min(1, at / partDuration(project, part)) : duration ? Math.min(1, time / duration) : null,
@@ -324,8 +326,12 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       clock: clock === null ? null : formatClock(clock),
       toast,
       attribution: video.credits ? attributionFor(theme, terrainOn(video)) : "",
+    } : {
+      headline: "", subtitle: "", progress: null, caption: null, legend: null, leaderboard: null,
+      event: null, stats: null, photo: null, clock: null, toast: null,
+      attribution: video.credits ? attributionFor(theme, terrainOn(video) && !groundOnly(video.layers)) : "",
     },
-    space: theme.space,
+    space: videoTheme(theme, video.layers).space,
     images,
   };
 }

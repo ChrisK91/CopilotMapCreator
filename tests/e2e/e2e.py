@@ -476,7 +476,7 @@ def suite_editor(browser):
     page.click("#tab-route")
     ok("No frame outside the video tab", page.locator("#frame-guide").is_hidden())
 
-    open_leg(page, 0).locator(".leg-more summary").click()
+    open_leg(page, 0).locator(".leg-more > summary").click()
     details = page.locator(".leg").nth(0).locator(".leg-details")
     ok("A new leg uses the video's camera and zoom", details.locator("select").nth(1).input_value() == "auto" and "Video setting" in details.inner_text())
     details.locator("select").nth(1).select_option("follow")
@@ -696,7 +696,7 @@ def suite_teams(browser):
     page.locator(".team-chip", has_text="Team Red").click()
     open_leg(page, 0)
     if not page.locator(".leg").first.locator(".leg-more").evaluate("d => d.open"):
-        page.locator(".leg").first.locator(".leg-more summary").click()
+        page.locator(".leg").first.locator(".leg-more > summary").click()
     sel = page.locator(".leg").first.locator("select", has=page.locator('option[value="combine"]'))
     sel.select_option("combine")
     page.wait_for_timeout(700)
@@ -992,7 +992,7 @@ def suite_view3d(browser):
     page.locator('input[name="view3d-turn"][value="fixed"]').check(force=True); page.wait_for_timeout(300)
     # A leg's own angle: shown on the map while the leg is open, edited by tilting the map.
     page.click("#tab-route")
-    open_leg(page, 1).locator(".leg-more summary").click()
+    open_leg(page, 1).locator(".leg-more > summary").click()
     page.locator('select[aria-label="Camera angle of this leg"]').select_option("own"); page.wait_for_timeout(300)
     tilt = page.locator('input[aria-label="Tilt of this leg"]')
     tilt.fill("20"); tilt.blur(); page.wait_for_timeout(1000)
@@ -1038,7 +1038,7 @@ def suite_fixes(browser):
     # Camera steps: an area after arriving, and the zoom changing along a leg.
     open_leg(page, 0)
     more = page.locator(".leg").nth(0).locator(".leg-more")
-    if not more.evaluate("d => d.open"): more.locator("summary").click()
+    if not more.evaluate("d => d.open"): more.locator(":scope > summary").click()
     page.locator('.leg.is-open select[aria-label="Camera after arriving"]').select_option("area")
     page.locator('.leg.is-open input[aria-label="Area to show"]').fill("mallorca")
     page.locator('.leg.is-open .shot-field button', has_text="Set").click()
@@ -1046,7 +1046,7 @@ def suite_fixes(browser):
     ok("Fixes: a camera shot after arriving shows in the leg row, with a pause added", "📷 Mallorca" in page.locator(".leg").nth(0).locator(".leg-flag").inner_text() and "+ 3s pause" in (page.locator("#timeline .segment").first.get_attribute("title") or ""))
     open_leg(page, 1)
     more = page.locator(".leg").nth(1).locator(".leg-more")
-    if not more.evaluate("d => d.open"): more.locator("summary").click()
+    if not more.evaluate("d => d.open"): more.locator(":scope > summary").click()
     page.locator(".leg.is-open .zoom-change input[type=checkbox]").check(); page.wait_for_timeout(200)
     ok("Fixes: the zoom can change along a leg", page.locator(".leg.is-open .zoom-end").is_visible())
     page.click("#preview-button"); page.wait_for_timeout(1200)
@@ -1212,7 +1212,7 @@ def suite_review(browser):
     ok("Review: the settings row shows the new marker", "🇩🇪" in page.locator(".team-more summary").inner_text())
     # The leg emoji now explains what it does, and links to the marker.
     leg = open_leg(page, 0)
-    if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more summary").click()
+    if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more > summary").click()
     ok("Review: with its own marker, a leg's emoji says it is the badge", "badge" in leg.locator(".emoji-field").inner_text(), leg.locator(".emoji-field").inner_text())
     page.locator(".team-more summary").click(); page.wait_for_timeout(200)  # close it
     leg.locator(".emoji-field button", has_text="Marker settings").click(); page.wait_for_timeout(500)
@@ -1230,7 +1230,7 @@ def suite_review(browser):
     page.click("#tab-video")
     closed = page.evaluate("[...document.querySelectorAll('#panel-video details.video-more')].map(d => d.open)")
     values = page.locator("#panel-video .summary-value").all_inner_texts()
-    ok("Review: video fine-tuning is folded away, showing current values", closed == [False] * 4 and values[0].startswith("Follow") and values[1].startswith("Start") and values[3] in ("Seconds per leg", "Trip clock"), f"{closed} {values}")
+    ok("Review: video fine-tuning is folded away, showing current values", closed == [False] * 5 and values[0].startswith("Follow") and values[1].startswith("Start") and values[3] in ("Seconds per leg", "Trip clock"), f"{closed} {values}")
     page.locator("#route-section summary").click()
     page.locator('input[name="ahead"][value="faint"] + span').click(); page.wait_for_timeout(300)
     ok("Review: a section's summary follows its setting", "faint" in page.locator('[data-summary="route"]').inner_text())
@@ -1450,7 +1450,7 @@ def suite_features(browser):
     ok("The camera section shows the video's camera", summary.startswith("Follow") and "zoom 9" in page.locator("#camera-section .summary-value").inner_text(), summary)
     page.click("#tab-route")
     leg = open_leg(page, 0)
-    if not leg.locator(".leg-more").evaluate("d => d.open"): leg.locator(".leg-more summary").click()
+    if not leg.locator(".leg-more").evaluate("d => d.open"): leg.locator(".leg-more > summary").click()
     ok("A leg names the video setting it follows", "Video setting: 9" in leg.inner_text() and "Video setting (" in leg.locator("select").nth(1).inner_text())
 
     # Mini preview: off by default, hidden while the full preview is open.
@@ -1477,7 +1477,7 @@ def suite_features(browser):
     ok("The leaderboard is offered with several teams", page.locator("#leaderboard-field").is_visible())
     page.click("#tab-route")
     leg = open_leg(page, 0)
-    if not leg.locator(".leg-more").evaluate("d => d.open"): leg.locator(".leg-more summary").click()
+    if not leg.locator(".leg-more").evaluate("d => d.open"): leg.locator(".leg-more > summary").click()
     event = leg.locator('input[aria-label^="Event"]')
     event.fill("Challenge: eat a Sachertorte"); event.blur(); page.wait_for_timeout(300)
     ok("An event marks its leg and gives it time on screen", page.locator(".leg").nth(0).locator(".leg-event").count() == 1 and float(leg.locator('input[aria-label="Pause at end"]').input_value()) >= 2)
@@ -1629,7 +1629,7 @@ def suite_camera(browser):
     load(page, data)
     page.click("#tab-route"); open_leg(page, 0)
     leg = page.locator(".leg").nth(0)
-    if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more summary").click()
+    if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more > summary").click()
     ok("Every team in view: a leg says which of its camera settings still count", "keeps every team in view" in leg.inner_text())
     page.click("#tab-video")
     ok("Every team in view: the Video tab explains it next to 'Camera follows'", page.locator("#follow-hint").is_visible())
@@ -1637,6 +1637,137 @@ def suite_camera(browser):
     arriving, shot = zoom_at(page, 3.9, total), zoom_at(page, 5.5, total)
     page.click("#close-player")
     ok("Every team in view: a camera step shows its area while all teams stay in view", shot < arriving - 1, f"arriving {arriving}, during the step {shot}")
+    ctx.close()
+
+def suite_creator(browser):
+    """For amateurs and creators: camera presets, zoom names, the marker in the frame guide, camera moves along a leg, frame rate, bitrate, map-only and green-screen video, in and out points."""
+    def load(page, data):
+        page.set_input_files("#project-file", {"name": "f.json", "mimeType": "application/json", "buffer": json.dumps(data).encode()})
+        page.wait_for_timeout(1500)
+    def scrub(page, seconds, total):
+        page.evaluate("v => { const s = document.querySelector('#scrubber'); s.value = String(v); s.dispatchEvent(new Event('input')); }", round(seconds / total * 1000))
+        page.wait_for_timeout(100)
+    def zoom_at(page, seconds, total):
+        scrub(page, seconds, total)
+        return float(page.inner_text("#camera-zoom").split("Zoom ")[1].split(" ")[0])
+    def video_info(path):
+        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate,bit_rate:format=duration", "-of", "json", path], capture_output=True, text=True).stdout
+        data = json.loads(out); num, den = data["streams"][0]["avg_frame_rate"].split("/")
+        return float(num) / float(den), float(data["format"]["duration"])
+
+    ctx, page = new_page(browser, **DESKTOP)
+    page.locator("text=Start from the demo").click(); route_ready(page, 20000)
+    ok("Zoom names: the map's zoom readout says what it shows", "(" in page.inner_text("#zoom-readout"), page.inner_text("#zoom-readout"))
+    page.click("#tab-video")
+    presets = page.locator("#camera-presets .preset-button")
+    ok("Camera presets: four camera styles in view in the Video tab", presets.count() == 4 and presets.nth(0).is_visible(), str(presets.count()))
+    presets.filter(has_text="Chase cam").click(); page.wait_for_timeout(300)
+    data = save_project(page, "creator-chase.json")
+    ok("Camera presets: one click sets the camera and the 3D angle", data["video"]["view3d"]["mode"] == "free" and data["video"]["view3d"]["turn"] == "route" and data["video"]["camera"]["zoom"] == 13,
+       json.dumps({"view3d": data["video"]["view3d"], "zoom": data["video"]["camera"]["zoom"]}))
+    ok("Camera presets: the chosen style is marked", presets.filter(has_text="Chase cam").get_attribute("aria-pressed") == "true" and presets.filter(has_text="Cinematic").get_attribute("aria-pressed") == "false")
+    section = page.locator("#camera-section")
+    if not section.evaluate("d => d.open"): section.locator("summary").click()
+    words = section.locator("output.stepper-words").first.inner_text()
+    ok("Zoom names: the camera zoom says what it shows", words == "District", words)
+    ok("Camera: the camera section links to tilt and turn", "turns with the route" in page.inner_text("#camera-angle-value"), page.inner_text("#camera-angle-value"))
+    page.click("#camera-angle-open"); page.wait_for_timeout(400)
+    ok("Camera: the link opens Map style → 3D view", page.locator("#panel-style").is_visible() and page.locator("#style-panel details.view3d").evaluate("d => d.open"))
+    page.click("#tab-video")
+    presets.filter(has_text="Close follow").click(); page.wait_for_timeout(300)
+    ok("Camera presets: a flat preset brings the map back to 2D", "flat" in page.inner_text("#camera-angle-value"), page.inner_text("#camera-angle-value"))
+    # The frame guide shows where a following camera keeps the marker, and its look-ahead.
+    set_bound(page, "video.camera.offsetX", "-0.2"); set_bound(page, "video.camera.lookAhead", "0.15"); page.wait_for_timeout(300)
+    box_w = page.locator("#frame-box").evaluate("e => e.getBoundingClientRect().width")
+    box_l = page.locator("#frame-box").evaluate("e => e.getBoundingClientRect().left")
+    mark_x = page.locator("#frame-marker").evaluate("e => e.getBoundingClientRect().left")
+    ahead = page.locator("#frame-ahead").evaluate("e => e.getBoundingClientRect().width")
+    ok("Frame guide: a dot shows where the marker sits in the frame", not page.locator("#frame-marker").evaluate("e => e.hidden") and abs((mark_x - box_l) / box_w - 0.3) < 0.02, f"{(mark_x - box_l) / box_w:.3f} of the frame width")
+    ok("Frame guide: a circle shows how far the camera looks ahead", abs(ahead / box_w - 0.3) < 0.03, f"{ahead / box_w:.3f}")
+    ok("Camera presets: changed values mean your own camera", page.locator("#camera-presets [aria-pressed=true]").count() == 0 and "Your own" in page.inner_text("#camera-preset-hint"))
+    section.locator("summary").click(); page.wait_for_timeout(200)
+    ok("Frame guide: the dot shows only while the camera settings are open", page.locator("#frame-marker").evaluate("e => e.hidden"))
+
+    # Camera moves along a leg.
+    page.click("#tab-route")
+    leg = open_leg(page, 0)
+    if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more > summary").click()
+    moves = leg.locator("details.camera-moves")
+    ok("Camera moves: folded on a leg without moves, saying so", moves.is_visible() and not moves.evaluate("d => d.open") and "none" in moves.locator("summary").inner_text(), moves.locator("summary").inner_text())
+    moves.locator("summary").click()
+    moves.locator("text=Add a camera move").click(); page.wait_for_timeout(200)
+    key = moves.locator(".camera-key")
+    key.locator('input[type=checkbox]').first.check(); page.wait_for_timeout(200)
+    data = save_project(page, "creator-moves.json")
+    keys = data["teams"][0]["legs"][0]["keys"]
+    ok("Camera moves: adding one gives a move halfway with a zoom", key.count() == 1 and len(keys) == 1 and keys[0]["at"] == 0.5 and keys[0]["zoom"] is not None and "1 move" in moves.locator("summary").inner_text(), json.dumps(keys))
+
+    # The camera follows its moves: zoom out halfway, then look at a place far away (the marker leaves the frame).
+    for team in data["teams"]:
+        for l in team["legs"]:
+            l.update({"duration": 4, "hold": 0, "autoDuration": False, "camera": "auto", "zoom": None, "keys": []})
+    data["video"].update({"intro": 0, "outro": 0, "legCaption": False, "progressBar": False, "credits": False, "headline": "", "subtitle": "", "quality": 720})
+    data["video"]["camera"].update({"zoom": 10, "maxSpeed": 0, "offsetX": 0, "lookAhead": 0})
+    first = data["teams"][0]["legs"][0]
+    first["keys"] = [{"at": 0.5, "zoom": 7, "angle": None, "look": None}]
+    total = 4 * len(data["teams"][0]["legs"])
+    load(page, data)
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    early, late = zoom_at(page, 0.3, total), zoom_at(page, 3.0, total)
+    page.click("#close-player")
+    ok("Camera moves: the zoom changes where the move is", abs(early - 10) < 0.1 and abs(late - 7) < 0.1, f"at 8 %: {early}, at 75 %: {late}")
+    _m = _I.new("RGB", (64, 64), (255, 0, 255)); _b = _io.BytesIO(); _m.save(_b, "PNG")
+    data["teams"][0]["image"] = "data:image/png;base64," + _b64.b64encode(_b.getvalue()).decode()
+    first["keys"] = [{"at": 0.3, "zoom": None, "angle": None, "look": {"name": "Far away", "lat": 40.0, "lng": 0.0}}]
+    load(page, data)
+    def pink_at(seconds):
+        page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+        scrub(page, seconds, total); page.wait_for_timeout(1200)
+        with page.expect_download(timeout=60000) as dl:
+            page.click("#still-button")
+        path = f"{OUT}/creator-look-{seconds}.png"; dl.value.save_as(path)
+        page.click("#close-player")
+        img = _I.open(path).convert("RGB").resize((320, 180))
+        return sum(1 for y in range(180) for x in range(320) if img.getpixel((x, y)) == (255, 0, 255))
+    before, looking = pink_at(0.4), pink_at(3.5)
+    ok("Camera moves: looking at a place lets the marker leave the frame", before > 0 and looking == 0, f"marker pixels before {before}, while looking away {looking}")
+
+    # Export options: 25 fps, high quality, route and markers on green, no text.
+    first["keys"] = []
+    data["teams"][0]["stopIds"] = data["teams"][0]["stopIds"][:3]; data["teams"][0]["legs"] = data["teams"][0]["legs"][:2]
+    for l in data["teams"][0]["legs"]: l["duration"] = 2
+    data["teams"][0]["image"] = None
+    data["video"].update({"fps": 25, "bitrate": "high", "layers": "key", "headline": "Should not show", "legCaption": True, "progressBar": True, "endHold": 0})
+    load(page, data)
+    page.click("#tab-video")
+    summary = page.locator("#export-section .summary-value").inner_text()
+    ok("Export: the folded section shows frame rate, quality and what is in the video", "25 fps" in summary and "editing" in summary and "green" in summary, summary)
+    page.click("#preview-button"); page.wait_for_timeout(1500)
+    ok("Export: the estimate mentions the frame rate", "25 fps" in page.inner_text("#export-status"), page.inner_text("#export-status"))
+    with page.expect_download(timeout=120000) as dl:
+        page.click("#export-button")
+    dl.value.save_as(f"{OUT}/creator-key.mp4")
+    fps, seconds = video_info(f"{OUT}/creator-key.mp4")
+    ok("Export: 25 fps when chosen", abs(fps - 25) < 0.01 and abs(seconds - 4) < 0.1, f"{fps} fps, {seconds:.2f} s")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "1", "-i", f"{OUT}/creator-key.mp4", "-frames:v", "1", f"{OUT}/creator-key.png"], check=True)
+    frame = _I.open(f"{OUT}/creator-key.png").convert("RGB")
+    corners = [frame.getpixel((x, y)) for x, y in [(30, 30), (frame.width - 30, 30), (30, frame.height - 30), (frame.width // 2, 40)]]
+    green = all(abs(r - 0) < 25 and abs(g - 177) < 25 and abs(b - 64) < 25 for r, g, b in corners)
+    ok("Export: route and markers on keying green, without the title or other cards", green, str(corners))
+
+    # In and out points: export only a stretch.
+    scrub(page, 1, 4); page.locator("#player").press("i")
+    scrub(page, 2.5, 4); page.locator("#player").press("o")
+    ok("Range: I and O mark the stretch to export", "1:01.0" not in page.inner_text("#range-text") and "0:01.0 – 0:02.5" in page.inner_text("#range-text") and page.inner_text("#export-button") == "Export range", page.inner_text("#range-text"))
+    with page.expect_download(timeout=120000) as dl:
+        page.click("#export-button")
+    name = dl.value.suggested_filename
+    dl.value.save_as(f"{OUT}/creator-range.mp4")
+    fps, seconds = video_info(f"{OUT}/creator-range.mp4")
+    ok("Range: only the marked stretch is exported", abs(seconds - 1.5) < 0.1 and "1.0s-2.5s" in name, f"{seconds:.2f} s, {name}")
+    page.click("#clear-range"); page.wait_for_timeout(100)
+    ok("Range: 'Whole video again' clears it", page.inner_text("#export-button") == "Export MP4")
+    page.click("#close-player")
     ctx.close()
 
 def suite_screens(browser):
@@ -1651,7 +1782,7 @@ def suite_screens(browser):
             route_ready(page, 20000); page.wait_for_timeout(800)
             shot("2-demo")
             leg = open_leg(page, 1)
-            if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more summary").click()
+            if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more > summary").click()
             page.wait_for_timeout(300)
             shot("3-open-leg")
             page.locator("#tab-style").click(); page.wait_for_timeout(500)

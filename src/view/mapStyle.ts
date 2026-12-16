@@ -4,7 +4,7 @@ import type { Camera } from "../model/camera";
 import { legKey, stopById } from "../model/project";
 import type { Route } from "../model/Route";
 import { LAYERS, type LayerId } from "../model/themes";
-import type { LatLng, MapPicture, MapTheme, Overlap, Project, VideoSettings } from "../model/types";
+import type { LatLng, MapPicture, MapTheme, Overlap, Project, VideoLayers, VideoSettings } from "../model/types";
 import { combinedIcon, pictureIcon, stopIcon, travelerIcon } from "./images";
 
 // Free vector tiles (OpenMapTiles schema), no key needed. See https://openfreemap.org
@@ -179,6 +179,23 @@ export type TripData = Partial<Record<SourceId, GeoJSON.FeatureCollection>>;
  * The full map style. The current trip data is part of it, so switching styles
  * (which MapLibre does as a diff) never empties the route.
  */
+/** Chroma-key green (the broadcast "keying green"), for compositing in a video editor. */
+export const KEY_GREEN = "#00b140";
+
+/** The video shows route and markers alone, without the map ("plain" or "key"). */
+export const groundOnly = (layers: VideoLayers) => layers === "plain" || layers === "key";
+
+/**
+ * The look the video uses: the map's own, or, for "plain" and "key", no map layers at all on the
+ * land colour or on keying green, so the route and markers can be laid over other footage.
+ */
+export function videoTheme(theme: MapTheme, layers: VideoLayers): MapTheme {
+  if (!groundOnly(layers)) return theme;
+  const ground = layers === "key" ? KEY_GREEN : theme.land;
+  const hidden = Object.fromEntries(Object.entries(theme.layers).map(([id, layer]) => [id, { ...layer, show: false }])) as MapTheme["layers"];
+  return { ...theme, land: ground, space: ground, layers: hidden };
+}
+
 export function buildStyle(theme: MapTheme, view: "flat" | "globe", data: TripData = {}, look3d: Look3D = FLAT): StyleSpecification {
   const terrain = look3d.terrain !== null;
   const trip = tripLayers(theme, look3d);

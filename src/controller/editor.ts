@@ -2,7 +2,8 @@ import { renderVideoSummaries } from "../view/videoSummary";
 import { onFlagReady } from "../view/flags";
 import { buildTimeline, departuresFrom, teamSchedule, travelMinutes } from "../model/clock";
 import { checkTrip, type Issue } from "../model/check";
-import { cameraAngle, isFree, MAX_PITCH, normalizeBearing } from "../model/view3d";
+import { cameraAngle, isFree, MAX_PITCH, normalizeBearing, TILT_PITCH } from "../model/view3d";
+import { applyPreset, CAMERA_PRESETS, matchingPreset } from "../model/cameraPresets";
 import { VIEW3D_EVENT } from "../view/stylePanel";
 import { exampleProject } from "../model/example";
 import { parseGpx, MAX_GPX_BYTES } from "../model/gpx";
@@ -368,6 +369,42 @@ export function setupEditor() {
     refreshForms();
     notify("look");
   });
+
+  // --- Camera presets and the angle link (Video tab) ---
+
+  const presetBox = $("#camera-presets");
+  function drawPresets() {
+    const video = project().video;
+    const current = matchingPreset(video);
+    presetBox.replaceChildren(...CAMERA_PRESETS.map((preset) => h("button", {
+      type: "button", class: "preset-button", "aria-pressed": String(current?.id === preset.id), "data-preset": preset.id,
+      on: { click: () => {
+        applyPreset(project().video, preset);
+        refreshForms();
+        document.dispatchEvent(new Event(VIEW3D_EVENT));
+        drawList();
+        notify("look");
+        setStatus(`Camera: ${preset.name}.`, true);
+      } },
+    }, h("b", {}, preset.name), h("small", {}, preset.hint))));
+    $("#camera-preset-hint").textContent = current
+      ? "Sets the camera and its angle at once; fine-tune it below under Camera. Legs with their own camera keep it."
+      : "Your own camera (Fine-tuning → Camera). Pick a style to start again from it.";
+    const { mode, pitch, bearing, turn } = video.view3d;
+    $("#camera-angle-value").textContent = mode === "2d" ? "flat (2D)" : mode === "tilt" ? `tilted ${TILT_PITCH}°`
+      : `free 3D, ${pitch}° tilt, ${turn === "route" ? "turns with the route" : `turned ${bearing}°`}`;
+  }
+  // "Turn with the route" and the tilt live with the map's projection (Map style tab).
+  $("#camera-angle-open").addEventListener("click", () => {
+    showTab(1);
+    const section = document.querySelector<HTMLDetailsElement>("#style-panel details.view3d");
+    if (!section) return;
+    section.open = true;
+    section.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    section.querySelector<HTMLInputElement>("input:checked")?.focus({ preventScroll: true });
+  });
+  drawPresets();
+  onChange((change) => { if (change === "look" || change === "load" || change === "history") drawPresets(); });
 
   const search = setupSearch({
     add(place) {
@@ -784,6 +821,7 @@ export function setupEditor() {
 
   const frame = $("#frame-guide");
   const frameBox = $("#frame-box");
+  const cameraSection = $<HTMLDetailsElement>("#camera-section");
   function drawFrame() {
     const visible = document.body.dataset.tab === "video" && project().teams.some((team) => team.stopIds.length);
     frame.hidden = !visible;
@@ -794,7 +832,21 @@ export function setupEditor() {
     frameBox.style.width = `${Math.floor(w * scale)}px`;
     frameBox.style.height = `${Math.floor(h * scale)}px`;
     $("#frame-label").textContent = `Video frame · ${project().video.aspect}`;
+    // While the camera settings are open: where a following camera keeps the marker, and the
+    // circle it may lead it by (look ahead), so the sliders show what they do at once.
+    const camera = project().video.camera;
+    const marker = $("#frame-marker");
+    marker.hidden = !(cameraSection.open && camera.mode === "follow");
+    if (marker.hidden) return;
+    marker.style.left = `${(0.5 + camera.offsetX) * 100}%`;
+    marker.style.top = `${(0.5 + camera.offsetY) * 100}%`;
+    const ahead = $("#frame-ahead");
+    const diameter = 2 * camera.lookAhead * Math.floor(w * scale);
+    ahead.hidden = diameter < 4;
+    ahead.style.width = ahead.style.height = `${diameter}px`;
+    $("#frame-marker-label").textContent = camera.lookAhead ? "marker · looks ahead" : "marker";
   }
+  cameraSection.addEventListener("toggle", drawFrame);
   window.addEventListener("tabchange", drawFrame);
   new ResizeObserver(drawFrame).observe($(".map-stage"));
 

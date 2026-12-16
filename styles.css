@@ -389,6 +389,14 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .segmented span { display: block; padding: 8px 6px; border-radius: var(--radius-pill); text-align: center; font-size: var(--text-md); font-weight: 700; cursor: pointer; }
 .segmented input:checked + span { background: var(--ink); color: var(--paper); }
 .segmented input:focus-visible + span { outline: 3px solid var(--focus); }
+.camera-presets { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 6px; }
+.preset-button { display: grid; gap: 2px; padding: 9px 10px; border: 2px solid var(--line); border-radius: var(--radius); background: var(--card); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.preset-button b { font-size: var(--text-md); font-weight: 600; }
+.preset-button small { font-size: var(--text-xs); color: var(--muted); line-height: 1.25; }
+.preset-button[aria-pressed="true"] { border-color: var(--ink); box-shadow: var(--shadow-pick); }
+.preset-button:focus-visible { outline: 3px solid var(--focus); }
+.stepper-with-words { display: inline-flex; align-items: center; gap: 8px; }
+.stepper-words { font-size: var(--text-sm); color: var(--muted); white-space: nowrap; }
 .formats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
 .formats label { position: relative; display: grid; justify-items: center; align-content: start; gap: 3px; padding: 10px 4px; border: 2px solid var(--line); border-radius: var(--radius); background: var(--card); cursor: pointer; text-align: center; }
 .formats input { position: absolute; opacity: 0; }
@@ -456,6 +464,14 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .player-bar .button-light, .player-bar .button-round { background: var(--stage-control); border-color: var(--stage-control); color: var(--stage-ink); }
 .scrubber { flex: 1; min-width: 80px; height: 32px; }
 .time { font: 500 var(--text-md) var(--mono); color: var(--stage-muted); white-space: nowrap; }
+.range-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 0 16px 10px; background: var(--stage-bar); color: var(--stage-ink); font-size: var(--text-md); }
+.range-bar[hidden] { display: none; }
+.range-bar .button-light { background: var(--stage-control); border-color: var(--stage-control); color: var(--stage-ink); }
+.range-bar .link-button { color: var(--stage-ink); }
+.range-text { font-family: var(--mono); color: var(--stage-muted); }
+/* The marked stretch shows on the scrubber's track. */
+.scrubber.has-range { background: linear-gradient(to right, transparent var(--range-from), var(--accent-glow) var(--range-from), var(--accent-glow) var(--range-to), transparent var(--range-to)) center / 100% 6px no-repeat; border-radius: var(--radius-sm); }
+#range-button[aria-pressed="true"] { outline: 2px solid var(--stage-ink); outline-offset: -2px; }
 .export-status { margin: 0; padding: 0 16px 10px; background: var(--stage-bar); color: var(--stage-muted); font-size: var(--text-md); }
 .export-status:empty { display: none; }
 
@@ -764,6 +780,11 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .frame-guide { position: absolute; inset: 64px 16px 44px; z-index: 1; display: grid; place-items: center; pointer-events: none; }
 .frame-box { position: relative; border: 2px dashed var(--on-map); border-radius: 4px; box-shadow: 0 0 0 9999px var(--scrim-soft); }
 .frame-label { position: absolute; left: 6px; top: 6px; padding: 2px 8px; border-radius: var(--radius-pill); background: var(--scrim-strong); color: var(--on-map); font: 500 var(--text-xs) var(--mono); }
+/* Where a following camera keeps the marker, and how far it looks ahead (Video → Camera). */
+.frame-marker { position: absolute; width: 0; height: 0; transition: left var(--quick), top var(--quick); }
+.frame-marker::before { content: ""; position: absolute; left: -8px; top: -8px; width: 16px; height: 16px; border: 2px solid var(--on-map); border-radius: 50%; background: var(--accent); }
+.frame-ahead { position: absolute; border: 2px dashed var(--on-map); border-radius: 50%; transform: translate(-50%, -50%); }
+.frame-marker-label { position: absolute; left: 14px; top: -10px; padding: 1px 6px; border-radius: var(--radius-pill); background: var(--scrim-strong); color: var(--on-map); font: 500 var(--text-xs) var(--mono); white-space: nowrap; }
 
 /* ---- Keyboard shortcuts --------------------------------------------------- */
 
@@ -906,6 +927,11 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1.5px so
 
 .label-lang { margin: 8px 0 0; }
 .zoom-change { display: grid; gap: 4px; margin-top: 4px; }
+.camera-keys { display: grid; gap: 8px; margin: 6px 0; }
+.camera-key { display: grid; gap: 6px; padding: 8px 10px; border: var(--border-soft) solid var(--line); border-radius: var(--radius-md); background: var(--card); }
+.key-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.key-line select { flex: 1; min-width: 120px; }
+.key-remove { margin-left: auto; }
 .zoom-end { display: flex; align-items: center; gap: 6px; }
 .mini-label { font: 500 var(--text-sm) var(--mono); color: var(--muted); }
 .shot-field select { width: 100%; }

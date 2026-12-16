@@ -60,6 +60,22 @@ export interface Leg {
   event: string;
   /** Camera shot after arriving: during the pause (or wait) the camera shows this, then moves on. */
   shot: CameraShot | null;
+  /**
+   * Camera moves along a following leg (keyframes), sorted by `at`. Each one changes the zoom,
+   * the angle (Free 3D) or what the camera looks at, easing from the move before it; after the
+   * last one the camera holds. Empty = none.
+   */
+  keys: CameraKey[];
+}
+
+/** One camera move along a leg: where (share of the leg, or of a leg with bend points) and what it sets (null = unchanged). */
+export interface CameraKey {
+  at: number;
+  zoom: number | null;
+  /** Free 3D only: tilt and turn. */
+  angle: { pitch: number; bearing: number } | null;
+  /** Look at this place instead of following the marker; null = follow the marker. */
+  look: { name: string; lat: number; lng: number } | null;
 }
 
 /** The video-wide camera. Legs use it unless they set their own view, zoom or camera move. */
@@ -157,6 +173,7 @@ export interface MapTheme {
 }
 
 export type Aspect = "16:9" | "9:16" | "1:1" | "4:5";
+export type VideoLayers = "all" | "map" | "plain" | "key";
 
 import type { View3D } from "./view3d";
 
@@ -164,6 +181,15 @@ export interface VideoSettings {
   aspect: Aspect;
   /** Pixels on the short side: 720, 1080 or 2160. */
   quality: number;
+  /** Frames per second of the export: 30 (default), 25 (PAL) or 60 (smooth pans). */
+  fps: 25 | 30 | 60;
+  /** How much data the export may use: a small file, standard (default) or high (for editing). */
+  bitrate: "small" | "standard" | "high";
+  /**
+   * What the video shows: everything (default); the map without text ("map"); route and
+   * markers on the land colour ("plain") or on chroma-key green ("key"), for compositing.
+   */
+  layers: VideoLayers;
   view: "flat" | "globe";
   headline: string;
   subtitle: string;

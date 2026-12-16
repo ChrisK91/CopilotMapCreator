@@ -3,7 +3,7 @@ import { defaultView3D, EXAGGERATION_RANGE, MAX_PITCH, normalizeBearing, type Vi
 import { validPoint } from "./geo";
 import { MODES, defaultLeg } from "./modes";
 import { LAYERS, LAYER_IDS, PRESETS, defaultTheme, themeFromPreset, type LayerId, LABEL_LANGUAGES } from "./themes";
-import type { Aspect, VideoCamera, CameraShot, Leg, LegAngle, LatLng, LegMode, MapPicture, MapTheme, Project, Stop, Team, TimingSettings, VideoSettings } from "./types";
+import type { Aspect, VideoCamera, CameraKey, CameraShot, Leg, LegAngle, LatLng, LegMode, MapPicture, MapTheme, Project, Stop, Team, TimingSettings, VideoSettings } from "./types";
 
 export const FORMAT = "waypoint-slop-project";
 export const VERSION = 3;
@@ -54,6 +54,9 @@ export function defaultVideo(): VideoSettings {
   return {
     aspect: "16:9",
     quality: 1080,
+    fps: 30,
+    bitrate: "standard",
+    layers: "all",
     view: "flat",
     headline: "",
     subtitle: "",
@@ -172,7 +175,27 @@ function readLeg(raw: any): Leg {
     zoomEnd: raw.zoomEnd == null ? null : number(raw.zoomEnd, 1, 18, 6),
     shot: readShot(raw.shot),
     event: text(raw.event, 80).trim(),
+    keys: readKeys(raw.keys),
   };
+}
+
+/** Most camera moves along one leg. */
+export const MAX_CAMERA_KEYS = 8;
+
+/** Camera moves along a leg: valid ones only, at most `MAX_CAMERA_KEYS`, sorted. */
+function readKeys(raw: unknown): CameraKey[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((key) => key && typeof key === "object" && typeof key.at === "number" && Number.isFinite(key.at))
+    .slice(0, MAX_CAMERA_KEYS)
+    .map((key): CameraKey => ({
+      at: number(key.at, 0.01, 0.99, 0.5),
+      zoom: typeof key.zoom === "number" ? number(key.zoom, 1, 18, 6) : null,
+      angle: key.angle && typeof key.angle === "object"
+        ? { pitch: number(key.angle.pitch, 0, MAX_PITCH, 45), bearing: normalizeBearing(number(key.angle.bearing, -360, 360, 0)) }
+        : null,
+      look: key.look && validPoint(key.look.lat, key.look.lng) ? { name: text(key.look.name, 100), lat: key.look.lat, lng: key.look.lng } : null,
+    }))
+    .sort((a, b) => a.at - b.at);
 }
 
 /** A camera shot after a leg, or null. Areas need valid bounds. */
@@ -271,6 +294,9 @@ function readVideo(v: any = {}): VideoSettings {
   return {
     aspect: oneOf(v.aspect, ASPECTS, video.aspect),
     quality: oneOf(v.quality, QUALITIES, video.quality),
+    fps: oneOf(v.fps, [25, 30, 60] as const, video.fps),
+    bitrate: oneOf(v.bitrate, ["small", "standard", "high"] as const, video.bitrate),
+    layers: oneOf(v.layers, ["all", "map", "plain", "key"] as const, video.layers),
     view: oneOf(v.view, ["flat", "globe"] as const, video.view),
     headline: text(v.headline, 120),
     subtitle: text(v.subtitle, 200),

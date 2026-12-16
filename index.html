@@ -133,6 +133,9 @@
           </div>
           <label class="field field-row range-row"><span class="field-label">Marker size</span><input type="range" min="0.5" max="2" step="0.1" data-bind="video.traveler.size" data-readout="times" aria-label="Marker size"><output class="range-value" aria-hidden="true"></output></label>
           <p class="hint">Map credits are required by the map data licences whenever you share or publish the video. Turn them off only for strictly private use.</p>
+          <h2>Camera</h2>
+          <div class="camera-presets" id="camera-presets" role="group" aria-label="Camera style"></div>
+          <p class="hint" id="camera-preset-hint"></p>
           <div id="pace-section">
             <h2>Pace</h2>
             <div class="segmented" role="radiogroup" aria-label="Pace">
@@ -162,9 +165,10 @@
               <span class="inline-form">
                 <span class="stepper">
                   <button class="stepper-button" type="button" data-step="-0.5" aria-label="Zoom out">−</button>
-                  <input class="stepper-input" type="number" inputmode="decimal" min="1" max="18" step="0.5" data-bind="video.camera.zoom" aria-label="Camera zoom">
+                  <input class="stepper-input" type="number" inputmode="decimal" min="1" max="18" step="0.5" data-bind="video.camera.zoom" data-readout="zoom" aria-label="Camera zoom">
                   <button class="stepper-button" type="button" data-step="0.5" aria-label="Zoom in">+</button>
                 </span>
+                <output class="stepper-words" aria-hidden="true"></output>
                 <button class="button button-small button-ghost" id="camera-map-zoom" type="button" title="Use the zoom the map shows right now">⌖ Use map zoom</button>
               </span>
             </div>
@@ -199,6 +203,7 @@
               </select>
             </label>
             <p class="hint">On a long, fast leg a close camera would race across the map, blur and wait for it to load. The camera zooms out while the marker is fast and back in as it slows down.</p>
+            <p class="hint camera-angle">Tilt and turn: <b id="camera-angle-value"></b> <button class="link-button" id="camera-angle-open" type="button">Change in Map style → 3D view</button></p>
           </details>
           <details class="more more-section video-more" id="ending-section">
             <summary><span class="summary-title">Opening &amp; ending</span><span class="summary-value" data-summary="ending"></span></summary>
@@ -303,6 +308,33 @@
               <p class="hint">"Skip quiet parts" hurries through times when no team is moving, so a long wait doesn't stall the video.</p>
             </div>
           </details>
+          <details class="more more-section video-more" id="export-section">
+            <summary><span class="summary-title">Export</span><span class="summary-value" data-summary="export"></span></summary>
+            <label class="field field-row"><span class="field-label">Frame rate</span>
+              <select data-bind="video.fps" data-type="number" aria-label="Frames per second of the exported video">
+                <option value="30">30 fps · recommended</option>
+                <option value="25">25 fps · PAL (Europe)</option>
+                <option value="60">60 fps · smoothest pans</option>
+              </select>
+            </label>
+            <label class="field field-row"><span class="field-label">File</span>
+              <select data-bind="video.bitrate" aria-label="How much data the video may use">
+                <option value="small">Small · for messengers</option>
+                <option value="standard">Standard · recommended</option>
+                <option value="high">High · for editing</option>
+              </select>
+            </label>
+            <p class="hint">60 fps takes twice as long to render. “High” keeps more detail and a key frame every second, so the video cuts and scrubs well in an editor; the file is about twice as big.</p>
+            <label class="field field-row"><span class="field-label">In the video</span>
+              <select data-bind="video.layers" aria-label="What the video shows">
+                <option value="all">Everything</option>
+                <option value="map">Map only, no text</option>
+                <option value="plain">Route and markers, plain ground</option>
+                <option value="key">Route and markers on green</option>
+              </select>
+            </label>
+            <p class="hint">For a video editor: “Map only” leaves out the title, caption, progress bar and every other card. The ground options leave out the map too, so you can lay the route over your own footage; key out the green (#00B140) with a chroma key. Map credits follow their switch.</p>
+          </details>
         </section>
       </aside>
 
@@ -310,7 +342,7 @@
         <div class="map-stage">
           <div id="editor-map" class="editor-map"></div>
           <p class="map-busy" id="map-busy" role="status" aria-live="polite" hidden><span class="spinner" aria-hidden="true"></span><span id="map-busy-text"></span></p>
-          <div class="frame-guide" id="frame-guide" hidden aria-hidden="true"><div class="frame-box" id="frame-box"><span class="frame-label" id="frame-label"></span></div></div>
+          <div class="frame-guide" id="frame-guide" hidden aria-hidden="true"><div class="frame-box" id="frame-box"><span class="frame-label" id="frame-label"></span><span class="frame-marker" id="frame-marker" hidden><span class="frame-ahead" id="frame-ahead"></span><span class="frame-marker-label" id="frame-marker-label">marker</span></span></div></div>
           <div class="map-tools">
             <button class="button button-light trip-check" id="trip-check" type="button" title="Trip check" hidden></button>
             <button class="button button-light" id="edit-button" type="button" aria-pressed="false" title="Click the map to add stops, drag pins (E)"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19.5h4l10-10-4-4-10 10z"/><path d="M13 7l4 4"/></svg><span class="tool-label">Edit on map</span></button>
@@ -334,10 +366,17 @@
             <select class="player-follow" id="player-follow" aria-label="Camera follows" hidden></select>
             <select class="player-follow" id="part-select" aria-label="Which part to preview and export" hidden></select>
             <button class="button button-light" id="parts-button" type="button" title="Cut the video into short parts" aria-haspopup="dialog">✂ Parts</button>
+            <button class="button button-light" id="range-button" type="button" title="Export only a stretch: set where it starts and ends (I and O)" aria-expanded="false" aria-controls="range-bar">In/out</button>
             <button class="button button-light" id="still-button" type="button">Save image</button>
             <button class="button button-light" id="teams-export" type="button" title="One video per team, each following its team" hidden>Per team</button>
             <button class="button button-primary" id="export-button" type="button">Export MP4</button>
             <button class="button button-round button-close" id="close-player" type="button" aria-label="Close preview">×</button>
+          </div>
+          <div class="range-bar" id="range-bar" hidden>
+            <button class="button button-light button-small" id="mark-in" type="button" title="The clip starts here (I)">⇤ Set in</button>
+            <span class="range-text" id="range-text" role="status" aria-live="polite"></span>
+            <button class="button button-light button-small" id="mark-out" type="button" title="The clip ends here (O)">Set out ⇥</button>
+            <button class="link-button" id="clear-range" type="button" hidden>Whole video again</button>
           </div>
           <p class="export-status" id="export-status" role="status" aria-live="polite"></p>
           <button class="button button-primary share-video" id="share-video" type="button" hidden>Share video…</button>

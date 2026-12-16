@@ -1,4 +1,5 @@
 import * as maplibregl from "maplibre-gl";
+import { zoomName } from "../model/cameraPresets";
 import { fitPoints, type Camera } from "../model/camera";
 import type { LatLng, MapPicture, MapTheme, Project, VideoSettings } from "../model/types";
 import { MAX_PITCH, styleExtras, type View3DMode } from "../model/view3d";
@@ -352,9 +353,9 @@ export class EditorMap {
   }
 }
 
-/** "Zoom 9.0", and in 3D "Zoom 9.0 · tilt 45° · turn 30°". */
+/** "Zoom 9.0 (Region)", and in 3D "Zoom 9.0 (Region) · tilt 45° · turn 30°". */
 export function cameraLabel(zoom: number, pitch: number, bearing: number) {
-  const parts = [`Zoom ${zoom.toFixed(1)}`];
+  const parts = [`Zoom ${zoom.toFixed(1)} (${zoomName(zoom)})`];
   if (Math.round(pitch)) parts.push(`tilt ${Math.round(pitch)}°`);
   if (Math.round(bearing)) parts.push(`turn ${Math.round(bearing)}°`);
   return parts.join(" · ");

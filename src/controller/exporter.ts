@@ -5,7 +5,21 @@ import { describeFrame, frameSize, SHORT_SIDE } from "../view/scene";
 import type { Stage } from "../view/Stage";
 import { heavy3d } from "../model/view3d";
 
+/** Frames per second when a project doesn't say (and the unit the speed estimates are learned in). */
 export const FPS = 30;
+
+/**
+ * Encoder quality (mediabunny's scale: 0.5 medium, 0.75 high, 1 very high) per bitrate choice.
+ * The bitrate grows about 1.9× per 0.25 step. 60 fps adds a little, so each frame keeps its detail.
+ */
+const BITRATE_QUALITY = { small: 0.5, standard: 0.75, high: 1 } as const;
+const fpsBoost = (fps: number) => (fps >= 50 ? 0.15 : 0);
+/** How the file size changes against "standard" at 30 fps (from mediabunny's bitrate curve). */
+const sizeFactor = (bitrate: keyof typeof BITRATE_QUALITY, fps: number) =>
+  Math.exp(2.5538 * (BITRATE_QUALITY[bitrate] + fpsBoost(fps) - BITRATE_QUALITY.standard));
+
+/** A stretch of the video (seconds of the whole video or part) to export instead of all of it. */
+export interface Range { from: number; to: number }
 
 /**
  * Renders the video frame by frame and encodes it as MP4 (H.264, or VP9 if the browser
@@ -40,14 +54,17 @@ function learn(key: string, speed: Speed) {
   try { localStorage.setItem(SPEED_KEY, JSON.stringify(all)); } catch { /* estimate stays a guess */ }
 }
 
-/** Rough render time (seconds) and file size (bytes) of an export of `seconds` of video, plus the still end (`endHold`). */
-export function exportEstimate(seconds: number, quality: number, heavy: boolean, endHold = 1) {
+/**
+ * Rough render time (seconds) and file size (bytes) of an export of `seconds` of video, plus the
+ * still end (`endHold`), at `fps` and a bitrate choice. Sizes are learned at "standard" and 30 fps.
+ */
+export function exportEstimate(seconds: number, quality: number, heavy: boolean, endHold = 1, fps = FPS, bitrate: keyof typeof BITRATE_QUALITY = "standard") {
   const known = speeds()[speedKey(quality, heavy)];
   const speed = known ?? GUESS[quality] ?? GUESS[1080];
-  const frames = Math.ceil((seconds + endHold) * FPS);
+  const frames = Math.ceil((seconds + endHold) * fps);
   // 3D terrain and buildings take much longer per frame.
   const measured = Boolean(known);
-  return { renderSeconds: (frames * speed.msPerFrame * (heavy && !measured ? 4 : 1)) / 1000, bytes: (seconds + endHold) * speed.bytesPerSecond, measured };
+  return { renderSeconds: (frames * speed.msPerFrame * (heavy && !measured ? 4 : 1)) / 1000, bytes: (seconds + endHold) * speed.bytesPerSecond * sizeFactor(bitrate, fps), measured };
 }
 
 /** Keeps a phone's screen on while it renders (where the browser allows it). */
@@ -60,10 +77,15 @@ async function stayAwake(): Promise<(() => void) | null> {
   }
 }
 
-export async function exportVideo(stage: Stage, onProgress: (share: number) => void, signal: AbortSignal, part: Part | null = null): Promise<ExportResult> {
+/**
+ * Exports the whole video, a part, or only `range` of it (seconds of that video; exactly that
+ * stretch, without the still end).
+ */
+export async function exportVideo(stage: Stage, onProgress: (share: number) => void, signal: AbortSignal, part: Part | null = null, range: Range | null = null): Promise<ExportResult> {
   // Loaded only when needed; it is not used anywhere else.
-  const { BufferTarget, CanvasSource, getFirstEncodableVideoCodec, Mp4OutputFormat, Output, QUALITY_HIGH } = await import("mediabunny");
+  const { BufferTarget, CanvasSource, getFirstEncodableVideoCodec, Mp4OutputFormat, Output, Quality } = await import("mediabunny");
   const project = store.project;
+  const { fps, bitrate } = project.video;
   const frame = frameSize(project);
   const scale = project.video.quality / SHORT_SIDE;
   const width = Math.round(frame.width * scale);
@@ -77,8 +99,10 @@ export async function exportVideo(stage: Stage, onProgress: (share: number) => v
   const context = canvas.getContext("2d", { alpha: false })!;
   const format = new Mp4OutputFormat({ fastStart: "in-memory" });
   const output = new Output({ format, target: new BufferTarget() });
-  const source = new CanvasSource(canvas, { codec, bitrate: QUALITY_HIGH, keyFrameInterval: 2 });
-  output.addVideoTrack(source, { frameRate: FPS });
+  // "High" is for editing: more data and a key frame every second, so scrubbing in an editor stays quick.
+  const quality = new Quality(BITRATE_QUALITY[bitrate] + fpsBoost(fps));
+  const source = new CanvasSource(canvas, { codec, bitrate: quality, keyFrameInterval: bitrate === "high" ? 1 : 2 });
+  output.addVideoTrack(source, { frameRate: fps });
   const duration = part ? partDuration(project, part) : buildTimeline(project, store.routes, store.paths).duration;
 
   const previousRatio = stage.map.getPixelRatio();
@@ -90,13 +114,16 @@ export async function exportVideo(stage: Stage, onProgress: (share: number) => v
   try {
     await output.start();
     // The last frame stays on screen a little longer (`endHold`), so the video doesn't end abruptly.
-    frames = Math.max(1, Math.ceil((duration + project.video.endHold) * FPS));
+    // A range is exported exactly as marked.
+    const from = range ? Math.max(0, Math.min(duration, range.from)) : 0;
+    const to = range ? Math.max(from, Math.min(duration, range.to)) : duration;
+    frames = Math.max(1, Math.ceil((to - from + (range ? 0 : project.video.endHold)) * fps));
     for (let i = 0; i < frames; i += 1) {
       if (signal.aborted) throw new DOMException("Export cancelled.", "AbortError");
-      stage.render(describeFrame(project, store.routes, store.paths, Math.min(duration, i / FPS), part));
+      stage.render(describeFrame(project, store.routes, store.paths, Math.min(to, from + i / fps), part));
       if (!(await stage.settle())) slowFrames += 1;
       stage.composite(context, scale);
-      await source.add(i / FPS, 1 / FPS);
+      await source.add(i / fps, 1 / fps);
       onProgress((i + 1) / frames);
     }
     await output.finalize();
@@ -108,7 +135,8 @@ export async function exportVideo(stage: Stage, onProgress: (share: number) => v
     stage.setPixelRatio(previousRatio);
   }
   const blob = new Blob([output.target.buffer!], { type: "video/mp4" });
-  learn(speedKey(project.video.quality, heavy3d(project.video)), { msPerFrame: (performance.now() - started) / frames, bytesPerSecond: blob.size / (frames / FPS) });
+  // Sizes are learned as if at "standard" and 30 fps, so every choice can be estimated from them.
+  learn(speedKey(project.video.quality, heavy3d(project.video)), { msPerFrame: (performance.now() - started) / frames, bytesPerSecond: blob.size / (frames / fps) / sizeFactor(bitrate, fps) });
   return { blob, slowFrames, frames };
 }
 

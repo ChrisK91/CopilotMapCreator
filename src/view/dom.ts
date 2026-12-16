@@ -1,3 +1,4 @@
+import { zoomName } from "../model/cameraPresets";
 /** Finds an element that must exist in index.html. */
 export function $<T extends HTMLElement = HTMLElement>(selector: string, root: ParentNode = document): T {
   const element = root.querySelector<T>(selector);
@@ -34,14 +35,17 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = 
  * A number field with − and + buttons, easier to use on phones than typing.
  * `onChange` gets the clamped value after every step or edit.
  */
-export function stepper(options: { value: number; min: number; max: number; step?: number; label: string; unit?: string; onChange(value: number): void }) {
-  const { min, max, step = 1, label, unit, onChange } = options;
+export function stepper(options: { value: number; min: number; max: number; step?: number; label: string; unit?: string; onChange(value: number): void; describe?: (value: number) => string }) {
+  const { min, max, step = 1, label, unit, onChange, describe } = options;
+  // A word for the value next to it (e.g. a zoom's "City").
+  const words = describe ? h("output", { class: "stepper-words", "aria-hidden": "true" }, describe(options.value)) : null;
   const decimals = step < 1 ? 1 : 0;
   const clamp = (value: number) => Math.max(min, Math.min(max, Math.round(value / step) * step));
   const input = h("input", { type: "number", inputMode: "decimal", min, max, step, value: options.value, "aria-label": label, class: "stepper-input" });
   const set = (value: number) => {
     const next = clamp(value);
     input.value = next.toFixed(decimals).replace(/\.0$/, "");
+    if (words) words.value = describe!(next);
     onChange(next);
   };
   input.addEventListener("change", () => set(Number(input.value) || min));
@@ -49,7 +53,8 @@ export function stepper(options: { value: number; min: number; max: number; step
     type: "button", class: "stepper-button", "aria-label": `${name} ${label}`,
     on: { click: () => set((Number(input.value) || 0) + delta) },
   }, text);
-  return h("span", { class: "stepper" }, button("−", -step, "Less"), input, unit ? h("span", { class: "stepper-unit" }, unit) : null, button("+", step, "More"));
+  const control = h("span", { class: "stepper" }, button("−", -step, "Less"), input, unit ? h("span", { class: "stepper-unit" }, unit) : null, button("+", step, "More"));
+  return words ? h("span", { class: "stepper-with-words" }, control, words) : control;
 }
 
 /** A phone or small tablet (touch, small screen): export defaults to 720p there. */
@@ -111,9 +116,11 @@ function readInput(input: HTMLInputElement | HTMLSelectElement): unknown {
  */
 function showReadout(input: HTMLInputElement | HTMLSelectElement) {
   const kind = input.dataset.readout;
-  const output = input.nextElementSibling;
+  // Next to the input, or (a stepper) after the stepper.
+  const output = input.nextElementSibling instanceof HTMLOutputElement ? input.nextElementSibling : input.closest(".stepper")?.nextElementSibling;
   if (!kind || !(output instanceof HTMLOutputElement)) return;
   const value = Number(input.value);
+  if (kind === "zoom") { output.value = zoomName(value); return; }
   const share = Math.round(Math.abs(value) * 100);
   output.value = kind === "times" ? `${value.toFixed(1)}×`
     : kind === "percent" ? `${share} %`
