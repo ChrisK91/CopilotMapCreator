@@ -38,6 +38,17 @@ export class Route {
     return this.length;
   }
 
+  /**
+   * Progress per screen pixel at `progress` and `zoom`. Progress is measured in ground degrees,
+   * while Web Mercator stretches the map by 1 / cos(latitude), so the same distance on screen is
+   * shorter on the ground far north or south (at 60° N, half as long).
+   */
+  progressPerPixel(progress: number, zoom: number): number {
+    if (!(this.length > 0)) return 0;
+    const latitude = this.pointAt(progress)[0];
+    return ((360 / (512 * 2 ** zoom)) * Math.cos((Math.max(-85, Math.min(85, latitude)) * Math.PI) / 180)) / this.length;
+  }
+
   get isEmpty() {
     return this.points.length < 2;
   }
@@ -65,8 +76,7 @@ export class Route {
    * shrinks near the start and end so the camera starts and stops exactly on the route.
    */
   smoothedPointAt(progress: number, zoom: number, radiusPx = 120): LatLng {
-    const radius = (radiusPx * 360) / (512 * 2 ** zoom);
-    const half = Math.min(radius / this.length, progress, 1 - progress);
+    const half = Math.min(radiusPx * this.progressPerPixel(progress, zoom), progress, 1 - progress);
     if (!(half > 0)) return this.pointAt(progress);
     const [, referenceLng] = this.pointAt(progress);
     let lat = 0;

@@ -58,7 +58,13 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
   - A leg's own camera is one of: follow the marker, show the whole leg, or look at a fixed place (which stands still for the whole leg).
   - A followed leg can change its zoom along the way (`zoomEnd`).
   - **Camera steps** (`leg.shot`) show an area (from Nominatim's bounding box) or the whole trip during the pause at the end of a leg: 30 % moving there, a hold, 30 % moving on.
-  - The camera can follow one team or keep all teams in view.
+  - The camera can follow one team or keep all teams in view. With all teams in view, each leg's camera still widens the frame (whole leg, fixed place, camera step); tilt and turn stay the video's, and the UI says so.
+  - **Fast legs:** a following camera zooms out when the map would scroll too fast (`video.camera.maxSpeed`, default 480 px/s; "Keep my zoom" turns it off; old files keep their zoom).
+  - Opening hold, ending flight and the still end of an export are adjustable (Opening & ending → Camera timing).
+  - **Camera presets** (in view in the Video tab, `model/cameraPresets.ts`) set the video camera and the 3D angle at once; the matching one is marked, any other values read "Your own camera". Every zoom shows a name (World … Street, `zoomName`).
+  - **Camera moves** (`leg.keys`, a following leg's "Camera moves" fold): at a share of the leg the camera eases to a new zoom, angle (Free 3D) or place to look at, from the move before, and holds after the last. Looking at a place lets the marker leave the frame (`shot`).
+  - While the Camera section is open, the frame guide on the editor map shows where the marker sits and how far the camera looks ahead. When offset and look-ahead together can run the marker out of the frame, the circle turns orange and the section says which edge.
+  - Camera moves show as ticks on the timeline, and the preview's **🎥 Move** (key M) adds or edits a move at the moment on screen: it keeps the zoom you see, and its zoom changes live (`model/cameraKeys.ts`, `moveSpot`). Opening, ending, pauses and legs that don't follow say why there can be no move.
 - **3D** (hidden behind Projection):
   - 2D is the default. *Tilted* is 45°. *Free 3D* tilts up to 70° and turns freely.
   - Terrain has a height factor (0.5–3), and 3D buildings can be switched on.
@@ -79,11 +85,15 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
   - Formats 16:9, 9:16, 1:1 and 4:5, at 720p, 1080p or 4K.
   - On phones, 1080p and 4K can fail. The app says so.
   - The preview estimates render time and file size (learned per device), the export keeps the screen awake, and it warns when frames didn't finish loading.
+  - Fine-tuning → **Export**: 25, 30 (default) or 60 fps; a small, standard (default) or high ("for editing", a key frame every second) file; and what the video shows: everything, the map without text, or route and markers on a plain or keying-green ground (#00B140) for compositing.
+  - **In/out** in the preview (keys I and O) exports only a marked stretch, exactly, without the still end; it is editing state, not saved.
   - **Parts** (✂ in the preview) export the trip as several videos, e.g. one per day. Each part can start and end on an overview of its stretch; both are switches. In a part, the marker keeps the look of the part's last leg.
 - **On screen:** a caption for the current leg (with several teams, a team legend instead), a progress bar, stop names, the moving marker and its size, and the map credits.
   - The credits switch stays on by default, with its note about private use.
   - Opening and ending overviews are set in seconds (0 turns them off), plus a distance card.
   - "Route ahead of the marker" is *Show*, *Faint* or *Draw as it goes*.
+  - Stop names sit right of the stop (or left, above, below, where there is room) and keep clear of the moving marker. Layer order (route over place names) is a switch in the Style tab's fine-tuning.
+  - Sliders show their value in words next to them (`data-readout`: "10 % left", "1.2×").
 - **Photos:**
   - *From your photos* builds a trip from where and when the photos were taken: places, names, "Day 2" labels, an arrival photo per stop, and trip-clock times.
   - The arrival photos (up to six per stop) play as a slideshow when the marker arrives. Bend points never show photos.
@@ -95,7 +105,15 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
 
 **Map, camera and markers**
 - **Don't draw the moving marker as a GeoJSON layer.** MapLibre processes source data in a worker, so the marker trails the camera by a frame or more. It jumped by 33 px per frame at zoom 9 and was mostly off screen at zoom 15. It is now drawn on the overlay canvas (`Stage.placeMarkers`, `map.project` right after `jumpTo`). Syncing the camera to data events made it worse, so that approach was dropped.
-- **Follow → follow blends must keep the current centre.** Blending towards the next leg's start made the camera race ahead.
+- **Follow → follow blends must keep following the marker.** Blending towards the next leg's start made the camera race ahead. But recompute the follow camera at the blended zoom (smoothing, look-ahead and offset are in screen pixels), or the marker drifts and jumps when the next leg starts.
+- **Blend cameras along the van Wijk path (`mix`), never center and zoom separately.** Linear centers with a changing zoom threw the marker off screen during the opening flight.
+- **Look-ahead must fade in and out at run ends.** Clamping it at the end only made the camera jump ahead by the whole lead when the next leg started.
+- A chase view's heading needs a window in time as well as in pixels (`moment.sweep`): close in and fast, a pixel window alone swung the camera with every bend.
+- **Screen distances must use the Mercator stretch** (`Route.progressPerPixel`): route progress is in ground degrees, so equator pixels made smoothing and look-ahead twice as large at 60° N.
+- **The map can't avoid the moving marker** (it is on the overlay): keep stop names clear of it by offset, sized by the marker.
+- Check camera changes frame by frame (`suite_marker` scrubs the preview and tracks a picture marker): a still frame or a short export hides jumps.
+- **A camera move that looks at a place carries `shot` through the move on to the next leg.** Without it, `keepInView` snapped the zoom out to the marker the moment the move on began (found frame by frame).
+- A nested fold inside a leg's "Style, camera & more" (Camera moves) makes `.leg-more summary` match twice: tests use `.leg-more > summary`.
 - `keepInView` pulls the camera towards the marker. Camera steps set `camera.shot` so they aren't pulled; without that, an island showed at zoom 2.
 - A fixed camera must be static. It used to zoom out frame by frame (9 → 5.3 → 8 …).
 - `map.setSourceTileLodParams` calls `_update(true)`, which loops if it is triggered from `styledata`. Call it **once per new source object** (a WeakSet).
@@ -127,14 +145,16 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
 - In the Python test harness, never name a variable `box`: it shadows shapely's `box`.
 - Check that a new test fails without the fix. The first frozen-marker check passed on the broken build, because a picture marker is never drawn by the map; it needed an emoji marker and a comparison with a fresh page.
 - A suite that stops early now reports the test line it stopped at.
+- Map fonts are served empty in the tests, so map text never renders. A check about text needs real glyphs: `suite_camera` serves `tests/e2e/fonts/noto-sans-bold-0-255.pbf` for its stop-name check.
+- A marker's ring is about 10 px (1080p) wider than its picture: measure clearances from the ring, not the picture.
 
 ## 5. Testing
 
 - `npm run build` runs the type check and the build. `npm run dev` is for manual checks.
 - **Browser tests: `tests/e2e/`** (see its README). It is a Playwright (Python) suite with fake servers for vector tiles, routing (BRouter), Overpass (rail stations), Nominatim (search and reverse lookups), adsbdb and terrarium elevation tiles.
   - It covers routing, rendering, camera steadiness, phone layouts and real MP4 exports.
-  - It is split into 15 independent suites (`--list`). They run 4 at a time, so a full run takes about 2 minutes. While working, run only the suites you touch (`--only editor,view3d`); run everything before a commit.
-  - Last run: 223/223 passing (15 suites, about 2 minutes). The `features` suite covers the guided start, mini preview, history and versions, bend-point legs, the video camera and the team extras.
+  - It is split into 17 independent suites (`--list`). They run 4 at a time, so a full run takes about 2 minutes. While working, run only the suites you touch (`--only editor,view3d`); run everything before a commit.
+  - Last run: 276/276 passing (17 suites, about 3 minutes). The `creator` suite covers presets, zoom names, the frame-guide dot, camera moves, frame rate, green screen and in/out points. The `features` suite covers the guided start, mini preview, history and versions, bend-point legs, the video camera and the team extras.
   - Run after `npm run build`: `python3 -I tests/e2e/e2e.py dist <chrome-executable> <screenshot-dir> [--only a,b]`. In the cloud container, Chrome is `/opt/pw-browsers/chromium`.
   - Add a check for every fix or feature, in the suite for its area. Every check is an `ok(name, condition, detail)` line. Keep exports to a few seconds, and wait for conditions rather than fixed times.
 - When changing the map, camera or export, check route creation, rendering, camera movement and an MP4 export in a real browser, as AGENTS.md requires.
@@ -161,3 +181,8 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
 - importing each team's real GPX track as its own timeline;
 - leaderboard gaps (by how much a team leads) and finish times;
 - waits shown as captioned pauses (events cover challenges and penalties).
+
+**Built from the camera and export review (Dec 2026), on PR #20:**
+- For the amateur: camera presets ("Calm overview", "Close follow", "Chase cam", "Cinematic"), zoom names next to every zoom, a marker dot and look-ahead circle in the frame guide, a link from the camera settings to tilt and turn.
+- From the UX review: camera-move ticks on the timeline, "🎥 Move" in the preview (add a move at this moment), a warning when the marker can leave the frame.
+- For the expert and content creator: 25 / 30 / 60 fps, a bitrate choice ("High · for editing"), in and out points in the preview, camera moves along a leg (zoom, angle, look at a place), and map-only, plain-ground and green-screen videos.

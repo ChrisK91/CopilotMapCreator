@@ -2,7 +2,8 @@ import { renderVideoSummaries } from "../view/videoSummary";
 import { onFlagReady } from "../view/flags";
 import { buildTimeline, departuresFrom, teamSchedule, travelMinutes } from "../model/clock";
 import { checkTrip, type Issue } from "../model/check";
-import { cameraAngle, isFree, MAX_PITCH, normalizeBearing } from "../model/view3d";
+import { cameraAngle, isFree, MAX_PITCH, normalizeBearing, terrainOn, TILT_PITCH } from "../model/view3d";
+import { applyPreset, CAMERA_PRESETS, isStandardCamera, matchingPreset } from "../model/cameraPresets";
 import { VIEW3D_EVENT } from "../view/stylePanel";
 import { exampleProject } from "../model/example";
 import { parseGpx, MAX_GPX_BYTES } from "../model/gpx";
@@ -24,6 +25,8 @@ import { setupStyle } from "./style";
 import { $, bindForms, h, isPhone, setStatus } from "../view/dom";
 import { EditorMap, type MapTarget } from "../view/EditorMap";
 import { pickImage, pickImages } from "../view/images";
+import { MOVES_EVENT } from "./player";
+import { markerLeaves } from "../model/camera";
 import { openLegSettings, openTeamSettings, renderItinerary, renderPictures, renderSummary, renderTeams, updateLegNotes, updateLegTimes, type ItineraryActions, type PictureActions, type Selection, type TeamActions } from "../view/itinerary";
 import { showMenu, type MenuItem } from "../view/popover";
 import { markTip, renderTip } from "../view/tips";
@@ -291,6 +294,7 @@ function renderFollow() {
   $("#follow-field").hidden = teams.length < 2;
   $("#overlap-field").hidden = teams.length < 2;
   $("#overlap-hint").hidden = teams.length < 2;
+  $("#follow-hint").hidden = teams.length < 2 || video.follow !== "all";
   $("#leaderboard-field").hidden = teams.length < 2;
 }
 
@@ -367,6 +371,50 @@ export function setupEditor() {
     refreshForms();
     notify("look");
   });
+
+  // --- Camera presets and the angle link (Video tab) ---
+
+  const presetBox = $("#camera-presets");
+  function drawPresets() {
+    const video = project().video;
+    const current = matchingPreset(video);
+    presetBox.replaceChildren(...CAMERA_PRESETS.map((preset) => h("button", {
+      type: "button", class: "preset-button", "aria-pressed": String(current?.id === preset.id), "data-preset": preset.id,
+      on: { click: () => {
+        applyPreset(project().video, preset);
+        refreshForms();
+        document.dispatchEvent(new Event(VIEW3D_EVENT));
+        drawList();
+        notify("look");
+        setStatus(`Camera: ${preset.name}.`, true);
+      } },
+    }, h("b", {}, preset.name), h("small", {}, preset.hint))));
+    // What the row means right now; tilted styles also say what 3D costs, and with every team in
+    // view, that tilt and turn wait for one followed team.
+    const tilted = video.view3d.mode !== "2d";
+    $("#camera-preset-hint").textContent = [
+      current ? `${current.name}: sets the camera and its angle at once; fine-tune it below under Camera.`
+        : isStandardCamera(video) ? "The standard camera: it follows the marker at country scale, flat. Pick a style to change it in one go."
+        : "Your own camera (Fine-tuning → Camera). Pick a style to start again from it.",
+      "Legs with their own camera keep it.",
+      tilted && terrainOn(video) ? "Tilted views show terrain, which makes exports several times slower; Map style → 3D view turns it off." : "",
+      tilted && project().teams.length > 1 && video.follow === "all" ? "Tilt and turn apply when the camera follows one team." : "",
+    ].filter(Boolean).join(" ");
+    const { mode, pitch, bearing, turn } = video.view3d;
+    $("#camera-angle-value").textContent = mode === "2d" ? "flat (2D)" : mode === "tilt" ? `tilted ${TILT_PITCH}°`
+      : `free 3D, ${pitch}° tilt, ${turn === "route" ? "turns with the route" : `turned ${bearing}°`}`;
+  }
+  // "Turn with the route" and the tilt live with the map's projection (Map style tab).
+  $("#camera-angle-open").addEventListener("click", () => {
+    showTab(1);
+    const section = document.querySelector<HTMLDetailsElement>("#style-panel details.view3d");
+    if (!section) return;
+    section.open = true;
+    section.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    section.querySelector<HTMLInputElement>("input:checked")?.focus({ preventScroll: true });
+  });
+  drawPresets();
+  onChange((change) => { if (change === "look" || change === "load" || change === "history" || change === "team" || change === "route") drawPresets(); });
 
   const search = setupSearch({
     add(place) {
@@ -507,6 +555,7 @@ export function setupEditor() {
     },
     photosEnabled,
     teamsEnabled,
+    followsAll: () => project().teams.length > 1 && !project().teams.some((team) => team.id === project().video.follow),
     markerTeam: () => ({ team: activeTeam(), multi: project().teams.length > 1 }),
     chooseStopImage: (stop) => choosePicture((image) => { stop.image = image; }),
     setMode(index: number, mode: LegMode) {
@@ -624,6 +673,8 @@ export function setupEditor() {
   list.addEventListener("click", (event) => {
     if ((event.target as HTMLElement).closest("[data-retry]")) retryRouting();
   });
+  // Camera moves added or changed in the preview: the open leg shows them on return.
+  document.addEventListener(MOVES_EVENT, () => drawList());
   const drawList = () => {
     // A selection that no longer exists (stops removed, undo) is dropped.
     if (selected && !(selected.kind === "stop" ? activeTeam().stopIds[selected.index] : activeTeam().legs[selected.index])) selected = null;
@@ -782,7 +833,21 @@ export function setupEditor() {
 
   const frame = $("#frame-guide");
   const frameBox = $("#frame-box");
+  const cameraSection = $<HTMLDetailsElement>("#camera-section");
+  /** Marker far off the middle plus look-ahead: the camera can run the marker out of the frame. Say so. */
+  function drawEdgeWarning() {
+    const { camera, aspect, traveler } = project().video;
+    const sides = camera.mode === "follow" || project().teams.some((team) => team.legs.some((leg) => leg.camera === "follow")) ? markerLeaves(camera, aspect, traveler.size) : [];
+    const warning = $("#camera-edge-warning");
+    warning.hidden = !sides.length;
+    if (sides.length) {
+      const list = sides.length > 1 ? `${sides.slice(0, -1).join(", ")} or ${sides.at(-1)}` : sides[0];
+      warning.textContent = `In ${aspect}, the marker can slip out of the frame at the ${list} edge when the camera looks ahead of it. Move the marker towards the middle or look less far ahead.`;
+    }
+    return sides;
+  }
   function drawFrame() {
+    const sides = drawEdgeWarning();
     const visible = document.body.dataset.tab === "video" && project().teams.some((team) => team.stopIds.length);
     frame.hidden = !visible;
     if (!visible) return;
@@ -792,7 +857,22 @@ export function setupEditor() {
     frameBox.style.width = `${Math.floor(w * scale)}px`;
     frameBox.style.height = `${Math.floor(h * scale)}px`;
     $("#frame-label").textContent = `Video frame · ${project().video.aspect}`;
+    // While the camera settings are open: where a following camera keeps the marker, and the
+    // circle it may lead it by (look ahead), so the sliders show what they do at once.
+    const camera = project().video.camera;
+    const marker = $("#frame-marker");
+    marker.hidden = !(cameraSection.open && camera.mode === "follow");
+    if (marker.hidden) return;
+    marker.style.left = `${(0.5 + camera.offsetX) * 100}%`;
+    marker.style.top = `${(0.5 + camera.offsetY) * 100}%`;
+    const ahead = $("#frame-ahead");
+    const diameter = 2 * camera.lookAhead * Math.floor(w * scale);
+    ahead.hidden = diameter < 4;
+    ahead.style.width = ahead.style.height = `${diameter}px`;
+    ahead.classList.toggle("is-out", sides.length > 0);
+    $("#frame-marker-label").textContent = sides.length ? "marker · can leave the frame" : camera.lookAhead ? "marker · looks ahead" : "marker";
   }
+  cameraSection.addEventListener("toggle", drawFrame);
   window.addEventListener("tabchange", drawFrame);
   new ResizeObserver(drawFrame).observe($(".map-stage"));
 

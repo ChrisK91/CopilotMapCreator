@@ -138,6 +138,7 @@
             <h3>Fields</h3>
             <label class="field"><span class="field-label">Headline</span><input type="text" placeholder="Race to Vienna"></label>
             <label class="field"><span class="field-label">Quality</span><select><option>720p · small file</option><option>1080p</option></select></label>
+            <label class="field field-row range-row"><span class="field-label">Look ahead</span><input type="range" min="0" max="0.25" step="0.05" value="0.1" aria-label="Look ahead"><output class="range-value">10 %</output></label>
             <div class="inline-form"><input type="search" placeholder="Place, list or flight (LH400)"><button class="button button-small" type="button">Set</button></div>
           </div>
           <div class="ds-card">
@@ -174,6 +175,14 @@
               <label><input type="radio" name="ds-seg2"><span>Free 3D</span></label>
             </div>
             <p class="hint">Two to four short choices that are all worth seeing. More, or long names: a select.</p>
+          </div>
+          <div class="ds-card">
+            <h3>Preset buttons</h3>
+            <div class="camera-presets">
+              <button type="button" class="preset-button" aria-pressed="true"><b>Calm overview</b><small>Shows each whole leg, flat</small></button>
+              <button type="button" class="preset-button" aria-pressed="false"><b>Close follow</b><small>Stays close to the marker</small></button>
+            </div>
+            <p class="hint">A one-click style that sets several values at once. The matching one is pressed; none is pressed once the values are your own.</p>
           </div>
           <div class="ds-card">
             <h3>Choice cards</h3>

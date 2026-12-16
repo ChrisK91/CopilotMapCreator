@@ -276,6 +276,12 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .field { display: grid; gap: 5px; margin-bottom: 10px; }
 .field-row { grid-template-columns: 110px 1fr; align-items: center; }
 .field-row select { width: 100%; }
+/* A row whose controls wrap: the label stays level with the first line. */
+.field-row.field-top { align-items: start; }
+.field-row.field-top > .field-label { padding-top: 9px; }
+/* A slider with its value in words after it ("10 % left", "1.2×"). */
+.range-row { grid-template-columns: 110px 1fr 84px; }
+.range-value { font-family: var(--mono); font-size: var(--text-sm); color: var(--muted); text-align: right; white-space: nowrap; }
 .field-label { font-size: var(--text-sm); font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; font-stretch: 85%; }
 
 /* ---- Itinerary ---------------------------------------------------------- */
@@ -386,6 +392,14 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .segmented span { display: block; padding: 8px 6px; border-radius: var(--radius-pill); text-align: center; font-size: var(--text-md); font-weight: 700; cursor: pointer; }
 .segmented input:checked + span { background: var(--ink); color: var(--paper); }
 .segmented input:focus-visible + span { outline: 3px solid var(--focus); }
+.camera-presets { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 6px; }
+.preset-button { display: grid; gap: 2px; padding: 9px 10px; border: 2px solid var(--line); border-radius: var(--radius); background: var(--card); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.preset-button b { font-size: var(--text-md); font-weight: 600; }
+.preset-button small { font-size: var(--text-xs); color: var(--muted); line-height: 1.25; }
+.preset-button[aria-pressed="true"] { border-color: var(--ink); box-shadow: var(--shadow-pick); }
+.preset-button:focus-visible { outline: 3px solid var(--focus); }
+.stepper-with-words { display: inline-flex; align-items: center; gap: 8px; }
+.stepper-words { font-size: var(--text-sm); color: var(--muted); white-space: nowrap; }
 .formats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
 .formats label { position: relative; display: grid; justify-items: center; align-content: start; gap: 3px; padding: 10px 4px; border: 2px solid var(--line); border-radius: var(--radius); background: var(--card); cursor: pointer; text-align: center; }
 .formats input { position: absolute; opacity: 0; }
@@ -453,6 +467,18 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .player-bar .button-light, .player-bar .button-round { background: var(--stage-control); border-color: var(--stage-control); color: var(--stage-ink); }
 .scrubber { flex: 1; min-width: 80px; height: 32px; }
 .time { font: 500 var(--text-md) var(--mono); color: var(--stage-muted); white-space: nowrap; }
+.range-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 0 16px 10px; background: var(--stage-bar); color: var(--stage-ink); font-size: var(--text-md); }
+.range-bar[hidden] { display: none; }
+.range-bar .button-light { background: var(--stage-control); border-color: var(--stage-control); color: var(--stage-ink); }
+.range-bar .link-button { color: var(--stage-ink); }
+.range-text { font-family: var(--mono); color: var(--stage-muted); }
+.move-bar .stepper-button, .move-bar .stepper .stepper-input { background: var(--stage-control); border-color: var(--stage-control); color: var(--stage-ink); }
+.move-bar .stepper-words, .move-bar .mini-label { color: var(--stage-muted); }
+/* Phones: the move button is its icon alone, so the player bar keeps to two rows. */
+@media (max-width: 480px) { .wide-only { display: none; } }
+/* The marked stretch shows on the scrubber's track. */
+.scrubber.has-range { background: linear-gradient(to right, transparent var(--range-from), var(--accent-glow) var(--range-from), var(--accent-glow) var(--range-to), transparent var(--range-to)) center / 100% 6px no-repeat; border-radius: var(--radius-sm); }
+#range-button[aria-pressed="true"] { outline: 2px solid var(--stage-ink); outline-offset: -2px; }
 .export-status { margin: 0; padding: 0 16px 10px; background: var(--stage-bar); color: var(--stage-muted); font-size: var(--text-md); }
 .export-status:empty { display: none; }
 
@@ -481,6 +507,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 /* ---- Disclosure sections ------------------------------------------------ */
 
 .more summary { width: fit-content; font-size: var(--text-md); font-weight: 700; cursor: pointer; }
+/* A nested fold's current value, after its title ("Camera timing · hold a third …"). */
+.more-value { margin-left: 6px; font-size: var(--text-sm); font-weight: 500; color: var(--muted); }
 .more-section { margin-top: 14px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: var(--radius); background: var(--card); }
 .more-section > summary { font-size: var(--text-base); }
 .more-section[open] > summary { margin-bottom: 10px; }
@@ -554,6 +582,11 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .segment { position: relative; display: flex; min-width: 18px; height: 100%; cursor: pointer; }
 .segment + .segment { border-left: 2px solid var(--paper); }
 .segment-travel { display: flex; align-items: center; min-width: 0; padding: 0 8px; overflow: hidden; background: color-mix(in srgb, var(--leg-color) 75%, var(--card)); color: var(--on-map); font: 600 var(--text-xs) var(--mono); white-space: nowrap; text-shadow: var(--shadow-text); }
+/* Camera moves: a thin mark where each happens, with a small notch on top. */
+.segment-travel { position: relative; }
+.move-tick { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; background: var(--on-map); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 35%, transparent); z-index: 1; }
+.move-tick::before { content: ""; position: absolute; top: 0; left: -3px; border: 4px solid transparent; border-top-color: var(--on-map); border-bottom: 0; }
+.timeline-clock .move-tick { pointer-events: none; }
 .segment-hold { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--leg-color) 35%, var(--card)) 0 4px, var(--card) 4px 8px); }
 .segment:hover .segment-travel { background: var(--leg-color); }
 .segment.is-selected { box-shadow: inset 0 0 0 2px var(--ink); z-index: 1; }
@@ -759,6 +792,13 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .frame-guide { position: absolute; inset: 64px 16px 44px; z-index: 1; display: grid; place-items: center; pointer-events: none; }
 .frame-box { position: relative; border: 2px dashed var(--on-map); border-radius: 4px; box-shadow: 0 0 0 9999px var(--scrim-soft); }
 .frame-label { position: absolute; left: 6px; top: 6px; padding: 2px 8px; border-radius: var(--radius-pill); background: var(--scrim-strong); color: var(--on-map); font: 500 var(--text-xs) var(--mono); }
+/* Where a following camera keeps the marker, and how far it looks ahead (Video → Camera). */
+.frame-marker { position: absolute; width: 0; height: 0; transition: left var(--quick), top var(--quick); }
+.frame-marker::before { content: ""; position: absolute; left: -8px; top: -8px; width: 16px; height: 16px; border: 2px solid var(--on-map); border-radius: 50%; background: var(--accent); }
+.frame-ahead { position: absolute; border: 2px dashed var(--on-map); border-radius: 50%; transform: translate(-50%, -50%); }
+.frame-ahead.is-out { border-color: var(--accent); }
+.hint-edge { border-color: var(--warn-line); background: var(--warn-bg); color: var(--warn-ink); }
+.frame-marker-label { position: absolute; left: 14px; top: -10px; padding: 1px 6px; border-radius: var(--radius-pill); background: var(--scrim-strong); color: var(--on-map); font: 500 var(--text-xs) var(--mono); white-space: nowrap; }
 
 /* ---- Keyboard shortcuts --------------------------------------------------- */
 
@@ -901,6 +941,11 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1.5px so
 
 .label-lang { margin: 8px 0 0; }
 .zoom-change { display: grid; gap: 4px; margin-top: 4px; }
+.camera-keys { display: grid; gap: 8px; margin: 6px 0; }
+.camera-key { display: grid; gap: 6px; padding: 8px 10px; border: var(--border-soft) solid var(--line); border-radius: var(--radius-md); background: var(--card); }
+.key-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.key-line select { flex: 1; min-width: 120px; }
+.key-remove { margin-left: auto; }
 .zoom-end { display: flex; align-items: center; gap: 6px; }
 .mini-label { font: 500 var(--text-sm) var(--mono); color: var(--muted); }
 .shot-field select { width: 100%; }

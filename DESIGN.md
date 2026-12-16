@@ -88,6 +88,7 @@ A 2 px rhythm with 4 px steps for most gaps: 4–8 px inside a control group, 10
 | 2–4 short options, all worth seeing | `.segmented` (`.segmented-small` in menus) | A select |
 | More options, or long names | `select` | A long segmented control |
 | A choice best shown as a picture | Choice cards (`.formats`, `.style-card`) | Text-only options |
+| A one-click preset that sets several values | `.preset-button` cards (name and a short line) with `aria-pressed` on the one that matches | A select that hides what it sets |
 | A number | `stepper()` (− value +, with unit) | A bare number field |
 | A travel mode | `.mode` buttons, coloured with the leg | A select |
 | Extras | `details.more-section` with `summary-value` | A new tab |

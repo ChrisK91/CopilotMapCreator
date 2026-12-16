@@ -3,6 +3,8 @@ import { legKey, stopById } from "../model/project";
 import { markerLook, markerPreview } from "./marker";
 import { totalDuration, projectDuration } from "../model/timeline";
 import { legRuns } from "../model/runs";
+import { moveTimes } from "../model/cameraKeys";
+import { zoomName } from "../model/cameraPresets";
 import type { Project } from "../model/types";
 import { h } from "./dom";
 
@@ -14,6 +16,12 @@ export interface TimelineActions {
 }
 
 const STEP = 0.5;
+
+/** A camera move's tick on the timeline, with what it does in its tooltip. */
+const moveTick = (key: Project["teams"][number]["legs"][number]["keys"][number], index: number, left: string) => h("span", {
+  class: "move-tick", style: `left: ${left}`, "aria-hidden": "true",
+  title: `Camera move ${index + 1} at ${Math.round(key.at * 100)} %${key.zoom !== null ? `: zoom ${key.zoom} (${zoomName(key.zoom)})` : ""}${key.angle ? `, ${key.angle.pitch}° tilt` : ""}${key.look ? `, looks at ${key.look.name}` : ""}`,
+});
 
 /** Where a leg goes, short ("Salzburg Hbf"), so a bar can be told apart without tapping it. */
 const destination = (project: Project, stopId: string | undefined) => (stopId ? stopById(project, stopId)?.name.split(",")[0].trim() ?? "" : "");
@@ -59,6 +67,7 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
     const runs = legRuns(project, team);
     let visible = 0;
     const pinNumber = team.stopIds.map((id) => (stopById(project, id)?.showMarker === false ? visible : (visible += 1)));
+    const travels: HTMLElement[] = [];
     team.legs.forEach((leg, i) => {
       const width = () => `${((leg.duration + leg.hold) / longest) * 100}%`;
       const together = several && (keyCount.get(legKey(team, i)) ?? 0) > 1;
@@ -76,6 +85,7 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
       },
       h("span", { class: "segment-travel", style: `flex: ${leg.duration}` }, label),
       leg.hold ? h("span", { class: "segment-hold", style: `flex: ${leg.hold}` }) : null);
+      travels[i] = segment.firstElementChild as HTMLElement;
       const update = (value: number) => {
         leg.duration = value;
         leg.autoDuration = false;
@@ -120,6 +130,20 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
       segment.append(handle);
       track.append(segment);
     });
+    // Camera moves: a tick where each happens, in the leg of its run it falls in.
+    for (const run of moveTimes(project, team)) {
+      let travel = 0;
+      for (let k = run.first; k <= run.last; k += 1) travel += team.legs[k].duration;
+      for (const { key, index, time } of run.moves) {
+        let within = time * travel;
+        let k = run.first;
+        while (k < run.last && within >= team.legs[k].duration) {
+          within -= team.legs[k].duration;
+          k += 1;
+        }
+        travels[k]?.append(moveTick(key, index, `${Math.min(100, (within / team.legs[k].duration) * 100)}%`));
+      }
+    }
     const total = totalDuration(team.legs);
     return h("div", { class: t === active ? "timeline-row is-active" : "timeline-row", style: `--team-color: ${team.color}` },
       several ? teamLabel(team, several) : null,
@@ -163,6 +187,12 @@ function renderClockTimeline(root: HTMLElement, project: Project, active: number
         }));
       }
     });
+    for (const run of moveTimes(project, team)) {
+      const from = schedules[t][run.first];
+      const to = schedules[t][run.last];
+      if (!from || !to) continue;
+      for (const { key, index, time } of run.moves) track.append(moveTick(key, index, at(from.depart + time * (to.arrive - from.depart))));
+    }
     const first = schedules[t][0];
     const last = schedules[t].at(-1);
     return h("div", { class: t === active ? "timeline-row is-active" : "timeline-row", style: `--team-color: ${team.color}` },

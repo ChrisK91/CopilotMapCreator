@@ -3,7 +3,7 @@ import type { MapTheme, VideoSettings } from "../model/types";
 import { styleExtras } from "../model/view3d";
 import { flagsReady } from "./flags";
 import { enableMapImages, iconCanvas, iconSize, imagesReady, preloadImages } from "./images";
-import { buildStyle, steadyTilt, type SourceId, type TripData } from "./mapStyle";
+import { buildStyle, groundOnly, steadyTilt, videoTheme, type SourceId, type TripData } from "./mapStyle";
 import { drawOverlay, type ScreenMarker } from "./overlay";
 import type { FrameState } from "./scene";
 
@@ -61,11 +61,14 @@ export class Stage {
     this.resizeOverlay();
   }
 
-  setLook(theme: MapTheme, video: VideoSettings) {
+  setLook(mapTheme: MapTheme, video: VideoSettings) {
+    // Route and markers alone ("plain", "key"): no map layers, no terrain.
+    const theme = videoTheme(mapTheme, video.layers);
+    const extras = groundOnly(video.layers) ? { ...styleExtras(video), terrain: null, buildings: false } : styleExtras(video);
     this.root.style.background = theme.space;
     // The moving marker is drawn on the overlay, never by the map: passing its data into the
     // style left a frozen copy on the map (most visible with a team's own marker).
-    const style = buildStyle(theme, video.view, { ...this.data, traveler: undefined }, styleExtras(video));
+    const style = buildStyle(theme, video.view, { ...this.data, traveler: undefined }, extras);
     // Unchanged looks are left alone (opening the preview asks every time); a restyle
     // carries the trip data of its moment, so the latest data is applied again after it.
     const key = JSON.stringify({ ...style, sources: Object.keys(style.sources) });

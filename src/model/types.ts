@@ -60,6 +60,22 @@ export interface Leg {
   event: string;
   /** Camera shot after arriving: during the pause (or wait) the camera shows this, then moves on. */
   shot: CameraShot | null;
+  /**
+   * Camera moves along a following leg (keyframes), sorted by `at`. Each one changes the zoom,
+   * the angle (Free 3D) or what the camera looks at, easing from the move before it; after the
+   * last one the camera holds. Empty = none.
+   */
+  keys: CameraKey[];
+}
+
+/** One camera move along a leg: where (share of the leg, or of a leg with bend points) and what it sets (null = unchanged). */
+export interface CameraKey {
+  at: number;
+  zoom: number | null;
+  /** Free 3D only: tilt and turn. */
+  angle: { pitch: number; bearing: number } | null;
+  /** Look at this place instead of following the marker; null = follow the marker. */
+  look: { name: string; lat: number; lng: number } | null;
 }
 
 /** The video-wide camera. Legs use it unless they set their own view, zoom or camera move. */
@@ -76,6 +92,11 @@ export interface VideoCamera {
   blend: number;
   /** How that move speeds up and slows down. */
   blendCurve: Easing;
+  /**
+   * Speed limit: a following camera zooms out when the map would scroll faster than this
+   * (CSS pixels of the frame per second, short side 540); 0 = off, the zoom is kept.
+   */
+  maxSpeed: number;
 }
 
 /** What a camera shot shows: a searched place or area (e.g. an island), or the whole trip. */
@@ -146,10 +167,13 @@ export interface MapTheme {
     glow: boolean;
     /** A thin outline in the land color around the route. */
     casing: boolean;
+    /** Layer order: the route lies over the map's place names (default: names on top). */
+    routeOnTop: boolean;
   };
 }
 
 export type Aspect = "16:9" | "9:16" | "1:1" | "4:5";
+export type VideoLayers = "all" | "map" | "plain" | "key";
 
 import type { View3D } from "./view3d";
 
@@ -157,12 +181,23 @@ export interface VideoSettings {
   aspect: Aspect;
   /** Pixels on the short side: 720, 1080 or 2160. */
   quality: number;
+  /** Frames per second of the export: 30 (default), 25 (PAL) or 60 (smooth pans). */
+  fps: 25 | 30 | 60;
+  /** How much data the export may use: a small file, standard (default) or high (for editing). */
+  bitrate: "small" | "standard" | "high";
+  /**
+   * What the video shows: everything (default); the map without text ("map"); route and
+   * markers on the land colour ("plain") or on chroma-key green ("key"), for compositing.
+   */
+  layers: VideoLayers;
   view: "flat" | "globe";
   headline: string;
   subtitle: string;
   progressBar: boolean;
   legCaption: boolean;
   stopNames: boolean;
+  /** Where stop names sit next to their stop; "auto" picks a side that is free. */
+  stopNamePlace: "right" | "left" | "above" | "below" | "auto";
   /** Map data credits in the corner. Only for strictly private videos may they be turned off. */
   credits: boolean;
   /** How the part of the route that lies ahead is drawn. */
@@ -176,6 +211,12 @@ export interface VideoSettings {
   intro: number;
   /** Seconds of overview at the end (0 = none). */
   outro: number;
+  /** Share of the opening the camera stays on the overview before it flies to the first leg (0..0.8). */
+  introHold: number;
+  /** Share of the ending the camera takes to fly out to the overview, then it holds (0.2..1). */
+  outroMove: number;
+  /** Seconds the last frame stays at the end of an exported video (0..5). */
+  endHold: number;
   /** Distance and stops card during the ending. */
   stats: boolean;
   /** Several teams: a ranking in the corner (who leads, who has finished). */

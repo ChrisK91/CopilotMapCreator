@@ -7,15 +7,36 @@ const seconds = (value: number) => (value > 0 ? `${value} s` : "off");
 export function renderVideoSummaries(project: Project, photos: boolean) {
   const { video, timing } = project;
   const values: Record<string, string> = {
-    ending: `Start ${seconds(video.intro)} · end ${seconds(video.outro)}${video.stats ? " · distance card" : ""}`,
-    route: `${{ show: "Route shown", faint: "Route faint", hide: "Drawn as it goes" }[video.routeAhead]}${photos ? ` · photos ${video.photoSeconds} s` : ""}`,
+    ending: `Start ${seconds(video.intro)} · end ${seconds(video.outro)}${video.stats ? " · distance card" : ""}${video.endHold !== 1 ? ` · last frame ${video.endHold} s` : ""}`,
+    route: [
+      { show: "Route shown", faint: "Route faint", hide: "Drawn as it goes" }[video.routeAhead],
+      video.stopNamePlace !== "right" ? { right: "", left: "names left", above: "names above", below: "names below", auto: "names where there is room" }[video.stopNamePlace] : "",
+      photos ? `photos ${video.photoSeconds} s` : "",
+    ].filter(Boolean).join(" · "),
     timing: timing.mode === "clock" ? "Trip clock" : "Seconds per leg",
+    export: [
+      `${video.fps} fps`,
+      { small: "small file", standard: "standard quality", high: "high quality for editing" }[video.bitrate],
+      { all: "", map: "map only, no text", plain: "route on a plain ground", key: "route on green" }[video.layers],
+    ].filter(Boolean).join(" · "),
+    endingTiming: [
+      video.introHold ? `holds ${Math.round(video.introHold * 100)} %` : "flies in at once",
+      `flies out in ${Math.round(video.outroMove * 100)} %`,
+      `last frame ${video.endHold} s`,
+    ].join(" · "),
     camera: [
       video.camera.mode === "follow" ? `Follow · zoom ${video.camera.zoom}` : "Whole legs",
       video.camera.offsetX || video.camera.offsetY ? "off-centre" : "",
       video.camera.lookAhead ? "looks ahead" : "",
+      video.camera.mode === "follow" && !video.camera.maxSpeed ? "keeps zoom on fast legs" : "",
     ].filter(Boolean).join(" · "),
   };
+  // With the map only or a plain ground, the on-screen text switches have no effect: say so there.
+  const layersHint = document.getElementById("layers-hint");
+  if (layersHint) {
+    layersHint.hidden = video.layers === "all";
+    layersHint.textContent = video.layers === "all" ? "" : `The video shows ${{ all: "", map: "the map only", plain: "route and markers on a plain ground", key: "route and markers on green" }[video.layers]} (Fine-tuning → Export), so the title, caption, progress bar and other text stay off.`;
+  }
   document.querySelectorAll<HTMLElement>("[data-summary]").forEach((element) => {
     element.textContent = values[element.dataset.summary!] ?? "";
   });

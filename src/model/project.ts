@@ -3,7 +3,7 @@ import { defaultView3D, EXAGGERATION_RANGE, MAX_PITCH, normalizeBearing, type Vi
 import { validPoint } from "./geo";
 import { MODES, defaultLeg } from "./modes";
 import { LAYERS, LAYER_IDS, PRESETS, defaultTheme, themeFromPreset, type LayerId, LABEL_LANGUAGES } from "./themes";
-import type { Aspect, VideoCamera, CameraShot, Leg, LegAngle, LatLng, LegMode, MapPicture, MapTheme, Project, Stop, Team, TimingSettings, VideoSettings } from "./types";
+import type { Aspect, VideoCamera, CameraKey, CameraShot, Leg, LegAngle, LatLng, LegMode, MapPicture, MapTheme, Project, Stop, Team, TimingSettings, VideoSettings } from "./types";
 
 export const FORMAT = "waypoint-slop-project";
 export const VERSION = 3;
@@ -54,12 +54,16 @@ export function defaultVideo(): VideoSettings {
   return {
     aspect: "16:9",
     quality: 1080,
+    fps: 30,
+    bitrate: "standard",
+    layers: "all",
     view: "flat",
     headline: "",
     subtitle: "",
     progressBar: true,
     legCaption: true,
     stopNames: true,
+    stopNamePlace: "right",
     credits: true,
     routeAhead: "faint",
     traveler: { show: true, size: 1 },
@@ -67,6 +71,9 @@ export function defaultVideo(): VideoSettings {
     overlap: "side",
     intro: 2,
     outro: 3,
+    introHold: 0.35,
+    outroMove: 0.6,
+    endHold: 1,
     stats: true,
     leaderboard: true,
     photoSeconds: 2.5,
@@ -79,7 +86,7 @@ export function defaultVideo(): VideoSettings {
   };
 }
 
-export const defaultVideoCamera = (): VideoCamera => ({ mode: "follow", zoom: 6, offsetX: 0, offsetY: 0, lookAhead: 0, blend: 0.2, blendCurve: "ease" });
+export const defaultVideoCamera = (): VideoCamera => ({ mode: "follow", zoom: 6, offsetX: 0, offsetY: 0, lookAhead: 0, blend: 0.2, blendCurve: "ease", maxSpeed: 480 });
 
 export function defaultTiming(): TimingSettings {
   return { mode: "seconds", pace: "distance", paceFactor: 1, scale: 8, skipQuiet: true, showClock: true, showWaiting: true, showMeetups: true };
@@ -168,7 +175,29 @@ function readLeg(raw: any): Leg {
     zoomEnd: raw.zoomEnd == null ? null : number(raw.zoomEnd, 1, 18, 6),
     shot: readShot(raw.shot),
     event: text(raw.event, 80).trim(),
+    keys: readKeys(raw.keys),
   };
+}
+
+/** Most camera moves along one leg. */
+export const MAX_CAMERA_KEYS = 8;
+
+/** Camera moves along a leg: valid ones only, at most `MAX_CAMERA_KEYS`, sorted. */
+function readKeys(raw: unknown): CameraKey[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((key) => key && typeof key === "object" && typeof key.at === "number" && Number.isFinite(key.at))
+    .slice(0, MAX_CAMERA_KEYS)
+    .map((key): CameraKey => ({
+      at: number(key.at, 0.01, 0.99, 0.5),
+      zoom: typeof key.zoom === "number" ? number(key.zoom, 1, 18, 6) : null,
+      angle: key.angle && typeof key.angle === "object"
+        ? { pitch: number(key.angle.pitch, 0, MAX_PITCH, 45), bearing: normalizeBearing(number(key.angle.bearing, -360, 360, 0)) }
+        : null,
+      look: key.look && validPoint(key.look.lat, key.look.lng) ? { name: text(key.look.name, 100), lat: key.look.lat, lng: key.look.lng } : null,
+    }))
+    .sort((a, b) => a.at - b.at)
+    // Two moves at the same point would be a hard cut: the later one moves on a little.
+    .map((key, i, keys) => (i > 0 && key.at - keys[i - 1].at < 0.01 ? Object.assign(key, { at: Math.min(0.99, keys[i - 1].at + 0.01) }) : key));
 }
 
 /** A camera shot after a leg, or null. Areas need valid bounds. */
@@ -228,7 +257,7 @@ export function readTheme(raw: any): MapTheme {
       lang: oneOf(raw.labels?.lang, LABEL_LANGUAGES.map(([code]) => code), "en"),
       size: number(raw.labels?.size, 0.8, 1.5, theme.labels.size),
     };
-    theme.effects = { glow: bool(raw.effects?.glow, theme.effects.glow), casing: bool(raw.effects?.casing, theme.effects.casing) };
+    theme.effects = { glow: bool(raw.effects?.glow, theme.effects.glow), casing: bool(raw.effects?.casing, theme.effects.casing), routeOnTop: bool(raw.effects?.routeOnTop, theme.effects.routeOnTop) };
     return theme;
   }
   // Older look: a preset name, eight colors, a few switches and two label zooms.
@@ -267,12 +296,16 @@ function readVideo(v: any = {}): VideoSettings {
   return {
     aspect: oneOf(v.aspect, ASPECTS, video.aspect),
     quality: oneOf(v.quality, QUALITIES, video.quality),
+    fps: oneOf(v.fps, [25, 30, 60] as const, video.fps),
+    bitrate: oneOf(v.bitrate, ["small", "standard", "high"] as const, video.bitrate),
+    layers: oneOf(v.layers, ["all", "map", "plain", "key"] as const, video.layers),
     view: oneOf(v.view, ["flat", "globe"] as const, video.view),
     headline: text(v.headline, 120),
     subtitle: text(v.subtitle, 200),
     progressBar: bool(v.progressBar, video.progressBar),
     legCaption: bool(v.legCaption, video.legCaption),
     stopNames: bool(v.stopNames, video.stopNames),
+    stopNamePlace: oneOf(v.stopNamePlace, ["right", "left", "above", "below", "auto"] as const, video.stopNamePlace),
     credits: bool(v.credits, video.credits),
     routeAhead: oneOf(v.routeAhead, ["show", "faint", "hide"] as const, video.routeAhead),
     traveler: { show: bool(v.traveler?.show, true), size: number(v.traveler?.size, 0.5, 2, 1) },
@@ -282,6 +315,9 @@ function readVideo(v: any = {}): VideoSettings {
     // Older files had no opening or ending; keep them that way.
     intro: number(v.intro, 0, 10, 0),
     outro: number(v.outro, 0, 10, 0),
+    introHold: number(v.introHold, 0, 0.8, video.introHold),
+    outroMove: number(v.outroMove, 0.2, 1, video.outroMove),
+    endHold: number(v.endHold, 0, 5, video.endHold),
     stats: bool(v.stats, video.stats),
     leaderboard: bool(v.leaderboard, video.leaderboard),
     photoSeconds: number(v.photoSeconds, 1, 10, video.photoSeconds),
@@ -304,6 +340,8 @@ function readVideoCamera(raw: any = {}): VideoCamera {
     lookAhead: number(raw?.lookAhead, 0, 0.35, 0),
     blend: number(raw?.blend, 0.05, 0.5, base.blend),
     blendCurve: oneOf(raw?.blendCurve, ["ease", "linear", "ease-in", "ease-out"] as const, base.blendCurve),
+    // Files from before the speed limit keep their zoom on fast legs.
+    maxSpeed: number(raw?.maxSpeed, 0, 4000, 0),
   };
 }
 
