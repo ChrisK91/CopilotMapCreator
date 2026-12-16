@@ -116,6 +116,7 @@ export class Stage {
     // The exact zoom, readable for checks (the preview shows it rounded).
     this.root.dataset.zoom = zoom.toFixed(4);
     this.root.dataset.center = `${center[0].toFixed(6)},${center[1].toFixed(6)}`;
+    this.root.dataset.bearing = bearing.toFixed(2);
     // The leaderboard and banner as text, readable for checks (the video draws them on a canvas).
     this.root.dataset.board = frame.overlay.leaderboard?.map((row) => `${row.name}:${row.value}`).join("|") ?? "";
     this.root.dataset.banner = frame.overlay.event?.text ?? "";

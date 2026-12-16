@@ -39,14 +39,14 @@ export function followAt(video: Pick<Video, "follow" | "switches">, time: number
  * target by its blend in turn. A switch made while the camera is still flying over starts from
  * where the camera is then, not from the team before, so the picture never jumps.
  */
-export function followBlends(video: Pick<Video, "follow" | "switches">, time: number): { base: string; steps: { to: string; blend: number }[] } {
+export function followBlends(video: Pick<Video, "follow" | "switches">, time: number): { base: string; steps: { to: string; blend: number; at: number }[] } {
   let base = video.follow;
-  let steps: { to: string; blend: number }[] = [];
+  let steps: { to: string; blend: number; at: number }[] = [];
   const sorted = video.switches.length > 1 ? [...video.switches].sort((a, b) => a.at - b.at) : video.switches;
   for (const item of sorted) {
     if (item.at > time + 1e-9) break;
     const blend = ease((time - item.at) / FOLLOW_BLEND);
-    if (blend >= 1) { base = item.follow; steps = []; } else steps.push({ to: item.follow, blend });
+    if (blend >= 1) { base = item.follow; steps = []; } else steps.push({ to: item.follow, blend, at: item.at });
   }
   return { base, steps };
 }

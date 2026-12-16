@@ -1,4 +1,4 @@
-import { fitPoints, mix, overviewFrame, pixelsPerMeter, project as project2d, sceneCamera, sightLine, teamsZoomLimit, wholeZoom, type Camera, type FrameSize, type TeamState } from "../model/camera";
+import { fitPoints, mix, overviewFrame, pixelsPerMeter, project as project2d, sceneCamera, sightLine, teamsZoomLimit, turnBetween, wholeZoom, type Camera, type FrameSize, type TeamState } from "../model/camera";
 import { cameraAngle, isFree, terrainOn } from "../model/view3d";
 import { pathKm } from "../model/geo";
 import { MODES } from "../model/modes";
@@ -119,7 +119,7 @@ export function levelFades(zoom: number, zoomAt: (step: number) => number, at: n
  * Grid zooms for the fades, kept while nothing that moves the camera changes (preview and export
  * render frame after frame, so each frame adds about one new zoom instead of a dozen).
  */
-const zoomMemo = { key: "", routes: null as Route[] | null, zooms: new Map<number, number>(), cameras: new Map<number, Camera>(), heights: new Map<number, number | null>() };
+const zoomMemo = { key: "", routes: null as Route[] | null, zooms: new Map<number, number>(), cameras: new Map<number, Camera>(), heights: new Map<number, number | null>(), starts: new Map<string, { start: number; end: number } | null>() };
 
 /** Ground heights for a smoothed camera are taken on this grid of video time (seconds). */
 const HEIGHT_GRID = 0.1;
@@ -216,6 +216,8 @@ const PART_LABEL_SECONDS = 3;
 export function describeFrame(project: Project, routes: Route[], paths: LatLng[][][], at: number, part: Part | null = null): FrameState {
   const { video, theme, teams, timing } = project;
   const frame = frameSize(project);
+  const key = cameraKey(project, part);
+  if (zoomMemo.key !== key || zoomMemo.routes !== routes) Object.assign(zoomMemo, { key, routes, zooms: new Map(), cameras: new Map(), heights: new Map(), starts: new Map() });
   const timeline = buildTimeline(project, routes, paths);
   // News of other teams: with "visit", the camera flies over for it (extra follow switches).
   const awards = timedAwards(project, timeline);
@@ -244,13 +246,53 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
    * How far the team gets in the surrounding three seconds: chase views face that way (`sweep`),
    * and the speed limit zooms out by its pace (`speed`).
    */
-  const withMotion = (moment: Moment, t: number, at: number) => {
+  /**
+   * When team `t`'s blend at the end of leg `leg` begins (the last time before it) and when the
+   * next run starts (the first time on it), found by searching the timeline; null if not found.
+   */
+  const blendEnds = (t: number, at: number, leg: number): { start: number; end: number } | null => {
+    const memo = `${t}|${leg}`;
+    if (zoomMemo.starts.has(memo)) return zoomMemo.starts.get(memo)!;
+    const state = (time: number) => {
+      const { moment } = timeline.team(t, time);
+      return moment.legIndex !== leg ? "after" : moment.blend > 0 ? "blend" : "before";
+    };
+    const edge = (inside: number, direction: 1 | -1, outside: (time: number) => boolean) => {
+      let a = inside;
+      let b = inside + 0.25 * direction;
+      for (let i = 0; !outside(b); i += 1) {
+        if (i > 400 || b < 0 || b > timeline.duration) return null;
+        a = b;
+        b += 0.25 * direction;
+      }
+      for (let i = 0; i < 10; i += 1) {
+        const middle = (a + b) / 2;
+        if (outside(middle)) b = middle; else a = middle;
+      }
+      return b;
+    };
+    const start = edge(at, -1, (time) => state(time) !== "blend");
+    const end = edge(at, 1, (time) => state(time) === "after");
+    const found = start === null || end === null ? null : { start, end };
+    zoomMemo.starts.set(memo, found);
+    return found;
+  };
+  const withMotion = (moment: Moment, t: number, at: number, edge = false): Moment => {
     const damping = frame.camera?.damping ?? 0;
     if (damping > 0) {
       // Where the marker is from `damping` seconds before to after: the camera aims at their average.
       // Dense enough that tight bends don't alias into a slow sway (every 1/8 s).
       const half = Math.ceil(damping / DAMPING_STEP);
       moment.trail = Array.from({ length: 2 * half + 1 }, (_, i) => timeline.team(t, at + (i - half) * (damping / half)).moment.progress);
+    }
+    // Turning with the route, the blend to the next leg keeps turning the way it began (see
+    // `mix`): it gets the moment just before it started.
+    if (frame.turnWithRoute && moment.blend > 0 && !edge) {
+      const ends = blendEnds(t, at, moment.legIndex);
+      if (ends) {
+        moment.turnFrom = withMotion(timeline.team(t, ends.start).moment, t, ends.start, true);
+        moment.nextStart = withMotion(timeline.team(t, ends.end).moment, t, ends.end, true);
+      }
     }
     if (!frame.turnWithRoute && !((frame.camera?.maxSpeed ?? 0) > 0)) return moment;
     const progress = (time: number) => timeline.team(t, time).moment.progress;
@@ -306,15 +348,38 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     // Who the camera follows can change during the video: it flies over to the new team.
     const target = followAt(followPlan, time);
     const blends = followBlends(followPlan, time);
-    const tripCamera = blends.steps.reduce((from, step) => mix(from, following(step.to), step.blend, frame), following(blends.base));
+    const tripCamera = blends.steps.reduce((from, step) => mix(from, following(step.to), step.blend, frame, switchTurn(step)), following(blends.base));
     // The opening holds the overview for its first share (`introHold`), then flies in; the ending
     // flies out in its first share (`outroMove`), then holds.
     const hold = Math.min(0.8, video.introHold);
     const camera = phase.intro !== null ? mix(overview(), tripCamera, ease((phase.intro - hold) / (1 - hold)), frame)
       // The ending keeps the lower part free for the distance card.
-      : phase.outro !== null ? mix(tripCamera, overview(showStats ? 0.24 : 0), ease(phase.outro / Math.max(0.2, video.outroMove)), frame)
+      : phase.outro !== null ? mix(tripCamera, overview(showStats ? 0.24 : 0), ease(phase.outro / Math.max(0.2, video.outroMove)), frame, outroTurn(at, phase.outro))
       : tripCamera;
-    return { time, phase, states, target, camera: { ...camera, zoom: wholeZoom(camera.zoom) } };
+    return { time, phase, states, target, trip: tripCamera, following, camera: { ...camera, zoom: wholeZoom(camera.zoom) } };
+  };
+  // A blend keeps turning the way it began (see `mix`): the turn is taken from the cameras at
+  // the blend's start. Times strictly decrease, so asking for an earlier camera always ends.
+  const atOf = (time: number) => (part ? time - part.start + part.intro : time);
+  const turns = new Map<string, number | undefined>();
+  const switchTurn = (step: { to: string; at: number }) => {
+    const key = `${step.at}|${step.to}`;
+    if (!turns.has(key)) {
+      // At its own start the switch hasn't moved the camera yet (blend 0): no turn needed there.
+      turns.set(key, undefined);
+      const start = cameraFor(atOf(step.at));
+      turns.set(key, turnBetween(start.trip.bearing, start.following(step.to).bearing));
+    }
+    return turns.get(key);
+  };
+  const outroTurn = (at: number, share: number) => {
+    const length = part ? part.outro : video.outro;
+    if (!(share > 0) || !(length > 0)) return undefined;
+    if (!turns.has("outro")) {
+      turns.set("outro", undefined);
+      turns.set("outro", turnBetween(cameraFor(at - share * length).trip.bearing, overview(showStats ? 0.24 : 0).bearing));
+    }
+    return turns.get("outro");
   };
   const { time, phase, states, target, camera } = cameraFor(at);
   const follow = target.blend < 0.5 ? target.from : target.to;
@@ -326,8 +391,6 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     travelled.set(key, Math.max(travelled.get(key) ?? 0, share));
   }));
   const length = part ? partDuration(project, part) : duration;
-  const key = cameraKey(project, part);
-  if (zoomMemo.key !== key || zoomMemo.routes !== routes) Object.assign(zoomMemo, { key, routes, zooms: new Map(), cameras: new Map(), heights: new Map() });
   const cameraAtStep = (time: number) => {
     const step = Math.round(time * 100);
     let camera = zoomMemo.cameras.get(step);

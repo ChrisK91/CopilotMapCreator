@@ -1788,6 +1788,31 @@ def suite_camera(browser):
     section = page.locator("#camera-section")
     if not section.evaluate("d => d.open"): section.locator("summary").click()
     ok("Damping: the Camera section names it when folded", "very steady" in page.locator('[data-summary="camera"]').inner_text(), page.locator('[data-summary="camera"]').inner_text())
+
+    # Turning with the route: a road south that swings a little, then a leg back north. The blend
+    # between them turns half a circle; the wobbling heading must not flip the way round.
+    turn = json.loads(json.dumps(data))
+    team = turn["teams"][0]
+    c = dict(next(s for s in turn["stops"] if s["id"] == team["stopIds"][0]), id="turn-c")
+    turn["stops"].append(c)
+    a = next(s for s in turn["stops"] if s["id"] == team["stopIds"][0]); b = next(s for s in turn["stops"] if s["id"] == team["stopIds"][1])
+    a.update({"lat": 47.3, "lng": 11.0}); b.update({"lat": 47.0, "lng": 11.0}); c.update({"lat": 47.3, "lng": 11.06})
+    team["stopIds"] = [a["id"], b["id"], c["id"]]
+    south = [[47.3 - i * 0.3 / 400, 11.0 + 0.01 * math.sin(i / 400 * 2 * math.pi * 2.5)] for i in range(401)]
+    north = [[47.0 + i * 0.3 / 100, 11.0 + 0.06 * i / 100] for i in range(101)]
+    team["legs"] = [dict(team["legs"][0], track=south, duration=10), dict(team["legs"][0], track=north, duration=10)]
+    turn["video"]["camera"].update({"damping": 0, "blend": 0.3})
+    turn["video"]["view3d"].update({"mode": "free", "pitch": 50, "bearing": 0, "turn": "route", "terrain": False})
+    load(page, turn)
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    bearings = []
+    for k in range(330, 520, 2):
+        page.evaluate("v => { const s = document.querySelector('#scrubber'); s.value = String(v); s.dispatchEvent(new Event('input')); }", k)
+        bearings.append(float(page.locator("#stage").get_attribute("data-bearing")))
+    page.click("#close-player")
+    steps = [abs((b - a + 540) % 360 - 180) for a, b in zip(bearings, bearings[1:])]
+    total = abs(sum((b - a + 540) % 360 - 180 for a, b in zip(bearings, bearings[1:])))
+    ok("Turning with the route: a half-circle blend to the next leg turns smoothly", max(steps) < 25 and total > 120, f"largest step {max(steps):.1f}°, turned {total:.0f}°, {[round(x) for x in bearings[::6]]}")
     ctx.close()
 
 def suite_creator(browser):

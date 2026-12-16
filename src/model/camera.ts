@@ -475,6 +475,11 @@ export function wholeZoom(zoom: number): number {
 /** How much a flight between two views zooms out on the way (MapLibre's flyTo default). */
 const RHO = 1.42;
 
+/** The short way round from bearing `a` to `b` (−180..180), e.g. a blend's turn as it begins. */
+export function turnBetween(a: number, b: number) {
+  return ((((b - a) % 360) + 540) % 360) - 180;
+}
+
 /**
  * Blends two cameras along the smooth zoom-and-pan path of van Wijk and Nuij (the path
  * MapLibre's flyTo uses): when the centers are far apart compared to the frame, the camera
@@ -482,7 +487,7 @@ const RHO = 1.42;
  * new zoom allows, so the target comes into view steadily. (Mixing center and zoom
  * separately swung the marker far off screen during the opening and whipped it back in.)
  */
-export function mix(a: Camera, b: Camera, t: number, frame: FrameSize): Camera {
+export function mix(a: Camera, b: Camera, t: number, frame: FrameSize, turn?: number): Camera {
   if (t <= 0) return a;
   if (t >= 1) return b;
   const [ax, ay] = toWorld(a.center);
@@ -507,8 +512,11 @@ export function mix(a: Camera, b: Camera, t: number, frame: FrameSize): Camera {
     along = Math.min(1, Math.max(0, ((w0 / rho2) * (Math.cosh(r0) * Math.tanh(RHO * s + r0) - Math.sinh(r0))) / u1));
     width = (w0 * Math.cosh(r0)) / Math.cosh(RHO * s + r0);
   }
-  // Turns take the short way round.
-  const turnBy = ((((b.bearing - a.bearing) % 360) + 540) % 360) - 180;
+  // Turns take the short way round, or, given `turn` (the turn as the blend began), the way
+  // closest to it: a heading that wobbles around the opposite direction during the blend
+  // otherwise flipped the way round, and the whole map spun in one frame.
+  let turnBy = ((((b.bearing - a.bearing) % 360) + 540) % 360) - 180;
+  if (turn !== undefined) turnBy += 360 * Math.round((turn - turnBy) / 360);
   return {
     center: fromWorld([ax + (bx - ax) * along, ay + (by - ay) * along]),
     zoom: Math.log2(side / (TILE * width)),
@@ -547,7 +555,12 @@ export function cameraAt(moment: Moment, legs: Leg[], route: Route, frame: Frame
   const current = legCamera(i, moment.progress, legs, route, frame, run.t, run, motion);
   // The camera moves on to the next run (the next leg the viewer sees), not into a bend point.
   const nextRun = run.next;
-  const next = nextRun ? legCamera(nextRun.first, route.legStarts[nextRun.first], legs, route, frame, 0, nextRun, motion) : null;
+  // Turning with the route, the scene gives the moment the next run starts (`nextStart`): the
+  // blend goes to the camera it really has then, which holds still during the blend. Worked out
+  // with this moment's motion, its heading swung by up to 155° at a U-turn as the marker slowed.
+  const next = !nextRun ? null
+    : moment.nextStart ? cameraAt(moment.nextStart, legs, route, frame)
+    : legCamera(nextRun.first, route.legStarts[nextRun.first], legs, route, frame, 0, nextRun, motion);
   // A camera shot during the pause: move to it, hold it, then move on to the next leg.
   const shot = legs[i].shot;
   if (shot && moment.pause !== undefined) {
@@ -557,6 +570,8 @@ export function cameraAt(moment: Moment, legs: Leg[], route: Route, frame: Frame
     return { ...(next && away > 0 ? mix(view, next, away, frame) : toShot), shot: true };
   }
   if (moment.blend <= 0 || !next) return current;
+  // Keeps turning the way the blend began (a wobbling heading could flip the short way round).
+  const turn = moment.turnFrom && moment.nextStart ? turnBetween(cameraAt(moment.turnFrom, legs, route, frame).bearing, next.bearing) : undefined;
   // From one following camera to the next, keep following the marker and only blend zoom,
   // tilt and turn. Blending towards the next leg's start (where the marker will be) made the
   // camera race ahead at high zoom, so the marker shot across the screen.
@@ -565,12 +580,12 @@ export function cameraAt(moment: Moment, legs: Leg[], route: Route, frame: Frame
   // drift during the blend and jump when the next leg started).
   // (Not while a camera move looks at a place: that view blends to the next leg like any other.)
   if (!current.shot && legMode(legs[i], frame) === "follow" && nextRun && legMode(legs[nextRun.first], frame) === "follow") {
-    const angle = mix(current, { ...next, center: current.center }, moment.blend, frame);
+    const angle = mix(current, { ...next, center: current.center }, moment.blend, frame, turn);
     return legCamera(i, moment.progress, legs, route, frame, run.t, run, { ...motion, angle });
   }
   // From a camera move that looks at a place, the whole move on stays free of the marker pull,
   // or it snapped out to the marker as the move began.
-  return current.shot ? { ...mix(current, next, moment.blend, frame), shot: true } : mix(current, next, moment.blend, frame);
+  return current.shot ? { ...mix(current, next, moment.blend, frame, turn), shot: true } : mix(current, next, moment.blend, frame, turn);
 }
 
 /** Space kept free around the frame edge, and above the leg caption at the bottom (CSS pixels). */
