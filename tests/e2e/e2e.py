@@ -1509,7 +1509,7 @@ def suite_features(browser):
     ctx.close()
 
 def suite_camera(browser):
-    """Video camera extras: slider readouts, speed limit, every team in view, opening and ending timing, stop names, layer order."""
+    """Video camera extras: slider readouts, speed limit, every team in view, opening and ending timing, stop names, layer order, tile-level fades."""
     def load(page, data):
         page.set_input_files("#project-file", {"name": "f.json", "mimeType": "application/json", "buffer": json.dumps(data).encode()})
         page.wait_for_timeout(1500)
@@ -1637,6 +1637,34 @@ def suite_camera(browser):
     arriving, shot = zoom_at(page, 3.9, total), zoom_at(page, 5.5, total)
     page.click("#close-player")
     ok("Every team in view: a camera step shows its area while all teams stay in view", shot < arriving - 1, f"arriving {arriving}, during the step {shot}")
+    ctx.close()
+
+    # Tile levels: features that come with a new level fade in as the camera zooms into it, instead
+    # of popping up in one frame; a camera that stays on one level fades nothing.
+    ctx, page = new_page(browser, **DESKTOP)
+    page.locator("text=Start from the demo").click(); route_ready(page, 20000)
+    data = fixed(save_project(page, "camera-levels.json"))
+    data["video"].update({"intro": 3, "introHold": 0, "outro": 0, "headline": "", "subtitle": ""})
+    data["video"]["camera"].update({"zoom": 10, "maxSpeed": 0})
+    total = 3 + 4 * len(data["teams"][0]["legs"])
+    load(page, data)
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    samples = []
+    for k in range(0, 61):
+        at = k * 0.05
+        zoom = zoom_at(page, at, total)
+        fades = {int(a): float(b) for a, b in (item.split(":") for item in page.locator("#stage").get_attribute("data-level-fade").split())}
+        samples.append((at, zoom, fades))
+    settled = (zoom_at(page, 5, total), page.locator("#stage").get_attribute("data-level-fade"))
+    page.click("#close-player")
+    # Just after the zoom passes 9, level 9's features are still faint; a little later they are full.
+    after = [fades.get(9, 1) for at, zoom, fades in samples if 9.0 <= zoom < 9.6]
+    ok("Tile levels: new features fade in after the camera zooms into their level", bool(after) and min(after) < 0.5 and max(after) > min(after), f"level 9 fades while at zoom 9 to 9.6: {after}")
+    # Only levels on screen in both frames count (below a level, its features aren't drawn at all);
+    # the zoom readout is rounded to 0.1.
+    steps = [abs(b[2].get(level, 1) - a[2].get(level, 1)) for a, b in zip(samples, samples[1:]) for level in range(6, 14) if level <= min(a[1], b[1]) - 0.05]
+    ok("Tile levels: the fade is gradual, not a jump", max(steps) < 0.6, f"largest change between frames 0.05 s apart: {max(steps):.2f}")
+    ok("Tile levels: a camera that stays on one level fades nothing", settled[1] == "", f"zoom {settled[0]}, fading '{settled[1]}'")
     ctx.close()
 
 def suite_creator(browser):

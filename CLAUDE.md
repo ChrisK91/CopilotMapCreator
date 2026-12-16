@@ -118,6 +118,11 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
 - A fixed camera must be static. It used to zoom out frame by frame (9 → 5.3 → 8 …).
 - `map.setSourceTileLodParams` calls `_update(true)`, which loops if it is triggered from `styledata`. Call it **once per new source object** (a WeakSet).
 - 3D water and label pop-in is reduced (tile detail-level settings) but couldn't be verified with fake tiles. Labels can still switch, because MapLibre re-places symbols every frame.
+- **Tile levels pop at every whole zoom** (vector tiles; hill shading at every half). Measured with real tiles: each level brings whole classes at once (primary roads and woods at 7, rail and villages at 8, secondary roads at 9 …). These groups fade over 0.6 s through `["global-state", "level<n>"]` (`FADE_LEVELS`, `levelFades`). What can't be faded: water and park outlines that change shape, small rivers and lakes (no attribute tells new from old) and labels that collision re-places.
+  - MapLibre accepts only `tileSize: 512` for a vector source (another size left the style empty), so the switch can't be moved to half levels.
+  - A fade must stay **non-data-driven**: a global-state value inside a per-feature expression reloads the tiles on every change. That's why groups are separate layers (`byLevel`), with their opacity transitions set to 0 so exports stay exact.
+  - Place ranks are not stable between levels (about 14 % change). Only rank bands whose members almost all arrive with the level are grouped; the few others fade briefly.
+  - Grouped name layers lie **below** the rest, so the bigger names keep their collision priority.
 - MapLibre can't raise lines, so lines are draped on the terrain. Symbols get `symbol-height-offset` (about 14 px). Terrain is off on the globe.
 - The video-frame guide dims its surroundings with a huge box-shadow. The map stage must clip it, or it greys the sidebar on desktop.
 - **Never hand the moving marker's data to a map style.** `Stage.setLook` used to pass the last frame's `traveler` data into `buildStyle`, which left a frozen copy of the marker on the map (preview, export, mini preview), most visible with a team's own emoji marker.
@@ -154,7 +159,7 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
 - **Browser tests: `tests/e2e/`** (see its README). It is a Playwright (Python) suite with fake servers for vector tiles, routing (BRouter), Overpass (rail stations), Nominatim (search and reverse lookups), adsbdb and terrarium elevation tiles.
   - It covers routing, rendering, camera steadiness, phone layouts and real MP4 exports.
   - It is split into 17 independent suites (`--list`). They run 4 at a time, so a full run takes about 2 minutes. While working, run only the suites you touch (`--only editor,view3d`); run everything before a commit.
-  - Last run: 276/276 passing (17 suites, about 3 minutes). The `creator` suite covers presets, zoom names, the frame-guide dot, camera moves, frame rate, green screen and in/out points. The `features` suite covers the guided start, mini preview, history and versions, bend-point legs, the video camera and the team extras.
+  - Last run: 279/279 passing (17 suites, about 3 minutes). The `camera` suite also covers the tile-level fades. The `creator` suite covers presets, zoom names, the frame-guide dot, camera moves, frame rate, green screen and in/out points. The `features` suite covers the guided start, mini preview, history and versions, bend-point legs, the video camera and the team extras.
   - Run after `npm run build`: `python3 -I tests/e2e/e2e.py dist <chrome-executable> <screenshot-dir> [--only a,b]`. In the cloud container, Chrome is `/opt/pw-browsers/chromium`.
   - Add a check for every fix or feature, in the suite for its area. Every check is an `ok(name, condition, detail)` line. Keep exports to a few seconds, and wait for conditions rather than fixed times.
 - When changing the map, camera or export, check route creation, rendering, camera movement and an MP4 export in a real browser, as AGENTS.md requires.

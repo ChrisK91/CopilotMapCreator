@@ -8,7 +8,7 @@ import { buildTimeline, formatClock, formatWait } from "../model/clock";
 import { stopById } from "../model/project";
 import type { Aspect, LatLng, Project } from "../model/types";
 import type { Moment } from "../model/timeline";
-import { attributionFor, groundOnly, legEnds, videoTheme, pictureData, routeData, stopData, travelerData, type TripData } from "./mapStyle";
+import { FADE_LEVELS, attributionFor, groundOnly, legEnds, videoTheme, pictureData, routeData, stopData, travelerData, type TripData } from "./mapStyle";
 import type { OverlayInfo } from "./overlay";
 import { hasOwnMarker, markerLook, markerName } from "./marker";
 import { legRuns } from "../model/runs";
@@ -38,6 +38,61 @@ export interface FrameState {
   space: string;
   /** Pictures used in this frame, so they can be decoded before drawing. */
   images: string[];
+  /** How much of each tile level's new features shows (`FADE_LEVELS`); levels not listed show fully. */
+  levels: Record<number, number>;
+}
+
+/** Seconds over which features that come with a new tile level fade in or out. */
+export const LEVEL_FADE = 0.6;
+
+/**
+ * How much of each tile level's new features to show at `at`, from the camera's zoom around it
+ * (`zoomAt`). The map switches tile levels at every whole zoom, and a level brings whole classes
+ * of features at once. Each level's features fade in over `LEVEL_FADE` after the zoom rises into
+ * it and fade out before it falls below again, so they never pop. It depends only on the camera
+ * over time, so preview, scrubbing and export agree. A camera that stays on one level shows
+ * everything fully, as before.
+ */
+export function levelFades(zoomAt: (at: number) => number, at: number): Record<number, number> {
+  const level = (zoom: number) => Math.floor(zoom + 1e-6);
+  const now = level(zoomAt(at));
+  if (now < FADE_LEVELS[0]) return {};
+  // Most frames stay on one level around now: four looks are enough to tell, then nothing fades.
+  const steps = 6;
+  const times = Array.from({ length: 2 * steps + 1 }, (_, i) => at + ((i - steps) / steps) * LEVEL_FADE);
+  const zoom = new Map<number, number>();
+  const zoomOf = (i: number) => {
+    if (!zoom.has(i)) zoom.set(i, zoomAt(times[i]));
+    return zoom.get(i)!;
+  };
+  if ([0, steps / 2, steps * 1.5, 2 * steps].every((i) => level(zoomOf(i)) >= now)) return {};
+  const zooms = times.map((_, i) => zoomOf(i));
+  const fades: Record<number, number> = {};
+  for (const target of FADE_LEVELS) {
+    if (target > now) break;
+    // The nearest moment on either side when the zoom is below this level.
+    let nearest = Infinity;
+    for (const side of [-1, 1]) {
+      for (let k = 1; k <= steps; k++) {
+        const i = steps + side * k;
+        if (zooms[i] >= target) continue;
+        // Narrow it down between this sample and the one before it.
+        let [inside, outside] = [times[i - side], times[i]];
+        for (let n = 0; n < 5; n++) {
+          const mid = (inside + outside) / 2;
+          if (zoomAt(mid) >= target) inside = mid;
+          else outside = mid;
+        }
+        nearest = Math.min(nearest, Math.abs(inside - at));
+        break;
+      }
+    }
+    if (nearest < LEVEL_FADE) {
+      const share = nearest / LEVEL_FADE;
+      fades[target] = share * share * (3 - 2 * share);
+    }
+  }
+  return fades;
 }
 
 /** How long a meet-up stays highlighted (video seconds). */
@@ -65,16 +120,19 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   const timeline = buildTimeline(project, routes, paths);
   const duration = timeline.duration;
   // Time on the whole video's timeline, and the opening/ending share (of the part, or of the whole video).
-  let time = at;
-  let phase = timeline.phase(at);
-  if (part) {
-    const length = part.end - part.start;
-    time = Math.max(part.start, Math.min(part.end, part.start + at - part.intro));
-    phase = {
-      intro: part.intro && at < part.intro ? at / part.intro : null,
-      outro: part.outro && at > part.intro + length ? Math.min(1, (at - part.intro - length) / part.outro) : null,
-    };
-  }
+  const timeAt = (at: number) => {
+    let time = at;
+    let phase = timeline.phase(at);
+    if (part) {
+      const length = part.end - part.start;
+      time = Math.max(part.start, Math.min(part.end, part.start + at - part.intro));
+      phase = {
+        intro: part.intro && at < part.intro ? at / part.intro : null,
+        outro: part.outro && at > part.intro + length ? Math.min(1, (at - part.intro - length) / part.outro) : null,
+      };
+    }
+    return { time, phase };
+  };
   const clockMode = timing.mode === "clock";
   /**
    * How far the team gets in the surrounding three seconds: chase views face that way (`sweep`),
@@ -87,16 +145,13 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     if ((frame.camera?.maxSpeed ?? 0) > 0) moment.speed = span / (2 * SWEEP_SECONDS);
     return moment;
   };
-
-  const waitingByTeam = new Map<(typeof teams)[number], number | null>();
-  // Where every team is, and how much of each leg is travelled (shared legs: the furthest team).
-  const states: TeamState[] = teams.map((team, t) => {
+  const stateAt = (t: number, time: number): TeamState & { waiting: number | null } => {
+    const team = teams[t];
     const route = routes[t] ?? new Route([]);
     const { moment, waiting } = timeline.team(t, time);
-    waitingByTeam.set(team, waiting);
     withMotion(moment, t, time);
-    return { team, route, moment, point: !route.isEmpty && team.legs.length === route.legStarts.length - 1 ? route.pointAt(moment.progress) : null };
-  });
+    return { team, route, moment, waiting, point: !route.isEmpty && team.legs.length === route.legStarts.length - 1 ? route.pointAt(moment.progress) : null };
+  };
   // In a part, the camera stays with the part's last leg instead of moving on to the next
   // one (which opens the next part); otherwise it would zoom there and back for the ending.
   const forCamera = (state: TeamState, t: number): TeamState => {
@@ -104,42 +159,47 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     const beyond = state.moment.legIndex > part.lastLeg;
     return { ...state, moment: { ...state.moment, legIndex: part.lastLeg, legT: beyond ? 1 : state.moment.legT, blend: 0 } };
   };
+  // Opening: the whole trip (or part), then the camera flies to the first leg. Ending: back out to it.
+  const ease = (t: number) => { const x = Math.max(0, Math.min(1, t)); return x * x * (3 - 2 * x); };
+  // With every team in view, the zoom limit is averaged over the surrounding two seconds,
+  // so a team starting a leg with a different zoom doesn't make the whole view lurch.
+  const followsAll = teams.length > 1 && !teams.some((team) => team.id === video.follow);
+  const overview = (insetBottom = 0) => fitPoints(part?.focus.length ? part.focus : routes.flatMap((route) => route.points), overviewFrame(frame), 14, insetBottom);
+  // The distance card closes the whole video, or the last part.
+  const showStats = video.stats && (!part || part.index === part.count - 1);
+  /** The camera at `at` (video or part time), with where every team is then. */
+  const cameraFor = (at: number) => {
+    const { time, phase } = timeAt(at);
+    const states = teams.map((_, t) => stateAt(t, time));
+    let zoomLimit: number | undefined;
+    if (followsAll) {
+      const samples = [-1, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75, 1].map((offset) => {
+        // Within a part, only its own window counts.
+        const at = Math.max(part ? part.start : 0, Math.min(part ? part.end : duration, time + offset));
+        return teamsZoomLimit(teams.map((_, t) => forCamera(stateAt(t, at), t)), frame);
+      }).filter(Number.isFinite);
+      if (samples.length) zoomLimit = samples.reduce((sum, zoom) => sum + zoom, 0) / samples.length;
+    }
+    const tripCamera = sceneCamera(states.map(forCamera), video.follow, frame, zoomLimit);
+    // The opening holds the overview for its first share (`introHold`), then flies in; the ending
+    // flies out in its first share (`outroMove`), then holds.
+    const hold = Math.min(0.8, video.introHold);
+    const camera = phase.intro !== null ? mix(overview(), tripCamera, ease((phase.intro - hold) / (1 - hold)), frame)
+      // The ending keeps the lower part free for the distance card.
+      : phase.outro !== null ? mix(tripCamera, overview(showStats ? 0.24 : 0), ease(phase.outro / Math.max(0.2, video.outroMove)), frame)
+      : tripCamera;
+    return { time, phase, states, camera };
+  };
+  const { time, phase, states, camera } = cameraFor(at);
+  const waitingByTeam = new Map(states.map((state) => [state.team, state.waiting]));
   const travelled = new Map<string, number>();
   states.forEach(({ team, moment }) => team.legs.forEach((_, i) => {
     const share = i < moment.legIndex ? 1 : i > moment.legIndex ? 0 : moment.legT;
     const key = legKey(team, i);
     travelled.set(key, Math.max(travelled.get(key) ?? 0, share));
   }));
-
-  // Opening: the whole trip (or part), then the camera flies to the first leg. Ending: back out to it.
-  const ease = (t: number) => { const x = Math.max(0, Math.min(1, t)); return x * x * (3 - 2 * x); };
-  // With every team in view, the zoom limit is averaged over the surrounding two seconds,
-  // so a team starting a leg with a different zoom doesn't make the whole view lurch.
-  const followsAll = teams.length > 1 && !teams.some((team) => team.id === video.follow);
-  let zoomLimit: number | undefined;
-  if (followsAll) {
-    const samples = [-1, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75, 1].map((offset) => {
-      // Within a part, only its own window counts.
-      const at = Math.max(part ? part.start : 0, Math.min(part ? part.end : duration, time + offset));
-      return teamsZoomLimit(teams.map((team, t) => {
-        const route = routes[t] ?? new Route([]);
-        const moment = withMotion(timeline.team(t, at).moment, t, at);
-        return forCamera({ team, route, moment, point: !route.isEmpty && team.legs.length === route.legStarts.length - 1 ? route.pointAt(moment.progress) : null }, t);
-      }), frame);
-    }).filter(Number.isFinite);
-    if (samples.length) zoomLimit = samples.reduce((sum, zoom) => sum + zoom, 0) / samples.length;
-  }
-  const tripCamera = sceneCamera(states.map(forCamera), video.follow, frame, zoomLimit);
-  const overview = (insetBottom = 0) => fitPoints(part?.focus.length ? part.focus : routes.flatMap((route) => route.points), overviewFrame(frame), 14, insetBottom);
-  // The distance card closes the whole video, or the last part.
-  const showStats = video.stats && (!part || part.index === part.count - 1);
-  // The opening holds the overview for its first share (`introHold`), then flies in; the ending
-  // flies out in its first share (`outroMove`), then holds.
-  const hold = Math.min(0.8, video.introHold);
-  const camera = phase.intro !== null ? mix(overview(), tripCamera, ease((phase.intro - hold) / (1 - hold)), frame)
-    // The ending keeps the lower part free for the distance card.
-    : phase.outro !== null ? mix(tripCamera, overview(showStats ? 0.24 : 0), ease(phase.outro / Math.max(0.2, video.outroMove)), frame)
-    : tripCamera;
+  const length = part ? partDuration(project, part) : duration;
+  const levels = levelFades((t) => cameraFor(Math.max(0, Math.min(length, t))).camera.zoom, at);
   const quiet = phase.intro !== null || phase.outro !== null;
   const moving = states.filter((state) => state.point);
   const marks = video.traveler.show
@@ -304,6 +364,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   ];
   return {
     camera,
+    levels,
     data: {
       route: routeData(project, routes, travelled, video.routeAhead),
       stops: stopData(project, video.stopNames),

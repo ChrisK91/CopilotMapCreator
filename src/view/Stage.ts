@@ -3,7 +3,7 @@ import type { MapTheme, VideoSettings } from "../model/types";
 import { styleExtras } from "../model/view3d";
 import { flagsReady } from "./flags";
 import { enableMapImages, iconCanvas, iconSize, imagesReady, preloadImages } from "./images";
-import { buildStyle, groundOnly, steadyTilt, videoTheme, type SourceId, type TripData } from "./mapStyle";
+import { FADE_LEVELS, buildStyle, groundOnly, levelKey, steadyTilt, videoTheme, type SourceId, type TripData } from "./mapStyle";
 import { drawOverlay, type ScreenMarker } from "./overlay";
 import type { FrameState } from "./scene";
 
@@ -86,10 +86,32 @@ export class Stage {
     this.data = frame.data;
     this.applyData();
     const { center, zoom, pitch, bearing } = frame.camera;
+    this.fadeLevels(frame.levels);
     this.map.jumpTo({ center: [center[1], center[0]], zoom, pitch, bearing });
     this.markers = this.placeMarkers(frame);
     this.drawOverlay(frame);
   }
+
+  /** Fades the features of new tile levels (see `levelFades`); only changed values are set. */
+  private fadeLevels(levels: Record<number, number>) {
+    // Before the first style has loaded the map refuses; the style starts every level at 1,
+    // and the frame's values are set as soon as it is there.
+    if (!this.map.style?._loaded) {
+      if (!this.fadePending) {
+        this.fadePending = true;
+        this.map.once("load", () => { this.fadePending = false; if (this.last) this.fadeLevels(this.last.levels); });
+      }
+      return;
+    }
+    // Which levels are fading, readable for checks (e.g. "9:0.42").
+    this.root.dataset.levelFade = Object.entries(levels).map(([level, share]) => `${level}:${share.toFixed(2)}`).join(" ");
+    const state = this.map.getGlobalState();
+    for (const level of FADE_LEVELS) {
+      const value = Math.round((levels[level] ?? 1) * 1000) / 1000;
+      if ((state[levelKey(level)] ?? 1) !== value) this.map.setGlobalStateProperty(levelKey(level), value);
+    }
+  }
+  private fadePending = false;
 
   /** Moving markers for the overlay, placed by the map's own projection for this camera. */
   private markers: ScreenMarker[] = [];
