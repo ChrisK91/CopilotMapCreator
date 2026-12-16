@@ -1553,7 +1553,8 @@ def suite_camera(browser):
     ok("Camera: the folded section says when the zoom is kept on fast legs", "keeps zoom" in section.locator(".summary-value").inner_text(), section.locator(".summary-value").inner_text())
 
     # Opening and ending timing; the still end of the video.
-    data["video"]["camera"]["maxSpeed"] = 480
+    # The speed limit is off here: this is about the opening's hold, not about how far the camera zooms.
+    data["video"]["camera"]["maxSpeed"] = 0
     data["video"].update({"intro": 2, "introHold": 0.7})
     load(page, data); total = 2 + 4 * len(data["teams"][0]["legs"])
     page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
@@ -1665,6 +1666,29 @@ def suite_camera(browser):
     steps = [abs(b[2].get(level, 1) - a[2].get(level, 1)) for a, b in zip(samples, samples[1:]) for level in range(6, 14) if level <= min(a[1], b[1]) - 0.05]
     ok("Tile levels: the fade is gradual, not a jump", max(steps) < 0.6, f"largest change between frames 0.05 s apart: {max(steps):.2f}")
     ok("Tile levels: a camera that stays on one level fades nothing", settled[1] == "", f"zoom {settled[0]}, fading '{settled[1]}'")
+    ctx.close()
+
+    # A fast-leg zoom-out that wavers around a whole zoom stays on it, instead of switching tile
+    # levels back and forth every few seconds ("Close follow" on the demo: 9.02, 8.98, 9.02 …).
+    ctx, page = new_page(browser, **DESKTOP)
+    page.locator("text=Start from the demo").click(); route_ready(page, 20000)
+    page.click("#tab-video")
+    page.locator("#camera-presets .preset-button", has_text="Close follow").click(); page.wait_for_timeout(300)
+    data = save_project(page, "camera-hover.json")
+    data["video"].update({"intro": 0, "outro": 0})
+    load(page, data)
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    total = float(page.inner_text("#time").split("/ ")[1].split(":")[0]) * 60 + float(page.inner_text("#time").split("/ ")[1].split(":")[1])
+    zooms = []
+    for k in range(0, 1001, 4):
+        page.evaluate("v => { const s = document.querySelector('#scrubber'); s.value = String(v); s.dispatchEvent(new Event('input')); }", k)
+        zooms.append(float(page.locator("#stage").get_attribute("data-zoom")))
+    page.click("#close-player")
+    # Back-and-forth: the level changes and changes back within 8 s of video.
+    changes = [i for i in range(1, len(zooms)) if math.floor(zooms[i] + 1e-6) != math.floor(zooms[i - 1] + 1e-6)]
+    step = total / 250
+    wavers = sum(1 for a, b in zip(changes, changes[1:]) if (b - a) * step < 8 and math.floor(zooms[a - 1] + 1e-6) == math.floor(zooms[b] + 1e-6))
+    ok("Fast legs: the zoom doesn't waver across a tile level", wavers <= 1, f"{len(changes)} level changes in {total:.0f} s, {wavers} back and forth: {[(round(i * step, 1), zooms[i]) for i in changes][:12]}")
     ctx.close()
 
 def suite_creator(browser):

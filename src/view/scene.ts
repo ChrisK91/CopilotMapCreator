@@ -1,4 +1,4 @@
-import { fitPoints, mix, overviewFrame, sceneCamera, teamsZoomLimit, type Camera, type FrameSize, type TeamState } from "../model/camera";
+import { fitPoints, mix, overviewFrame, sceneCamera, teamsZoomLimit, wholeZoom, type Camera, type FrameSize, type TeamState } from "../model/camera";
 import { cameraAngle, isFree, terrainOn } from "../model/view3d";
 import { pathKm } from "../model/geo";
 import { MODES } from "../model/modes";
@@ -45,45 +45,44 @@ export interface FrameState {
 /** Seconds over which features that come with a new tile level fade in or out. */
 export const LEVEL_FADE = 0.6;
 
+/** Camera zooms for the fades are taken on this grid of video time (seconds) and kept between frames. */
+const LEVEL_GRID = 0.1;
+
 /**
- * How much of each tile level's new features to show at `at`, from the camera's zoom around it
- * (`zoomAt`). The map switches tile levels at every whole zoom, and a level brings whole classes
- * of features at once. Each level's features fade in over `LEVEL_FADE` after the zoom rises into
- * it and fade out before it falls below again, so they never pop. It depends only on the camera
- * over time, so preview, scrubbing and export agree. A camera that stays on one level shows
- * everything fully, as before.
+ * How much of each tile level's new features to show at `at`, from the camera's zoom around it:
+ * `zoom` now and `zoomAt(i)` at grid time `i × LEVEL_GRID`. The map switches tile levels at every
+ * whole zoom, and a level brings whole classes of features at once. Each level's features fade in
+ * over `LEVEL_FADE` after the zoom rises into it and fade out before it falls below again, so they
+ * never pop. It depends only on the camera over time, so preview, scrubbing and export agree. A
+ * camera that stays on one level shows everything fully, as before.
  */
-export function levelFades(zoomAt: (at: number) => number, at: number): Record<number, number> {
-  const level = (zoom: number) => Math.floor(zoom + 1e-6);
-  const now = level(zoomAt(at));
+export function levelFades(zoom: number, zoomAt: (step: number) => number, at: number): Record<number, number> {
+  const level = (value: number) => Math.floor(value + 1e-6);
+  const now = level(zoom);
   if (now < FADE_LEVELS[0]) return {};
-  // Most frames stay on one level around now: four looks are enough to tell, then nothing fades.
-  const steps = 6;
-  const times = Array.from({ length: 2 * steps + 1 }, (_, i) => at + ((i - steps) / steps) * LEVEL_FADE);
-  const zoom = new Map<number, number>();
-  const zoomOf = (i: number) => {
-    if (!zoom.has(i)) zoom.set(i, zoomAt(times[i]));
-    return zoom.get(i)!;
-  };
-  if ([0, steps / 2, steps * 1.5, 2 * steps].every((i) => level(zoomOf(i)) >= now)) return {};
-  const zooms = times.map((_, i) => zoomOf(i));
+  // The zoom at grid times around now, nearest first on each side (now itself in the middle).
+  const sides = [-1, 1].map((side) => {
+    const points: [number, number][] = [[at, zoom]];
+    const first = side < 0 ? Math.floor(at / LEVEL_GRID - 1e-9) : Math.ceil(at / LEVEL_GRID + 1e-9);
+    for (let step = first; Math.abs(step * LEVEL_GRID - at) < LEVEL_FADE + LEVEL_GRID; step += side) {
+      points.push([step * LEVEL_GRID, zoomAt(step)]);
+    }
+    return points;
+  });
+  // Most frames stay on one level around now: nothing fades.
+  if (sides.every((points) => points.every(([, value]) => level(value) >= now))) return {};
   const fades: Record<number, number> = {};
   for (const target of FADE_LEVELS) {
     if (target > now) break;
-    // The nearest moment on either side when the zoom is below this level.
+    // The nearest moment on either side when the zoom falls below this level (between grid points).
     let nearest = Infinity;
-    for (const side of [-1, 1]) {
-      for (let k = 1; k <= steps; k++) {
-        const i = steps + side * k;
-        if (zooms[i] >= target) continue;
-        // Narrow it down between this sample and the one before it.
-        let [inside, outside] = [times[i - side], times[i]];
-        for (let n = 0; n < 5; n++) {
-          const mid = (inside + outside) / 2;
-          if (zoomAt(mid) >= target) inside = mid;
-          else outside = mid;
-        }
-        nearest = Math.min(nearest, Math.abs(inside - at));
+    for (const points of sides) {
+      for (let k = 1; k < points.length; k++) {
+        const [t1, z1] = points[k - 1];
+        const [t2, z2] = points[k];
+        if (z2 >= target) continue;
+        const t = z1 > z2 ? t1 + ((t2 - t1) * (z1 - target)) / (z1 - z2) : t1;
+        nearest = Math.min(nearest, Math.abs(t - at));
         break;
       }
     }
@@ -95,11 +94,30 @@ export function levelFades(zoomAt: (at: number) => number, at: number): Record<n
   return fades;
 }
 
+/**
+ * Grid zooms for the fades, kept while nothing that moves the camera changes (preview and export
+ * render frame after frame, so each frame adds about one new zoom instead of a dozen).
+ */
+const zoomMemo = { key: "", routes: null as Route[] | null, zooms: new Map<number, number>() };
+
+/** Everything in a project that moves the camera (leg tracks are in the routes already). */
+function cameraKey(project: Project, part: Part | null): string {
+  return JSON.stringify([
+    project.video, project.timing,
+    project.teams.map((team) => [team.id, team.stopIds, team.legs.map(({ track: _track, ...leg }) => leg)]),
+    project.stops.map((stop) => [stop.id, stop.lat, stop.lng, stop.showMarker]),
+    part && [part.start, part.end, part.intro, part.outro, part.lastLeg, part.team, part.focus.length],
+  ]);
+}
+
 /** How long a meet-up stays highlighted (video seconds). */
 const MEETUP_SECONDS = 2.2;
 
 /** Chase views and the speed limit look at where the marker is this many seconds before and after. */
 const SWEEP_SECONDS = 1.5;
+
+/** The speed limit also looks at the pace this many seconds around (the fastest counts). */
+const SPEED_HOLD = [-2, -1, 1, 2];
 
 /** Seconds over which the marker fades into a new leg's look. */
 const MARKER_FADE = 0.5;
@@ -140,9 +158,16 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
    */
   const withMotion = (moment: Moment, t: number, at: number) => {
     if (!frame.turnWithRoute && !((frame.camera?.maxSpeed ?? 0) > 0)) return moment;
-    const span = Math.abs(timeline.team(t, at + SWEEP_SECONDS).moment.progress - timeline.team(t, at - SWEEP_SECONDS).moment.progress);
+    const progress = (time: number) => timeline.team(t, time).moment.progress;
+    const spanAt = (time: number) => Math.abs(progress(time + SWEEP_SECONDS) - progress(time - SWEEP_SECONDS));
+    const span = spanAt(at);
     if (frame.turnWithRoute) moment.sweep = span / 2;
-    if ((frame.camera?.maxSpeed ?? 0) > 0) moment.speed = span / (2 * SWEEP_SECONDS);
+    if ((frame.camera?.maxSpeed ?? 0) > 0) {
+      // The fastest pace within a few seconds: the zoom stays out through short slow-downs
+      // instead of wavering in and out (and across tile levels) with every change of pace.
+      const fastest = Math.max(span, ...SPEED_HOLD.map((offset) => spanAt(at + offset)));
+      moment.speed = fastest / (2 * SWEEP_SECONDS);
+    }
     return moment;
   };
   const stateAt = (t: number, time: number): TeamState & { waiting: number | null } => {
@@ -188,7 +213,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       // The ending keeps the lower part free for the distance card.
       : phase.outro !== null ? mix(tripCamera, overview(showStats ? 0.24 : 0), ease(phase.outro / Math.max(0.2, video.outroMove)), frame)
       : tripCamera;
-    return { time, phase, states, camera };
+    return { time, phase, states, camera: { ...camera, zoom: wholeZoom(camera.zoom) } };
   };
   const { time, phase, states, camera } = cameraFor(at);
   const waitingByTeam = new Map(states.map((state) => [state.team, state.waiting]));
@@ -199,7 +224,16 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     travelled.set(key, Math.max(travelled.get(key) ?? 0, share));
   }));
   const length = part ? partDuration(project, part) : duration;
-  const levels = levelFades((t) => cameraFor(Math.max(0, Math.min(length, t))).camera.zoom, at);
+  const key = cameraKey(project, part);
+  if (zoomMemo.key !== key || zoomMemo.routes !== routes) Object.assign(zoomMemo, { key, routes, zooms: new Map() });
+  const levels = levelFades(camera.zoom, (step) => {
+    let zoom = zoomMemo.zooms.get(step);
+    if (zoom === undefined) {
+      zoom = cameraFor(Math.max(0, Math.min(length, step * LEVEL_GRID))).camera.zoom;
+      zoomMemo.zooms.set(step, zoom);
+    }
+    return zoom;
+  }, at);
   const quiet = phase.intro !== null || phase.outro !== null;
   const moving = states.filter((state) => state.point);
   const marks = video.traveler.show

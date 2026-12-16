@@ -368,8 +368,34 @@ export function speedLimit(zoom: number, route: Route, progress: number, speed: 
   const limit = zoom + Math.log2((maxSpeed * perPixel) / speed);
   const over = zoom - (limit - SPEED_EASE);
   if (over <= 0) return zoom;
-  if (over >= 2 * SPEED_EASE) return limit;
-  return zoom - (over * over) / (4 * SPEED_EASE);
+  return steadyLevel(over >= 2 * SPEED_EASE ? limit : zoom - (over * over) / (4 * SPEED_EASE), zoom);
+}
+
+/** How far below a whole zoom the speed limit may stay on it (zoom levels). */
+const LEVEL_HOLD = 0.2;
+
+/**
+ * Keeps a limited zoom from hovering just below a whole number. The map switches tile levels at
+ * every whole zoom, and each switch brings or removes whole classes of features; a speed limit
+ * that wavered around 9 (9.02, 8.98, 9.02 …) switched back and forth every few seconds. A zoom
+ * less than `LEVEL_HOLD` below a whole number (no higher than `wanted`) stays on it, and the
+ * next `2 × LEVEL_HOLD` hand back smoothly, so the zoom never bends sharply. The map then scrolls
+ * up to about 15 % faster than the limit for a moment.
+ */
+export function steadyLevel(zoom: number, wanted: number): number {
+  const level = Math.ceil(zoom);
+  if (level > wanted + 1e-9) return zoom;
+  const below = level - zoom;
+  if (below <= LEVEL_HOLD) return level;
+  if (below >= 3 * LEVEL_HOLD) return zoom;
+  const x = (below - LEVEL_HOLD) / (2 * LEVEL_HOLD);
+  return level - below * x * x * (3 - 2 * x);
+}
+
+/** Zooms this close to a whole number count as it: rounding noise (5.99999) switched tile levels. */
+export function wholeZoom(zoom: number): number {
+  const level = Math.round(zoom);
+  return Math.abs(zoom - level) < 1e-3 ? level : zoom;
 }
 
 /** How much a flight between two views zooms out on the way (MapLibre's flyTo default). */
