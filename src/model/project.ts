@@ -195,7 +195,9 @@ function readKeys(raw: unknown): CameraKey[] {
         : null,
       look: key.look && validPoint(key.look.lat, key.look.lng) ? { name: text(key.look.name, 100), lat: key.look.lat, lng: key.look.lng } : null,
     }))
-    .sort((a, b) => a.at - b.at);
+    .sort((a, b) => a.at - b.at)
+    // Two moves at the same point would be a hard cut: the later one moves on a little.
+    .map((key, i, keys) => (i > 0 && key.at - keys[i - 1].at < 0.01 ? Object.assign(key, { at: Math.min(0.99, keys[i - 1].at + 0.01) }) : key));
 }
 
 /** A camera shot after a leg, or null. Areas need valid bounds. */

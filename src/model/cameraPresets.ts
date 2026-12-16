@@ -1,5 +1,6 @@
 import type { VideoCamera, VideoSettings } from "./types";
 import type { View3D } from "./view3d";
+import { defaultVideoCamera } from "./project";
 
 /**
  * Camera presets: one click sets several video-camera values (and the 3D angle) at once, so a
@@ -52,6 +53,10 @@ const same = <T extends object>(target: T, values: Partial<T>) =>
 /** The preset the video's camera matches, or null ("your own"). */
 export const matchingPreset = (video: Pick<VideoSettings, "camera" | "view3d">) =>
   CAMERA_PRESETS.find((preset) => same(video.camera, preset.camera) && same(video.view3d, preset.view3d)) ?? null;
+
+/** The camera a new trip starts with (follow at country scale, flat): not a choice the person made. */
+export const isStandardCamera = (video: Pick<VideoSettings, "camera" | "view3d">) =>
+  video.view3d.mode === "2d" && same(video.camera, defaultVideoCamera());
 
 export function applyPreset(video: Pick<VideoSettings, "camera" | "view3d">, preset: CameraPreset) {
   Object.assign(video.camera, preset.camera);

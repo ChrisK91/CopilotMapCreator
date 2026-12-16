@@ -37,6 +37,8 @@ export function setupPlayer() {
   const filename = (extension: string, of: Part | null = null, team = "", clip: Range | null = null) =>
     `waypoint-${new Date().toISOString().slice(0, 10)}${team ? `-${slug(team) || "team"}` : ""}${of ? `-part-${of.index + 1}-of-${of.count}` : ""}${clip ? `-${clip.from.toFixed(1)}s-${clip.to.toFixed(1)}s` : ""}.${extension}`;
 
+  /** 1:03.2: in and out points need tenths of a second. */
+  const exact = (seconds: number) => `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(1).padStart(4, "0")}`;
   /** "About 40 s to render · about 12 MB": shown before exporting, so a long wait is no surprise. */
   function estimate() {
     const { quality, fps, bitrate, endHold } = store.project.video;
@@ -45,7 +47,7 @@ export function setupPlayer() {
       : exportEstimate(duration(), quality, heavy3d(store.project.video), endHold, fps, bitrate);
     const time = renderSeconds < 60 ? `${Math.max(5, Math.round(renderSeconds / 5) * 5)} s` : `${Math.round(renderSeconds / 60)} min`;
     const size = bytes < 1e6 ? "under 1 MB" : `${Math.round(bytes / 1e6)} MB`;
-    const what = range ? `${formatTime(range.from)}–${formatTime(range.to)}` : part ? `Part ${part.index + 1}` : "Video";
+    const what = range ? `${exact(range.from)}–${exact(range.to)}` : part ? `Part ${part.index + 1}` : "Video";
     return `${what} at ${quality === 2160 ? "4K" : `${quality}p`}${fps !== 30 ? ` ${fps} fps` : ""}: ${measured ? "" : "roughly "}${time} to render, about ${size}. Keep this tab open while it renders.`;
   }
 
@@ -61,8 +63,6 @@ export function setupPlayer() {
     if (!exporting) stage.setPixelRatio(Math.max(1, Math.min(2, devicePixelRatio * scale)));
   }
 
-  /** 1:03.2: in and out points need tenths of a second. */
-  const exact = (seconds: number) => `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(1).padStart(4, "0")}`;
   const rangeBar = $("#range-bar");
   const rangeButton = $<HTMLButtonElement>("#range-button");
   function drawRange() {

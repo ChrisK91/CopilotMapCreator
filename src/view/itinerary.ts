@@ -363,7 +363,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
   () => {
     placeForm.hidden = leg.camera !== "fixed";
     zoomEnd.hidden = mode() !== "follow";
-    moves.hidden = mode() !== "follow";
+    moves.refresh();
     // "Whole leg" fits the leg into the frame, so a zoom would do nothing there.
     zoomField.hidden = mode() === "overview";
   });
@@ -387,7 +387,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
       actions.runOf(index)?.endsAtBend ? null : shotField(leg, index, actions),
       actions.freeView() ? angleFields(leg, index, actions) : null,
       // With every team in view, one leg can't steer the camera alone: say what still counts.
-      actions.followsAll() ? h("p", { class: "hint field-wide" }, "The camera keeps every team in view: this leg's view, fixed place and camera step widen the frame, and its zoom is the closest it goes. Its own tilt and turn apply when the camera follows this team (Video tab).") : null),
+      actions.followsAll() ? h("p", { class: "hint field-wide" }, "The camera keeps every team in view: this leg's view, fixed place, camera step and the places its camera moves look at widen the frame, and its zoom is the closest it goes. Its own tilt and turn apply when the camera follows this team (Video tab).") : null),
     group("Timing",
       actions.schedule() || endsAtBend ? null : field("Pause at end", holdStepper),
       endsAtBend ? null : field("Event at the end", eventInput, true),
@@ -450,6 +450,7 @@ function zoomEndField(leg: Leg, index: number, actions: ItineraryActions) {
 function keysField(leg: Leg, index: number, actions: ItineraryActions) {
   const changed = () => actions.legChanged(index, false);
   const video = actions.videoCamera();
+  const follows = () => (leg.camera === "auto" ? video.mode : leg.camera) === "follow";
   const list = h("div", { class: "camera-keys" });
   const count = h("span", { class: "more-value" });
   const add = h("button", { type: "button", class: "button button-small" }, "＋ Add a camera move");
@@ -457,9 +458,28 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
     count.textContent = leg.keys.length ? `${leg.keys.length} move${leg.keys.length === 1 ? "" : "s"}` : "none";
     add.hidden = leg.keys.length >= MAX_CAMERA_KEYS;
     list.replaceChildren(...leg.keys.map((key, k) => keyRow(key, k)));
+    // The leg's row shows how many moves it has; keep it in step while the leg is open.
+    const flag = wrapper.closest(".leg")?.querySelector<HTMLElement>(`[data-leg-flag="${index}"]`);
+    if (flag && !flag.classList.contains("is-busy") && !flag.classList.contains("is-warn") && !leg.shot) {
+      flag.textContent = leg.keys.length ? `🎥 ${leg.keys.length} move${leg.keys.length === 1 ? "" : "s"}` : "";
+    }
   };
   /** Zoom the camera has just before `at` (for a new move's starting values). */
   const zoomBefore = (at: number) => [...leg.keys].reverse().find((key) => key.at <= at && key.zoom !== null)?.zoom ?? leg.zoom ?? video.zoom;
+  /**
+   * Two moves at the same point would be a hard cut: the nearest free 5 % step instead,
+   * searching outwards (later first) from `wanted`.
+   */
+  const freeAt = (wanted: number, except?: CameraKey) => {
+    const taken = (at: number) => leg.keys.some((key) => key !== except && Math.abs(key.at - at) < 0.001);
+    for (let step = 0; step <= 18; step += 1) {
+      for (const at of [wanted + step * 0.05, wanted - step * 0.05]) {
+        const rounded = Math.round(at * 20) / 20;
+        if (rounded >= 0.05 && rounded <= 0.95 && !taken(rounded)) return rounded;
+      }
+    }
+    return null;
+  };
   const keyRow = (key: CameraKey, k: number) => {
     const zoomBox = h("input", { type: "checkbox", checked: key.zoom !== null, "aria-label": `Move ${k + 1}: change the zoom` });
     const zoomStepper = stepper({ value: key.zoom ?? zoomBefore(key.at), min: 1, max: 18, step: 0.5, label: `Zoom of move ${k + 1}`, describe: zoomName, onChange: (value) => { key.zoom = value; changed(); } });
@@ -515,7 +535,13 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
       return h("div", { class: "key-line" }, h("label", { class: "switch" }, box, h("span", {}, "Tilt and turn")), value, use);
     })() : null;
     const atStepper = stepper({ value: Math.round(key.at * 100), min: 5, max: 95, step: 5, unit: "%", label: `Where move ${k + 1} is, in % of the leg`,
-      onChange: (value) => { key.at = value / 100; leg.keys.sort((a, b) => a.at - b.at); changed(); draw(); } });
+      onChange: (value) => {
+        // Moving past another move swaps their order; landing on one takes the next free step.
+        key.at = freeAt(value / 100, key) ?? key.at;
+        leg.keys.sort((a, b) => a.at - b.at);
+        changed();
+        draw();
+      } });
     return h("div", { class: "camera-key", "data-key": k },
       h("div", { class: "key-line" }, h("b", {}, `Move ${k + 1} at`), atStepper,
         h("button", { type: "button", class: "icon-button key-remove", "aria-label": `Remove move ${k + 1}`, title: "Remove this move",
@@ -526,10 +552,12 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
       angleRow);
   };
   add.addEventListener("click", () => {
-    // A new move goes halfway between the last one and the end of the leg.
+    // A new move goes halfway between the last one and the end of the leg, at a free step,
+    // and zooms out a little, so it does something visible at once (like "Zoom changes along the leg").
     const last = leg.keys.at(-1)?.at ?? 0;
-    const at = Math.min(0.95, Math.round(((last + 1) / 2) * 20) / 20 || 0.5);
-    leg.keys.push({ at, zoom: null, angle: null, look: leg.keys.at(-1)?.look ?? null });
+    const at = freeAt(Math.min(0.95, (last + 1) / 2));
+    if (at === null) return;
+    leg.keys.push({ at, zoom: Math.max(1, zoomBefore(at) - 2), angle: null, look: leg.keys.at(-1)?.look ?? null });
     leg.keys.sort((a, b) => a.at - b.at);
     changed();
     draw();
@@ -539,8 +567,20 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
     h("summary", {}, "Camera moves ", count),
     h("p", { class: "hint" }, "Change the zoom, the angle or what the camera looks at anywhere along the leg. Each move eases from the one before; after the last one the camera holds."),
     list, add);
+  // Moves only work while the leg follows the marker; switched to another view, they are kept
+  // and the leg says so instead of hiding them.
+  const idle = h("p", { class: "hint" });
+  const wrapper = Object.assign(h("div", { class: "field field-wide" }, details, idle), {
+    refresh() {
+      details.hidden = !follows();
+      idle.hidden = follows() || !leg.keys.length;
+      idle.textContent = `This leg has ${leg.keys.length} camera move${leg.keys.length === 1 ? "" : "s"}; they work when it follows the marker.`;
+      wrapper.hidden = details.hidden && idle.hidden;
+    },
+  });
   draw();
-  return h("div", { class: "field field-wide", hidden: (leg.camera === "auto" ? video.mode : leg.camera) !== "follow" }, details);
+  wrapper.refresh();
+  return wrapper;
 }
 
 /**
@@ -653,6 +693,8 @@ function legFlag(leg: Leg, index: number, states: LegStates): [text: string, kin
   if (leg.mode === "gpx" && !leg.track) return ["no track", "leg-flag is-warn"];
   // A camera shot after the leg shows in its row, so it isn't hidden in the settings.
   if (leg.shot) return [`📷 ${leg.shot.kind === "trip" ? "whole trip" : leg.shot.name}`, "leg-flag"];
+  // Camera moves along the leg, so an expert sees where the camera does something.
+  if (leg.keys.length) return [`🎥 ${leg.keys.length} move${leg.keys.length === 1 ? "" : "s"}`, "leg-flag"];
   return ["", "leg-flag"];
 }
 

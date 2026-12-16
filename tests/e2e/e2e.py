@@ -1661,6 +1661,8 @@ def suite_creator(browser):
     page.click("#tab-video")
     presets = page.locator("#camera-presets .preset-button")
     ok("Camera presets: four camera styles in view in the Video tab", presets.count() == 4 and presets.nth(0).is_visible(), str(presets.count()))
+    hint = page.inner_text("#camera-preset-hint")
+    ok("Camera presets: the standard camera is named, not called your own", "standard camera" in hint and "Your own" not in hint, hint)
     presets.filter(has_text="Chase cam").click(); page.wait_for_timeout(300)
     data = save_project(page, "creator-chase.json")
     ok("Camera presets: one click sets the camera and the 3D angle", data["video"]["view3d"]["mode"] == "free" and data["video"]["view3d"]["turn"] == "route" and data["video"]["camera"]["zoom"] == 13,
@@ -1701,6 +1703,16 @@ def suite_creator(browser):
     data = save_project(page, "creator-moves.json")
     keys = data["teams"][0]["legs"][0]["keys"]
     ok("Camera moves: adding one gives a move halfway with a zoom", key.count() == 1 and len(keys) == 1 and keys[0]["at"] == 0.5 and keys[0]["zoom"] is not None and "1 move" in moves.locator("summary").inner_text(), json.dumps(keys))
+    moves.locator("text=Add a camera move").click(); page.wait_for_timeout(200)
+    keys = save_project(page, "creator-moves2.json")["teams"][0]["legs"][0]["keys"]
+    ok("Camera moves: a second move doesn't land on the first one", len(keys) == 2 and keys[0]["at"] != keys[1]["at"], json.dumps(keys))
+    flag = leg.locator(".leg-flag").inner_text()
+    ok("Camera moves: the leg row says it has moves", "🎥 2 moves" in flag, flag)
+    leg.locator("select:has(option[value=overview])").select_option("overview"); page.wait_for_timeout(200)
+    note = leg.locator("p.hint", has_text="camera moves")
+    ok("Camera moves: kept with a note when the leg stops following", note.is_visible() and not moves.is_visible() and "follows the marker" in note.inner_text(), note.inner_text() if note.count() else "no note")
+    leg.locator("select:has(option[value=overview])").select_option("auto"); page.wait_for_timeout(200)
+
 
     # The camera follows its moves: zoom out halfway, then look at a place far away (the marker leaves the frame).
     for team in data["teams"]:
@@ -1742,6 +1754,8 @@ def suite_creator(browser):
     page.click("#tab-video")
     summary = page.locator("#export-section .summary-value").inner_text()
     ok("Export: the folded section shows frame rate, quality and what is in the video", "25 fps" in summary and "editing" in summary and "green" in summary, summary)
+    lh = page.locator("#layers-hint")
+    ok("Export: On screen says the text switches are off while the video shows only route and markers", not lh.evaluate("e => e.hidden") and "green" in lh.inner_text(), lh.inner_text())
     page.click("#preview-button"); page.wait_for_timeout(1500)
     ok("Export: the estimate mentions the frame rate", "25 fps" in page.inner_text("#export-status"), page.inner_text("#export-status"))
     with page.expect_download(timeout=120000) as dl:
@@ -1759,6 +1773,7 @@ def suite_creator(browser):
     scrub(page, 1, 4); page.locator("#player").press("i")
     scrub(page, 2.5, 4); page.locator("#player").press("o")
     ok("Range: I and O mark the stretch to export", "1:01.0" not in page.inner_text("#range-text") and "0:01.0 – 0:02.5" in page.inner_text("#range-text") and page.inner_text("#export-button") == "Export range", page.inner_text("#range-text"))
+    ok("Range: the estimate names the stretch to the tenth", "0:01.0–0:02.5" in page.inner_text("#export-status"), page.inner_text("#export-status"))
     with page.expect_download(timeout=120000) as dl:
         page.click("#export-button")
     name = dl.value.suggested_filename

@@ -2,8 +2,8 @@ import { renderVideoSummaries } from "../view/videoSummary";
 import { onFlagReady } from "../view/flags";
 import { buildTimeline, departuresFrom, teamSchedule, travelMinutes } from "../model/clock";
 import { checkTrip, type Issue } from "../model/check";
-import { cameraAngle, isFree, MAX_PITCH, normalizeBearing, TILT_PITCH } from "../model/view3d";
-import { applyPreset, CAMERA_PRESETS, matchingPreset } from "../model/cameraPresets";
+import { cameraAngle, isFree, MAX_PITCH, normalizeBearing, terrainOn, TILT_PITCH } from "../model/view3d";
+import { applyPreset, CAMERA_PRESETS, isStandardCamera, matchingPreset } from "../model/cameraPresets";
 import { VIEW3D_EVENT } from "../view/stylePanel";
 import { exampleProject } from "../model/example";
 import { parseGpx, MAX_GPX_BYTES } from "../model/gpx";
@@ -387,9 +387,17 @@ export function setupEditor() {
         setStatus(`Camera: ${preset.name}.`, true);
       } },
     }, h("b", {}, preset.name), h("small", {}, preset.hint))));
-    $("#camera-preset-hint").textContent = current
-      ? "Sets the camera and its angle at once; fine-tune it below under Camera. Legs with their own camera keep it."
-      : "Your own camera (Fine-tuning → Camera). Pick a style to start again from it.";
+    // What the row means right now; tilted styles also say what 3D costs, and with every team in
+    // view, that tilt and turn wait for one followed team.
+    const tilted = video.view3d.mode !== "2d";
+    $("#camera-preset-hint").textContent = [
+      current ? `${current.name}: sets the camera and its angle at once; fine-tune it below under Camera.`
+        : isStandardCamera(video) ? "The standard camera: it follows the marker at country scale, flat. Pick a style to change it in one go."
+        : "Your own camera (Fine-tuning → Camera). Pick a style to start again from it.",
+      "Legs with their own camera keep it.",
+      tilted && terrainOn(video) ? "Tilted views show terrain, which makes exports several times slower; Map style → 3D view turns it off." : "",
+      tilted && project().teams.length > 1 && video.follow === "all" ? "Tilt and turn apply when the camera follows one team." : "",
+    ].filter(Boolean).join(" ");
     const { mode, pitch, bearing, turn } = video.view3d;
     $("#camera-angle-value").textContent = mode === "2d" ? "flat (2D)" : mode === "tilt" ? `tilted ${TILT_PITCH}°`
       : `free 3D, ${pitch}° tilt, ${turn === "route" ? "turns with the route" : `turned ${bearing}°`}`;
@@ -404,7 +412,7 @@ export function setupEditor() {
     section.querySelector<HTMLInputElement>("input:checked")?.focus({ preventScroll: true });
   });
   drawPresets();
-  onChange((change) => { if (change === "look" || change === "load" || change === "history") drawPresets(); });
+  onChange((change) => { if (change === "look" || change === "load" || change === "history" || change === "team" || change === "route") drawPresets(); });
 
   const search = setupSearch({
     add(place) {

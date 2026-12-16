@@ -133,6 +133,7 @@
           </div>
           <label class="field field-row range-row"><span class="field-label">Marker size</span><input type="range" min="0.5" max="2" step="0.1" data-bind="video.traveler.size" data-readout="times" aria-label="Marker size"><output class="range-value" aria-hidden="true"></output></label>
           <p class="hint">Map credits are required by the map data licences whenever you share or publish the video. Turn them off only for strictly private use.</p>
+          <p class="hint hint-note" id="layers-hint" hidden></p>
           <h2>Camera</h2>
           <div class="camera-presets" id="camera-presets" role="group" aria-label="Camera style"></div>
           <p class="hint" id="camera-preset-hint"></p>
@@ -161,7 +162,7 @@
               <label><input type="radio" name="camera-mode" value="follow" data-bind="video.camera.mode"><span>Follow the marker</span></label>
               <label><input type="radio" name="camera-mode" value="overview" data-bind="video.camera.mode"><span>Show each whole leg</span></label>
             </div>
-            <div class="field field-row"><span class="field-label">Zoom</span>
+            <div class="field field-row field-top"><span class="field-label">Zoom</span>
               <span class="inline-form">
                 <span class="stepper">
                   <button class="stepper-button" type="button" data-step="-0.5" aria-label="Zoom out">−</button>
@@ -391,7 +392,7 @@
     <dialog class="shortcuts" id="shortcuts" aria-labelledby="shortcuts-title">
       <div class="dialog-head"><h2 id="shortcuts-title">Keyboard shortcuts</h2><button class="icon-button" type="button" data-close aria-label="Close">×</button></div>
       <ul class="shortcut-list"></ul>
-      <p class="hint">They work when you're not typing in a field. In the preview: Space plays and pauses, Esc closes.</p>
+      <p class="hint">They work when you're not typing in a field. In the preview: Space plays and pauses, I and O mark where an export starts and ends, Esc closes.</p>
     </dialog>
   </body>
 </html>

@@ -31,6 +31,12 @@ export function renderVideoSummaries(project: Project, photos: boolean) {
       video.camera.mode === "follow" && !video.camera.maxSpeed ? "keeps zoom on fast legs" : "",
     ].filter(Boolean).join(" · "),
   };
+  // With the map only or a plain ground, the on-screen text switches have no effect: say so there.
+  const layersHint = document.getElementById("layers-hint");
+  if (layersHint) {
+    layersHint.hidden = video.layers === "all";
+    layersHint.textContent = video.layers === "all" ? "" : `The video shows ${{ all: "", map: "the map only", plain: "route and markers on a plain ground", key: "route and markers on green" }[video.layers]} (Fine-tuning → Export), so the title, caption, progress bar and other text stay off.`;
+  }
   document.querySelectorAll<HTMLElement>("[data-summary]").forEach((element) => {
     element.textContent = values[element.dataset.summary!] ?? "";
   });
