@@ -390,6 +390,14 @@ def suite_routing(browser):
     page.wait_for_timeout(600)
     page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=10000)
     ok("Switching modes back and forth reuses routed legs", len(requests) == before and page.locator(".hint-warn").count() == 0, f"{len(requests) - before} new requests")
+    # Routed legs are kept in the browser: after a reload the same trip needs no routing request.
+    page.wait_for_timeout(500)
+    before = len([u for u in requests if "brouter" in u or "route/v1" in u or "overpass" in u])
+    page.reload(); page.wait_for_selector("#editor-map canvas", state="attached")
+    page.wait_for_function("document.querySelectorAll('.leg').length == 2 && !document.querySelector('.leg-flag.is-busy')", timeout=10000)
+    page.wait_for_timeout(1500)
+    after = len([u for u in requests if "brouter" in u or "route/v1" in u or "overpass" in u])
+    ok("Routed legs are kept in the browser: a reload asks no router", after == before and page.locator(".hint-warn").count() == 0, f"{after - before} new routing requests")
 
     # A rail leg the server can't route in one go is split at a station in the middle.
     rail_limit["km"] = 150

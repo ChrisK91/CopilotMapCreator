@@ -55,6 +55,7 @@ routing.ts: new leg paths ──► notify("geometry")  editor.ts / player.ts re
 | `model/cameraKeys.ts` | Camera moves: free positions, adding a move, the spot for a preview moment, move times for the timeline |
 | `model/gpx.ts` | GPX parsing |
 | `services/routing.ts`, `services/geocoding.ts` | OSRM, BRouter and Nominatim |
+| `services/routeCache.ts` | Routed legs kept in the browser (IndexedDB) |
 | `view/mapStyle.ts` | MapLibre style built from the look's layer settings (with fades), trip layers and their data |
 | `view/stylePanel.ts` | Map style tab: style gallery with drawn previews, detail, names, fine-tuning with zoom rulers |
 | `controller/style.ts` | Style tab actions; saved styles; style files and links |
@@ -172,7 +173,7 @@ The public routers are slow and rate-limited, so `services/routing.ts` keeps req
 
 - **One request per run of legs.** Neighbouring legs with the same mode go to the server together (up to 20 stops). The answer is cut into legs at the snapped stops (`splitAtWaypoints` in `model/geo.ts`).
 - **One request per second per server**, with one retry when the server is busy (429/5xx).
-- **Shared and cached.** Identical requests share one fetch, and a new edit only stops *waiting* for an older request; its result still lands in the cache. Switching a leg's mode back and forth therefore costs no new requests.
+- **Shared and cached.** Identical requests share one fetch, and a new edit only stops *waiting* for an older request; its result still lands in the cache. Switching a leg's mode back and forth therefore costs no new requests. Routed legs are also kept in this browser (`services/routeCache.ts`, IndexedDB, keyed by mode and both stop positions, at most 400 legs and 60 days, least recently used first), so reloading, reopening a trip or loading the demo again doesn't ask the servers. A run is taken from there only if every leg of it is; otherwise it is routed in one request as before.
 - **Retries.** BRouter has no per-user limit, but when all its workers are busy it stops the oldest running search, whoever sent it. Temporary failures (no answer, timeouts, 429/5xx, a search that was cut short) are retried twice, after 3 s and 8 s. If legs still fail, the whole run is tried once more after 20 s, and each failed leg offers "Try again".
 - **Rail splitting.** BRouter's rail search sometimes can't get through a station on its own, though it finds both halves when that station is a waypoint (e.g. Hengelo–Osnabrück fails, Hengelo–Bad Bentheim and Bad Bentheim–Osnabrück work). If a run of rail legs fails, each leg is routed alone; a leg that still fails is split at the main station closest to its middle (Overpass), up to three times. Only legs that fail after that are drawn straight.
 - **Rail** first moves each visible stop to the nearest train station within 4 km (one Overpass request), because BRouter only finds a route when a waypoint lies next to a track. Hidden shaping points stay where they are. BRouter gets up to 65 s, matching its own one-minute limit for long routes.

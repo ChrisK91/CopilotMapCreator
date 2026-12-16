@@ -1,5 +1,6 @@
 import { greatCirclePath, pathKm, splitAtWaypoints, validPoint, wrappedLongitudeDelta } from "../model/geo";
 import type { LatLng, LegMode } from "../model/types";
+import { cachedPaths, storePaths } from "./routeCache";
 
 // Public community servers: free, rate-limited and without availability guarantees.
 const OSRM: Partial<Record<LegMode, string>> = {
@@ -211,26 +212,41 @@ export function knownPath(mode: LegMode, from: LatLng, to: LatLng): LatLng[] | n
 }
 
 /**
+ * The legs of a run from this browser's store if it has all of them, else from the server (one
+ * request), keeping what it answers.
+ */
+async function routeRun(mode: LegMode, stops: LatLng[], snap: boolean[]): Promise<(LatLng[] | null)[]> {
+  const keys = stops.slice(1).map((to, i) => legKey(mode, stops[i], to));
+  const stored = await cachedPaths(keys);
+  if (stored.every(Boolean)) {
+    stored.forEach((path, i) => cache.set(keys[i], path!));
+    return stored as LatLng[][];
+  }
+  const parts = await routeStops(mode, stops, snap);
+  const paths = parts.map((part, i) => {
+    if (!part) return null;
+    // Connect the exact stop positions to the routed path.
+    const path = [stops[i], ...part, stops[i + 1]];
+    cache.set(keys[i], path);
+    return path;
+  });
+  void storePaths(paths.flatMap((path, i) => (path ? [{ key: keys[i], path }] : [])));
+  return paths;
+}
+
+/**
  * Routes consecutive legs of one mode with a single request and returns one path per leg
  * (null for a leg that failed while the others worked; if all fail, it throws).
  * `snap[i]` says whether stop i may move to a nearby station (rail only; hidden shaping points stay put).
  * Identical requests are shared, and aborting only stops waiting: the result still lands in the cache,
- * so switching a mode back and forth doesn't hit the servers again.
+ * so switching a mode back and forth doesn't hit the servers again. Routed legs are also kept in this
+ * browser (`routeCache.ts`), so a reload or reopening the trip doesn't either.
  */
 export async function routeLegs(mode: LegMode, stops: LatLng[], snap: boolean[], signal?: AbortSignal): Promise<(LatLng[] | null)[]> {
   const key = `${mode}|${stops.join(";")}`;
   let request = inFlight.get(key);
   if (!request) {
-    request = routeStops(mode, stops, snap)
-      .then((parts) =>
-        parts.map((part, i) => {
-          if (!part) return null;
-          // Connect the exact stop positions to the routed path.
-          const path = [stops[i], ...part, stops[i + 1]];
-          cache.set(legKey(mode, stops[i], stops[i + 1]), path);
-          return path;
-        }))
-      .finally(() => inFlight.delete(key));
+    request = routeRun(mode, stops, snap).finally(() => inFlight.delete(key));
     inFlight.set(key, request);
   }
   return untilAborted(request, signal);

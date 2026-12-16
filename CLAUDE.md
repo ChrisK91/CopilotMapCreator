@@ -143,6 +143,7 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
 - Routing's "Route ready." is added after a note that is showing instead of replacing it (the note may carry an Undo button).
 - The Android system photo picker removes the location from photos (a privacy rule). On iPhone, the user must switch on *Options → Location* in the picker. Without a location, the app says why.
 - adsbdb's route data may not be copied into other databases: only look up what the user asks for.
+- Routed legs are kept in the browser (`services/routeCache.ts`), so tests that count routing requests must use a fresh browser context (each Playwright context has its own IndexedDB).
 - Airport-code detection must not swallow hyphenated place names (Neu-Ulm).
 
 **Testing**
@@ -161,7 +162,7 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
 - **Browser tests: `tests/e2e/`** (see its README). It is a Playwright (Python) suite with fake servers for vector tiles, routing (BRouter), Overpass (rail stations), Nominatim (search and reverse lookups), adsbdb and terrarium elevation tiles.
   - It covers routing, rendering, camera steadiness, phone layouts and real MP4 exports.
   - It is split into 17 independent suites (`--list`). They run 4 at a time, so a full run takes about 2 minutes. While working, run only the suites you touch (`--only editor,view3d`); run everything before a commit.
-  - Last run: 280/280 passing (17 suites, about 3 minutes). The `camera` suite also covers the tile-level fades. The `creator` suite covers presets, zoom names, the frame-guide dot, camera moves, frame rate, green screen and in/out points. The `features` suite covers the guided start, mini preview, history and versions, bend-point legs, the video camera and the team extras.
+  - Last run: 281/281 passing (17 suites, about 3 minutes). The `camera` suite also covers the tile-level fades. The `creator` suite covers presets, zoom names, the frame-guide dot, camera moves, frame rate, green screen and in/out points. The `features` suite covers the guided start, mini preview, history and versions, bend-point legs, the video camera and the team extras.
   - Run after `npm run build`: `python3 -I tests/e2e/e2e.py dist <chrome-executable> <screenshot-dir> [--only a,b]`. In the cloud container, Chrome is `/opt/pw-browsers/chromium`.
   - Add a check for every fix or feature, in the suite for its area. Every check is an `ok(name, condition, detail)` line. Keep exports to a few seconds, and wait for conditions rather than fixed times.
 - When changing the map, camera or export, check route creation, rendering, camera movement and an MP4 export in a real browser, as AGENTS.md requires.
