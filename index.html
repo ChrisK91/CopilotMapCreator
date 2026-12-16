@@ -112,6 +112,14 @@
           </label>
           <div class="switch-list" id="switch-list" hidden></div>
           <p class="hint" id="follow-hint" hidden>With every team in view, each leg's camera still counts: whole-leg views, fixed places and camera steps widen the frame. Pick one team to use its legs' own tilt and turn.</p>
+          <div class="field field-row" id="news-field" hidden><span class="field-label" id="news-label">News from other teams</span>
+            <div class="segmented segmented-small" role="radiogroup" aria-labelledby="news-label">
+              <label><input type="radio" name="news" value="visit" data-bind="video.news"><span>Fly there</span></label>
+              <label><input type="radio" name="news" value="note" data-bind="video.news"><span>Short note</span></label>
+              <label><input type="radio" name="news" value="all" data-bind="video.news"><span>Show all</span></label>
+            </div>
+          </div>
+          <p class="hint" id="news-hint" hidden>Events, noted points and arrival photos belong to the team on screen. <b>Fly there:</b> for another team's event or points, the camera flies over, stays while the banner shows and flies back. <b>Short note:</b> the camera stays; the banner starts with “Meanwhile”. Photos of teams off screen don't show. <b>Show all:</b> everything shows, wherever the camera is.</p>
           <div class="field field-row" id="overlap-field" hidden><span class="field-label">Teams close together</span>
             <div class="segmented segmented-small" role="radiogroup" aria-label="Markers of teams close together">
               <label><input type="radio" name="overlap" value="group" data-bind="video.overlap"><span>Group</span></label>

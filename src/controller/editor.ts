@@ -329,6 +329,10 @@ function renderFollow() {
   $("#overlap-field").hidden = teams.length < 2;
   $("#overlap-hint").hidden = teams.length < 2;
   $("#follow-hint").hidden = teams.length < 2 || video.follow !== "all";
+  // News only matters when the camera follows one team (at the start, or after a switch).
+  const news = teams.length < 2 || (video.follow === "all" && video.switches.every((item) => item.follow === "all"));
+  $("#news-field").hidden = news;
+  $("#news-hint").hidden = news;
   renderSwitches();
   $("#leaderboard-field").hidden = teams.length < 2;
   $("#points-field").hidden = teams.length < 2;

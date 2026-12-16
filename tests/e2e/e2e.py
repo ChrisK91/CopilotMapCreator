@@ -172,6 +172,8 @@ def dem_tile(z, x, y):
         py = (y + (_np.arange(256) + 0.5) / 256) / n
         X, Y = _np.meshgrid(px, py)
         e = 900 + 900 * _np.sin(X * 2 * _np.pi * 180) * _np.cos(Y * 2 * _np.pi * 140)
+        # Bumps a few kilometres across, like ridges along a road (the camera must not jump over them).
+        e = e + 150 * _np.sin(X * 2 * _np.pi * 5000) * _np.cos(Y * 2 * _np.pi * 4000)
         v = e + 32768
         r = _np.floor(v / 256); g = _np.floor(v - r * 256); bb = _np.floor((v - _np.floor(v)) * 256)
         im = _I.fromarray(_np.stack([r, g, bb], -1).astype(_np.uint8), "RGB")
@@ -1016,6 +1018,59 @@ def suite_view3d(browser):
     page.locator("#scrubber").fill("400"); page.wait_for_timeout(800)
     ok("3D: the video uses the leg's own angle on that leg", "tilt 20°" in page.inner_text("#camera-zoom"), page.inner_text("#camera-zoom"))
     page.click("#close-player")
+
+    # Heights on terrain: the camera glides over ridges instead of jumping with the ground under it.
+    def heights(page, choice):
+        set_bound(page, "video.camera.zoom", "11")
+        page.locator(f'input[name="view3d-smoothing"][value="{choice}"]').check(force=True); page.wait_for_timeout(300)
+        page.click("#preview-button"); page.wait_for_timeout(1500)
+        rows = []
+        for v in range(300, 341, 2):
+            before = page.locator("#stage").get_attribute("data-idle") or "0"
+            page.evaluate("v => { const s = document.querySelector('#scrubber'); s.value = String(v); s.dispatchEvent(new Event('input')); }", v)
+            try: page.wait_for_function(f"(document.querySelector('#stage').dataset.idle || '0') !== '{before}'", timeout=20000)
+            except Exception: pass
+            page.wait_for_timeout(120)
+            st = page.locator("#stage")
+            rows.append((float(st.get_attribute("data-elevation") or 0), float(st.get_attribute("data-clearance") or 0), st.get_attribute("data-moved")))
+        page.click("#close-player"); page.wait_for_timeout(300)
+        return rows
+    page.click("#tab-style")
+    ok("3D heights: Smooth is the default camera height on terrain", page.locator('input[name="view3d-smoothing"][value="2"]').is_checked())
+    ground = heights(page, "0")
+    smooth = heights(page, "2")
+    jump = lambda rows: max(abs(b[0] - a[0]) for a, b in zip(rows, rows[1:]))
+    ok("3D heights: the smoothed camera height doesn't jump over ridges", jump(smooth) < 0.4 * jump(ground), f"largest step {jump(smooth):.0f} m smoothed, {jump(ground):.0f} m on the ground")
+    ok("3D heights: the camera stays above the terrain and the map never has to move it", min(r[1] for r in smooth) > 0 and all(r[2] == "false" for r in smooth), str(smooth[:4]))
+    set_bound(page, "video.camera.zoom", "6"); page.wait_for_timeout(300)
+
+    # Flights fly in an arc in 3D: the plane is drawn above its place on the map.
+    trip = save_project(page, "3d-flight.json")
+    trip["teams"][0]["legs"][0].update(mode="flight", track=None)
+    trip["video"]["view3d"].update(mode="tilt", terrain=False, arc=0.15)
+    def plane_lift(data):
+        page.set_input_files("#project-file", {"name": "f.json", "mimeType": "application/json", "buffer": json.dumps(data).encode()})
+        page.wait_for_timeout(2500)
+        page.click("#preview-button"); page.wait_for_timeout(1500)
+        total = float(page.evaluate("() => { const [a, b] = document.querySelector('#time').textContent.split(' / ')[1].split(':'); return Number(a) * 60 + Number(b); }"))
+        leg = data["teams"][0]["legs"][0]
+        mid = data["video"]["intro"] + leg["duration"] / 2
+        before = page.locator("#stage").get_attribute("data-idle") or "0"
+        page.evaluate("v => { const s = document.querySelector('#scrubber'); s.value = String(v); s.dispatchEvent(new Event('input')); }", round(mid / total * 1000))
+        try: page.wait_for_function(f"(document.querySelector('#stage').dataset.idle || '0') !== '{before}'", timeout=20000)
+        except Exception: pass
+        page.wait_for_timeout(300)
+        lift = float(page.locator("#stage").get_attribute("data-marker-lift") or 0)
+        marker = page.locator("#stage").get_attribute("data-marker")
+        page.locator("#stage").screenshot(path=f"{OUT}/3d-flight-{data['video']['view3d']['arc']}.png")
+        page.click("#close-player"); page.wait_for_timeout(300)
+        return lift, marker
+    high, marker = plane_lift(trip)
+    trip["video"]["view3d"]["arc"] = 0
+    flat, _ = plane_lift(trip)
+    x, y = (float(v) for v in marker.split(","))
+    ok("3D: a plane flies in an arc above the map", high > 40 and abs(flat) < 2, f"{high:.0f} px above its place with an arc, {flat:.0f} px without")
+    ok("3D: the camera rises with the plane, so it stays in the frame", 0 < x < 960 and 0 < y < 540, marker)
     page.click("#tab-style")
     page.locator('input[name="view3d"][value="2d"]').check(force=True); page.wait_for_timeout(1200)
     ok("3D: back to 2D makes the map flat and north up again", page.inner_text("#zoom-readout").count("·") == 0, page.inner_text("#zoom-readout"))
@@ -2097,6 +2152,30 @@ def suite_editing(browser):
     page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button"); scrub(page, 2.5)
     board = page.locator("#stage").get_attribute("data-board")
     ok("Points: switched off, the leaderboard shows progress again", "%" in board, board)
+    page.click("#close-player"); page.wait_for_timeout(300)
+
+    # News belongs to the team on screen: the camera flies to Team B for its event and back.
+    news = json.loads(json.dumps(trip))
+    news["teams"][1]["legs"][0]["event"] = "Lost the tickets"
+    news["teams"][1]["legs"][0]["hold"] = 2
+    for leg in news["teams"][0]["legs"]: leg["duration"] = 5
+    news["video"].update(follow=news["teams"][0]["id"], switches=[], points=False, news="visit")
+    load(page, news); route_ready(page)
+    page.click("#tab-video")
+    ok("News: the Video tab offers what to do with other teams' news", page.locator("#news-field").is_visible() and page.locator('input[name="news"][value="visit"]').is_checked())
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    scrub(page, 1.5); before = center_lng(page)
+    scrub(page, 4.6); visiting = center_lng(page); banner = page.locator("#stage").get_attribute("data-banner")
+    page.screenshot(path=f"{OUT}/editing-news-visit.png")
+    ok("News: the camera visits the other team as its event shows", before > 12 and visiting < 5, f"before {before:.2f}, at the event {visiting:.2f}")
+    ok("News: on the visit the banner is the event itself", banner == "Lost the tickets", banner)
+    scrub(page, 9.5); back = center_lng(page)
+    ok("News: after the visit the camera is back with the followed team", back > 12, f"{back:.2f}")
+    page.click("#close-player"); page.wait_for_timeout(300)
+    page.locator('input[name="news"][value="note"]').check(force=True); page.wait_for_timeout(300)
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    scrub(page, 4.6); staying = center_lng(page); banner = page.locator("#stage").get_attribute("data-banner")
+    ok("News: as a short note the camera stays and the banner says where", staying > 12 and banner == "Meanwhile · Team B: Lost the tickets", f"{staying:.2f} {banner}")
     ctx.close()
 
 def suite_screens(browser):

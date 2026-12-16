@@ -235,6 +235,12 @@ export interface VideoSettings {
   follow: string;
   /** Who the camera follows from a moment on (sorted by time; see `model/follow.ts`). */
   switches: FollowSwitch[];
+  /**
+   * News of a team the camera isn't on (its events, noted points, arrival photos): the camera
+   * flies over for it and back ("visit"), only a short note shows ("note"), or everything shows
+   * wherever the camera is ("all", files from before).
+   */
+  news: "visit" | "note" | "all";
   /** Default for markers of teams that are close together (legs can override it). */
   overlap: Overlap;
   /** Seconds of overview at the start, before the camera flies to the first leg (0 = none). */

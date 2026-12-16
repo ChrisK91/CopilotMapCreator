@@ -117,10 +117,62 @@ function drawMarkers(context: CanvasRenderingContext2D, scale: number, markers: 
   context.textAlign = "left";
 }
 
-export function drawOverlay(context: CanvasRenderingContext2D, width: number, height: number, scale: number, info: OverlayInfo, markers: ScreenMarker[] = []) {
+/** A line drawn over the map (a flight's arc), in CSS pixels. */
+export interface ScreenLine {
+  points: ([number, number] | null)[];
+  color: string;
+  width: number;
+  line: string;
+  /** Points up to this index (fractional) are flown; the rest shows at `ahead` opacity. */
+  split: number;
+  ahead: number;
+}
+
+function drawLines(context: CanvasRenderingContext2D, scale: number, lines: ScreenLine[]) {
+  const dash: Record<string, number[]> = { dashed: [2, 1.5], dotted: [0, 2] };
+  for (const line of lines) {
+    const draw = (from: number, to: number, opacity: number) => {
+      if (opacity <= 0 || to <= from) return;
+      context.save();
+      context.globalAlpha = opacity;
+      context.strokeStyle = line.color;
+      context.lineWidth = line.width * scale;
+      context.lineCap = line.line === "dashed" ? "butt" : "round";
+      context.lineJoin = "round";
+      context.setLineDash((dash[line.line] ?? []).map((value) => value * line.width * scale));
+      context.beginPath();
+      let open = false;
+      const at = (index: number): [number, number] | null => {
+        const i = Math.floor(index);
+        const a = line.points[i];
+        const b = line.points[Math.min(line.points.length - 1, i + 1)];
+        if (!a || !b) return a ?? null;
+        const f = index - i;
+        return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+      };
+      const indices = [from, ...line.points.map((_, i) => i).filter((i) => i > from && i < to), to];
+      for (const index of indices) {
+        const point = at(index);
+        if (!point) { open = false; continue; }
+        if (open) context.lineTo(point[0] * scale, point[1] * scale);
+        else context.moveTo(point[0] * scale, point[1] * scale);
+        open = true;
+      }
+      context.stroke();
+      context.restore();
+    };
+    const last = line.points.length - 1;
+    const split = Math.max(0, Math.min(last, line.split));
+    draw(0, split, 1);
+    draw(split, last, line.ahead);
+  }
+}
+
+export function drawOverlay(context: CanvasRenderingContext2D, width: number, height: number, scale: number, info: OverlayInfo, markers: ScreenMarker[] = [], lines: ScreenLine[] = []) {
   const u = (value: number) => value * scale;
   const pad = u(22);
   context.save();
+  drawLines(context, scale, lines);
   drawMarkers(context, scale, markers);
   context.textBaseline = "top";
 

@@ -4,7 +4,7 @@ import { MAX_AWARDS } from "./points";
 
 /** Grounds that key out cleanly: keying green, keying blue, magenta and black. */
 export const KEY_COLORS = ["#00b140", "#0047bb", "#ff00ff", "#000000"] as const;
-import { defaultView3D, EXAGGERATION_RANGE, MAX_PITCH, normalizeBearing, type View3D } from "./view3d";
+import { defaultView3D, EXAGGERATION_RANGE, MAX_ARC, MAX_PITCH, normalizeBearing, type View3D } from "./view3d";
 import { validPoint } from "./geo";
 import { MODES, defaultLeg } from "./modes";
 import { LAYERS, LAYER_IDS, PRESETS, defaultTheme, themeFromPreset, type LayerId, LABEL_LANGUAGES } from "./themes";
@@ -76,6 +76,7 @@ export function defaultVideo(): VideoSettings {
     traveler: { show: true, size: 1 },
     follow: "all",
     switches: [],
+    news: "visit",
     overlap: "side",
     intro: 2,
     outro: 3,
@@ -335,6 +336,8 @@ function readVideo(v: any = {}): VideoSettings {
     switches: (Array.isArray(v.switches) ? v.switches : []).slice(0, MAX_SWITCHES)
       .filter((item: any) => item && Number.isFinite(item.at) && typeof item.follow === "string")
       .map((item: any) => ({ at: number(item.at, 0, 100000, 0), follow: text(item.follow, 40, "all") || "all" })),
+    // Files from before showed every team's news wherever the camera was.
+    news: oneOf(v.news, ["visit", "note", "all"] as const, "all"),
     // "merge" was the name of "group" for a short while.
     overlap: oneOf(v.overlap === "merge" ? "group" : v.overlap, ["group", "side", "combine"] as const, video.overlap),
     // Older files had no opening or ending; keep them that way.
@@ -383,6 +386,8 @@ function readView3D(raw: any = {}): View3D {
     exaggeration: number(raw?.exaggeration, EXAGGERATION_RANGE[0], EXAGGERATION_RANGE[1], base.exaggeration),
     buildings: bool(raw?.buildings, base.buildings),
     turn: oneOf(raw?.turn, ["fixed", "route"] as const, base.turn),
+    smoothing: number(raw?.smoothing, 0, 10, base.smoothing),
+    arc: number(raw?.arc, 0, MAX_ARC, base.arc),
   };
 }
 

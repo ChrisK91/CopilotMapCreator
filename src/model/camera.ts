@@ -13,6 +13,11 @@ export interface Camera {
   bearing: number;
   /** A camera shot is on screen: it shows what was chosen, without pulling the marker into view. */
   shot?: boolean;
+  /**
+   * On terrain: the height in metres (before the map's height factor) of the point the camera
+   * looks at. Without it the map puts that point on the ground under the frame's middle.
+   */
+  elevation?: number;
 }
 
 /**
@@ -110,6 +115,49 @@ export function project(camera: Camera, point: LatLng, frame: FrameSize): [numbe
   const depth = distance - sy * Math.sin(p);
   if (depth < distance * 0.05) return null;
   return [(sx * distance) / depth, (sy * Math.cos(p) * distance) / depth];
+}
+
+/** Earth's radius as MapLibre uses it, for metres ↔ pixels. */
+const EARTH_RADIUS = 6371008.8;
+
+/** Screen pixels per metre of height at the camera's center and zoom (MapLibre's `pixelsPerMeter`). */
+export const pixelsPerMeter = (camera: Pick<Camera, "center" | "zoom">) =>
+  (TILE * 2 ** camera.zoom) / (2 * Math.PI * EARTH_RADIUS * Math.cos(rad(camera.center[0])));
+
+/**
+ * Like `project`, for a point `height` metres (as drawn) above the height the camera looks at.
+ * Used for things that float above the map, such as a plane's arc.
+ */
+export function projectRaised(camera: Camera, point: LatLng, frame: FrameSize, height: number): [number, number] | null {
+  const [cx, cy] = toWorld(camera.center);
+  const [x, y] = toWorld([point[0], camera.center[1] + wrappedLongitudeDelta(camera.center[1], point[1])]);
+  const scale = TILE * 2 ** camera.zoom;
+  const [sx, sy] = turn((x - cx) * scale, (y - cy) * scale, camera.bearing);
+  const lift = height * pixelsPerMeter(camera);
+  const distance = frame.height / 2 / Math.tan(FOV / 2);
+  const p = rad(camera.pitch);
+  const depth = distance - sy * Math.sin(p) - lift * Math.cos(p);
+  if (depth < distance * 0.05) return null;
+  return [(sx * distance) / depth, ((sy * Math.cos(p) - lift * Math.sin(p)) * distance) / depth];
+}
+
+/**
+ * Points on the line of sight from the camera down to the point it looks at, with how far
+ * above that point the line passes there (metres as drawn): `share` 1 is the camera itself.
+ * Terrain must stay below them, or the camera looks through a mountain.
+ */
+export function sightLine(camera: Camera, frame: FrameSize, shares = [1, 0.75, 0.5, 0.3]): { point: LatLng; above: number; share: number }[] {
+  const distance = frame.height / 2 / Math.tan(FOV / 2);
+  const p = rad(camera.pitch);
+  const perMeter = pixelsPerMeter(camera);
+  const [cx, cy] = toWorld(camera.center);
+  const scale = TILE * 2 ** camera.zoom;
+  return shares.map((share) => {
+    // The camera sits behind the frame's bottom edge, at `distance` pixels from the center.
+    const [dx, dy] = unturn(0, share * distance * Math.sin(p), camera.bearing);
+    const [lat, lng] = fromWorld([cx + dx / scale, cy + dy / scale]);
+    return { point: [lat, camera.center[1] + wrappedLongitudeDelta(camera.center[1], lng)] as LatLng, above: (share * distance * Math.cos(p)) / perMeter, share };
+  });
 }
 
 /** The map point that appears at a screen offset (inverse of `project`). */

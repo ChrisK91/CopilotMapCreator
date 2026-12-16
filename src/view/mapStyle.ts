@@ -427,6 +427,8 @@ const point = ([lat, lng]: LatLng, properties: object): GeoJSON.Feature => ({
 export function routeData(
   project: Project, routes: Route[], travelled: Map<string, number> | null,
   ahead: "show" | "faint" | "hide", highlight: number | null = null, selectedLeg: string | null = null,
+  /** 3D video: flights fly in an arc drawn over the map; their line on the ground is a faint shadow. */
+  airborne = false,
 ): GeoJSON.FeatureCollection {
   const features: GeoJSON.Feature[] = [];
   const aheadOpacity = { show: 1, faint: 0.35, hide: 0 }[ahead];
@@ -443,7 +445,7 @@ export function routeData(
       if (from === undefined || to === undefined) return;
       const picked = selectedLeg === key;
       const style = { color: leg.color, width: picked ? leg.width + 4 : leg.width, line: leg.line, leg: i, team: t, picked };
-      const dim = (highlight !== null && highlight !== t ? 0.45 : 1) * (selectedLeg && !picked ? 0.5 : 1);
+      const dim = (highlight !== null && highlight !== t ? 0.45 : 1) * (selectedLeg && !picked ? 0.5 : 1) * (airborne && leg.mode === "flight" ? 0.3 : 1);
       const share = travelled ? travelled.get(key) ?? 0 : 1;
       const split = from + (to - from) * share;
       if (split > from) features.push(line(route.between(from, split), { ...style, opacity: dim }));
@@ -491,6 +493,10 @@ export interface TravelerMark {
   /** The look of the leg before, fading out (share of the new look: `fade`). */
   from?: { icon: string; color: string; image: string | null; mode?: string };
   fade?: number;
+  /** A plane's height (metres as drawn, from sea level): it is drawn in the air, not on the map. */
+  altitude?: number;
+  /** On terrain: where the marker is just before and after, whose ground heights it averages. */
+  trail?: LatLng[];
 }
 
 const smoothstep = (x: number) => {
@@ -599,6 +605,8 @@ export function travelerData(marks: TravelerMark[], size: number, camera: Camera
     badge: [mark.badge, grouped[i] ? `+${grouped[i]}` : ""].filter(Boolean).join("  "),
     // Fading markers sink below the ones they join.
     order: opacity[i],
+    ...(mark.altitude !== undefined ? { altitude: mark.altitude } : {}),
+    ...(mark.trail ? { trail: mark.trail, origin: mark.point } : {}),
   }));
   return { type: "FeatureCollection", features: [...features, ...combined] };
 }

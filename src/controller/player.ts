@@ -6,6 +6,7 @@ import { zoomName } from "../model/cameraPresets";
 import { syncRun } from "../model/runs";
 import { formatTime } from "../view/itinerary";
 import { describeFrame, frameSize } from "../view/scene";
+import { heightsLoading } from "../services/elevation";
 import { Stage } from "../view/Stage";
 import { cameraLabel } from "../view/EditorMap";
 import { exportEstimate, exportStill, exportVideo, type Range } from "./exporter";
@@ -275,6 +276,11 @@ export function setupPlayer() {
     time = Math.max(0, Math.min(duration(), at));
     const frame = describeFrame(store.project, store.routes, store.paths, time, part);
     stage.render(frame);
+    // On terrain, ground heights for the camera may still be loading: draw again once they are.
+    if (frame.heightsMissing) {
+      const shown = time;
+      heightsLoading()?.then(() => { if (!playing && time === shown) show(shown); });
+    }
     scrubber.value = String(duration() ? Math.round((time / duration()) * 1000) : 0);
     $("#time").textContent = `${formatTime(time)} / ${formatTime(duration())}`;
     $("#camera-zoom").textContent = cameraLabel(frame.camera.zoom, frame.camera.pitch, frame.camera.bearing);
@@ -434,6 +440,7 @@ export function setupPlayer() {
     const controls = [playButton, stillButton, scrubber, follow, partSelect, $<HTMLButtonElement>("#parts-button"), moreButton, rangeButton, moveButton, $<HTMLButtonElement>("#mark-in"), $<HTMLButtonElement>("#mark-out"), $<HTMLButtonElement>("#clear-range")];
     const followBefore = store.project.video.follow;
     const switchesBefore = store.project.video.switches;
+    const newsBefore = store.project.video.news;
     for (const control of controls) control.disabled = true;
     const started = performance.now();
     const previewed = part;
@@ -446,6 +453,8 @@ export function setupPlayer() {
         const team = job.follow ? store.project.teams.find((candidate) => candidate.id === job.follow) : undefined;
         store.project.video.follow = job.follow ?? followBefore;
         store.project.video.switches = job.follow ? [] : switchesBefore;
+        // A perspective stays with its team: other teams' news shows as a note.
+        store.project.video.news = job.follow && newsBefore === "visit" ? "note" : newsBefore;
         const label = job.name ?? team?.name;
         const what = label ? `${label === "main" ? "the main" : `${label}'s`} video (${n + 1} of ${list.length})` : list.length > 1 ? `part ${n + 1} of ${list.length}` : item ? `part ${item.index + 1}` : "video";
         const result = await exportVideo(stage, (share) => {
@@ -477,6 +486,7 @@ export function setupPlayer() {
       part = previewed;
       store.project.video.follow = followBefore;
       store.project.video.switches = switchesBefore;
+      store.project.video.news = newsBefore;
       drawRange();
       for (const control of controls) control.disabled = false;
       layout();
