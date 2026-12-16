@@ -42,6 +42,9 @@ export interface FrameState {
 /** How long a meet-up stays highlighted (video seconds). */
 const MEETUP_SECONDS = 2.2;
 
+/** Chase views take their heading from where the marker is this many seconds before and after. */
+const SWEEP_SECONDS = 1.5;
+
 /** Seconds over which the marker fades into a new leg's look. */
 const MARKER_FADE = 0.5;
 
@@ -79,6 +82,8 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     const route = routes[t] ?? new Route([]);
     const { moment, waiting } = timeline.team(t, time);
     waitingByTeam.set(team, waiting);
+    // Chase views face the way the marker travels over the surrounding three seconds.
+    if (frame.turnWithRoute) moment.sweep = Math.abs(timeline.team(t, time + SWEEP_SECONDS).moment.progress - timeline.team(t, time - SWEEP_SECONDS).moment.progress) / 2;
     return { team, route, moment, point: !route.isEmpty && team.legs.length === route.legStarts.length - 1 ? route.pointAt(moment.progress) : null };
   });
   // In a part, the camera stays with the part's last leg instead of moving on to the next

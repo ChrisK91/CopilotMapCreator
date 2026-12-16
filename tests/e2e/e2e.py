@@ -971,6 +971,24 @@ def suite_view3d(browser):
     page.click("#close-player")
     turned = int(east.split("turn ")[1].rstrip("°")) if "turn " in east else 0
     ok("3D: 'turn with the route' faces the direction of travel", 60 <= turned <= 120, east)
+    # Close in, the chase view turns with the road's general direction, not with every bend
+    # (the zigzag test routes swung it back and forth).
+    set_bound(page, "video.camera.zoom", "12"); page.wait_for_timeout(300)
+    page.click("#preview-button"); page.wait_for_timeout(1200)
+    turns = page.evaluate("""() => {
+      const scrubber = document.querySelector('#scrubber'); const out = [];
+      for (let v = 100; v <= 220; v += 1) {
+        scrubber.value = String(v); scrubber.dispatchEvent(new Event('input'));
+        const m = document.querySelector('#camera-zoom').textContent.match(/turn (-?\\d+)°/);
+        out.push(m ? Number(m[1]) : 0);
+      }
+      return out;
+    }""")
+    page.click("#close-player")
+    steps = [((b - a + 540) % 360) - 180 for a, b in zip(turns, turns[1:])]
+    swings = sum(1 for a, b in zip(steps, steps[1:]) if a * b < 0 and abs(a) >= 1 and abs(b) >= 1)
+    ok("3D: a close chase view turns steadily", max(abs(v) for v in steps) <= 3 and swings == 0, f"max {max(abs(v) for v in steps)}° per step, {swings} swings")
+    set_bound(page, "video.camera.zoom", "6"); page.wait_for_timeout(300)
     page.locator('input[name="view3d-turn"][value="fixed"]').check(force=True); page.wait_for_timeout(300)
     # A leg's own angle: shown on the map while the leg is open, edited by tilting the map.
     page.click("#tab-route")
@@ -1121,6 +1139,56 @@ def suite_marker(browser):
     if changed >= 50: again.save(f"{OUT}/reopen-again.png"); fresh.save(f"{OUT}/reopen-fresh.png")
     ok("Fixes: reopening the preview leaves no frozen marker and draws the travelled route", changed < 50, f"{changed} pixels differ from a fresh page")
     rctx.close()
+
+    # Camera moves keep the marker on screen and steady: the opening flight down to a close
+    # zoom (it used to swing the marker far off screen and whip it back), and a change of
+    # leg with look-ahead, a marker offset and a new zoom (the marker drifted and jumped).
+    cctx = browser.new_context(viewport={"width": 1280, "height": 800}, accept_downloads=True)
+    cctx.route("**/*", route)
+    page = cctx.new_page(); watch(page)
+    page.goto(f"http://localhost:{PORT}/")
+    page.wait_for_selector("#editor-map canvas", state="attached")
+    page.locator("text=Start from the demo").click(); route_ready(page, 20000)
+    data = save_project(page, "demo-cam")
+    data["teams"][0]["image"] = "data:image/png;base64," + _b64.b64encode(_buf.getvalue()).decode()
+    data["video"]["headline"] = ""; data["video"]["subtitle"] = ""; data["video"]["intro"] = 2
+    data["video"]["camera"].update({"mode": "follow", "zoom": 11, "lookAhead": 0.25, "offsetY": 0.15})
+    for i, leg in enumerate(data["teams"][0]["legs"]):
+        leg["camera"] = "auto"; leg["zoom"] = 11 if i == 0 else 8 if i % 2 else 6; leg["duration"] = 4; leg["hold"] = 0; leg["autoDuration"] = False
+    page.set_input_files("#project-file", {"name": "f.json", "mimeType": "application/json", "buffer": json.dumps(data).encode()})
+    page.wait_for_timeout(2500)
+    page.click("#preview-button"); page.wait_for_timeout(500); page.click("#play-button")
+    def marker_path(start, end):
+        """Marker position on the overlay (frame pixels) at each scrubber step from start to end."""
+        return page.evaluate("""([start, end]) => {
+          const canvas = document.querySelector('#stage canvas.stage-overlay');
+          const scrubber = document.querySelector('#scrubber');
+          const probe = document.createElement('canvas'); const ctx = probe.getContext('2d', { willReadFrequently: true });
+          const out = [];
+          for (let v = start; v <= end; v += 1) {
+            scrubber.value = String(v); scrubber.dispatchEvent(new Event('input'));
+            probe.width = canvas.width / 2; probe.height = canvas.height / 2;
+            ctx.drawImage(canvas, 0, 0, probe.width, probe.height);
+            const d = ctx.getImageData(0, 0, probe.width, probe.height).data;
+            let sx = 0, sy = 0, c = 0;
+            for (let i = 0; i < d.length; i += 4) if (d[i] > 200 && d[i+1] < 80 && d[i+2] > 200) { const p = i / 4; sx += p % probe.width; sy += Math.floor(p / probe.width); c++; }
+            const scale = 2 * 960 / canvas.width;
+            out.push(c ? [sx / c * scale, sy / c * scale] : null);
+          }
+          return out;
+        }""", [start, end])
+    total = 2 + 4 * len(data["teams"][0]["legs"]) + data["video"]["outro"]
+    step = lambda seconds: round(seconds / total * 1000)
+    def steadiness(track):
+        seen = [q for q in track if q]
+        moves = [math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(seen, seen[1:])]
+        return len(seen), len(track), max(moves) if moves else 0
+    seen, count, most = steadiness(marker_path(step(0.5), step(1.95)))
+    ok("Camera: the opening flight keeps the marker on screen and steady", seen == count and most < 40, f"{seen}/{count} frames, max move {most:.0f}px")
+    seen, count, most = steadiness(marker_path(step(8.5), step(11.5)))
+    ok("Camera: a new leg with look-ahead, offset and another zoom doesn't make the marker jump", seen == count and most < 40, f"{seen}/{count} frames, max move {most:.0f}px")
+    page.click("#close-player")
+    cctx.close()
 
 def suite_review(browser):
     """One marker identity, team settings, timeline labels, folded video sections."""

@@ -188,10 +188,12 @@ const overviewCache = new WeakMap<Route, Map<string, Camera>>();
  * `radiusPx` screen pixels of route each way, so zigzags don't make the camera swing.
  * Null where the route doesn't move (e.g. a leg to the same place).
  */
-export function headingAt(route: Route, progress: number, zoom: number, radiusPx = 260): number | null {
+export function headingAt(route: Route, progress: number, zoom: number, radiusPx = 260, sweep = 0): number | null {
   const length = route.lengthDegrees;
   if (!(length > 0)) return null;
-  const half = (radiusPx * 360) / (512 * 2 ** zoom) / length;
+  // At least the stretch the marker covers in about three seconds (`sweep`), so a close,
+  // fast chase view doesn't swing with every bend of the road.
+  const half = Math.min(0.5, Math.max((radiusPx * 360) / (512 * 2 ** zoom) / length, sweep));
   // Near the ends the window slides inwards instead of shrinking, so the heading stays steady.
   const from = Math.max(0, Math.min(progress - half, 1 - 2 * half));
   const to = Math.min(1, Math.max(progress + half, 2 * half));
@@ -207,7 +209,7 @@ export function headingAt(route: Route, progress: number, zoom: number, radiusPx
  * (legs joined at bend points): "whole leg" and "fixed" frame all of it, and a zoom change
  * spans it (`legT` is the progress through the run).
  */
-function legCamera(index: number, progress: number, legs: Leg[], route: Route, frame: FrameSize, legT = 0, run: Run = { first: index, last: index }): Camera {
+function legCamera(index: number, progress: number, legs: Leg[], route: Route, frame: FrameSize, legT = 0, run: Run = { first: index, last: index }, { angle, sweep = 0 }: { angle?: Pick<Camera, "zoom" | "pitch" | "bearing">; sweep?: number } = {}): Camera {
   const leg = legs[index];
   const from = route.legStarts[run.first];
   const to = route.legStarts[run.last + 1];
@@ -238,21 +240,25 @@ function legCamera(index: number, progress: number, legs: Leg[], route: Route, f
     return cache.get(key)!;
   }
   // The zoom can change along the leg (e.g. out once the marker has left a city, in on an airport).
-  const zoom = leg.zoomEnd === null ? baseZoom : baseZoom + (leg.zoomEnd - baseZoom) * smoothStep(legT);
-  const heading = turn === "route" ? headingAt(route, progress, zoom) : null;
+  // `angle` (while moving on to the next following leg) sets zoom, tilt and turn; the camera
+  // still follows the marker, with smoothing, look-ahead and offset measured at that zoom.
+  const zoom = angle ? angle.zoom : leg.zoomEnd === null ? baseZoom : baseZoom + (leg.zoomEnd - baseZoom) * smoothStep(legT);
+  const heading = angle ? angle.bearing : turn === "route" ? headingAt(route, progress, zoom, 260, sweep) : null;
   const look = frame.camera;
-  // Look ahead: the camera leads the marker along the route (not beyond the leg's end).
-  const ahead = look?.lookAhead && route.lengthDegrees > 0
-    ? (look.lookAhead * frame.width * 360) / (TILE * 2 ** zoom) / route.lengthDegrees
-    : 0;
-  const camera: Camera = { center: route.smoothedPointAt(Math.min(to, progress + ahead), zoom), zoom, pitch, bearing: heading ?? bearing };
+  // Look ahead: the camera leads the marker along the route. The lead grows from nothing as
+  // the leg starts and shrinks to nothing at its end, so the camera arrives with the marker
+  // and doesn't jump ahead when the next leg starts.
+  const lead = look?.lookAhead && route.lengthDegrees > 0 ? (look.lookAhead * frame.width * 360) / (TILE * 2 ** zoom) / route.lengthDegrees : 0;
+  // Over three times its length, so the camera never moves more than half again as fast as the marker.
+  const ahead = lead ? lead * Math.min(smoothStep((progress - from) / (3 * lead)), smoothStep((to - progress) / (3 * lead))) : 0;
+  const camera: Camera = { center: route.smoothedPointAt(progress + ahead, zoom), zoom, pitch: angle ? angle.pitch : pitch, bearing: heading ?? bearing };
   // Marker position: the frame moves so the marker sits off the middle by the chosen share.
   if (look && (look.offsetX || look.offsetY)) {
     const target: [number, number] = [look.offsetX * frame.width, look.offsetY * frame.height];
     const marker = route.pointAt(progress);
     camera.center = unproject(camera, [-target[0], -target[1]], frame);
     // Tilted, perspective stretches the shift; a few corrections put the marker where it was asked.
-    for (let round = 0; round < 3 && pitch; round += 1) {
+    for (let round = 0; round < 3 && camera.pitch; round += 1) {
       const at = project(camera, marker, frame);
       if (!at) break;
       const miss: [number, number] = [at[0] - target[0], at[1] - target[1]];
@@ -263,22 +269,46 @@ function legCamera(index: number, progress: number, legs: Leg[], route: Route, f
   return camera;
 }
 
+/** How much a flight between two views zooms out on the way (MapLibre's flyTo default). */
+const RHO = 1.42;
+
 /**
- * Blends two cameras. When the centers are far apart compared to the frame,
- * the zoom dips in the middle (like a short flight) instead of panning fast.
+ * Blends two cameras along the smooth zoom-and-pan path of van Wijk and Nuij (the path
+ * MapLibre's flyTo uses): when the centers are far apart compared to the frame, the camera
+ * zooms out on the way like a short flight, and while zooming in it pans at the speed the
+ * new zoom allows, so the target comes into view steadily. (Mixing center and zoom
+ * separately swung the marker far off screen during the opening and whipped it back in.)
  */
 export function mix(a: Camera, b: Camera, t: number, frame: FrameSize): Camera {
   if (t <= 0) return a;
   if (t >= 1) return b;
   const [ax, ay] = toWorld(a.center);
   const [bx, by] = toWorld([b.center[0], a.center[1] + wrappedLongitudeDelta(a.center[1], b.center[1])]);
-  const distancePx = Math.hypot(bx - ax, by - ay) * TILE * 2 ** Math.min(a.zoom, b.zoom);
-  const dip = Math.max(0, Math.log2(distancePx / Math.max(frame.width, frame.height)) + 0.5);
+  // Distance and visible widths in world units (the whole world is 1 wide).
+  const u1 = Math.hypot(bx - ax, by - ay);
+  const side = Math.max(frame.width, frame.height);
+  const w0 = side / (TILE * 2 ** a.zoom);
+  const w1 = side / (TILE * 2 ** b.zoom);
+  let along: number;
+  let width: number;
+  if (u1 * TILE * 2 ** Math.max(a.zoom, b.zoom) < 0.5) {
+    // (Almost) the same center: a plain zoom.
+    along = t;
+    width = w0 * (w1 / w0) ** t;
+  } else {
+    const rho2 = RHO * RHO;
+    const bi = (i: 0 | 1) => ((w1 * w1 - w0 * w0 + (i ? -1 : 1) * rho2 * rho2 * u1 * u1) / (2 * (i ? w1 : w0) * rho2 * u1));
+    const r = (i: 0 | 1) => Math.log(Math.sqrt(bi(i) ** 2 + 1) - bi(i));
+    const r0 = r(0);
+    const s = (t * (r(1) - r0)) / RHO;
+    along = Math.min(1, Math.max(0, ((w0 / rho2) * (Math.cosh(r0) * Math.tanh(RHO * s + r0) - Math.sinh(r0))) / u1));
+    width = (w0 * Math.cosh(r0)) / Math.cosh(RHO * s + r0);
+  }
   // Turns take the short way round.
   const turnBy = ((((b.bearing - a.bearing) % 360) + 540) % 360) - 180;
   return {
-    center: fromWorld([ax + (bx - ax) * t, ay + (by - ay) * t]),
-    zoom: a.zoom + (b.zoom - a.zoom) * t - dip * 4 * t * (1 - t),
+    center: fromWorld([ax + (bx - ax) * along, ay + (by - ay) * along]),
+    zoom: Math.log2(side / (TILE * width)),
     pitch: a.pitch + (b.pitch - a.pitch) * t,
     bearing: a.bearing + turnBy * t,
   };
@@ -310,10 +340,11 @@ export function cameraAt(moment: Moment, legs: Leg[], route: Route, frame: Frame
   if (!legs.length || route.isEmpty) return fitPoints(route.points, frame);
   const i = moment.legIndex;
   const run = moment.run ?? { first: i, last: i, t: moment.legT, next: i + 1 < legs.length ? { first: i + 1, last: i + 1 } : null };
-  const current = legCamera(i, moment.progress, legs, route, frame, run.t, run);
+  const sweep = moment.sweep ?? 0;
+  const current = legCamera(i, moment.progress, legs, route, frame, run.t, run, { sweep });
   // The camera moves on to the next run (the next leg the viewer sees), not into a bend point.
   const nextRun = run.next;
-  const next = nextRun ? legCamera(nextRun.first, route.legStarts[nextRun.first], legs, route, frame, 0, nextRun) : null;
+  const next = nextRun ? legCamera(nextRun.first, route.legStarts[nextRun.first], legs, route, frame, 0, nextRun, { sweep }) : null;
   // A camera shot during the pause: move to it, hold it, then move on to the next leg.
   const shot = legs[i].shot;
   if (shot && moment.pause !== undefined) {
@@ -326,7 +357,13 @@ export function cameraAt(moment: Moment, legs: Leg[], route: Route, frame: Frame
   // From one following camera to the next, keep following the marker and only blend zoom,
   // tilt and turn. Blending towards the next leg's start (where the marker will be) made the
   // camera race ahead at high zoom, so the marker shot across the screen.
-  if (legMode(legs[i], frame) === "follow" && nextRun && legMode(legs[nextRun.first], frame) === "follow") return mix(current, { ...next, center: current.center }, moment.blend, frame);
+  // Smoothing, look-ahead and the marker offset depend on the zoom and angle, so the following
+  // camera is worked out again at the blended ones (keeping the old center made the marker
+  // drift during the blend and jump when the next leg started).
+  if (legMode(legs[i], frame) === "follow" && nextRun && legMode(legs[nextRun.first], frame) === "follow") {
+    const angle = mix(current, { ...next, center: current.center }, moment.blend, frame);
+    return legCamera(i, moment.progress, legs, route, frame, run.t, run, { angle, sweep });
+  }
   return mix(current, next, moment.blend, frame);
 }
 
