@@ -191,7 +191,7 @@ export function themeFromPreset(id: string, detail?: Detail): MapTheme {
     space: preset.palette.space,
     layers,
     labels: { language: "english", lang: "en", size: preset.labelSize ?? 1 },
-    effects: { glow: preset.glow ?? false, casing: preset.casing ?? !preset.glow },
+    effects: { glow: preset.glow ?? false, casing: preset.casing ?? !preset.glow, routeOnTop: false },
   };
   applyDetail(theme, detail ?? preset.detail);
   return theme;

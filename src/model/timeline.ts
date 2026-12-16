@@ -19,6 +19,8 @@ export interface Moment {
   elapsed?: number;
   /** Half the route progress covered between 1.5 s before and after (set by the scene for chase views). */
   sweep?: number;
+  /** Route progress per second around this moment (set by the scene for the speed limit). */
+  speed?: number;
   /** The run (legs joined at bend points) the leg belongs to, and the eased progress through it. */
   run?: { first: number; last: number; t: number; next: Run | null };
 }

@@ -6,8 +6,6 @@ import type { Stage } from "../view/Stage";
 import { heavy3d } from "../model/view3d";
 
 export const FPS = 30;
-/** The last frame stays on screen a little longer so the video doesn't end abruptly. */
-const END_PAUSE = 1;
 
 /**
  * Renders the video frame by frame and encodes it as MP4 (H.264, or VP9 if the browser
@@ -42,14 +40,14 @@ function learn(key: string, speed: Speed) {
   try { localStorage.setItem(SPEED_KEY, JSON.stringify(all)); } catch { /* estimate stays a guess */ }
 }
 
-/** Rough render time (seconds) and file size (bytes) of an export of `seconds` of video. */
-export function exportEstimate(seconds: number, quality: number, heavy: boolean) {
+/** Rough render time (seconds) and file size (bytes) of an export of `seconds` of video, plus the still end (`endHold`). */
+export function exportEstimate(seconds: number, quality: number, heavy: boolean, endHold = 1) {
   const known = speeds()[speedKey(quality, heavy)];
   const speed = known ?? GUESS[quality] ?? GUESS[1080];
-  const frames = Math.ceil((seconds + END_PAUSE) * FPS);
+  const frames = Math.ceil((seconds + endHold) * FPS);
   // 3D terrain and buildings take much longer per frame.
   const measured = Boolean(known);
-  return { renderSeconds: (frames * speed.msPerFrame * (heavy && !measured ? 4 : 1)) / 1000, bytes: (seconds + END_PAUSE) * speed.bytesPerSecond, measured };
+  return { renderSeconds: (frames * speed.msPerFrame * (heavy && !measured ? 4 : 1)) / 1000, bytes: (seconds + endHold) * speed.bytesPerSecond, measured };
 }
 
 /** Keeps a phone's screen on while it renders (where the browser allows it). */
@@ -91,7 +89,8 @@ export async function exportVideo(stage: Stage, onProgress: (share: number) => v
   const started = performance.now();
   try {
     await output.start();
-    frames = Math.ceil((duration + END_PAUSE) * FPS);
+    // The last frame stays on screen a little longer (`endHold`), so the video doesn't end abruptly.
+    frames = Math.max(1, Math.ceil((duration + project.video.endHold) * FPS));
     for (let i = 0; i < frames; i += 1) {
       if (signal.aborted) throw new DOMException("Export cancelled.", "AbortError");
       stage.render(describeFrame(project, store.routes, store.paths, Math.min(duration, i / FPS), part));

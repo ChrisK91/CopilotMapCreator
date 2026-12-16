@@ -110,6 +110,7 @@
           <label class="field field-row" id="follow-field" hidden><span class="field-label">Camera follows</span>
             <select id="follow-select" data-bind="video.follow"></select>
           </label>
+          <p class="hint" id="follow-hint" hidden>With every team in view, each leg's camera still counts: whole-leg views, fixed places and camera steps widen the frame. Pick one team to use its legs' own tilt and turn.</p>
           <div class="field field-row" id="overlap-field" hidden><span class="field-label">Teams close together</span>
             <div class="segmented segmented-small" role="radiogroup" aria-label="Markers of teams close together">
               <label><input type="radio" name="overlap" value="group" data-bind="video.overlap"><span>Group</span></label>
@@ -130,7 +131,7 @@
             <label class="switch"><input type="checkbox" data-bind="video.credits"><span>Map credits</span></label>
             <label class="switch" id="leaderboard-field" hidden><input type="checkbox" data-bind="video.leaderboard"><span>Leaderboard</span></label>
           </div>
-          <label class="field field-row"><span class="field-label">Marker size</span><input type="range" min="0.5" max="2" step="0.1" data-bind="video.traveler.size"></label>
+          <label class="field field-row range-row"><span class="field-label">Marker size</span><input type="range" min="0.5" max="2" step="0.1" data-bind="video.traveler.size" data-readout="times" aria-label="Marker size"><output class="range-value" aria-hidden="true"></output></label>
           <p class="hint">Map credits are required by the map data licences whenever you share or publish the video. Turn them off only for strictly private use.</p>
           <div id="pace-section">
             <h2>Pace</h2>
@@ -168,9 +169,9 @@
               </span>
             </div>
             <span class="field-label">Marker position (following camera)</span>
-            <label class="field field-row"><span class="field-label">Left ↔ right</span><input type="range" min="-0.3" max="0.3" step="0.05" data-bind="video.camera.offsetX" aria-label="Marker position from left to right"></label>
-            <label class="field field-row"><span class="field-label">Up ↕ down</span><input type="range" min="-0.15" max="0.15" step="0.05" data-bind="video.camera.offsetY" aria-label="Marker position from top to bottom"></label>
-            <label class="field field-row"><span class="field-label">Look ahead</span><input type="range" min="0" max="0.25" step="0.05" data-bind="video.camera.lookAhead" aria-label="How far the camera leads the marker"></label>
+            <label class="field field-row range-row"><span class="field-label">Left ↔ right</span><input type="range" min="-0.3" max="0.3" step="0.05" data-bind="video.camera.offsetX" data-readout="side" aria-label="Marker position from left to right"><output class="range-value" aria-hidden="true"></output></label>
+            <label class="field field-row range-row"><span class="field-label">Up ↕ down</span><input type="range" min="-0.15" max="0.15" step="0.05" data-bind="video.camera.offsetY" data-readout="height" aria-label="Marker position from top to bottom"><output class="range-value" aria-hidden="true"></output></label>
+            <label class="field field-row range-row"><span class="field-label">Look ahead</span><input type="range" min="0" max="0.25" step="0.05" data-bind="video.camera.lookAhead" data-readout="percent" aria-label="How far the camera leads the marker"><output class="range-value" aria-hidden="true"></output></label>
             <p class="hint">Look ahead keeps more of the way in front of the marker on screen. <button class="link-button" id="camera-center" type="button">Back to the middle</button></p>
             <label class="field field-row"><span class="field-label">Moves on in</span>
               <select data-bind="video.camera.blend" data-type="number" aria-label="Share of each leg in which the camera moves on">
@@ -189,6 +190,15 @@
               </select>
             </label>
             <p class="hint">After a pause the camera moves on during the pause instead.</p>
+            <label class="field field-row"><span class="field-label">Fast legs</span>
+              <select data-bind="video.camera.maxSpeed" data-type="number" aria-label="How fast the map may scroll before the camera zooms out">
+                <option value="240">Zoom out early</option>
+                <option value="480">Zoom out (recommended)</option>
+                <option value="960">Zoom out late</option>
+                <option value="0">Keep my zoom</option>
+              </select>
+            </label>
+            <p class="hint">On a long, fast leg a close camera would race across the map, blur and wait for it to load. The camera zooms out while the marker is fast and back in as it slows down.</p>
           </details>
           <details class="more more-section video-more" id="ending-section">
             <summary><span class="summary-title">Opening &amp; ending</span><span class="summary-value" data-summary="ending"></span></summary>
@@ -212,6 +222,34 @@
           </div>
           <label class="switch"><input type="checkbox" data-bind="video.stats"><span>Distance card at the end</span></label>
           <p class="hint">The video starts on the whole trip and flies to the first leg, and ends on the whole trip again. 0 turns either off.</p>
+          <details class="more" id="ending-timing">
+            <summary>Camera timing <span class="more-value" data-summary="endingTiming"></span></summary>
+            <label class="field field-row"><span class="field-label">Opening</span>
+              <select data-bind="video.introHold" data-type="number" aria-label="How long the opening stays on the whole trip before flying in">
+                <option value="0">Fly in right away</option>
+                <option value="0.15">Hold briefly, then fly in</option>
+                <option value="0.35">Hold a third, then fly in</option>
+                <option value="0.5">Hold half, then fly in</option>
+                <option value="0.7">Hold long, fly in at the end</option>
+              </select>
+            </label>
+            <label class="field field-row"><span class="field-label">Ending</span>
+              <select data-bind="video.outroMove" data-type="number" aria-label="How long the ending takes to fly out to the whole trip">
+                <option value="0.3">Fly out quickly, then hold</option>
+                <option value="0.6">Fly out, then hold</option>
+                <option value="1">Fly out for the whole ending</option>
+              </select>
+            </label>
+            <label class="field field-row"><span class="field-label">Last frame</span>
+              <span class="stepper">
+                <button class="stepper-button" type="button" data-step="-0.5" aria-label="Shorter">−</button>
+                <input class="stepper-input" type="number" inputmode="decimal" min="0" max="5" step="0.5" data-bind="video.endHold" aria-label="Seconds the last frame stays at the end of the video">
+                <button class="stepper-button" type="button" data-step="0.5" aria-label="Longer">+</button>
+                <span class="stepper-unit">s still</span>
+              </span>
+            </label>
+            <p class="hint">The last frame stays on screen a moment, so the video doesn't stop abruptly. Parts use the same timing.</p>
+          </details>
           </details>
           <details class="more more-section video-more" id="route-section">
             <summary><span class="summary-title">Route &amp; photos</span><span class="summary-value" data-summary="route"></span></summary>
@@ -221,6 +259,16 @@
             <label><input type="radio" name="ahead" value="faint" data-bind="video.routeAhead"><span>Faint</span></label>
             <label><input type="radio" name="ahead" value="hide" data-bind="video.routeAhead"><span>Draw as it goes</span></label>
           </div>
+          <label class="field field-row"><span class="field-label">Stop names</span>
+            <select data-bind="video.stopNamePlace" aria-label="Where stop names sit next to their stop">
+              <option value="right">Right of the stop</option>
+              <option value="left">Left of the stop</option>
+              <option value="above">Above the stop</option>
+              <option value="below">Below the stop</option>
+              <option value="auto">Where there is room</option>
+            </select>
+          </label>
+          <p class="hint">Names keep clear of the moving marker when it arrives. Whether the route lies over the map's own place names: Style tab → Fine-tune every layer → Route.</p>
           <label class="field field-row" id="photo-seconds-field" hidden><span class="field-label">Arrival photos</span>
             <span class="stepper">
               <button class="stepper-button" type="button" data-step="-0.5" aria-label="Shorter">−</button>

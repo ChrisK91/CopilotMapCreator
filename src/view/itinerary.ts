@@ -56,6 +56,8 @@ export interface ItineraryActions {
   fromPhotos(): void;
   /** Teams are switched on, so the race example is offered too. */
   teamsEnabled(): boolean;
+  /** Several teams and the camera keeps all of them in view (not one team's legs). */
+  followsAll(): boolean;
   /** The team whose list is shown, and whether there are several (for the marker hints). */
   markerTeam(): { team: Team; multi: boolean };
   /** Ways to meet or ride along with another team from the end of this route. */
@@ -379,7 +381,9 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
       zoomField,
       actions.runOf(index)?.endsAtBend || leg.hold > 0 ? null : field("Moves on", blend, true),
       actions.runOf(index)?.endsAtBend ? null : shotField(leg, index, actions),
-      actions.freeView() ? angleFields(leg, index, actions) : null),
+      actions.freeView() ? angleFields(leg, index, actions) : null,
+      // With every team in view, one leg can't steer the camera alone: say what still counts.
+      actions.followsAll() ? h("p", { class: "hint field-wide" }, "The camera keeps every team in view: this leg's view, fixed place and camera step widen the frame, and its zoom is the closest it goes. Its own tilt and turn apply when the camera follows this team (Video tab).") : null),
     group("Timing",
       actions.schedule() || endsAtBend ? null : field("Pause at end", holdStepper),
       endsAtBend ? null : field("Event at the end", eventInput, true),

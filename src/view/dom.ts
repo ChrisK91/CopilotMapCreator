@@ -105,6 +105,23 @@ function readInput(input: HTMLInputElement | HTMLSelectElement): unknown {
   return input.value;
 }
 
+/**
+ * A slider's value in words, in the `<output>` right after it (`data-readout`): sliders without
+ * a number left people guessing what "a bit to the left" meant.
+ */
+function showReadout(input: HTMLInputElement | HTMLSelectElement) {
+  const kind = input.dataset.readout;
+  const output = input.nextElementSibling;
+  if (!kind || !(output instanceof HTMLOutputElement)) return;
+  const value = Number(input.value);
+  const share = Math.round(Math.abs(value) * 100);
+  output.value = kind === "times" ? `${value.toFixed(1)}×`
+    : kind === "percent" ? `${share} %`
+    : !share ? "middle"
+    : kind === "side" ? `${share} % ${value < 0 ? "left" : "right"}`
+    : `${share} % ${value < 0 ? "up" : "down"}`;
+}
+
 export function bindForms(root: ParentNode, getTarget: () => object, onChange: (path: string) => void) {
   const inputs = () => Array.from(root.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-bind]"));
   const update = (event: Event) => {
@@ -112,6 +129,7 @@ export function bindForms(root: ParentNode, getTarget: () => object, onChange: (
     if (!input.dataset.bind) return;
     if (input instanceof HTMLInputElement && input.type === "radio" && !input.checked) return;
     setPath(getTarget(), input.dataset.bind.split("."), readInput(input));
+    showReadout(input);
     onChange(input.dataset.bind);
   };
   root.addEventListener("input", update);
@@ -123,6 +141,7 @@ export function bindForms(root: ParentNode, getTarget: () => object, onChange: (
       if (input instanceof HTMLInputElement && input.type === "checkbox") input.checked = Boolean(value);
       else if (input instanceof HTMLInputElement && input.type === "radio") input.checked = String(value) === input.value;
       else input.value = String(value ?? "");
+      showReadout(input);
     }
   };
 }

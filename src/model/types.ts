@@ -76,6 +76,11 @@ export interface VideoCamera {
   blend: number;
   /** How that move speeds up and slows down. */
   blendCurve: Easing;
+  /**
+   * Speed limit: a following camera zooms out when the map would scroll faster than this
+   * (CSS pixels of the frame per second, short side 540); 0 = off, the zoom is kept.
+   */
+  maxSpeed: number;
 }
 
 /** What a camera shot shows: a searched place or area (e.g. an island), or the whole trip. */
@@ -146,6 +151,8 @@ export interface MapTheme {
     glow: boolean;
     /** A thin outline in the land color around the route. */
     casing: boolean;
+    /** Layer order: the route lies over the map's place names (default: names on top). */
+    routeOnTop: boolean;
   };
 }
 
@@ -163,6 +170,8 @@ export interface VideoSettings {
   progressBar: boolean;
   legCaption: boolean;
   stopNames: boolean;
+  /** Where stop names sit next to their stop; "auto" picks a side that is free. */
+  stopNamePlace: "right" | "left" | "above" | "below" | "auto";
   /** Map data credits in the corner. Only for strictly private videos may they be turned off. */
   credits: boolean;
   /** How the part of the route that lies ahead is drawn. */
@@ -176,6 +185,12 @@ export interface VideoSettings {
   intro: number;
   /** Seconds of overview at the end (0 = none). */
   outro: number;
+  /** Share of the opening the camera stays on the overview before it flies to the first leg (0..0.8). */
+  introHold: number;
+  /** Share of the ending the camera takes to fly out to the overview, then it holds (0.2..1). */
+  outroMove: number;
+  /** Seconds the last frame stays at the end of an exported video (0..5). */
+  endHold: number;
   /** Distance and stops card during the ending. */
   stats: boolean;
   /** Several teams: a ranking in the corner (who leads, who has finished). */

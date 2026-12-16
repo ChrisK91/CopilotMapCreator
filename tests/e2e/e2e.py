@@ -1508,6 +1508,137 @@ def suite_features(browser):
     ok("Per team export puts the followed team back", page.locator("#player-follow").input_value() == one["id"] if page.locator("#player-follow").count() else True)
     ctx.close()
 
+def suite_camera(browser):
+    """Video camera extras: slider readouts, speed limit, every team in view, opening and ending timing, stop names, layer order."""
+    def load(page, data):
+        page.set_input_files("#project-file", {"name": "f.json", "mimeType": "application/json", "buffer": json.dumps(data).encode()})
+        page.wait_for_timeout(1500)
+    def zoom_at(page, seconds, total):
+        """The camera zoom the preview shows at a time (the preview must be open)."""
+        page.evaluate("v => { const s = document.querySelector('#scrubber'); s.value = String(v); s.dispatchEvent(new Event('input')); }", round(seconds / total * 1000))
+        return float(page.inner_text("#camera-zoom").split("Zoom ")[1].split(" ")[0])
+    def fixed(data, seconds=4, hold=0):
+        for team in data["teams"]:
+            for leg in team["legs"]:
+                leg["duration"] = seconds; leg["hold"] = hold; leg["autoDuration"] = False; leg["camera"] = "auto"; leg["zoom"] = None
+        return data
+
+    ctx, page = new_page(browser, **DESKTOP)
+    # Real glyphs for bold text (stop names), so the stop-name check below can see the names.
+    glyphs = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts", "noto-sans-bold-0-255.pbf"), "rb").read()
+    ctx.route("**/fonts/Noto*Bold/0-255.pbf", lambda r: r.fulfill(body=glyphs, content_type="application/x-protobuf", headers=CORS))
+    page.locator("text=Start from the demo").click(); route_ready(page, 20000)
+    page.click("#tab-video")
+    section = page.locator("#camera-section")
+    if not section.evaluate("d => d.open"): section.locator("summary").click()
+    slider = page.locator('input[data-bind="video.camera.offsetX"]')
+    slider.fill("-0.1"); page.wait_for_timeout(100)
+    readout = slider.evaluate("e => e.nextElementSibling.value")
+    ok("Camera: marker position sliders say their value", readout == "10 % left" and page.locator('input[data-bind="video.traveler.size"]').evaluate("e => e.nextElementSibling.value") == "1.0×", readout)
+    slider.fill("0")
+
+    # Speed limit: a close camera zooms out on a fast leg, unless the zoom is kept.
+    data = fixed(save_project(page, "camera-speed.json"))
+    data["video"].update({"intro": 0, "outro": 0, "headline": "", "subtitle": ""})
+    data["video"]["camera"].update({"zoom": 12, "maxSpeed": 480})
+    total = 4 * len(data["teams"][0]["legs"])
+    load(page, data); page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    limited = zoom_at(page, 2, total)
+    page.click("#close-player")
+    set_bound(page, "video.camera.maxSpeed", "0"); page.wait_for_timeout(300)
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    kept = zoom_at(page, 2, total)
+    page.click("#close-player")
+    ok("Camera: on a fast leg the camera zooms out, unless the zoom is kept", limited < 9 and abs(kept - 12) < 0.05, f"mid-leg {limited}, kept {kept}")
+    ok("Camera: the folded section says when the zoom is kept on fast legs", "keeps zoom" in section.locator(".summary-value").inner_text(), section.locator(".summary-value").inner_text())
+
+    # Opening and ending timing; the still end of the video.
+    data["video"]["camera"]["maxSpeed"] = 480
+    data["video"].update({"intro": 2, "introHold": 0.7})
+    load(page, data); total = 2 + 4 * len(data["teams"][0]["legs"])
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    holding = zoom_at(page, 1, total)
+    page.click("#close-player")
+    set_bound(page, "video.introHold", "0"); page.wait_for_timeout(300)
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    flying = zoom_at(page, 1, total)
+    page.click("#close-player")
+    ok("Opening: the overview holds as long as chosen before the flight in", flying > holding + 1, f"held {holding}, flying {flying}")
+    short = {**data, "teams": [{**data["teams"][0], "stopIds": data["teams"][0]["stopIds"][:2], "legs": data["teams"][0]["legs"][:1]}]}
+    short["teams"][0]["legs"][0]["duration"] = 1
+    short["video"].update({"intro": 0, "outro": 0, "endHold": 2, "quality": 720})
+    load(page, short); page.wait_for_timeout(1000)
+    page.click("#preview-button"); page.wait_for_timeout(600)
+    with page.expect_download(timeout=120000) as dl:
+        page.click("#export-button")
+    dl.value.save_as(f"{OUT}/end-hold.mp4")
+    seconds = ffprobe(f"{OUT}/end-hold.mp4")[3]
+    page.click("#close-player")
+    ok("Export: the last frame stays as long as chosen", abs(seconds - 3) < 0.1, f"{seconds:.2f} s for 1 s of trip and 2 s of still end")
+
+    # Stop names keep clear of the marker when it arrives (it covered the start of the name).
+    data = fixed(data, seconds=3, hold=3)
+    _m = _I.new("RGB", (64, 64), (255, 0, 255)); _b = _io.BytesIO(); _m.save(_b, "PNG")
+    data["teams"][0]["image"] = "data:image/png;base64," + _b64.b64encode(_b.getvalue()).decode()
+    data["video"].update({"intro": 0, "outro": 0, "legCaption": False, "progressBar": False, "credits": False, "quality": 1080})
+    data["video"]["camera"].update({"zoom": 7, "maxSpeed": 0})
+    def still(names):
+        data["video"]["stopNames"] = names
+        load(page, data)
+        page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+        zoom_at(page, 4.5, 6 * len(data["teams"][0]["legs"]))
+        page.wait_for_timeout(1500)
+        with page.expect_download(timeout=60000) as dl:
+            page.click("#still-button")
+        path = f"{OUT}/names-{names}.png"; dl.value.save_as(path)
+        page.click("#close-player")
+        return _I.open(path).convert("RGB")
+    with_names, without = still(True), still(False)
+    pink = [(x, y) for y in range(0, with_names.height, 2) for x in range(0, with_names.width, 2) if with_names.getpixel((x, y)) == (255, 0, 255)]
+    if pink:
+        left, right = min(p[0] for p in pink), max(p[0] for p in pink)
+        top, bottom = min(p[1] for p in pink), max(p[1] for p in pink)
+        middle = (left + right) // 2
+        diff = _IC.difference(with_names, without).convert("L")
+        # Where the name begins: the first changed pixel to the right of the marker's middle, in its rows.
+        begins = next((x for x in range(middle, min(with_names.width, right + 400)) if any(diff.getpixel((x, y)) > 40 for y in range(top, bottom, 2))), None)
+        gap = (begins - right) if begins is not None else None
+    else:
+        gap = None
+    # Measured from the picture; the marker's ring adds about 10 px around it (1080p), which used to
+    # cover the start of the name (11 px from the picture: the ring and the first letter overlapped).
+    ok("Stop names: the name starts clear of the arriving marker", gap is not None and gap >= 18, f"{gap} px between the marker's picture and the name")
+
+    # Layer order: the route can lie over the map's place names.
+    page.click("#tab-style")
+    fine = page.locator("#fine-tune")
+    if not fine.evaluate("d => d.open"): fine.locator("summary").click()
+    switch = page.locator('input[data-bind="theme.effects.routeOnTop"]')
+    ok("Layer order: a switch puts the route over place names, off by default", switch.count() == 1 and not switch.is_checked())
+    ctx.close()
+
+    # Every team in view: a camera step widens the frame during the pause.
+    ctx, page = new_page(browser, **DESKTOP)
+    teams_on(page)
+    page.locator("text=Or start from the team race demo").click(); route_ready(page, 20000)
+    data = fixed(save_project(page, "camera-all.json"))
+    data["video"].update({"intro": 0, "outro": 0, "follow": "all"})
+    data["video"]["camera"].update({"zoom": 10, "maxSpeed": 0})
+    data["teams"][0]["legs"][0].update({"hold": 3, "shot": {"kind": "area", "name": "Mallorca", "bounds": [39.3, 2.3, 39.95, 3.5]}})
+    total = max(4 * len(team["legs"]) for team in data["teams"]) + 3
+    load(page, data)
+    page.click("#tab-route"); open_leg(page, 0)
+    leg = page.locator(".leg").nth(0)
+    if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more summary").click()
+    ok("Every team in view: a leg says which of its camera settings still count", "keeps every team in view" in leg.inner_text())
+    page.click("#tab-video")
+    ok("Every team in view: the Video tab explains it next to 'Camera follows'", page.locator("#follow-hint").is_visible())
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    arriving, shot = zoom_at(page, 3.9, total), zoom_at(page, 5.5, total)
+    page.click("#close-player")
+    ok("Every team in view: a camera step shows its area while all teams stay in view", shot < arriving - 1, f"arriving {arriving}, during the step {shot}")
+    ctx.close()
+
 def suite_screens(browser):
     """Screenshots for UX reviews (desktop and phone, light and dark): empty start, demo, open leg, tabs, preview, team race."""
     for label, options in [("desktop", dict(viewport={"width": 1440, "height": 900}, device_scale_factor=1)),

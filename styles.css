@@ -276,6 +276,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .field { display: grid; gap: 5px; margin-bottom: 10px; }
 .field-row { grid-template-columns: 110px 1fr; align-items: center; }
 .field-row select { width: 100%; }
+/* A slider with its value in words after it ("10 % left", "1.2×"). */
+.range-row { grid-template-columns: 110px 1fr 84px; }
+.range-value { font-family: var(--mono); font-size: var(--text-sm); color: var(--muted); text-align: right; white-space: nowrap; }
 .field-label { font-size: var(--text-sm); font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; font-stretch: 85%; }
 
 /* ---- Itinerary ---------------------------------------------------------- */
@@ -481,6 +484,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 /* ---- Disclosure sections ------------------------------------------------ */
 
 .more summary { width: fit-content; font-size: var(--text-md); font-weight: 700; cursor: pointer; }
+/* A nested fold's current value, after its title ("Camera timing · hold a third …"). */
+.more-value { margin-left: 6px; font-size: var(--text-sm); font-weight: 500; color: var(--muted); }
 .more-section { margin-top: 14px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: var(--radius); background: var(--card); }
 .more-section > summary { font-size: var(--text-base); }
 .more-section[open] > summary { margin-bottom: 10px; }

@@ -1,10 +1,10 @@
 import type * as maplibregl from "maplibre-gl";
-import type { ExpressionSpecification, FilterSpecification, LayerSpecification, StyleSpecification } from "maplibre-gl";
+import type { ExpressionSpecification, FilterSpecification, LayerSpecification, StyleSpecification, SymbolLayerSpecification } from "maplibre-gl";
 import type { Camera } from "../model/camera";
 import { legKey, stopById } from "../model/project";
 import type { Route } from "../model/Route";
 import { LAYERS, type LayerId } from "../model/themes";
-import type { LatLng, MapPicture, MapTheme, Overlap, Project } from "../model/types";
+import type { LatLng, MapPicture, MapTheme, Overlap, Project, VideoSettings } from "../model/types";
 import { combinedIcon, pictureIcon, stopIcon, travelerIcon } from "./images";
 
 // Free vector tiles (OpenMapTiles schema), no key needed. See https://openfreemap.org
@@ -121,7 +121,7 @@ function nameLayers(theme: MapTheme): LayerSpecification[] {
 }
 
 /** Layers for the trip itself. Their data comes from the functions below. */
-function tripLayers(theme: MapTheme): LayerSpecification[] {
+function tripLayers(theme: MapTheme, extras: Look3D): LayerSpecification[] {
   // Stop names use the city name color.
   const ink = theme.layers.cityNames.color;
   // Opacity of the part of the route that is still ahead, set per feature.
@@ -138,13 +138,15 @@ function tripLayers(theme: MapTheme): LayerSpecification[] {
     // Optional glow under the route, then a thin outline in the land color, then the line itself.
     ...(theme.effects.glow ? [{ id: "route-glow", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["get", "color"], "line-width": ["+", width, 12], "line-blur": 10, "line-opacity": ["*", 0.55, opacity] } } as LayerSpecification] : []),
     ...(theme.effects.casing ? [{ id: "route-casing", type: "line", source: "route", filter: ["==", ["get", "line"], "solid"], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": theme.land, "line-width": ["+", width, 3], "line-opacity": opacity } } as LayerSpecification] : []),
+    // Layer order: the map's place names lie over the route, unless the route should be on top.
+    ...(theme.effects.routeOnTop ? nameLayers(theme) : []),
     lineLayer("route-solid", null, "round"),
     lineLayer("route-dashed", [2, 1.5], "butt"),
     lineLayer("route-dotted", [0, 2], "round"),
-    ...nameLayers(theme),
+    ...(theme.effects.routeOnTop ? [] : nameLayers(theme)),
     { id: "stops", type: "circle", source: "stops", filter: ["!", ["has", "icon"]], paint: { "circle-radius": 6, "circle-color": "#ffffff", "circle-stroke-color": ink, "circle-stroke-width": 2.5 } },
     { id: "stop-images", type: "symbol", source: "stops", filter: ["has", "icon"], layout: { "icon-image": ["get", "icon"], ...always } },
-    { id: "stop-names", type: "symbol", source: "stops", filter: ["has", "title"], layout: { "text-field": ["get", "title"], "text-font": BOLD, "text-size": 14, "text-anchor": "left", "text-offset": ["case", ["has", "icon"], ["literal", [1.6, 0]], ["literal", [0.9, 0]]], "text-optional": true }, paint: { "text-color": ink, "text-halo-color": theme.land, "text-halo-width": 2 } },
+    { id: "stop-names", type: "symbol", source: "stops", filter: ["has", "title"], layout: { "text-field": ["get", "title"], "text-font": BOLD, "text-size": STOP_TEXT, ...stopNameLayout(extras.stopNamePlace ?? "right", extras.markerSize ?? 0), "text-optional": true }, paint: { "text-color": ink, "text-halo-color": theme.land, "text-halo-width": 2 } },
     {
       id: "pictures", type: "symbol", source: "pictures",
       layout: {
@@ -179,7 +181,7 @@ export type TripData = Partial<Record<SourceId, GeoJSON.FeatureCollection>>;
  */
 export function buildStyle(theme: MapTheme, view: "flat" | "globe", data: TripData = {}, look3d: Look3D = FLAT): StyleSpecification {
   const terrain = look3d.terrain !== null;
-  const trip = tripLayers(theme);
+  const trip = tripLayers(theme, look3d);
   return {
     version: 8,
     projection: { type: view === "globe" ? "globe" : "mercator" },
@@ -235,12 +237,36 @@ export function steadyTilt(map: maplibregl.Map) {
   map.on("styledata", apply);
 }
 
-/** What the 3D view adds to the style: terrain (its exaggeration, or null) and extruded buildings. */
+/**
+ * What the video settings add to the style: terrain (its exaggeration, or null), extruded
+ * buildings, and where stop names sit (`markerSize`: the moving marker's size, 0 = none).
+ */
 export interface Look3D {
   terrain: number | null;
   buildings: boolean;
+  stopNamePlace?: VideoSettings["stopNamePlace"];
+  markerSize?: number;
 }
 const FLAT: Look3D = { terrain: null, buildings: false };
+
+/** Stop name text size (px); offsets below are in ems of it. */
+const STOP_TEXT = 14;
+
+/**
+ * Where a stop's name sits. It keeps clear of the stop's own picture and of the moving marker
+ * (drawn on the overlay, so the map can't see it): the marker is 48 px × its size across, and it
+ * covered the start of the name when it arrived (e.g. "raha hl.n." for Praha hl.n.).
+ */
+function stopNameLayout(place: NonNullable<Look3D["stopNamePlace"]>, markerSize: number): SymbolLayerSpecification["layout"] {
+  const marker = markerSize ? (24 * markerSize + 5) / STOP_TEXT : 0;
+  const gap: ExpressionSpecification = ["case", ["has", "icon"], Math.max(1.6, marker), Math.max(0.9, marker)];
+  if (place === "auto") {
+    return { "text-variable-anchor": ["left", "right", "bottom", "top"], "text-radial-offset": gap };
+  }
+  const [anchor, dx, dy] = ({ right: ["left", 1, 0], left: ["right", -1, 0], above: ["bottom", 0, -1], below: ["top", 0, 1] } as const)[place];
+  const offset = (distance: number): ExpressionSpecification => ["literal", [dx * distance, dy * distance]];
+  return { "text-anchor": anchor, "text-offset": ["case", ["has", "icon"], offset(Math.max(1.6, marker)), offset(Math.max(0.9, marker))] };
+}
 
 /** Buildings as blocks at street level, in the style's building color. */
 function buildings3d(theme: MapTheme): LayerSpecification {

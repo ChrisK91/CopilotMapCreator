@@ -7,13 +7,23 @@ const seconds = (value: number) => (value > 0 ? `${value} s` : "off");
 export function renderVideoSummaries(project: Project, photos: boolean) {
   const { video, timing } = project;
   const values: Record<string, string> = {
-    ending: `Start ${seconds(video.intro)} · end ${seconds(video.outro)}${video.stats ? " · distance card" : ""}`,
-    route: `${{ show: "Route shown", faint: "Route faint", hide: "Drawn as it goes" }[video.routeAhead]}${photos ? ` · photos ${video.photoSeconds} s` : ""}`,
+    ending: `Start ${seconds(video.intro)} · end ${seconds(video.outro)}${video.stats ? " · distance card" : ""}${video.endHold !== 1 ? ` · last frame ${video.endHold} s` : ""}`,
+    route: [
+      { show: "Route shown", faint: "Route faint", hide: "Drawn as it goes" }[video.routeAhead],
+      video.stopNamePlace !== "right" ? { right: "", left: "names left", above: "names above", below: "names below", auto: "names where there is room" }[video.stopNamePlace] : "",
+      photos ? `photos ${video.photoSeconds} s` : "",
+    ].filter(Boolean).join(" · "),
     timing: timing.mode === "clock" ? "Trip clock" : "Seconds per leg",
+    endingTiming: [
+      video.introHold ? `holds ${Math.round(video.introHold * 100)} %` : "flies in at once",
+      `flies out in ${Math.round(video.outroMove * 100)} %`,
+      `last frame ${video.endHold} s`,
+    ].join(" · "),
     camera: [
       video.camera.mode === "follow" ? `Follow · zoom ${video.camera.zoom}` : "Whole legs",
       video.camera.offsetX || video.camera.offsetY ? "off-centre" : "",
       video.camera.lookAhead ? "looks ahead" : "",
+      video.camera.mode === "follow" && !video.camera.maxSpeed ? "keeps zoom on fast legs" : "",
     ].filter(Boolean).join(" · "),
   };
   document.querySelectorAll<HTMLElement>("[data-summary]").forEach((element) => {

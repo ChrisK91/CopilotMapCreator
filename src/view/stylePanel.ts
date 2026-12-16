@@ -164,7 +164,9 @@ export function renderStylePanel(root: HTMLElement, theme: MapTheme, video: Vide
       h("h3", {}, "Route"),
       h("div", { class: "switches" },
         h("label", { class: "switch" }, h("input", { type: "checkbox", checked: theme.effects.glow, "data-bind": "theme.effects.glow" }), h("span", {}, "Glow")),
-        h("label", { class: "switch" }, h("input", { type: "checkbox", checked: theme.effects.casing, "data-bind": "theme.effects.casing" }), h("span", {}, "Outline")))),
+        h("label", { class: "switch" }, h("input", { type: "checkbox", checked: theme.effects.casing, "data-bind": "theme.effects.casing" }), h("span", {}, "Outline")),
+        h("label", { class: "switch" }, h("input", { type: "checkbox", checked: theme.effects.routeOnTop, "data-bind": "theme.effects.routeOnTop" }), h("span", {}, "Route over place names"))),
+      h("p", { class: "hint" }, "Layer order: by default the map's place names lie over the route, so towns stay readable. Switch it on to keep the route unbroken.")),
     h("div", { class: "inline-form" },
       h("button", { type: "button", class: "button button-small", on: { click: actions.saveStyle } }, "☆ Save as my style"),
       customized ? h("button", { type: "button", class: "button button-small button-ghost", on: { click: actions.reset } }, "↺ Back to the style") : null));

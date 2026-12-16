@@ -37,7 +37,7 @@ export function setupPlayer() {
   /** "About 40 s to render · about 12 MB": shown before exporting, so a long wait is no surprise. */
   function estimate() {
     const { quality } = store.project.video;
-    const { renderSeconds, bytes, measured } = exportEstimate(duration(), quality, heavy3d(store.project.video));
+    const { renderSeconds, bytes, measured } = exportEstimate(duration(), quality, heavy3d(store.project.video), store.project.video.endHold);
     const time = renderSeconds < 60 ? `${Math.max(5, Math.round(renderSeconds / 5) * 5)} s` : `${Math.round(renderSeconds / 60)} min`;
     const size = bytes < 1e6 ? "under 1 MB" : `${Math.round(bytes / 1e6)} MB`;
     return `${part ? `Part ${part.index + 1}` : "Video"} at ${quality === 2160 ? "4K" : `${quality}p`}: ${measured ? "" : "roughly "}${time} to render, about ${size}. Keep this tab open while it renders.`;

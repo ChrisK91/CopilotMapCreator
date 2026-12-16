@@ -60,6 +60,7 @@ export function defaultVideo(): VideoSettings {
     progressBar: true,
     legCaption: true,
     stopNames: true,
+    stopNamePlace: "right",
     credits: true,
     routeAhead: "faint",
     traveler: { show: true, size: 1 },
@@ -67,6 +68,9 @@ export function defaultVideo(): VideoSettings {
     overlap: "side",
     intro: 2,
     outro: 3,
+    introHold: 0.35,
+    outroMove: 0.6,
+    endHold: 1,
     stats: true,
     leaderboard: true,
     photoSeconds: 2.5,
@@ -79,7 +83,7 @@ export function defaultVideo(): VideoSettings {
   };
 }
 
-export const defaultVideoCamera = (): VideoCamera => ({ mode: "follow", zoom: 6, offsetX: 0, offsetY: 0, lookAhead: 0, blend: 0.2, blendCurve: "ease" });
+export const defaultVideoCamera = (): VideoCamera => ({ mode: "follow", zoom: 6, offsetX: 0, offsetY: 0, lookAhead: 0, blend: 0.2, blendCurve: "ease", maxSpeed: 480 });
 
 export function defaultTiming(): TimingSettings {
   return { mode: "seconds", pace: "distance", paceFactor: 1, scale: 8, skipQuiet: true, showClock: true, showWaiting: true, showMeetups: true };
@@ -228,7 +232,7 @@ export function readTheme(raw: any): MapTheme {
       lang: oneOf(raw.labels?.lang, LABEL_LANGUAGES.map(([code]) => code), "en"),
       size: number(raw.labels?.size, 0.8, 1.5, theme.labels.size),
     };
-    theme.effects = { glow: bool(raw.effects?.glow, theme.effects.glow), casing: bool(raw.effects?.casing, theme.effects.casing) };
+    theme.effects = { glow: bool(raw.effects?.glow, theme.effects.glow), casing: bool(raw.effects?.casing, theme.effects.casing), routeOnTop: bool(raw.effects?.routeOnTop, theme.effects.routeOnTop) };
     return theme;
   }
   // Older look: a preset name, eight colors, a few switches and two label zooms.
@@ -273,6 +277,7 @@ function readVideo(v: any = {}): VideoSettings {
     progressBar: bool(v.progressBar, video.progressBar),
     legCaption: bool(v.legCaption, video.legCaption),
     stopNames: bool(v.stopNames, video.stopNames),
+    stopNamePlace: oneOf(v.stopNamePlace, ["right", "left", "above", "below", "auto"] as const, video.stopNamePlace),
     credits: bool(v.credits, video.credits),
     routeAhead: oneOf(v.routeAhead, ["show", "faint", "hide"] as const, video.routeAhead),
     traveler: { show: bool(v.traveler?.show, true), size: number(v.traveler?.size, 0.5, 2, 1) },
@@ -282,6 +287,9 @@ function readVideo(v: any = {}): VideoSettings {
     // Older files had no opening or ending; keep them that way.
     intro: number(v.intro, 0, 10, 0),
     outro: number(v.outro, 0, 10, 0),
+    introHold: number(v.introHold, 0, 0.8, video.introHold),
+    outroMove: number(v.outroMove, 0.2, 1, video.outroMove),
+    endHold: number(v.endHold, 0, 5, video.endHold),
     stats: bool(v.stats, video.stats),
     leaderboard: bool(v.leaderboard, video.leaderboard),
     photoSeconds: number(v.photoSeconds, 1, 10, video.photoSeconds),
@@ -304,6 +312,8 @@ function readVideoCamera(raw: any = {}): VideoCamera {
     lookAhead: number(raw?.lookAhead, 0, 0.35, 0),
     blend: number(raw?.blend, 0.05, 0.5, base.blend),
     blendCurve: oneOf(raw?.blendCurve, ["ease", "linear", "ease-in", "ease-out"] as const, base.blendCurve),
+    // Files from before the speed limit keep their zoom on fast legs.
+    maxSpeed: number(raw?.maxSpeed, 0, 4000, 0),
   };
 }
 

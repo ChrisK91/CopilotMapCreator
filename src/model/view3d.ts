@@ -49,10 +49,15 @@ export const buildingsOn = (video: Pick<VideoSettings, "view3d">) => video.view3
 /** Keeps a turn in −180…180. */
 export const normalizeBearing = (bearing: number) => ((((bearing + 180) % 360) + 360) % 360) - 180;
 
-/** What the map style adds for the 3D view: terrain (exaggeration, or null) and extruded buildings. */
-export const styleExtras = (video: Pick<VideoSettings, "view3d" | "view">) => ({
+/**
+ * What the video settings add to the map style: terrain (exaggeration, or null), extruded
+ * buildings, and where stop names sit (clear of the moving marker, whose size is given; 0 = no marker).
+ */
+export const styleExtras = (video: Pick<VideoSettings, "view3d" | "view" | "stopNamePlace" | "traveler">) => ({
   terrain: terrainOn(video) ? video.view3d.exaggeration : null,
   buildings: buildingsOn(video),
+  stopNamePlace: video.stopNamePlace,
+  markerSize: video.traveler.show ? video.traveler.size : 0,
 });
 
 /** Terrain or buildings: much slower to render, so export estimates are kept apart. */

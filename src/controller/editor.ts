@@ -291,6 +291,7 @@ function renderFollow() {
   $("#follow-field").hidden = teams.length < 2;
   $("#overlap-field").hidden = teams.length < 2;
   $("#overlap-hint").hidden = teams.length < 2;
+  $("#follow-hint").hidden = teams.length < 2 || video.follow !== "all";
   $("#leaderboard-field").hidden = teams.length < 2;
 }
 
@@ -507,6 +508,7 @@ export function setupEditor() {
     },
     photosEnabled,
     teamsEnabled,
+    followsAll: () => project().teams.length > 1 && !project().teams.some((team) => team.id === project().video.follow),
     markerTeam: () => ({ team: activeTeam(), multi: project().teams.length > 1 }),
     chooseStopImage: (stop) => choosePicture((image) => { stop.image = image; }),
     setMode(index: number, mode: LegMode) {

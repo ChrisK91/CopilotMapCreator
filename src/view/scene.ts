@@ -7,6 +7,7 @@ import { Route } from "../model/Route";
 import { buildTimeline, formatClock, formatWait } from "../model/clock";
 import { stopById } from "../model/project";
 import type { Aspect, LatLng, Project } from "../model/types";
+import type { Moment } from "../model/timeline";
 import { attributionFor, legEnds, pictureData, routeData, stopData, travelerData, type TripData } from "./mapStyle";
 import type { OverlayInfo } from "./overlay";
 import { hasOwnMarker, markerLook, markerName } from "./marker";
@@ -42,7 +43,7 @@ export interface FrameState {
 /** How long a meet-up stays highlighted (video seconds). */
 const MEETUP_SECONDS = 2.2;
 
-/** Chase views take their heading from where the marker is this many seconds before and after. */
+/** Chase views and the speed limit look at where the marker is this many seconds before and after. */
 const SWEEP_SECONDS = 1.5;
 
 /** Seconds over which the marker fades into a new leg's look. */
@@ -75,6 +76,17 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     };
   }
   const clockMode = timing.mode === "clock";
+  /**
+   * How far the team gets in the surrounding three seconds: chase views face that way (`sweep`),
+   * and the speed limit zooms out by its pace (`speed`).
+   */
+  const withMotion = (moment: Moment, t: number, at: number) => {
+    if (!frame.turnWithRoute && !((frame.camera?.maxSpeed ?? 0) > 0)) return moment;
+    const span = Math.abs(timeline.team(t, at + SWEEP_SECONDS).moment.progress - timeline.team(t, at - SWEEP_SECONDS).moment.progress);
+    if (frame.turnWithRoute) moment.sweep = span / 2;
+    if ((frame.camera?.maxSpeed ?? 0) > 0) moment.speed = span / (2 * SWEEP_SECONDS);
+    return moment;
+  };
 
   const waitingByTeam = new Map<(typeof teams)[number], number | null>();
   // Where every team is, and how much of each leg is travelled (shared legs: the furthest team).
@@ -82,8 +94,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     const route = routes[t] ?? new Route([]);
     const { moment, waiting } = timeline.team(t, time);
     waitingByTeam.set(team, waiting);
-    // Chase views face the way the marker travels over the surrounding three seconds.
-    if (frame.turnWithRoute) moment.sweep = Math.abs(timeline.team(t, time + SWEEP_SECONDS).moment.progress - timeline.team(t, time - SWEEP_SECONDS).moment.progress) / 2;
+    withMotion(moment, t, time);
     return { team, route, moment, point: !route.isEmpty && team.legs.length === route.legStarts.length - 1 ? route.pointAt(moment.progress) : null };
   });
   // In a part, the camera stays with the part's last leg instead of moving on to the next
@@ -112,7 +123,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       const at = Math.max(part ? part.start : 0, Math.min(part ? part.end : duration, time + offset));
       return teamsZoomLimit(teams.map((team, t) => {
         const route = routes[t] ?? new Route([]);
-        const { moment } = timeline.team(t, at);
+        const moment = withMotion(timeline.team(t, at).moment, t, at);
         return forCamera({ team, route, moment, point: !route.isEmpty && team.legs.length === route.legStarts.length - 1 ? route.pointAt(moment.progress) : null }, t);
       }), frame);
     }).filter(Number.isFinite);
@@ -122,9 +133,12 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   const overview = (insetBottom = 0) => fitPoints(part?.focus.length ? part.focus : routes.flatMap((route) => route.points), overviewFrame(frame), 14, insetBottom);
   // The distance card closes the whole video, or the last part.
   const showStats = video.stats && (!part || part.index === part.count - 1);
-  const camera = phase.intro !== null ? mix(overview(), tripCamera, ease((phase.intro - 0.35) / 0.65), frame)
+  // The opening holds the overview for its first share (`introHold`), then flies in; the ending
+  // flies out in its first share (`outroMove`), then holds.
+  const hold = Math.min(0.8, video.introHold);
+  const camera = phase.intro !== null ? mix(overview(), tripCamera, ease((phase.intro - hold) / (1 - hold)), frame)
     // The ending keeps the lower part free for the distance card.
-    : phase.outro !== null ? mix(tripCamera, overview(showStats ? 0.24 : 0), ease(phase.outro / 0.6), frame)
+    : phase.outro !== null ? mix(tripCamera, overview(showStats ? 0.24 : 0), ease(phase.outro / Math.max(0.2, video.outroMove)), frame)
     : tripCamera;
   const quiet = phase.intro !== null || phase.outro !== null;
   const moving = states.filter((state) => state.point);
@@ -222,7 +236,8 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
           ? modes.slice(0, 4).map(([mode, value]) => `${MODES[mode as keyof typeof MODES].icon} ${km(value)}`)
           : modes.map(([mode]) => `by ${MODES[mode as keyof typeof MODES].label.toLowerCase()} ${MODES[mode as keyof typeof MODES].icon}`)),
       ].join("  ·  "),
-      opacity: ease((phase.outro - 0.3) / 0.3),
+      // Fades in during the second half of the flight out.
+      opacity: ease((phase.outro - video.outroMove / 2) / (video.outroMove / 2)),
     };
   }
 
