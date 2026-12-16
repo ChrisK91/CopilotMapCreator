@@ -13,7 +13,7 @@ import type { OverlayInfo } from "./overlay";
 import { hasOwnMarker, markerLook, markerName } from "./marker";
 import { legRuns } from "../model/runs";
 import { partDuration, type Part } from "../model/parts";
-import { followAt, withVisits } from "../model/follow";
+import { followAt, followBlends, withVisits } from "../model/follow";
 import { groundAt } from "../services/elevation";
 import { AWARD_SECONDS, scoresAt, signed, timedAwards } from "../model/points";
 
@@ -305,7 +305,8 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     };
     // Who the camera follows can change during the video: it flies over to the new team.
     const target = followAt(followPlan, time);
-    const tripCamera = target.blend < 1 ? mix(following(target.from), following(target.to), target.blend, frame) : following(target.to);
+    const blends = followBlends(followPlan, time);
+    const tripCamera = blends.steps.reduce((from, step) => mix(from, following(step.to), step.blend, frame), following(blends.base));
     // The opening holds the overview for its first share (`introHold`), then flies in; the ending
     // flies out in its first share (`outroMove`), then holds.
     const hold = Math.min(0.8, video.introHold);
@@ -392,7 +393,8 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       const state = states.find((candidate) => candidate.team.id === follow) ?? (teams.length === 1 ? states[0] : undefined);
       return state ? flying(forCamera(state, teams.indexOf(state.team)))?.lift ?? 0 : 0;
     };
-    const lift = (target.blend < 1 ? (1 - target.blend) * liftOf(target.from) + target.blend * liftOf(target.to) : liftOf(target.to))
+    const blends = followBlends(followPlan, time);
+    const lift = blends.steps.reduce((from, step) => (1 - step.blend) * from + step.blend * liftOf(step.to), liftOf(blends.base))
       * (phase.intro !== null || phase.outro !== null ? 0 : 1);
     if (lift > 0) camera.elevation = (camera.elevation ?? 0) + lift / (drawnHeight || 1);
   }

@@ -34,6 +34,23 @@ export function followAt(video: Pick<Video, "follow" | "switches">, time: number
   return { to: current.follow, from: before, blend: current.follow === before ? 1 : blend };
 }
 
+/**
+ * The camera's blends at `time`, for mixing: start from `base`, then mix towards each step's
+ * target by its blend in turn. A switch made while the camera is still flying over starts from
+ * where the camera is then, not from the team before, so the picture never jumps.
+ */
+export function followBlends(video: Pick<Video, "follow" | "switches">, time: number): { base: string; steps: { to: string; blend: number }[] } {
+  let base = video.follow;
+  let steps: { to: string; blend: number }[] = [];
+  const sorted = video.switches.length > 1 ? [...video.switches].sort((a, b) => a.at - b.at) : video.switches;
+  for (const item of sorted) {
+    if (item.at > time + 1e-9) break;
+    const blend = ease((time - item.at) / FOLLOW_BLEND);
+    if (blend >= 1) { base = item.follow; steps = []; } else steps.push({ to: item.follow, blend });
+  }
+  return { base, steps };
+}
+
 /** Keeps switches sorted, at least the blend apart, and drops ones that change nothing. */
 export function tidySwitches(video: Pick<Video, "follow" | "switches">) {
   const sorted = [...video.switches].sort((a, b) => a.at - b.at);
@@ -91,9 +108,10 @@ export function withVisits(video: Pick<Video, "follow" | "switches" | "news">, n
   const added: FollowSwitch[] = [];
   visits.forEach((visit, i) => {
     added.push({ at: visit.start, follow: visit.team });
-    // Straight on to the next visit when it starts as this one ends; otherwise back.
+    // Straight on to the next visit when it starts soon after this one ends (flying back for a
+    // moment and away again only looks restless); otherwise back.
     const next = visits[i + 1];
-    if (!next || next.start > visit.end + 1e-9) added.push({ at: visit.end, follow: followAt(video, visit.end).to });
+    if (!next || next.start > visit.end + 2 * FOLLOW_BLEND) added.push({ at: visit.end, follow: followAt(video, visit.end).to });
   });
   // The video's own switches that fall inside a visit wait until it ends.
   const own = video.switches.map((item) => {

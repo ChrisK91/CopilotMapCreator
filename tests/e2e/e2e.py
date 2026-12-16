@@ -2185,6 +2185,17 @@ def suite_editing(browser):
     scrub(page, 9.5); early = page.locator("#stage").get_attribute("data-banner")
     scrub(page, 10.6); late = page.locator("#stage").get_attribute("data-banner")
     ok("News: a banner stays at most 6 s, even during a long wait", "Lost the tickets" in early and late == "", f"{early!r} then {late!r}")
+    page.click("#close-player"); page.wait_for_timeout(300)
+    # A switch made while the camera is still flying over starts from where the camera is: no jump.
+    quick = json.loads(json.dumps(trip))
+    quick["video"].update(follow=a["id"], switches=[{"at": 2.0, "follow": "tb"}, {"at": 2.5, "follow": a["id"]}], news="note")
+    load(page, quick); route_ready(page)
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    lngs = []
+    for at in (2.40, 2.45, 2.55, 2.60):
+        scrub(page, at); lngs.append(center_lng(page))
+    steps = [abs(lngs[i + 1] - lngs[i]) for i in range(3)]
+    ok("Follow switches: a switch during a fly-over doesn't jump", steps[1] < 3 * max(steps[0], steps[2], 0.02), f"lng {[round(x, 2) for x in lngs]}")
     ctx.close()
 
 def suite_screens(browser):

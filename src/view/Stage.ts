@@ -281,8 +281,19 @@ export class Stage {
       this.waiting = true;
       this.map.once("styledata", () => { this.waiting = false; this.applyData(); });
     }
-    entries.forEach(([, data], i) => sources[i]?.setData(data));
+    // Only changed data is handed over: each update makes the map process the source again and
+    // draw once more, which made an exported frame draw about four times (slow on terrain).
+    entries.forEach(([id, data], i) => {
+      const source = sources[i];
+      if (!source) return;
+      const text = JSON.stringify(data);
+      if (this.sent.get(source) === text) return;
+      this.sent.set(source, text);
+      source.setData(data);
+    });
   }
+  /** The data each source was last given (a new style makes new sources, so it starts empty). */
+  private sent = new WeakMap<object, string>();
 
   private resizeOverlay() {
     const ratio = this.map.getPixelRatio();
