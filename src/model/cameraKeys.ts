@@ -1,3 +1,4 @@
+import { followAt } from "./follow";
 import { legMode, legZoom, zoomAlong } from "./camera";
 import { easedProgress } from "./geo";
 import type { Timeline } from "./clock";
@@ -40,11 +41,12 @@ export type MoveSpot =
   | { ok: false; reason: string };
 
 /**
- * The team whose camera the preview shows: the followed team, else the only one, else
- * `fallback` (the team being edited).
+ * The team whose camera the preview shows (at `time`, video seconds: the camera can switch
+ * teams): the followed team, else the only one, else `fallback` (the team being edited).
  */
-export function cameraTeam(project: Project, fallback: number) {
-  const followed = project.teams.findIndex((team) => team.id === project.video.follow);
+export function cameraTeam(project: Project, fallback: number, time = 0) {
+  const follow = followAt(project.video, time).to;
+  const followed = project.teams.findIndex((team) => team.id === follow);
   return followed >= 0 ? followed : project.teams.length === 1 ? 0 : Math.min(fallback, project.teams.length - 1);
 }
 

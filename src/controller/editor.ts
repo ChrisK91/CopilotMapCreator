@@ -22,10 +22,11 @@ import { setupPhotos, type PhotoPlan } from "./photos";
 import { ensureSheet, setupSheet } from "./sheet";
 import { setupShortcuts } from "./shortcuts";
 import { setupStyle } from "./style";
-import { $, bindForms, h, isPhone, setStatus } from "../view/dom";
+import { $, bindForms, h, isPhone, setStatus, stepper } from "../view/dom";
 import { EditorMap, type MapTarget } from "../view/EditorMap";
 import { pickImage, pickImages } from "../view/images";
 import { MOVES_EVENT } from "./player";
+import { tidySwitches } from "../model/follow";
 import { markerLeaves } from "../model/camera";
 import { openLegSettings, openTeamSettings, renderItinerary, renderPictures, renderSummary, renderTeams, updateLegNotes, updateLegTimes, type ItineraryActions, type PictureActions, type Selection, type TeamActions } from "../view/itinerary";
 import { showMenu, type MenuItem } from "../view/popover";
@@ -282,6 +283,37 @@ function setupTabs() {
   return (index = 0) => select(tabs[index]);
 }
 
+/**
+ * Who the camera follows later in the video: one row per switch (when, whom, remove). They are
+ * added in the preview (🎥), where you see the moment; here they can be checked and adjusted.
+ */
+function renderSwitches() {
+  const { teams, video } = project();
+  const list = $("#switch-list");
+  list.hidden = teams.length < 2;
+  if (list.hidden) return list.replaceChildren();
+  const changed = () => { tidySwitches(video); notify("look"); renderSwitches(); };
+  const target = (value: string, onChange: (value: string) => void, label: string) => {
+    const select = h("select", { "aria-label": label },
+      h("option", { value: "all" }, "Everyone"),
+      ...teams.map((team) => h("option", { value: team.id }, team.name))) as HTMLSelectElement;
+    select.value = value;
+    select.addEventListener("change", () => onChange(select.value));
+    return select;
+  };
+  list.replaceChildren(
+    ...video.switches.map((item, i) => h("div", { class: "switch-row" },
+      h("span", { class: "mini-label" }, "From"),
+      stepper({ value: item.at, min: 0, max: 100000, step: 0.5, unit: "s", label: `Time of switch ${i + 1} (seconds into the video)`, onChange: (value: number) => { item.at = value; notify("look"); } }),
+      h("span", { class: "keep-together" },
+        h("span", { class: "mini-label" }, "follow"),
+        target(item.follow, (value) => { item.follow = value; changed(); }, `Who the camera follows from switch ${i + 1}`),
+        h("button", { type: "button", class: "icon-button", "aria-label": `Remove switch ${i + 1}`, on: { click: () => { video.switches.splice(i, 1); changed(); } } }, "×")))),
+    h("p", { class: "hint" }, video.switches.length
+      ? "The camera flies over to the new team in 1.5 s. Times are seconds into the video, opening included."
+      : "To switch teams during the video, pause the preview where it should happen and press 🎥."));
+}
+
 /** "Camera follows" in the video tab; only useful with several teams. */
 function renderFollow() {
   const { teams, video } = project();
@@ -295,7 +327,10 @@ function renderFollow() {
   $("#overlap-field").hidden = teams.length < 2;
   $("#overlap-hint").hidden = teams.length < 2;
   $("#follow-hint").hidden = teams.length < 2 || video.follow !== "all";
+  renderSwitches();
   $("#leaderboard-field").hidden = teams.length < 2;
+  $("#points-field").hidden = teams.length < 2;
+  $("#points-hint").hidden = teams.length < 2 || !video.points;
 }
 
 export function setupEditor() {
@@ -555,6 +590,7 @@ export function setupEditor() {
     },
     photosEnabled,
     teamsEnabled,
+    pointsOn: () => project().video.points && project().teams.length > 1,
     followsAll: () => project().teams.length > 1 && !project().teams.some((team) => team.id === project().video.follow),
     markerTeam: () => ({ team: activeTeam(), multi: project().teams.length > 1 }),
     chooseStopImage: (stop) => choosePicture((image) => { stop.image = image; }),
@@ -674,7 +710,9 @@ export function setupEditor() {
     if ((event.target as HTMLElement).closest("[data-retry]")) retryRouting();
   });
   // Camera moves added or changed in the preview: the open leg shows them on return.
-  document.addEventListener(MOVES_EVENT, () => drawList());
+  document.addEventListener(MOVES_EVENT, () => { drawList(); renderSwitches(); });
+  // Points scoring on or off: open legs show or hide their points; the hint follows.
+  $("#points-switch").addEventListener("change", () => setTimeout(() => { renderFollow(); drawList(); }));
   const drawList = () => {
     // A selection that no longer exists (stops removed, undo) is dropped.
     if (selected && !(selected.kind === "stop" ? activeTeam().stopIds[selected.index] : activeTeam().legs[selected.index])) selected = null;

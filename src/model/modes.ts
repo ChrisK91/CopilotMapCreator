@@ -46,6 +46,7 @@ export function defaultLeg(mode: LegMode = "road", duration = 6): Leg {
     angle: null,
     zoomEnd: null,
     keys: [],
+    points: [],
     shot: null,
     event: "",
   };

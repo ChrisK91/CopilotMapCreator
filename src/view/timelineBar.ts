@@ -144,6 +144,16 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
         travels[k]?.append(moveTick(key, index, `${Math.min(100, (within / team.legs[k].duration) * 100)}%`));
       }
     }
+    // Follow switches: a camera mark where the video's camera starts following this team (or everyone).
+    for (const item of project.video.switches) {
+      if (item.follow !== team.id && item.follow !== "all") continue;
+      const share = (item.at - project.video.intro) / longest;
+      if (share < 0 || share > 1) continue;
+      track.append(h("span", {
+        class: "switch-mark", style: `left: ${share * 100}%`, "aria-hidden": "true",
+        title: `From ${item.at.toFixed(1)} s the camera follows ${item.follow === "all" ? "everyone" : team.name}`,
+      }, "📹"));
+    }
     const total = totalDuration(team.legs);
     return h("div", { class: t === active ? "timeline-row is-active" : "timeline-row", style: `--team-color: ${team.color}` },
       several ? teamLabel(team, several) : null,

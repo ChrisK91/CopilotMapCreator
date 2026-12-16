@@ -24,7 +24,8 @@ export interface OverlayInfo {
   /** Ending card with the distance travelled. */
   stats: { big: string; small: string; opacity: number } | null;
   /** Several teams: who leads, who has finished. */
-  leaderboard: { rank: number; name: string; value: string; color: string; marker: string; done: boolean }[] | null;
+  /** `gain`: a change of score just now (points scoring), shown next to the value. */
+  leaderboard: { rank: number; name: string; value: string; color: string; marker: string; done: boolean; gain?: { text: string; opacity: number; up: boolean } | null }[] | null;
   /** A challenge, penalty or other event at the end of a leg, as a banner above the caption. */
   event: { text: string; color: string; opacity: number } | null;
   /** Arrival photo card. */
@@ -202,6 +203,19 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
       context.font = `600 ${u(12)}px ${MONO}`;
       context.textAlign = "right";
       context.fillText(row.value, x + boxWidth - u(10), middle);
+      if (row.gain && row.gain.opacity > 0) {
+        // "+3" floats left of the box, rising a little as it fades.
+        context.save();
+        context.globalAlpha = row.gain.opacity;
+        context.font = `800 ${u(14)}px ${FONT}`;
+        const gainWidth = context.measureText(row.gain.text).width + u(14);
+        context.fillStyle = row.gain.up ? "#2f9e44" : "#e03131";
+        roundedRect(context, x - gainWidth - u(6), middle - u(11) - (1 - row.gain.opacity) * u(6), gainWidth, u(22), u(11));
+        context.fillStyle = "#ffffff";
+        context.textAlign = "center";
+        context.fillText(row.gain.text, x - u(6) - gainWidth / 2, middle - (1 - row.gain.opacity) * u(6));
+        context.restore();
+      }
       context.textAlign = "left";
       y += rowHeight;
     }

@@ -1,6 +1,7 @@
 import { MODES, MODE_ORDER } from "../model/modes";
 import { freeKeyAt, insertKey } from "../model/cameraKeys";
 import { zoomName } from "../model/cameraPresets";
+import { MAX_AWARDS } from "../model/points";
 import { cleanMark, MAX_CAMERA_KEYS, MAX_STOP_PHOTOS, MAX_TEAMS, sharedWith, teamStops, type JoinOption } from "../model/project";
 import { formatClock, type LegTimes } from "../model/clock";
 import { projectDuration, totalDuration } from "../model/timeline";
@@ -60,6 +61,8 @@ export interface ItineraryActions {
   teamsEnabled(): boolean;
   /** Several teams and the camera keeps all of them in view (not one team's legs). */
   followsAll(): boolean;
+  /** Points scoring is switched on (Video tab), so legs list their awards. */
+  pointsOn(): boolean;
   /** The team whose list is shown, and whether there are several (for the marker hints). */
   markerTeam(): { team: Team; multi: boolean };
   /** Ways to meet or ride along with another team from the end of this route. */
@@ -393,8 +396,46 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
       actions.schedule() || endsAtBend ? null : field("Pause at end", holdStepper),
       endsAtBend ? null : field("Event at the end", eventInput, true),
       field("Motion", select("easing", [["ease", "Smooth"], ["linear", "Steady"], ["ease-in", "Speed up"], ["ease-out", "Slow down"]]))),
-    actions.teamsEnabled() ? group("Teams", field("Teams close together", select("overlap", [["auto", "Video setting"], ["group", "Group (+1)"], ["side", "Side by side"], ["combine", "Combined marker"]]), true)) : null,
+    actions.teamsEnabled() ? group("Teams",
+      field("Teams close together", select("overlap", [["auto", "Video setting"], ["group", "Group (+1)"], ["side", "Side by side"], ["combine", "Combined marker"]]), true),
+      actions.pointsOn() ? pointsField(leg, index, actions) : null) : null,
   );
+}
+
+/**
+ * Points this team wins or loses on this leg (points scoring): when, how many and why. A list
+ * that works with a thumb; the preview's 🎥 bar places them at an exact moment.
+ */
+function pointsField(leg: Leg, index: number, actions: ItineraryActions) {
+  const changed = () => actions.legChanged(index, false);
+  const list = h("div", { class: "award-list" });
+  const add = h("button", { type: "button", class: "button button-small" }, "＋ Add points");
+  const draw = () => {
+    add.hidden = leg.points.length >= MAX_AWARDS;
+    list.replaceChildren(...leg.points.map((award, k) => {
+      const when = stepper({
+        value: Math.round(award.at * 100), min: 0, max: 100, step: 5, unit: "%", label: `When award ${k + 1} is given, in % of the leg`,
+        describe: (value) => (value >= 100 ? "on arrival" : value <= 0 ? "at the start" : "on the way"),
+        onChange: (value) => { award.at = value / 100; leg.points.sort((a, b) => a.at - b.at); changed(); },
+      });
+      const value = stepper({ value: award.value, min: -99, max: 99, label: `Points of award ${k + 1}`, describe: (points) => (points === 0 ? "removes it" : points > 0 ? "won" : "lost"),
+        onChange: (points) => { award.value = points; if (points === 0) { leg.points.splice(k, 1); draw(); } changed(); } });
+      const note = h("input", { type: "text", value: award.note, maxLength: 60, placeholder: "Why, e.g. Challenge won", "aria-label": `Note for award ${k + 1}`,
+        on: { change: () => { award.note = note.value.trim(); changed(); } } });
+      return h("div", { class: "award-row" }, when, value,
+        h("span", { class: "keep-together" }, note,
+          h("button", { type: "button", class: "icon-button", "aria-label": `Remove award ${k + 1}`, on: { click: () => { leg.points.splice(k, 1); draw(); changed(); } } }, "×")));
+    }));
+  };
+  add.addEventListener("click", () => {
+    leg.points.push({ at: 1, value: 1, note: "" });
+    draw();
+    changed();
+    list.querySelector<HTMLInputElement>(".award-row:last-child input[type=text]")?.focus();
+  });
+  draw();
+  return h("div", { class: "field field-wide" }, h("span", { class: "field-label" }, "Points"), list, add,
+    h("p", { class: "hint" }, "Points this team wins or loses on this leg, shown in the leaderboard; a note shows as a banner. 100 % = on arrival. To place them at an exact moment, use 🎥 in the preview."));
 }
 
 /**

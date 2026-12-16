@@ -11,6 +11,11 @@ import { cameraLabel } from "../view/EditorMap";
 import { exportEstimate, exportStill, exportVideo, type Range } from "./exporter";
 import { EXPORTED_EVENT } from "./guide";
 import { MAX_CAMERA_KEYS } from "../model/project";
+import { followAt, tidySwitches } from "../model/follow";
+import { MAX_AWARDS, signed, timedAwards } from "../model/points";
+import { CHAPTER_MIN, chapters, markerStart, markersCsv, videoMarkers, type Clip } from "../model/markers";
+import { zip } from "../model/zip";
+import { renderExportsPanel } from "../view/exportsPanel";
 
 /** Camera moves changed in the preview: the editor redraws its list. */
 export const MOVES_EVENT = "camera-moves-changed";
@@ -126,24 +131,112 @@ export function setupPlayer() {
    * The move bar for the moment on screen: why there can't be a move here, "Add a camera move
    * here", or the move that is here with its zoom (changed live) and Remove.
    */
+  /** The preview's moment on the whole video's timeline (a part starts later in it). */
+  const videoTime = () => (part ? Math.max(part.start, Math.min(part.end, part.start + time - part.intro)) : time);
+
   function drawMove() {
     if (moveBar.hidden) return;
     if (playing) {
-      moveBar.replaceChildren(h("span", { class: "range-text" }, "Pause where the camera should change, then add a move there."));
+      moveBar.replaceChildren(h("span", { class: "range-text" }, "Pause where the camera should change, then add a move or switch teams there."));
       return;
     }
-    const spot = moveSpot(store.project, buildTimeline(store.project, store.routes, store.paths), time, part, cameraTeam(store.project, store.activeTeam));
-    if (!spot.ok) {
-      moveBar.replaceChildren(h("span", { class: "range-text", role: "status" }, spot.reason));
-      return;
-    }
+    moveBar.replaceChildren(...moveControls(), ...followControls(), ...pointsControls());
+  }
+
+  /**
+   * "Follow from here": with several teams, the camera can switch to another team (or to every
+   * team in view) at the moment on screen. A switch that is here can be changed or removed.
+   */
+  function followControls(): HTMLElement[] {
+    const { teams, video } = store.project;
+    if (teams.length < 2) return [];
+    const now = videoTime();
+    const here = video.switches.find((item) => Math.abs(item.at - now) < 0.3) ?? null;
+    const current = followAt(video, now).to;
+    const select = h("select", { class: "player-follow", "aria-label": "The camera follows from here" },
+      h("option", { value: "all" }, "Everyone"),
+      ...teams.map((team) => h("option", { value: team.id }, team.name))) as HTMLSelectElement;
+    select.value = here ? here.follow : current;
+    select.addEventListener("change", () => {
+      if (here) here.follow = select.value;
+      else video.switches.push({ at: Math.round(now * 10) / 10, follow: select.value });
+      tidySwitches(video);
+      followChanged();
+    });
+    return [
+      h("span", { class: "bar-break", "aria-hidden": "true" }),
+      h("span", { class: "mini-label" }, here ? `Switch at ${exact(here.at)}: follow` : "Follow from here"),
+      select,
+      ...(here ? [h("button", { type: "button", class: "link-button", on: { click: () => {
+        video.switches.splice(video.switches.indexOf(here), 1);
+        tidySwitches(video);
+        followChanged();
+      } } }, "Remove switch")] : []),
+    ];
+  }
+  /**
+   * Points scoring: give a team points at the moment on screen (on a computer this is the exact
+   * way; the leg list works on phones). Awards of that team here can be removed.
+   */
+  let pointsTeam = "";
+  let pointsValue = 1;
+  function pointsControls(): HTMLElement[] {
+    const { teams, video } = store.project;
+    if (!video.points || teams.length < 2) return [];
+    const timeline = buildTimeline(store.project, store.routes, store.paths);
+    const now = videoTime();
+    const racing = teams.filter((team) => team.legs.length);
+    if (!racing.some((team) => team.id === pointsTeam)) pointsTeam = (racing.find((team) => team.id === followAt(video, now).to) ?? racing[0])?.id ?? "";
+    const t = teams.findIndex((team) => team.id === pointsTeam);
+    if (t < 0) return [];
+    const phase = timeline.phase(now);
+    const head = [h("span", { class: "bar-break", "aria-hidden": "true" }), h("span", { class: "mini-label" }, "Points")];
+    if (phase.intro !== null || phase.outro !== null) return [...head, h("span", { class: "range-text" }, "Not during the opening or ending: move to where the team is on its way.")];
+    const moment = timeline.team(t, now).moment;
+    const leg = teams[t].legs[Math.min(moment.legIndex, teams[t].legs.length - 1)];
+    const at = Math.round(Math.max(0, Math.min(1, moment.legT)) * 100) / 100;
+    const here = timedAwards(store.project, timeline).filter((award) => award.team === t && Math.abs(award.time - now) < 0.3);
+    const teamSelect = h("select", { class: "player-follow", "aria-label": "Team that gets the points",
+      on: { change: () => { pointsTeam = teamSelect.value; drawMove(); } } },
+      ...racing.map((team) => h("option", { value: team.id, selected: team.id === pointsTeam }, team.name))) as HTMLSelectElement;
+    const note = h("input", { type: "text", maxLength: 60, placeholder: "Why (optional)", class: "bar-note", "aria-label": "Why the points are given" }) as HTMLInputElement;
+    const give = () => {
+      if (!pointsValue) return;
+      leg.points.push({ at, value: pointsValue, note: note.value.trim() });
+      leg.points.sort((a, b) => a.at - b.at);
+      followChanged();
+    };
+    note.addEventListener("keydown", (event) => { if (event.key === "Enter") give(); });
+    return [...head, teamSelect,
+      stepper({ value: pointsValue, min: -99, max: 99, label: "Points to give", onChange: (value) => { pointsValue = value; } }),
+      note,
+      h("button", { type: "button", class: "button button-light button-small", disabled: leg.points.length >= MAX_AWARDS, on: { click: give } }, "＋ Give points here"),
+      ...here.map((award) => h("button", { type: "button", class: "link-button", title: award.note, on: { click: () => {
+        const list = teams[t].legs[award.leg].points;
+        const index = list.findIndex((item) => item.at === award.at && item.value === award.value && item.note === award.note);
+        if (index >= 0) list.splice(index, 1);
+        followChanged();
+      } } }, `Remove ${signed(award.value)}`))];
+  }
+
+  /** Follow switches changed in the preview: redraw the frame, the bar and the editor. */
+  function followChanged() {
+    notify("look");
+    document.dispatchEvent(new Event(MOVES_EVENT));
+    drawMove();
+  }
+
+  /** Why there can't be a camera move here, "Add a camera move here", or the move that is here. */
+  function moveControls(): HTMLElement[] {
+    const spot = moveSpot(store.project, buildTimeline(store.project, store.routes, store.paths), time, part, cameraTeam(store.project, store.activeTeam, videoTime()));
+    if (!spot.ok) return [h("span", { class: "range-text", role: "status" }, spot.reason)];
     const team = store.project.teams[spot.team];
     const leg = team.legs[spot.leg];
     const where = `${store.project.teams.length > 1 ? `${team.name} · ` : ""}leg ${spot.leg + 1} at ${Math.round(spot.at * 100)} %`;
     const key = spot.key;
     if (!key) {
       const full = leg.keys.length >= MAX_CAMERA_KEYS;
-      moveBar.replaceChildren(
+      return [
         h("button", {
           type: "button", class: "button button-light button-small", disabled: full,
           on: { click: () => {
@@ -155,11 +248,10 @@ export function setupPlayer() {
             (moveBar.querySelector(".stepper-input") as HTMLInputElement | null)?.focus();
           } },
         }, "＋ Add a camera move here"),
-        h("span", { class: "range-text", role: "status" }, full ? `This leg already has ${MAX_CAMERA_KEYS} moves.` : `${where[0].toUpperCase()}${where.slice(1)}. The move keeps the zoom you see; change it once added.`));
-      return;
+        h("span", { class: "range-text", role: "status" }, full ? `This leg already has ${MAX_CAMERA_KEYS} moves.` : `${where[0].toUpperCase()}${where.slice(1)}. The move keeps the zoom you see; change it once added.`)];
     }
     const index = leg.keys.indexOf(key);
-    moveBar.replaceChildren(
+    return [
       h("span", { class: "range-text", role: "status" }, `Move ${index + 1} · ${where}`),
       h("span", { class: "mini-label" }, "Zoom"),
       stepper({ value: key.zoom ?? Math.round(spot.zoom * 2) / 2, min: 1, max: 18, step: 0.5, label: `Zoom of move ${index + 1}`, describe: zoomName,
@@ -169,7 +261,7 @@ export function setupPlayer() {
         movesChanged(spot.team, spot.leg);
         drawMove();
       } } }, "Remove"),
-      ...(key.look || key.angle ? [h("span", { class: "range-text" }, [key.look ? `looks at ${key.look.name}` : "", key.angle ? `${key.angle.pitch}° tilt` : ""].filter(Boolean).join(" · ") + " (in the leg's settings)")] : []));
+      ...(key.look || key.angle ? [h("span", { class: "range-text" }, [key.look ? `looks at ${key.look.name}` : "", key.angle ? `${key.angle.pitch}° tilt` : ""].filter(Boolean).join(" · ") + " (in the leg's settings)")] : [])];
   }
   function toggleMoves(open = moveBar.hidden) {
     pause();
@@ -215,11 +307,10 @@ export function setupPlayer() {
 
   /** Quick "follow" switch in the player, for trips with several teams. */
   const follow = $<HTMLSelectElement>("#player-follow");
-  const teamsButton = $<HTMLButtonElement>("#teams-export");
+  const moreButton = $<HTMLButtonElement>("#more-exports");
   function renderFollow() {
     const { teams, video } = store.project;
     follow.hidden = teams.length < 2;
-    teamsButton.hidden = teams.length < 2;
     follow.replaceChildren(new Option("Follow: everyone", "all"), ...teams.map((team) => new Option(`Follow: ${team.name}`, team.id)));
     follow.value = teams.some((team) => team.id === video.follow) ? video.follow : "all";
   }
@@ -324,8 +415,11 @@ export function setupPlayer() {
     }
   });
 
-  /** One video (or part) to export; `follow` makes the camera follow that team for it. */
-  interface Job { part: Part | null; follow?: string; range?: Range | null }
+  /**
+   * One video (or part) to export. `follow` makes the camera follow that team (or "all") the
+   * whole time, without the video's follow switches; `name` goes into the file name.
+   */
+  interface Job { part: Part | null; follow?: string; range?: Range | null; name?: string }
 
   /** Exports the whole video or the previewed part, or a list of parts or teams one after another. */
   async function runExport(list: Job[] = [{ part, range }]) {
@@ -337,8 +431,9 @@ export function setupPlayer() {
     pause();
     exporting = new AbortController();
     exportButton.textContent = "Cancel";
-    const controls = [playButton, stillButton, scrubber, follow, partSelect, $<HTMLButtonElement>("#parts-button"), teamsButton, rangeButton, moveButton, $<HTMLButtonElement>("#mark-in"), $<HTMLButtonElement>("#mark-out"), $<HTMLButtonElement>("#clear-range")];
+    const controls = [playButton, stillButton, scrubber, follow, partSelect, $<HTMLButtonElement>("#parts-button"), moreButton, rangeButton, moveButton, $<HTMLButtonElement>("#mark-in"), $<HTMLButtonElement>("#mark-out"), $<HTMLButtonElement>("#clear-range")];
     const followBefore = store.project.video.follow;
+    const switchesBefore = store.project.video.switches;
     for (const control of controls) control.disabled = true;
     const started = performance.now();
     const previewed = part;
@@ -349,15 +444,17 @@ export function setupPlayer() {
         const item = job.part;
         part = item;
         const team = job.follow ? store.project.teams.find((candidate) => candidate.id === job.follow) : undefined;
-        if (team) store.project.video.follow = team.id;
-        const what = team ? `${team.name}'s video (${n + 1} of ${list.length})` : list.length > 1 ? `part ${n + 1} of ${list.length}` : item ? `part ${item.index + 1}` : "video";
+        store.project.video.follow = job.follow ?? followBefore;
+        store.project.video.switches = job.follow ? [] : switchesBefore;
+        const label = job.name ?? team?.name;
+        const what = label ? `${label === "main" ? "the main" : `${label}'s`} video (${n + 1} of ${list.length})` : list.length > 1 ? `part ${n + 1} of ${list.length}` : item ? `part ${item.index + 1}` : "video";
         const result = await exportVideo(stage, (share) => {
           status.textContent = `Rendering ${what}… ${Math.round(share * 100)}%`;
           scrubber.value = String(Math.round(share * 1000));
         }, exporting.signal, item, job.range ?? null);
         const blob = result.blob;
         slowFrames += result.slowFrames;
-        const name = filename("mp4", item, team?.name, job.range ?? null);
+        const name = filename("mp4", item, label === "main" ? "" : label, job.range ?? null);
         download(blob, name);
         files.push(new File([blob], name, { type: "video/mp4" }));
       }
@@ -379,6 +476,7 @@ export function setupPlayer() {
       exporting = null;
       part = previewed;
       store.project.video.follow = followBefore;
+      store.project.video.switches = switchesBefore;
       drawRange();
       for (const control of controls) control.disabled = false;
       layout();
@@ -395,8 +493,71 @@ export function setupPlayer() {
     drawMove();
   });
   exportButton.addEventListener("click", () => runExport());
-  // With several teams: one video per team, each following its team (the previewed part, or the whole video).
-  teamsButton.addEventListener("click", () => runExport(store.project.teams.filter((team) => team.legs.length).map((team) => ({ part, follow: team.id, range }))));
+  // --- More exports: perspectives, markers and chapters, pictures at every arrival ---
+
+  const exportsPanel = $<HTMLDialogElement>("#exports-panel");
+  /** The stretch the files cover: the previewed part (or whole video) and the in/out range. */
+  const clip = (): Clip => ({ part, from: range ? range.from : 0, to: range ? range.to : duration() });
+  const clipMarkers = () => videoMarkers(store.project, buildTimeline(store.project, store.routes, store.paths), clip());
+  const exportsStatus = (text: string) => { const element = exportsPanel.querySelector("#exports-status"); if (element) element.textContent = text; };
+  /** "trip-markers.csv" next to the video's own name. */
+  const sideName = (suffix: string, extension: string) => filename(extension, part, "", range).replace(new RegExp(`\\.${extension}$`), `-${suffix}.${extension}`);
+  function drawExports() {
+    const arrivals = clipMarkers().filter((marker) => marker.kind === "arrival").length;
+    renderExportsPanel(exportsPanel, store.project, {
+      scope: range ? `${exact(range.from)}–${exact(range.to)}${part ? ` of part ${part.index + 1}` : ""}` : part ? `part ${part.index + 1} of ${part.count}` : "the whole video",
+      arrivals,
+      perspectives(list) {
+        exportsPanel.close();
+        runExport(list.map((item) => ({ part, range, follow: item.follow ?? undefined, name: item.follow === null ? "main" : item.follow === "all" ? "everyone" : undefined })));
+      },
+      markers() {
+        const csv = markersCsv(clipMarkers(), store.project.video.fps, markerStart(store.project, clip()));
+        download(new Blob([csv], { type: "text/csv" }), sideName("markers", "csv"));
+        exportsStatus("Markers saved.");
+      },
+      chapters() {
+        const list = chapters(store.project, clipMarkers(), clip().to - clip().from);
+        if (!list) {
+          exportsStatus(`YouTube needs at least three chapters of ${CHAPTER_MIN} s or more, starting at 0:00; this video has too few arrivals that far apart.`);
+          return;
+        }
+        download(new Blob([list], { type: "text/plain" }), sideName("chapters", "txt"));
+        exportsStatus("Chapters saved: paste them into the video's description.");
+      },
+      async stills() {
+        if (exporting) return;
+        const { from, to } = clip();
+        const moments = clipMarkers().filter((marker) => marker.kind === "arrival");
+        const files: { name: string; data: Uint8Array }[] = [];
+        pause();
+        try {
+          for (const [k, marker] of moments.entries()) {
+            exportsStatus(`Saving picture ${k + 1} of ${moments.length}…`);
+            // A moment after arriving, when the marker has settled at the stop.
+            const at = Math.min(to, from + marker.at + 0.8);
+            const blob = await exportStill(stage, at, part);
+            const seconds = Math.floor(marker.at);
+            files.push({ name: `${String(k + 1).padStart(2, "0")}-${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, "0")}s-${slug(marker.name) || "arrival"}.png`, data: new Uint8Array(await blob.arrayBuffer()) });
+          }
+          download(new Blob([zip(files) as Uint8Array<ArrayBuffer>], { type: "application/zip" }), sideName("arrivals", "zip"));
+          exportsStatus(`${files.length} pictures saved in one ZIP file.`);
+        } catch (error) {
+          exportsStatus((error as Error).message);
+        }
+        layout();
+        show(time);
+      },
+    });
+  }
+  moreButton.addEventListener("click", () => {
+    pause();
+    drawExports();
+    exportsPanel.showModal();
+  });
+  exportsPanel.addEventListener("click", (event) => {
+    if (event.target === exportsPanel || (event.target as HTMLElement).closest("[data-close]")) exportsPanel.close();
+  });
   stillButton.addEventListener("click", async () => {
     pause();
     status.textContent = "Saving image…";
@@ -412,7 +573,7 @@ export function setupPlayer() {
   });
   player.addEventListener("keydown", (event) => {
     // Escape in the parts panel closes only the panel.
-    if (panel.open) return;
+    if (panel.open || exportsPanel.open) return;
     if (event.key === "Escape") close();
     // Video editors' keys for in and out points.
     const typing = (event.target as HTMLElement).closest("input:not([type=range]), select, textarea");

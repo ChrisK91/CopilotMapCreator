@@ -63,7 +63,7 @@ export class Stage {
 
   setLook(mapTheme: MapTheme, video: VideoSettings) {
     // Route and markers alone ("plain", "key"): no map layers, no terrain.
-    const theme = videoTheme(mapTheme, video.layers);
+    const theme = videoTheme(mapTheme, video.layers, video.keyColor);
     const extras = groundOnly(video.layers) ? { ...styleExtras(video), terrain: null, buildings: false } : styleExtras(video);
     this.root.style.background = theme.space;
     // The moving marker is drawn on the overlay, never by the map: passing its data into the
@@ -90,6 +90,9 @@ export class Stage {
     // The exact zoom, readable for checks (the preview shows it rounded).
     this.root.dataset.zoom = zoom.toFixed(4);
     this.root.dataset.center = `${center[0].toFixed(6)},${center[1].toFixed(6)}`;
+    // The leaderboard and banner as text, readable for checks (the video draws them on a canvas).
+    this.root.dataset.board = frame.overlay.leaderboard?.map((row) => `${row.name}:${row.value}`).join("|") ?? "";
+    this.root.dataset.banner = frame.overlay.event?.text ?? "";
     this.map.jumpTo({ center: [center[1], center[0]], zoom, pitch, bearing });
     this.markers = this.placeMarkers(frame);
     this.drawOverlay(frame);

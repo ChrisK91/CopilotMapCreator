@@ -13,6 +13,10 @@ import type { OverlayInfo } from "./overlay";
 import { hasOwnMarker, markerLook, markerName } from "./marker";
 import { legRuns } from "../model/runs";
 import { partDuration, type Part } from "../model/parts";
+import { followAt } from "../model/follow";
+import { AWARD_SECONDS, scoresAt, signed, timedAwards } from "../model/points";
+
+const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 
 /** Frame sizes in CSS pixels; the short side is always 540 so preview and export match. */
 export const SHORT_SIDE = 540;
@@ -198,7 +202,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   const ease = (t: number) => { const x = Math.max(0, Math.min(1, t)); return x * x * (3 - 2 * x); };
   // With every team in view, the zoom limit is averaged over the surrounding two seconds,
   // so a team starting a leg with a different zoom doesn't make the whole view lurch.
-  const followsAll = teams.length > 1 && !teams.some((team) => team.id === video.follow);
+  const followsAll = (follow: string) => teams.length > 1 && !teams.some((team) => team.id === follow);
   const overview = (insetBottom = 0) => fitPoints(part?.focus.length ? part.focus : routes.flatMap((route) => route.points), overviewFrame(frame), 14, insetBottom);
   // The distance card closes the whole video, or the last part.
   const showStats = video.stats && (!part || part.index === part.count - 1);
@@ -206,16 +210,21 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   const cameraFor = (at: number) => {
     const { time, phase } = timeAt(at);
     const states = teams.map((_, t) => stateAt(t, time));
-    let zoomLimit: number | undefined;
-    if (followsAll) {
-      const samples = [-1, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75, 1].map((offset) => {
-        // Within a part, only its own window counts.
-        const at = Math.max(part ? part.start : 0, Math.min(part ? part.end : duration, time + offset));
-        return teamsZoomLimit(teams.map((_, t) => forCamera(stateAt(t, at), t)), frame);
-      }).filter(Number.isFinite);
-      if (samples.length) zoomLimit = samples.reduce((sum, zoom) => sum + zoom, 0) / samples.length;
-    }
-    const tripCamera = sceneCamera(states.map(forCamera), video.follow, frame, zoomLimit);
+    const following = (follow: string) => {
+      let zoomLimit: number | undefined;
+      if (followsAll(follow)) {
+        const samples = [-1, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75, 1].map((offset) => {
+          // Within a part, only its own window counts.
+          const at = Math.max(part ? part.start : 0, Math.min(part ? part.end : duration, time + offset));
+          return teamsZoomLimit(teams.map((_, t) => forCamera(stateAt(t, at), t)), frame);
+        }).filter(Number.isFinite);
+        if (samples.length) zoomLimit = samples.reduce((sum, zoom) => sum + zoom, 0) / samples.length;
+      }
+      return sceneCamera(states.map(forCamera), follow, frame, zoomLimit);
+    };
+    // Who the camera follows can change during the video: it flies over to the new team.
+    const target = followAt(video, time);
+    const tripCamera = target.blend < 1 ? mix(following(target.from), following(target.to), target.blend, frame) : following(target.to);
     // The opening holds the overview for its first share (`introHold`), then flies in; the ending
     // flies out in its first share (`outroMove`), then holds.
     const hold = Math.min(0.8, video.introHold);
@@ -223,9 +232,10 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       // The ending keeps the lower part free for the distance card.
       : phase.outro !== null ? mix(tripCamera, overview(showStats ? 0.24 : 0), ease(phase.outro / Math.max(0.2, video.outroMove)), frame)
       : tripCamera;
-    return { time, phase, states, camera: { ...camera, zoom: wholeZoom(camera.zoom) } };
+    return { time, phase, states, target, camera: { ...camera, zoom: wholeZoom(camera.zoom) } };
   };
-  const { time, phase, states, camera } = cameraFor(at);
+  const { time, phase, states, target, camera } = cameraFor(at);
+  const follow = target.blend < 0.5 ? target.from : target.to;
   const waitingByTeam = new Map(states.map((state) => [state.team, state.waiting]));
   const travelled = new Map<string, number>();
   states.forEach(({ team, moment }) => team.legs.forEach((_, i) => {
@@ -272,7 +282,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     : [];
 
   // Caption: the followed team's leg; with several teams in view, a small legend instead.
-  const followed = moving.length === 1 ? moving[0] : moving.find((state) => state.team.id === video.follow);
+  const followed = moving.length === 1 ? moving[0] : moving.find((state) => state.team.id === follow);
   let caption: OverlayInfo["caption"] = null;
   if (video.legCaption && followed && !quiet) {
     const t = teams.indexOf(followed.team);
@@ -378,22 +388,42 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     if (age < 0 || age > length) continue;
     event = { text: leg.event, color: team.color, opacity: Math.min(1, age / 0.3, (length - age) / 0.3) };
   }
+  // Points scoring: an award with a note shows as a banner too ("Fox +3 · Challenge won").
+  const awards = timedAwards(project, timeline);
+  let latestEvent = event ? Math.max(...timeline.arrivals.filter((arrival) => teams[arrival.team].legs[arrival.leg]?.event && arrival.at <= time).map((arrival) => arrival.at)) : -Infinity;
+  for (const award of awards) {
+    const age = time - award.time;
+    if (!award.note || age < 0 || age > AWARD_SECONDS || award.time < latestEvent) continue;
+    latestEvent = award.time;
+    const team = teams[award.team];
+    event = { text: `${team.name} ${signed(award.value)} · ${award.note}`, color: team.color, opacity: Math.min(1, age / 0.3, (AWARD_SECONDS - age) / 0.3) };
+  }
 
   // Leaderboard: finished teams in the order they arrived, then the others by how much of
-  // their own route is done.
+  // their own route is done. With points scoring: by points, ties by the same order.
   let leaderboard: OverlayInfo["leaderboard"] = null;
-  if (video.leaderboard && teams.length > 1 && phase.intro === null) {
+  if (video.leaderboard && (teams.length > 1 || video.points) && phase.intro === null) {
+    const scores = scoresAt(project, awards, time);
     const finish = teams.map((_, t) => {
       const own = timeline.arrivals.filter((arrival) => arrival.team === t);
       return own.length ? own[own.length - 1].at : 0;
     });
     const standing = teams.map((team, t) => ({ team, t, done: team.legs.length > 0 && time >= finish[t], share: states[t].moment.progress }))
       .filter((entry) => entry.team.legs.length > 0)
-      .sort((a, b) => (a.done !== b.done ? (a.done ? -1 : 1) : a.done ? finish[a.t] - finish[b.t] : b.share - a.share));
+      .sort((a, b) => (video.points && scores[a.t] !== scores[b.t] ? scores[b.t] - scores[a.t]
+        : a.done !== b.done ? (a.done ? -1 : 1) : a.done ? finish[a.t] - finish[b.t] : b.share - a.share));
+    // A change of score floats next to the team for a moment.
+    const gainOf = (t: number) => {
+      const recent = awards.filter((award) => award.team === t && time >= award.time && time - award.time <= AWARD_SECONDS);
+      if (!recent.length) return null;
+      const age = time - recent[recent.length - 1].time;
+      return { text: signed(recent.reduce((sum, award) => sum + award.value, 0)), opacity: Math.min(1, age / 0.2, (AWARD_SECONDS - age) / 0.4), up: recent.reduce((sum, award) => sum + award.value, 0) > 0 };
+    };
     leaderboard = standing.map((entry, k) => ({
       rank: k + 1,
       name: entry.team.name,
-      value: entry.done ? "🏁" : `${Math.round(entry.share * 100)}%`,
+      value: video.points ? `${entry.done ? "🏁 " : ""}${scores[entry.t]}` : entry.done ? "🏁" : `${Math.round(entry.share * 100)}%`,
+      gain: video.points ? gainOf(entry.t) : null,
       color: entry.team.color,
       marker: markerName(markerLook(entry.team, entry.team.legs[Math.min(entry.team.legs.length - 1, states[entry.t].moment.legIndex)], true)),
       done: entry.done,
@@ -409,16 +439,19 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   return {
     camera,
     levels,
-    data: {
+    // "Overlay only" keeps just the text cards, on the key colour, to lay over other footage.
+    data: video.layers === "overlay" ? {
+      route: EMPTY, stops: EMPTY, pictures: EMPTY, traveler: EMPTY, pulses: EMPTY,
+    } : {
       route: routeData(project, routes, travelled, video.routeAhead),
       stops: stopData(project, video.stopNames),
       pictures: pictureData(project.pictures, time),
       traveler: travelerData(marks, video.traveler.size, camera, video.overlap),
       pulses: { type: "FeatureCollection", features: pulses },
     },
-    // "Map only" and the plain or green grounds leave out every text card (for compositing);
+    // "Map only" and the plain or keyed grounds leave out every text card (for compositing);
     // the map credits still follow their own switch.
-    overlay: video.layers === "all" ? {
+    overlay: video.layers === "all" || video.layers === "overlay" ? {
       headline: video.headline.trim(),
       subtitle: video.subtitle.trim(),
       progress: !video.progressBar ? null : part ? Math.min(1, at / partDuration(project, part)) : duration ? Math.min(1, time / duration) : null,
@@ -430,13 +463,13 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       photo,
       clock: clock === null ? null : formatClock(clock),
       toast,
-      attribution: video.credits ? attributionFor(theme, terrainOn(video)) : "",
+      attribution: video.credits ? attributionFor(theme, terrainOn(video) && !groundOnly(video.layers)) : "",
     } : {
       headline: "", subtitle: "", progress: null, caption: null, legend: null, leaderboard: null,
       event: null, stats: null, photo: null, clock: null, toast: null,
       attribution: video.credits ? attributionFor(theme, terrainOn(video) && !groundOnly(video.layers)) : "",
     },
-    space: videoTheme(theme, video.layers).space,
+    space: videoTheme(theme, video.layers, video.keyColor).space,
     images,
   };
 }

@@ -268,16 +268,16 @@ export type TripData = Partial<Record<SourceId, GeoJSON.FeatureCollection>>;
 /** Chroma-key green (the broadcast "keying green"), for compositing in a video editor. */
 export const KEY_GREEN = "#00b140";
 
-/** The video shows route and markers alone, without the map ("plain" or "key"). */
-export const groundOnly = (layers: VideoLayers) => layers === "plain" || layers === "key";
+/** The video shows no map: route and markers alone ("plain", "key"), or only the text ("overlay"). */
+export const groundOnly = (layers: VideoLayers) => layers === "plain" || layers === "key" || layers === "overlay";
 
 /**
  * The look the video uses: the map's own, or, for "plain" and "key", no map layers at all on the
  * land colour or on keying green, so the route and markers can be laid over other footage.
  */
-export function videoTheme(theme: MapTheme, layers: VideoLayers): MapTheme {
+export function videoTheme(theme: MapTheme, layers: VideoLayers, keyColor = KEY_GREEN): MapTheme {
   if (!groundOnly(layers)) return theme;
-  const ground = layers === "key" ? KEY_GREEN : theme.land;
+  const ground = layers === "plain" ? theme.land : keyColor;
   const hidden = Object.fromEntries(Object.entries(theme.layers).map(([id, layer]) => [id, { ...layer, show: false }])) as MapTheme["layers"];
   return { ...theme, land: ground, space: ground, layers: hidden };
 }

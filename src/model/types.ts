@@ -66,6 +66,17 @@ export interface Leg {
    * last one the camera holds. Empty = none.
    */
   keys: CameraKey[];
+  /** Points scoring (when switched on): score changes along this leg, sorted by `at`. */
+  points: Award[];
+}
+
+/** A change of a team's score: at a share of the leg's travel (1 = on arrival). */
+export interface Award {
+  at: number;
+  /** Points won (positive) or lost (negative). */
+  value: number;
+  /** Why, shown in a banner: "Challenge won" ("" = only the number). */
+  note: string;
 }
 
 /** One camera move along a leg: where (share of the leg, or of a leg with bend points) and what it sets (null = unchanged). */
@@ -76,6 +87,12 @@ export interface CameraKey {
   angle: { pitch: number; bearing: number } | null;
   /** Look at this place instead of following the marker; null = follow the marker. */
   look: { name: string; lat: number; lng: number } | null;
+}
+
+/** From `at` seconds into the video (the whole video, opening included) the camera follows `follow` (a team id or "all"). */
+export interface FollowSwitch {
+  at: number;
+  follow: string;
 }
 
 /** The video-wide camera. Legs use it unless they set their own view, zoom or camera move. */
@@ -178,9 +195,10 @@ export interface MapTheme {
 }
 
 export type Aspect = "16:9" | "9:16" | "1:1" | "4:5";
-export type VideoLayers = "all" | "map" | "plain" | "key";
+export type VideoLayers = "all" | "map" | "plain" | "key" | "overlay";
 
 import type { View3D } from "./view3d";
+import type { TimecodeStart } from "./timecode";
 
 export interface VideoSettings {
   aspect: Aspect;
@@ -192,9 +210,14 @@ export interface VideoSettings {
   bitrate: "small" | "standard" | "high";
   /**
    * What the video shows: everything (default); the map without text ("map"); route and
-   * markers on the land colour ("plain") or on chroma-key green ("key"), for compositing.
+   * markers on the land colour ("plain") or on the key colour ("key"), for compositing; or only
+   * the text cards on the key colour ("overlay"), to lay over other footage.
    */
   layers: VideoLayers;
+  /** The ground for "key" and "overlay", keyed out in a video editor (default keying green). */
+  keyColor: string;
+  /** A timecode track in exported files, so editors line clips up; "off" (default) writes none. */
+  timecode: TimecodeStart;
   view: "flat" | "globe";
   headline: string;
   subtitle: string;
@@ -208,8 +231,10 @@ export interface VideoSettings {
   /** How the part of the route that lies ahead is drawn. */
   routeAhead: "show" | "faint" | "hide";
   traveler: { show: boolean; size: number };
-  /** Which team the camera follows, or "all" to keep every team in view. */
+  /** Which team the camera follows at the start, or "all" to keep every team in view. */
   follow: string;
+  /** Who the camera follows from a moment on (sorted by time; see `model/follow.ts`). */
+  switches: FollowSwitch[];
   /** Default for markers of teams that are close together (legs can override it). */
   overlap: Overlap;
   /** Seconds of overview at the start, before the camera flies to the first leg (0 = none). */
@@ -226,6 +251,8 @@ export interface VideoSettings {
   stats: boolean;
   /** Several teams: a ranking in the corner (who leads, who has finished). */
   leaderboard: boolean;
+  /** Points scoring (advanced): the leaderboard ranks teams by points given along their legs instead of by progress. */
+  points: boolean;
   /** How long an arrival photo stays on screen (seconds). */
   photoSeconds: number;
   /** Export in parts: stops (ids) where a new part begins. Empty = one video. */

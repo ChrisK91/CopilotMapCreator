@@ -1509,11 +1509,13 @@ def suite_features(browser):
     page.click("#preview-button"); page.wait_for_timeout(500)
     files = []
     page.on("download", lambda d: files.append(d.suggested_filename))
-    page.click("#teams-export")
+    page.click("#more-exports"); page.wait_for_timeout(300)
+    page.locator("#exports-panel label", has_text="Everyone in view").locator("input").uncheck()
+    page.locator("#exports-panel button", has_text="Export 2 videos").click()
     page.wait_for_function("document.querySelector('#export-status').textContent.includes('Done')", timeout=120000)
     page.wait_for_timeout(500)
-    ok("Per team exports one video for each team", len(files) == 2 and any("team-blue" in f for f in files), str(files))
-    ok("Per team export puts the followed team back", page.locator("#player-follow").input_value() == one["id"] if page.locator("#player-follow").count() else True)
+    ok("Perspectives export one video for each team", len(files) == 2 and any("team-blue" in f for f in files), str(files))
+    ok("Perspectives export puts the followed team back", page.locator("#player-follow").input_value() == one["id"] if page.locator("#player-follow").count() else True)
     ctx.close()
 
 def suite_camera(browser):
@@ -1886,9 +1888,9 @@ def suite_creator(browser):
     load(page, data)
     page.click("#tab-video")
     summary = page.locator("#export-section .summary-value").inner_text()
-    ok("Export: the folded section shows frame rate, quality and what is in the video", "25 fps" in summary and "editing" in summary and "green" in summary, summary)
+    ok("Export: the folded section shows frame rate, quality and what is in the video", "25 fps" in summary and "editing" in summary and "key colour" in summary, summary)
     lh = page.locator("#layers-hint")
-    ok("Export: On screen says the text switches are off while the video shows only route and markers", not lh.evaluate("e => e.hidden") and "green" in lh.inner_text(), lh.inner_text())
+    ok("Export: On screen says the text switches are off while the video shows only route and markers", not lh.evaluate("e => e.hidden") and "key colour" in lh.inner_text(), lh.inner_text())
     page.click("#preview-button"); page.wait_for_timeout(1500)
     ok("Export: the estimate mentions the frame rate", "25 fps" in page.inner_text("#export-status"), page.inner_text("#export-status"))
     with page.expect_download(timeout=120000) as dl:
@@ -1916,6 +1918,185 @@ def suite_creator(browser):
     page.click("#clear-range"); page.wait_for_timeout(100)
     ok("Range: 'Whole video again' clears it", page.inner_text("#export-button") == "Export MP4")
     page.click("#close-player")
+    ctx.close()
+
+def suite_editing(browser):
+    """For video editors: follow switches, perspectives, timecode, markers and chapters, pictures at every arrival, text-only video on a key colour, points scoring."""
+    import zipfile, csv as _csv, io as _io2
+    def load(page, data):
+        page.set_input_files("#project-file", {"name": "f.json", "mimeType": "application/json", "buffer": json.dumps(data).encode()})
+        page.wait_for_timeout(1500)
+    def scrub(page, seconds):
+        total = float(page.evaluate("() => { const [a, b] = document.querySelector('#time').textContent.split(' / ')[1].split(':'); return Number(a) * 60 + Number(b); }"))
+        page.evaluate("v => { const s = document.querySelector('#scrubber'); s.value = String(v); s.dispatchEvent(new Event('input')); }", round(seconds / total * 1000))
+        page.wait_for_timeout(150)
+    def center_lng(page):
+        return float(page.locator("#stage").get_attribute("data-center").split(",")[1])
+    def timecode(path):
+        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_tag_string:stream_tags=timecode", "-of", "json", path], capture_output=True, text=True).stdout
+        return [(s.get("codec_tag_string"), s.get("tags", {}).get("timecode")) for s in json.loads(out)["streams"]]
+
+    ctx, page = new_page(browser, **DESKTOP)
+    for i, name in enumerate(["berlin", "prague", "vienna", "paris"], 1):
+        add(page, name, i)
+    route_ready(page)
+    trip = save_project(page, "editing-base.json")
+    one = trip["teams"][0]
+    ids = one["stopIds"]
+    for leg in one["legs"]: leg.update(duration=3, autoDuration=False, hold=0, camera="follow", zoom=7)
+    a = dict(one, stopIds=ids[:3], legs=one["legs"][:2], name="Team A")
+    b = dict(one, id="tb", name="Team B", color="#2255cc", stopIds=[ids[0], ids[3]], legs=[dict(one["legs"][0])])
+    trip["teams"] = [a, b]
+    trip["video"].update(intro=1, outro=1, stats=False, follow=a["id"], endHold=0, leaderboard=True)
+    load(page, trip); route_ready(page)
+
+    # Follow switches: from the preview's camera bar, at the moment on screen.
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    scrub(page, 4.5); following_a = center_lng(page)
+    scrub(page, 1.5)
+    page.click("#move-button"); page.wait_for_timeout(200)
+    bar = page.locator("#move-bar")
+    ok("Follow switches: the camera bar offers to follow another team from here", "Follow from here" in bar.inner_text(), bar.inner_text())
+    bar.locator('select[aria-label="The camera follows from here"]').select_option(label="Team B"); page.wait_for_timeout(300)
+    ok("Follow switches: the bar then shows the switch with Remove", "Switch at" in bar.inner_text() and "Remove switch" in bar.inner_text(), bar.inner_text())
+    scrub(page, 4.5); following_b = center_lng(page)
+    ok("Follow switches: after the switch the camera follows the other team", following_a > 13.8 and following_b < 12.5, f"lng following A {following_a:.2f}, after the switch {following_b:.2f}")
+    page.click("#move-button")
+    page.click("#close-player"); page.wait_for_timeout(300)
+    ok("Follow switches: the timeline marks the switch", page.locator(".switch-mark").count() >= 1)
+    page.click("#tab-video")
+    page.locator("#switch-list").scroll_into_view_if_needed(); page.screenshot(path=f"{OUT}/editing-switches.png")
+    ok("Follow switches: the Video tab lists the switch", page.locator("#switch-list .switch-row").count() == 1 and page.locator("#switch-list").is_visible())
+
+    # Perspectives and timecode: the same stretch from two cameras, both with the same timecode.
+    set_bound(page, "video.timecode", "hour"); page.wait_for_timeout(200)
+    summary = page.locator("#export-section .summary-value").inner_text()
+    ok("Timecode: the folded Export section says so", "timecode" in summary, summary)
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    scrub(page, 2); page.locator("#player").press("i")
+    scrub(page, 2.5); page.locator("#player").press("o")
+    page.click("#more-exports"); page.wait_for_timeout(300)
+    panel = page.locator("#exports-panel")
+    page.screenshot(path=f"{OUT}/editing-more.png")
+    labels = panel.locator(".switch").all_inner_texts()
+    ok("Perspectives: the video as set, each team and everyone in view", len(labels) == 4 and "1 switch" in labels[0], str(labels))
+    ok("Perspectives: the dialog names the stretch they cover", "0:02.0–0:02.5" in panel.inner_text(), panel.locator(".hint").first.inner_text())
+    panel.locator("label", has_text="This video").locator("input").check()
+    panel.locator("label", has_text="Following Team A").locator("input").uncheck()
+    panel.locator("label", has_text="Everyone in view").locator("input").uncheck()
+    files = []
+    page.on("download", lambda d: (files.append(d.suggested_filename), d.save_as(f"{OUT}/editing-{d.suggested_filename}")))
+    panel.locator("button", has_text="Export 2 videos").click()
+    page.wait_for_function("document.querySelector('#export-status').textContent.includes('Done')", timeout=120000)
+    page.wait_for_timeout(800)
+    mp4s = [f for f in files if f.endswith(".mp4")]
+    ok("Perspectives: one file for the video as set and one following Team B", len(mp4s) == 2 and any("team-b" in f for f in mp4s), str(mp4s))
+    codes = [timecode(f"{OUT}/editing-{f}") for f in mp4s]
+    ok("Timecode: each file carries a timecode track at its place in the video", all(("tmcd", "01:00:02:00") in c for c in codes), str(codes))
+    data = save_project(page, "editing-after.json")
+    ok("Perspectives: the video's follow switches are kept", len(data["video"]["switches"]) == 1 and data["video"]["follow"] == a["id"], json.dumps(data["video"]["switches"]))
+
+    # Markers and chapters.
+    page.click("#clear-range"); page.wait_for_timeout(100)
+    page.click("#more-exports"); page.wait_for_timeout(300)
+    with page.expect_download() as dl:
+        panel.locator("button", has_text="Markers (CSV)").click()
+    dl.value.save_as(f"{OUT}/editing-markers.csv")
+    rows = list(_csv.DictReader(open(f"{OUT}/editing-markers.csv", encoding="utf-8")))
+    kinds = [r["Kind"] for r in rows]
+    ok("Markers: arrivals of both teams, the switch and the ending, with timecodes", kinds.count("arrival") == 3 and "switch" in kinds and "ending" in kinds and rows[0]["Timecode"] == "01:00:00:00"
+       and any("Team B arrives" in r["Name"] for r in rows), json.dumps(rows[:6]))
+    arrival = next(r for r in rows if r["Kind"] == "arrival")
+    ok("Markers: an arrival's time and timecode agree", abs(float(arrival["Seconds"]) - 4) < 0.05 and arrival["Timecode"] == "01:00:04:00", json.dumps(arrival))
+    panel.locator("button", has_text="YouTube chapters").click(); page.wait_for_timeout(200)
+    ok("Chapters: a short video says why there are none", "at least three chapters" in panel.locator("#exports-status").inner_text(), panel.locator("#exports-status").inner_text())
+
+    # Pictures at every arrival, in one ZIP.
+    with page.expect_download(timeout=60000) as dl:
+        panel.locator("button", has_text="Pictures at every arrival").click()
+    dl.value.save_as(f"{OUT}/editing-arrivals.zip")
+    names = zipfile.ZipFile(f"{OUT}/editing-arrivals.zip").namelist()
+    pngs = [zipfile.ZipFile(f"{OUT}/editing-arrivals.zip").read(n)[:8] for n in names]
+    ok("Pictures: one PNG per arrival in a ZIP", len(names) == 3 and all(p == b"\x89PNG\r\n\x1a\n" for p in pngs) and "arrives" in names[0], str(names))
+    page.keyboard.press("Escape"); page.click("#close-player")
+
+    # Chapters on a longer trip: the first at 0:00, then the followed team's arrivals.
+    long = json.loads(json.dumps(data))
+    for team in long["teams"]:
+        for leg in team["legs"]: leg["duration"] = 15
+    long["video"]["switches"] = []; long["video"]["outro"] = 12
+    load(page, long); route_ready(page)
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    page.click("#more-exports"); page.wait_for_timeout(300)
+    with page.expect_download() as dl:
+        panel.locator("button", has_text="YouTube chapters").click()
+    dl.value.save_as(f"{OUT}/editing-chapters.txt")
+    chapters = open(f"{OUT}/editing-chapters.txt", encoding="utf-8").read().strip().splitlines()
+    ok("Chapters: start at 0:00, one per arrival of the followed team", len(chapters) == 3 and chapters[0].startswith("0:00 ") and chapters[1].startswith("0:16 "), str(chapters))
+    page.keyboard.press("Escape"); page.click("#close-player")
+
+    # Text only, on a key colour: the cards without the map.
+    short = json.loads(json.dumps(data))
+    short["video"].update(layers="overlay", keyColor="#0047bb", headline="Overlay title", switches=[])
+    load(page, short); route_ready(page)
+    page.click("#tab-video")
+    ok("Text only: the key colour is offered", not page.locator("#key-color-field").evaluate("e => e.hidden"))
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    scrub(page, 3); page.wait_for_timeout(800)
+    with page.expect_download(timeout=60000) as dl:
+        page.click("#still-button")
+    dl.value.save_as(f"{OUT}/editing-overlay.png")
+    img = _I.open(f"{OUT}/editing-overlay.png").convert("RGB")
+    w, hgt = img.size
+    corners = [img.getpixel((x, y)) for x, y in [(w - 20, hgt // 2), (w // 2, hgt // 2), (20, hgt // 2)]]
+    blue = all(abs(r - 0) < 20 and abs(g - 71) < 20 and abs(b - 187) < 20 for r, g, b in corners)
+    dark = sum(1 for y in range(0, hgt // 4, 4) for x in range(0, w // 2, 4) if sum(img.getpixel((x, y))) < 120)
+    ok("Text only: key colour ground with the title card, no map", blue and dark > 50, f"{corners}, dark pixels {dark}")
+    page.click("#close-player")
+
+    # Points scoring: switched on in the Video tab, given in a leg's settings and in the preview.
+    pts = json.loads(json.dumps(data))
+    pts["video"]["switches"] = []
+    load(page, pts); route_ready(page)
+    page.click("#tab-video")
+    ok("Points: offered with several teams, off by default", page.locator("#points-field").is_visible() and not page.locator("#points-switch").is_checked())
+    page.locator("#points-switch").check(force=True); page.wait_for_timeout(300)
+    ok("Points: switching on says where to give them", page.locator("#points-hint").is_visible())
+    page.click("#tab-route")
+    page.locator(".team-chip", has_text="Team B").first.click()
+    page.wait_for_timeout(300)
+    leg = open_leg(page, 0)
+    if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more > summary").click()
+    leg.locator("button", has_text="Add points").click(); page.wait_for_timeout(200)
+    row = leg.locator(".award-row").first
+    row.locator('input[aria-label="Points of award 1"]').fill("5"); row.locator('input[aria-label="Points of award 1"]').dispatch_event("change")
+    row.locator('input[type=text]').fill("Challenge won"); row.locator('input[type=text]').dispatch_event("change")
+    page.wait_for_timeout(300)
+    leg.screenshot(path=f"{OUT}/editing-leg-points.png")
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    scrub(page, 4.3); page.screenshot(path=f"{OUT}/editing-points-video.png")
+    board = page.locator("#stage").get_attribute("data-board")
+    ok("Points: the leaderboard ranks by points", board.startswith("Team B:🏁 5") and "Team A:0" in board, board)
+    ok("Points: a note shows as a banner", "Team B +5 · Challenge won" in page.locator("#stage").get_attribute("data-banner"), page.locator("#stage").get_attribute("data-banner"))
+    scrub(page, 2.5)
+    page.click("#move-button"); page.wait_for_timeout(200)
+    ok("Points: the camera bar gives points at this moment", "Give points here" in bar.inner_text(), bar.inner_text())
+    bar.locator('select[aria-label="Team that gets the points"]').select_option(label="Team A"); page.wait_for_timeout(200)
+    step = bar.locator('input[aria-label="Points to give"]'); step.fill("7"); step.dispatch_event("change")
+    bar.locator("button", has_text="Give points here").click(); page.wait_for_timeout(300)
+    page.screenshot(path=f"{OUT}/editing-bar.png")
+    ok("Points: an award at this moment can be removed again", "Remove +7" in bar.inner_text(), bar.inner_text())
+    scrub(page, 6.5)
+    board = page.locator("#stage").get_attribute("data-board")
+    ok("Points: points given in the preview count from that moment", board.startswith("Team A:") and ":7" in board.split("|")[0], board)
+    page.click("#move-button"); page.click("#close-player"); page.wait_for_timeout(300)
+    data = save_project(page, "editing-points.json")
+    given = [p for t in data["teams"] for l in t["legs"] for p in l["points"]]
+    ok("Points: awards are saved on their legs", sorted(p["value"] for p in given) == [5, 7] and data["video"]["points"], json.dumps(given))
+    page.click("#tab-video"); page.locator("#points-switch").uncheck(force=True); page.wait_for_timeout(300)
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button"); scrub(page, 2.5)
+    board = page.locator("#stage").get_attribute("data-board")
+    ok("Points: switched off, the leaderboard shows progress again", "%" in board, board)
     ctx.close()
 
 def suite_screens(browser):

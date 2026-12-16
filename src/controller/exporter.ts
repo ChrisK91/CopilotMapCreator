@@ -1,3 +1,4 @@
+import { addTimecodeTrack, startFrame } from "../model/timecode";
 import { store } from "../model/store";
 import { buildTimeline } from "../model/clock";
 import { partDuration, type Part } from "../model/parts";
@@ -134,7 +135,14 @@ export async function exportVideo(stage: Stage, onProgress: (share: number) => v
     release?.();
     stage.setPixelRatio(previousRatio);
   }
-  const blob = new Blob([output.target.buffer!], { type: "video/mp4" });
+  let bytes: Uint8Array = new Uint8Array(output.target.buffer!);
+  // A timecode track: the clip starts at its place in the whole video, so clips line up in an editor.
+  if (project.video.timecode !== "off") {
+    const from = range ? Math.max(0, range.from) : 0;
+    const start = (part ? part.start - part.intro : 0) + from;
+    bytes = addTimecodeTrack(bytes, startFrame(project.video.timecode, start, fps), fps, frames);
+  }
+  const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "video/mp4" });
   // Sizes are learned as if at "standard" and 30 fps, so every choice can be estimated from them.
   learn(speedKey(project.video.quality, heavy3d(project.video)), { msPerFrame: (performance.now() - started) / frames, bytesPerSecond: blob.size / (frames / fps) / sizeFactor(bitrate, fps) });
   return { blob, slowFrames, frames };
