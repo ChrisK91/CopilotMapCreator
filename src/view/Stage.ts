@@ -1,16 +1,22 @@
+import { projectRaised, sightLine, type Camera, type FrameSize } from "../model/camera";
+import type { LatLng } from "../model/types";
 import * as maplibregl from "maplibre-gl";
 import type { MapTheme, VideoSettings } from "../model/types";
 import { styleExtras } from "../model/view3d";
 import { flagsReady } from "./flags";
 import { enableMapImages, iconCanvas, iconSize, imagesReady, preloadImages } from "./images";
 import { FADE_LEVELS, buildStyle, groundOnly, levelKey, steadyTilt, videoTheme, type SourceId, type TripData } from "./mapStyle";
-import { drawOverlay, type ScreenMarker } from "./overlay";
+import { drawOverlay, type ScreenLine, type ScreenMarker } from "./overlay";
 import type { FrameState } from "./scene";
 
 /**
  * The video frame: a non-interactive map with the overlay canvas on top.
  * Preview draws into it live; export waits for each frame to finish loading and copies it.
  */
+
+/** How far a marker on terrain may sit above or below the ground under it, in pixels. */
+const STRAY_PX = 10;
+
 export class Stage {
   readonly map: maplibregl.Map;
   private readonly overlay: HTMLCanvasElement;
@@ -40,6 +46,26 @@ export class Stage {
     });
     enableMapImages(this.map);
     steadyTilt(this.map);
+    // Where the first marker sits and how high the camera's centre is once the frame is drawn,
+    // readable for checks (vertical steadiness on terrain).
+    this.map.on("idle", () => {
+      if (!this.last) return;
+      const first = this.placeMarkers(this.last)[0];
+      this.root.dataset.marker = first ? `${first.x.toFixed(2)},${first.y.toFixed(2)}` : "";
+      // How far above its place on the map the first marker is drawn (a plane in its arc).
+      const feature = this.last.data.traveler.features[0] as GeoJSON.Feature<GeoJSON.Point> | undefined;
+      const place = feature && this.onGround([feature.geometry.coordinates[1], feature.geometry.coordinates[0]]);
+      this.root.dataset.markerLift = first && place ? (place.y - first.y).toFixed(1) : "";
+      this.root.dataset.elevation = this.map.getCenterElevation().toFixed(1);
+      // How far the camera is above the terrain under it, and whether the map had to move it
+      // (it raises a camera that would be inside a mountain by zooming out and tilting less).
+      const { zoom, pitch } = this.last.camera;
+      const [eye] = sightLine({ ...this.last.camera, center: [this.map.getCenter().lat, this.map.getCenter().lng], zoom: this.map.getZoom(), pitch: this.map.getPitch() }, { width: this.width, height: this.height, insetTop: 0, pitch: 0, bearing: 0 }, [1]);
+      const ground = this.map.getTerrain() ? this.map.queryTerrainElevation([eye.point[1], eye.point[0]]) : null;
+      this.root.dataset.clearance = ground !== null ? (this.map.getCenterElevation() + eye.above - ground).toFixed(0) : "";
+      this.root.dataset.moved = String(Math.abs(this.map.getZoom() - zoom) > 0.01 || Math.abs(this.map.getPitch() - pitch) > 0.1);
+      this.root.dataset.idle = String(Number(this.root.dataset.idle ?? 0) + 1);
+    });
     // Give the frame its default size right away; otherwise a 16:9 preview would stay 0 × 0.
     this.setSize(this.width, this.height);
   }
@@ -63,7 +89,7 @@ export class Stage {
 
   setLook(mapTheme: MapTheme, video: VideoSettings) {
     // Route and markers alone ("plain", "key"): no map layers, no terrain.
-    const theme = videoTheme(mapTheme, video.layers);
+    const theme = videoTheme(mapTheme, video.layers, video.keyColor);
     const extras = groundOnly(video.layers) ? { ...styleExtras(video), terrain: null, buildings: false } : styleExtras(video);
     this.root.style.background = theme.space;
     // The moving marker is drawn on the overlay, never by the map: passing its data into the
@@ -89,7 +115,17 @@ export class Stage {
     this.fadeLevels(frame.levels);
     // The exact zoom, readable for checks (the preview shows it rounded).
     this.root.dataset.zoom = zoom.toFixed(4);
-    this.map.jumpTo({ center: [center[1], center[0]], zoom, pitch, bearing });
+    this.root.dataset.center = `${center[0].toFixed(6)},${center[1].toFixed(6)}`;
+    this.root.dataset.bearing = bearing.toFixed(2);
+    // The leaderboard and banner as text, readable for checks (the video draws them on a canvas).
+    this.root.dataset.board = frame.overlay.leaderboard?.map((row) => `${row.name}:${row.value}`).join("|") ?? "";
+    this.root.dataset.banner = frame.overlay.event?.text ?? "";
+    // On terrain the scene gives a smoothed height for the point the camera looks at; without
+    // one, the map puts it on the ground under the frame's middle (which jumps over ridges).
+    const terrain = this.map.getTerrain();
+    const elevation = frame.camera.elevation !== undefined ? frame.camera.elevation * (terrain ? terrain.exaggeration ?? 1 : 1) : undefined;
+    if (this.map.getCenterClampedToGround() !== (elevation === undefined)) this.map.setCenterClampedToGround(elevation === undefined);
+    this.map.jumpTo({ center: [center[1], center[0]], zoom, pitch, bearing, ...(elevation !== undefined ? { elevation } : {}) });
     this.markers = this.placeMarkers(frame);
     this.drawOverlay(frame);
   }
@@ -117,9 +153,36 @@ export class Stage {
 
   /** Moving markers for the overlay, placed by the map's own projection for this camera. */
   private markers: ScreenMarker[] = [];
+  /**
+   * Where a point `height` metres (as drawn, from sea level) up appears, in CSS pixels, for the
+   * camera the map has now (it looks at a point at the map's center elevation).
+   */
+  private raised() {
+    const center = this.map.getCenter();
+    const camera: Camera = { center: [center.lat, center.lng], zoom: this.map.getZoom(), pitch: this.map.getPitch(), bearing: this.map.getBearing() };
+    const frame: FrameSize = { width: this.width, height: this.height, insetTop: 0, pitch: camera.pitch, bearing: camera.bearing };
+    const base = this.map.getCenterElevation();
+    return (point: LatLng, height: number): [number, number] | null => {
+      const at = projectRaised(camera, point, frame, height - base);
+      return at && [at[0] + this.width / 2, at[1] + this.height / 2];
+    };
+  }
+
+  /** Flights' arcs through the air, on the overlay. */
+  private lines(frame: FrameState): ScreenLine[] {
+    if (!frame.arcs.length) return [];
+    const toScreen = this.raised();
+    return frame.arcs.map((arc) => ({
+      points: arc.points.map((point, i) => toScreen(point, arc.heights[i])),
+      color: arc.color, width: arc.width, line: arc.line, ahead: arc.ahead,
+      split: arc.travelled * (arc.points.length - 1),
+    }));
+  }
+
   private placeMarkers(frame: FrameState): ScreenMarker[] {
     // On terrain, markers float a little above the ground, like the map's own symbols.
     const lift = this.map.getTerrain() ? 14 : 0;
+    const toScreen = this.raised();
     const features = frame.data.traveler.features
       .map((feature) => feature as GeoJSON.Feature<GeoJSON.Point>)
       .sort((a, b) => (a.properties?.order ?? 0) - (b.properties?.order ?? 0));
@@ -128,13 +191,59 @@ export class Stage {
       const icon = iconCanvas(String(props.image));
       if (!icon) return [];
       const [lng, lat] = feature.geometry.coordinates;
-      const at = this.map.project([lng, lat]);
+      const at = this.markerAt([lat, lng], props, toScreen);
       const from = props.imageFrom ? iconCanvas(String(props.imageFrom)) ?? undefined : undefined;
       return [{
         x: at.x, y: at.y - lift, icon, from, fade: from ? Number(props.fade) : undefined,
         size: iconSize(String(props.image)) * (Number(props.size) || 1), opacity: Number(props.opacity ?? 1), badge: String(props.badge ?? ""),
       }];
     });
+  }
+
+  /**
+   * A marker's place on screen: on the map, or in the air for a plane (`altitude`). On terrain
+   * its height is the average ground height along its way (`trail`), so it doesn't bob with
+   * every bump of the road; it never strays more than a few pixels from the ground.
+   */
+  private markerAt(point: LatLng, props: GeoJSON.GeoJsonProperties, toScreen: ReturnType<Stage["raised"]>): { x: number; y: number } {
+    const ground = this.onGround(point, toScreen);
+    if (typeof props?.altitude === "number") {
+      const air = toScreen(point, props.altitude);
+      return air ? { x: air[0], y: air[1] } : ground;
+    }
+    const trail = props?.trail as LatLng[] | undefined;
+    if (!trail || !this.map.getTerrain()) return ground;
+    const heights = trail.map(([la, ln]) => this.map.queryTerrainElevation([ln, la]));
+    const here = this.map.queryTerrainElevation([point[1], point[0]]);
+    const origin = props?.origin as LatLng;
+    const atOrigin = origin ? this.map.queryTerrainElevation([origin[1], origin[0]]) : here;
+    if (here === null || atOrigin === null || heights.some((height) => height === null)) return ground;
+    const middle = (heights.length - 1) / 2;
+    let sum = 0;
+    let weights = 0;
+    heights.forEach((height, i) => {
+      const weight = 0.5 + 0.5 * Math.cos((Math.PI * (i - middle)) / (middle + 1));
+      sum += height! * weight;
+      weights += weight;
+    });
+    const shift = sum / weights - atOrigin;
+    const a = toScreen(point, here);
+    const b = toScreen(point, here + shift);
+    if (!a || !b) return ground;
+    // At most a few pixels off the ground, so it stays on its line.
+    const dy = Math.max(-STRAY_PX, Math.min(STRAY_PX, b[1] - a[1]));
+    const dx = Math.abs(b[1] - a[1]) > 0 ? (b[0] - a[0]) * (dy / (b[1] - a[1])) : 0;
+    return { x: ground.x + dx, y: ground.y + dy };
+  }
+
+  /**
+   * A place on the map, on screen. Without terrain the map projects every place at the height the
+   * camera looks at, which is only the ground while it is 0 (a camera rising with a plane isn't).
+   */
+  private onGround(point: LatLng, toScreen = this.raised()): { x: number; y: number } {
+    if (this.map.getTerrain() || !this.map.getCenterElevation()) return this.map.project([point[1], point[0]]);
+    const at = toScreen(point, 0);
+    return at ? { x: at[0], y: at[1] } : this.map.project([point[1], point[0]]);
   }
 
   /** Resolves once the map has drawn everything for the current frame (false after a timeout). */
@@ -157,7 +266,7 @@ export class Stage {
     context.fillStyle = this.last?.space ?? "#000000";
     context.fillRect(0, 0, canvas.width, canvas.height);
     context.drawImage(this.map.getCanvas(), 0, 0, canvas.width, canvas.height);
-    if (this.last) drawOverlay(context, canvas.width, canvas.height, scale, this.last.overlay, this.placeMarkers(this.last));
+    if (this.last) drawOverlay(context, canvas.width, canvas.height, scale, this.last.overlay, this.placeMarkers(this.last), this.lines(this.last));
   }
 
   private applyData() {
@@ -173,8 +282,19 @@ export class Stage {
       this.waiting = true;
       this.map.once("styledata", () => { this.waiting = false; this.applyData(); });
     }
-    entries.forEach(([, data], i) => sources[i]?.setData(data));
+    // Only changed data is handed over: each update makes the map process the source again and
+    // draw once more, which made an exported frame draw about four times (slow on terrain).
+    entries.forEach(([id, data], i) => {
+      const source = sources[i];
+      if (!source) return;
+      const text = JSON.stringify(data);
+      if (this.sent.get(source) === text) return;
+      this.sent.set(source, text);
+      source.setData(data);
+    });
   }
+  /** The data each source was last given (a new style makes new sources, so it starts empty). */
+  private sent = new WeakMap<object, string>();
 
   private resizeOverlay() {
     const ratio = this.map.getPixelRatio();
@@ -186,6 +306,6 @@ export class Stage {
   private drawOverlay(frame: FrameState) {
     const context = this.overlay.getContext("2d")!;
     context.clearRect(0, 0, this.overlay.width, this.overlay.height);
-    drawOverlay(context, this.overlay.width, this.overlay.height, this.overlay.width / this.width, frame.overlay, this.markers);
+    drawOverlay(context, this.overlay.width, this.overlay.height, this.overlay.width / this.width, frame.overlay, this.markers, this.lines(frame));
   }
 }

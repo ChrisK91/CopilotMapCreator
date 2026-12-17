@@ -1,6 +1,6 @@
 import { LABEL_LANGUAGES, LAYERS, LAYER_IDS, PRESETS, languageName, swatchOf, themeFromPreset, type Detail, type LayerId } from "../model/themes";
 import type { MapTheme, VideoSettings } from "../model/types";
-import { EXAGGERATION_RANGE, MAX_PITCH, TILT_PITCH, type View3DMode } from "../model/view3d";
+import { EXAGGERATION_RANGE, HEIGHT_SMOOTHING, MAX_ARC, MAX_PITCH, TILT_PITCH, type View3DMode } from "../model/view3d";
 import { h } from "./dom";
 
 // The Map style tab. Up top: a gallery of styles, a detail level and the label language, enough
@@ -219,6 +219,13 @@ function view3dSection(video: VideoSettings) {
     return h("label", { class: "field field-row slider-row", "data-show": key === "exaggeration" ? "terrain" : "free", "data-unit": unit }, h("span", { class: "field-label" }, label), input, output);
   };
   const pill = h("span", { class: "pill pill-soft" });
+  // Planes fly in an arc as high as a share of the flight's length.
+  const arcOutput = h("output", { class: "slider-value" });
+  const arcInput = h("input", { type: "range", min: 0, max: MAX_ARC, step: 0.01, value: v.arc, "data-bind": "video.view3d.arc", "aria-label": "Flight arc" });
+  const showArc = () => { const value = Number(arcInput.value); arcOutput.textContent = value ? `${Math.round(value * 100)} %` : "Flat"; };
+  arcInput.addEventListener("input", showArc);
+  showArc();
+  const arcSlider = h("label", { class: "field field-row slider-row arc-row", "data-show": "3d" }, h("span", { class: "field-label" }, "Flight arc"), arcInput, arcOutput);
   const section = h("details", { class: "more more-section view3d", open: view3dOpen },
     h("summary", {}, "3D view ", pill),
     h("div", { class: "segmented", role: "radiogroup", "aria-label": "3D view" },
@@ -239,12 +246,20 @@ function view3dSection(video: VideoSettings) {
       h("label", { class: "switch" }, h("input", { type: "checkbox", checked: v.terrain, "data-bind": "video.view3d.terrain" }), h("span", {}, "Terrain")),
       h("label", { class: "switch" }, h("input", { type: "checkbox", checked: v.buildings, "data-bind": "video.view3d.buildings" }), h("span", {}, "3D buildings"))),
     slider("exaggeration", "Height", EXAGGERATION_RANGE[0], EXAGGERATION_RANGE[1], 0.1, "×"),
+    h("div", { class: "field field-row", "data-show": "terrain" }, h("span", { class: "field-label", id: "height-smoothing-label" }, "Camera height"),
+      h("div", { class: "segmented segmented-small", role: "radiogroup", "aria-labelledby": "height-smoothing-label" },
+        ...HEIGHT_SMOOTHING.map(([value, label]) => h("label", {},
+          h("input", { type: "radio", name: "view3d-smoothing", value, checked: v.smoothing === value, "data-bind": "video.view3d.smoothing", "data-type": "number" }),
+          h("span", {}, label))))),
+    h("p", { class: "hint", "data-show": "terrain" }, "Smooth and Smoother: the camera and the marker glide over ridges and valleys instead of following every bump. Ground: the camera sits on the ground under the middle of the frame at every moment."),
+    arcSlider,
     h("p", { class: "hint", "data-show": "globe-terrain" }, "Terrain shows on the flat map only, not on the globe."),
-    h("p", { class: "hint", "data-show": "3d" }, "The route lies on the ground like paint; markers and names float just above it. Steep tilts let mountains hide parts of the route. Terrain and buildings take longer to draw and export, especially on phones."));
+    h("p", { class: "hint", "data-show": "3d" }, "The route lies on the ground like paint; markers and names float just above it. Planes fly in an arc as high as the share of the flight's length set above (Flat: on the ground); their line on the map stays as a faint shadow. Steep tilts let mountains hide parts of the route. Terrain and buildings take longer to draw and export, especially on phones."));
   // Shows the controls of the chosen step (after the form binding has stored the change).
   const update = () => {
     const mode = video.view3d.mode;
-    section.querySelectorAll<HTMLElement>(".slider-row").forEach((row) => {
+    showArc();
+    section.querySelectorAll<HTMLElement>(".slider-row:not(.arc-row)").forEach((row) => {
       const input = row.querySelector("input")!;
       row.querySelector("output")!.textContent = `${Number(input.value)}${row.dataset.unit}`;
     });

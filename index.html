@@ -110,7 +110,16 @@
           <label class="field field-row" id="follow-field" hidden><span class="field-label">Camera follows</span>
             <select id="follow-select" data-bind="video.follow"></select>
           </label>
+          <div class="switch-list" id="switch-list" hidden></div>
           <p class="hint" id="follow-hint" hidden>With every team in view, each leg's camera still counts: whole-leg views, fixed places and camera steps widen the frame. Pick one team to use its legs' own tilt and turn.</p>
+          <div class="field field-row" id="news-field" hidden><span class="field-label" id="news-label">News from other teams</span>
+            <div class="segmented segmented-small" role="radiogroup" aria-labelledby="news-label">
+              <label><input type="radio" name="news" value="visit" data-bind="video.news"><span>Fly there</span></label>
+              <label><input type="radio" name="news" value="note" data-bind="video.news"><span>Short note</span></label>
+              <label><input type="radio" name="news" value="all" data-bind="video.news"><span>Show all</span></label>
+            </div>
+          </div>
+          <p class="hint" id="news-hint" hidden>Events, noted points and arrival photos belong to the team on screen. <b>Fly there:</b> for another team's event or points, the camera flies over, stays while the banner shows and flies back. <b>Short note:</b> the camera stays; the banner starts with “Meanwhile”. Photos of teams off screen don't show. <b>Show all:</b> everything shows, wherever the camera is.</p>
           <div class="field field-row" id="overlap-field" hidden><span class="field-label">Teams close together</span>
             <div class="segmented segmented-small" role="radiogroup" aria-label="Markers of teams close together">
               <label><input type="radio" name="overlap" value="group" data-bind="video.overlap"><span>Group</span></label>
@@ -130,7 +139,9 @@
             <label class="switch"><input type="checkbox" data-bind="video.traveler.show"><span>Moving marker</span></label>
             <label class="switch"><input type="checkbox" data-bind="video.credits"><span>Map credits</span></label>
             <label class="switch" id="leaderboard-field" hidden><input type="checkbox" data-bind="video.leaderboard"><span>Leaderboard</span></label>
+            <label class="switch" id="points-field" hidden title="Advanced: rank teams by points you give along their legs"><input type="checkbox" id="points-switch" data-bind="video.points"><span>Points scoring</span></label>
           </div>
+          <p class="hint" id="points-hint" hidden>The leaderboard ranks teams by points. Give points in a leg's settings (Style, camera &amp; more → Teams), or at an exact moment with 🎥 in the preview.</p>
           <label class="field field-row range-row"><span class="field-label">Marker size</span><input type="range" min="0.5" max="2" step="0.1" data-bind="video.traveler.size" data-readout="times" aria-label="Marker size"><output class="range-value" aria-hidden="true"></output></label>
           <p class="hint">Map credits are required by the map data licences whenever you share or publish the video. Turn them off only for strictly private use.</p>
           <p class="hint hint-note" id="layers-hint" hidden></p>
@@ -205,6 +216,14 @@
               </select>
             </label>
             <p class="hint">On a long, fast leg a close camera would race across the map, blur and wait for it to load. The camera zooms out while the marker is fast and back in as it slows down.</p>
+            <label class="field field-row"><span class="field-label">Steadiness</span>
+              <select data-bind="video.camera.damping" data-type="number" aria-label="How calmly a following camera moves on winding roads">
+                <option value="0">Normal</option>
+                <option value="1">Steady</option>
+                <option value="2.5">Very steady</option>
+              </select>
+            </label>
+            <p class="hint">On winding roads and serpentines a steadier camera follows the general direction instead of every bend. The marker then moves a little within the frame.</p>
             <p class="hint camera-angle">Tilt and turn: <b id="camera-angle-value"></b> <button class="link-button" id="camera-angle-open" type="button">Change in Map style → 3D view</button></p>
           </details>
           <details class="more more-section video-more" id="ending-section">
@@ -332,10 +351,27 @@
                 <option value="all">Everything</option>
                 <option value="map">Map only, no text</option>
                 <option value="plain">Route and markers, plain ground</option>
-                <option value="key">Route and markers on green</option>
+                <option value="key">Route and markers on a key colour</option>
+                <option value="overlay">Text only, on a key colour</option>
               </select>
             </label>
-            <p class="hint">For a video editor: “Map only” leaves out the title, caption, progress bar and every other card. The ground options leave out the map too, so you can lay the route over your own footage; key out the green (#00B140) with a chroma key. Map credits follow their switch.</p>
+            <label class="field" id="key-color-field">Key colour
+              <select data-bind="video.keyColor" aria-label="Key colour">
+                <option value="#00b140">Green #00B140</option>
+                <option value="#0047bb">Blue #0047BB</option>
+                <option value="#ff00ff">Magenta #FF00FF</option>
+                <option value="#000000">Black #000000</option>
+              </select>
+            </label>
+            <p class="hint">For a video editor: “Map only” leaves out the title, caption, progress bar and every other card. The ground options leave out the map too, so you can lay the route over your own footage. “Text only” is the opposite: titles, captions, leaderboard and clock without the map, to lay over another video. Key out the colour with a chroma key; pick one that isn't in your route or markers. Map credits follow their switch.</p>
+            <label class="field">Timecode
+              <select data-bind="video.timecode" aria-label="Timecode in the file">
+                <option value="off">None</option>
+                <option value="zero">From 00:00:00:00</option>
+                <option value="hour">From 01:00:00:00</option>
+              </select>
+            </label>
+            <p class="hint">Adds a timecode track to each MP4. A part, a stretch or a perspective starts at its place in the whole video, so clips line up on an editor's timeline (Premiere, Resolve, Final Cut). Phones and web players ignore it.</p>
           </details>
         </section>
       </aside>
@@ -369,9 +405,9 @@
             <select class="player-follow" id="part-select" aria-label="Which part to preview and export" hidden></select>
             <button class="button button-light" id="parts-button" type="button" title="Cut the video into short parts" aria-haspopup="dialog">✂ Parts</button>
             <button class="button button-light" id="range-button" type="button" title="Export only a stretch: set where it starts and ends (I and O)" aria-expanded="false" aria-controls="range-bar">In/out</button>
-            <button class="button button-light" id="move-button" type="button" title="Add or change a camera move at this moment (M)" aria-expanded="false" aria-controls="move-bar" aria-label="Camera move">🎥<span class="wide-only"> Move</span></button>
-            <button class="button button-light" id="still-button" type="button">Save image</button>
-            <button class="button button-light" id="teams-export" type="button" title="One video per team, each following its team" hidden>Per team</button>
+            <button class="button button-light" id="move-button" type="button" title="Camera at this moment: add a camera move, or switch which team it follows (M)" aria-expanded="false" aria-controls="move-bar" aria-label="Camera move">🎥<span class="wide-only"> Move</span></button>
+            <button class="button button-light" id="still-button" type="button" title="Save the frame on screen as a picture" aria-label="Save image">🖼<span class="wide-only"> Save image</span></button>
+            <button class="button button-light" id="more-exports" type="button" title="More exports: perspectives, markers and chapters, pictures at every arrival" aria-haspopup="dialog" aria-label="More exports">⋯<span class="wide-only"> More</span></button>
             <button class="button button-primary" id="export-button" type="button">Export MP4</button>
             <button class="button button-round button-close" id="close-player" type="button" aria-label="Close preview">×</button>
           </div>
@@ -385,6 +421,7 @@
           <p class="export-status" id="export-status" role="status" aria-live="polite"></p>
           <button class="button button-primary share-video" id="share-video" type="button" hidden>Share video…</button>
           <dialog class="shortcuts parts-panel" id="parts-panel" aria-labelledby="parts-title"></dialog>
+          <dialog class="shortcuts parts-panel exports-panel" id="exports-panel" aria-labelledby="exports-title"></dialog>
         </div>
       </main>
     </div>

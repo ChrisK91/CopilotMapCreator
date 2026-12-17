@@ -17,7 +17,8 @@ export function renderVideoSummaries(project: Project, photos: boolean) {
     export: [
       `${video.fps} fps`,
       { small: "small file", standard: "standard quality", high: "high quality for editing" }[video.bitrate],
-      { all: "", map: "map only, no text", plain: "route on a plain ground", key: "route on green" }[video.layers],
+      { all: "", map: "map only, no text", plain: "route on a plain ground", key: "route on a key colour", overlay: "text only" }[video.layers],
+      video.timecode !== "off" ? "timecode" : "",
     ].filter(Boolean).join(" · "),
     endingTiming: [
       video.introHold ? `holds ${Math.round(video.introHold * 100)} %` : "flies in at once",
@@ -29,14 +30,19 @@ export function renderVideoSummaries(project: Project, photos: boolean) {
       video.camera.offsetX || video.camera.offsetY ? "off-centre" : "",
       video.camera.lookAhead ? "looks ahead" : "",
       video.camera.mode === "follow" && !video.camera.maxSpeed ? "keeps zoom on fast legs" : "",
+      video.camera.mode === "follow" && video.camera.damping ? (video.camera.damping > 1.5 ? "very steady" : "steady") : "",
     ].filter(Boolean).join(" · "),
   };
   // With the map only or a plain ground, the on-screen text switches have no effect: say so there.
   const layersHint = document.getElementById("layers-hint");
   if (layersHint) {
-    layersHint.hidden = video.layers === "all";
-    layersHint.textContent = video.layers === "all" ? "" : `The video shows ${{ all: "", map: "the map only", plain: "route and markers on a plain ground", key: "route and markers on green" }[video.layers]} (Fine-tuning → Export), so the title, caption, progress bar and other text stay off.`;
+    const textOff = video.layers !== "all" && video.layers !== "overlay";
+    layersHint.hidden = !textOff;
+    layersHint.textContent = textOff ? `The video shows ${{ map: "the map only", plain: "route and markers on a plain ground", key: "route and markers on a key colour" }[video.layers as "map" | "plain" | "key"]} (Fine-tuning → Export), so the title, caption, progress bar and other text stay off.` : "";
   }
+  // The key colour only matters for the keyed grounds.
+  const keyField = document.getElementById("key-color-field");
+  if (keyField) keyField.hidden = video.layers !== "key" && video.layers !== "overlay";
   document.querySelectorAll<HTMLElement>("[data-summary]").forEach((element) => {
     element.textContent = values[element.dataset.summary!] ?? "";
   });

@@ -17,6 +17,13 @@ export interface View3D {
   buildings: boolean;
   /** Free 3D: keep the turn, or face the way the marker travels (on legs that follow it). */
   turn: "fixed" | "route";
+  /**
+   * On terrain: seconds over which the camera's height follows the ground (0 = the map's own
+   * rule, the ground under the frame's middle at every moment, which jumps over ridges).
+   */
+  smoothing: number;
+  /** Planes fly in an arc as high as this share of the flight's length (0 = on the ground). */
+  arc: number;
 }
 
 /** The fixed tilt of "Tilted". */
@@ -27,7 +34,11 @@ export const MAX_PITCH = 70;
 export const OVERVIEW_PITCH = 40;
 export const EXAGGERATION_RANGE: [number, number] = [0.5, 3];
 
-export const defaultView3D = (): View3D => ({ mode: "2d", pitch: 50, bearing: 0, terrain: true, exaggeration: 1.5, buildings: false, turn: "fixed" });
+export const defaultView3D = (): View3D => ({ mode: "2d", pitch: 50, bearing: 0, terrain: true, exaggeration: 1.5, buildings: false, turn: "fixed", smoothing: 2, arc: 0.08 });
+
+/** Choices for the camera height on terrain (seconds of smoothing). */
+export const HEIGHT_SMOOTHING = [[0, "Ground"], [2, "Smooth"], [5, "Smoother"]] as const;
+export const MAX_ARC = 0.25;
 
 /** Free 3D: legs may have their own angle and the camera may turn with the route. */
 export const isFree = (video: Pick<VideoSettings, "view3d">) => video.view3d.mode === "free";

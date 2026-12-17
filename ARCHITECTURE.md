@@ -53,6 +53,12 @@ routing.ts: new leg paths ──► notify("geometry")  editor.ts / player.ts re
 | `model/camera.ts` | Follow / whole leg / fixed camera, the video-wide camera that legs inherit (`legMode`, `legZoom`), marker offset and look-ahead, the speed limit, "all teams" framing from each team's leg camera (`teamArea`), blends between legs (van Wijk flights), keeps markers in view |
 | `model/cameraPresets.ts` | Camera presets (camera and 3D angle in one click) and zoom names |
 | `model/cameraKeys.ts` | Camera moves: free positions, adding a move, the spot for a preview moment, move times for the timeline |
+| `model/follow.ts` | Follow switches: who the camera follows at a moment, and the blend from the team before |
+| `model/points.ts` | Points scoring: awards in video time, scores at a moment |
+| `model/markers.ts` | Markers of a file (arrivals, events, switches, score changes), the markers CSV and YouTube chapters |
+| `model/timecode.ts` | Timecode labels and the QuickTime timecode track added to an exported MP4 |
+| `model/zip.ts` | A small store-only ZIP writer (pictures at every arrival) |
+| `view/exportsPanel.ts` | The preview's "More exports" dialog: perspectives, markers and chapters, pictures |
 | `model/gpx.ts` | GPX parsing |
 | `services/routing.ts`, `services/geocoding.ts` | OSRM, BRouter and Nominatim |
 | `services/routeCache.ts` | Routed legs kept in the browser (IndexedDB) |
@@ -138,6 +144,16 @@ The default app is a single traveller with seconds per leg; teams, the trip cloc
 - **Review first** (`view/photoImport.ts`, `controller/photos.ts`): nothing is added before "Add". Names come from one Nominatim reverse lookup per place (the same polite queue as searches); previews are made one after another (HEIC without browser support falls back to the embedded thumbnail, else a 📷).
 - **Times**: legs arrive with the first photo at a place and leave as long before as the trip probably took (`travelMinutes`, straight line +30 %), but not before the last photo at the place before. So an overnight stay is a wait (shortened by "skip quiet parts"), not an 18-hour drive. Times are minutes after midnight of the first day; the trip clock takes values beyond 24 h as already dated (up to `MAX_DAYS`).
 
+## Heights in 3D
+
+- **Camera height on terrain** (`view3d.smoothing`, seconds: Ground 0, Smooth 2 (default), Smoother 5). MapLibre puts the point the camera looks at on the ground under the frame's middle, using whatever terrain tiles are loaded: at every ridge the whole picture jumped (measured with real tiles on the Alpine route: up to 997 m between two samples a tenth of a second apart, the marker moving 18 px). `services/elevation.ts` reads the same terrarium tiles at one fixed level (9) in the browser, so a height at a place is the same in preview and export. `smoothHeight` (`view/scene.ts`) averages the ground under the camera's middle over ± the chosen seconds (on the 0.1 s grid the level fades already sample), keeps it within 12 % of the frame height of the ground there (the marker can't drift out of the frame), and raises it wherever the terrain would come between the camera and that point (`sightLine` in `model/camera.ts`). The Stage switches `centerClampedToGround` off and sets `elevation`. Same route afterwards: at most 21 m between samples, the marker within 1 px. Frames whose heights are still loading say so (`heightsMissing`); the export waits and draws them again.
+- **Markers on terrain** take the average ground height along their way over ±0.6 s (`trail`, from the map's own terrain where the route is drawn), at most 10 px off the ground, so they don't bob with every bump of a road at close zoom.
+- **Flight arcs** (`view3d.arc`, a share of the flight's length, default 8 %; tilted views only). A plane's marker is drawn at its height with `projectRaised` (the perspective with a height term), and its arc is drawn on the overlay from the airport heights; MapLibre can't raise lines, so the line on the map stays as a faint shadow (`routeData(…, airborne)`). The camera following a plane rises with it (its `elevation`), so the marker stays where the camera keeps it. Without terrain MapLibre projects every place at the camera's height, so the Stage projects ground markers itself while the camera is raised (`onGround`).
+
+## News for the team on screen
+
+`video.news` decides what happens to another team's news (events, noted points, arrival photos) while the camera follows one team. *Fly there* (new projects): `withVisits` (`model/follow.ts`) adds follow switches so the camera arrives as the banner shows, stays as long as it shows (3–6 s) and flies back; a visit that would start during another is left out (its news becomes a note), and the video's own switches inside a visit wait for its end. *Short note*: the camera stays and the banner starts "Meanwhile · Team X:". *Show all* (files from before): everything shows wherever the camera is. A team counts as on screen when the camera follows it or its marker is in the frame; photos of teams off screen don't show. Perspective exports use *Short note*.
+
 ## Camera steps and the moving marker
 
 - **Fixed camera** (`legCamera`): stands still for the whole leg, at the leg's zoom or less if the leg wouldn't fit around the place (it used to zoom out frame by frame to keep the marker in view).
@@ -182,7 +198,7 @@ While a leg waits, its note in the itinerary says so and a chip on the map shows
 
 ## Camera
 
-Each leg picks a camera: **follow** (smoothed position along the route, so small zigzags don't shake the picture), **whole leg** (fits the leg into the frame, below the title) or **fixed**. In the last part of a leg (20 % by default; the video camera's *blend* share and curve, or the leg's own) — or during its pause — the camera blends to the next leg's view; legs joined at a bend point don't blend between them. Every blend (opening, ending, camera steps, leg to leg) follows the smooth zoom-and-pan path of van Wijk and Nuij, the one MapLibre's `flyTo` uses (`mix`): far-apart views zoom out on the way like a short flight, and a zoom-in pans only as fast as the new zoom allows. Mixing center and zoom separately swung the marker far off screen in the opening (more than 1,700 px at zoom 11) and whipped it back in.
+Each leg picks a camera: **follow** (smoothed position along the route, so small zigzags don't shake the picture), **whole leg** (fits the leg into the frame, below the title) or **fixed**. In the last part of a leg (20 % by default; the video camera's *blend* share and curve, or the leg's own) — or during its pause — the camera blends to the next leg's view; legs joined at a bend point don't blend between them. Every blend (opening, ending, camera steps, leg to leg) follows the smooth zoom-and-pan path of van Wijk and Nuij, the one MapLibre's `flyTo` uses (`mix`): far-apart views zoom out on the way like a short flight, and a zoom-in pans only as fast as the new zoom allows. Mixing center and zoom separately swung the marker far off screen in the opening (more than 1,700 px at zoom 11) and whipped it back in. Turns take the short way round, but a blend keeps the way it began (`mix(…, turn)`, from the cameras at the blend's start): a chase view's heading wobbling around the opposite direction otherwise flipped it, and the map spun in one frame. Turning with the route, a leg's blend goes to the camera the next run has when it starts (`moment.nextStart`), which holds still.
 
 ## Legs with bend points
 
@@ -197,6 +213,16 @@ A hidden stop (`showMarker: false`) is a bend point. The legs on both sides of i
 
 `video.camera` is the default for every leg: view (follow or whole leg), zoom, where the marker sits in the frame (`offsetX`, `offsetY`, shares of the frame), how far a following camera looks ahead along the route (`lookAhead`; the lead grows from nothing over three times its length after a run starts and shrinks the same way before it ends, so the camera arrives with the marker and never jumps ahead at the next leg) and how it moves on to the next leg (`blend`, the share of the leg, and `blendCurve`). Legs store `camera: "auto"`, `zoom: null` and `blend: null` for "Video setting"; `legMode` and `legZoom` resolve them. Files from before keep their explicit per-leg values. The offset is applied with `unproject`; tilted, a few correction rounds make the marker land where asked.
 
+## For video editors
+
+- **Steadiness** (`video.camera.damping`): a following camera aims at the raised-cosine weighted average of the marker's route position over ± the chosen seconds (`moment.trail`, set by the scene every 0.125 s; `dampedCenter` in `model/camera.ts`). On a GPX serpentine at zoom 12 the camera's sideways travel fell from 1.48° to 0.03° with "Very steady". It is still a pure function of time, so preview, scrubbing and export agree.
+- **Follow switches** (`video.switches`): `followAt` gives who the camera follows at a moment and, for 1.5 s after a switch, the team before; the scene mixes both teams' cameras along the van Wijk path. Captions follow whoever the blend is closer to. A switch made while the camera is still flying over starts from where the camera is then (`followBlends`), so switches close together never jump; a visit followed by another within 3 s goes straight on to it. Readers remap switches to unknown teams to "everyone" and drop ones that change nothing.
+- **Perspectives** run the normal export once per camera, with `video.follow` set and the switches cleared, then put both back. Every file has the same timing, and with a timecode the same timecode.
+- **Timecode:** Mediabunny writes no timecode, so `addTimecodeTrack` rewrites the finished MP4: a `tmcd` track (one sample, the first frame number, in a new `mdat` at the end), a `tref` from the video track to it, a higher `next_track_ID`, and every chunk offset after the movie header moved by what it grew. Files it doesn't recognise are left unchanged. Checked with ffprobe (`timecode: 01:00:02:00` on both tracks).
+- **Markers and chapters** come from the timeline (`arrivals`, events, switches, awards), in the file's own seconds; parts and in/out stretches shift and trim them. Chapters use the opening, the followed team's arrivals and the ending, merged to YouTube's 10 s minimum.
+- **Text only** (`layers: "overlay"`) keeps the overlay and empties every trip source; the ground is the key colour (`video.keyColor`). Real transparency would need WebM alpha or a PNG sequence, which browsers don't encode reliably.
+- **Points** (`video.points`, `leg.points`): an award sits at a share of its leg's travel (1 = on arrival), so it moves with pace and trip-clock changes; `timedAwards` finds its video time by searching the timeline once per change (memoised). The leaderboard then ranks by points (ties: finish order, then progress) and shows a "+n" for 3 s; a note becomes a banner like an event.
+
 ## Undo history and versions
 
 Each undo step carries a label from `describeChange` ("Added a stop", "Changed a leg", "Map style") and a time, listed in *History & versions* (⋯ menu); clicking a step goes back to before it. Changes the app makes by itself after an edit (automatic seconds once routes arrive) are taken into the current step (`absorb`), not made into new ones. Restoring a snapshot reads it like a file, which gives stops new ids, so the restored trip's own snapshot becomes the current one; comparing with the stored text made every later undo look like a new edit, and Undo got stuck. Named versions are whole-project snapshots in IndexedDB (this browser only, at most 30).
@@ -208,7 +234,7 @@ A moved stop brings the leg that leads to it (`moveStopInTeam`); removing a stop
 ## Teams in the video
 
 - **Leaderboard** (`video.leaderboard`, shown with two or more teams): finished teams in finish order with 🏁, then the rest by progress along their own route. Hidden during the opening.
-- **Events** (`leg.event`): a banner above the caption when the team arrives at the end of that leg, for at least 3 s (`EVENT_SECONDS`); in seconds mode, setting one gives the leg a pause of 3 s if it has less than 2 s.
+- **Events** (`leg.event`): a banner above the caption when the team arrives at the end of that leg, for at least 3 s (`EVENT_SECONDS`) and at most 6 s even during a long wait (`EVENT_LONGEST`); the newest wins when banners overlap; in seconds mode, setting one gives the leg a pause of 3 s if it has less than 2 s.
 - **Per team:** the preview exports one video per team, each following its team (`video.follow` is restored afterwards); file names end with the team's name.
 
 ## Fast legs

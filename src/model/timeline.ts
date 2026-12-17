@@ -21,8 +21,17 @@ export interface Moment {
   sweep?: number;
   /** Route progress per second around this moment (set by the scene for the speed limit). */
   speed?: number;
+  /**
+   * Route progress at evenly spaced times from `damping` seconds before to after this moment
+   * (set by the scene when the camera is damped); the camera aims at their weighted average.
+   */
+  trail?: number[];
   /** The run (legs joined at bend points) the leg belongs to, and the eased progress through it. */
   run?: { first: number; last: number; t: number; next: Run | null };
+  /** The moment just before the blend to the next leg began (set by the scene when turning with the route). */
+  turnFrom?: Moment;
+  /** The moment the next run starts (set with `turnFrom`): the camera the blend goes to. */
+  nextStart?: Moment;
 }
 
 /** Share of a leg's travel time used to move the camera on when the leg has no hold. */

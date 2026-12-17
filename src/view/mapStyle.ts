@@ -268,16 +268,16 @@ export type TripData = Partial<Record<SourceId, GeoJSON.FeatureCollection>>;
 /** Chroma-key green (the broadcast "keying green"), for compositing in a video editor. */
 export const KEY_GREEN = "#00b140";
 
-/** The video shows route and markers alone, without the map ("plain" or "key"). */
-export const groundOnly = (layers: VideoLayers) => layers === "plain" || layers === "key";
+/** The video shows no map: route and markers alone ("plain", "key"), or only the text ("overlay"). */
+export const groundOnly = (layers: VideoLayers) => layers === "plain" || layers === "key" || layers === "overlay";
 
 /**
  * The look the video uses: the map's own, or, for "plain" and "key", no map layers at all on the
  * land colour or on keying green, so the route and markers can be laid over other footage.
  */
-export function videoTheme(theme: MapTheme, layers: VideoLayers): MapTheme {
+export function videoTheme(theme: MapTheme, layers: VideoLayers, keyColor = KEY_GREEN): MapTheme {
   if (!groundOnly(layers)) return theme;
-  const ground = layers === "key" ? KEY_GREEN : theme.land;
+  const ground = layers === "plain" ? theme.land : keyColor;
   const hidden = Object.fromEntries(Object.entries(theme.layers).map(([id, layer]) => [id, { ...layer, show: false }])) as MapTheme["layers"];
   return { ...theme, land: ground, space: ground, layers: hidden };
 }
@@ -427,6 +427,8 @@ const point = ([lat, lng]: LatLng, properties: object): GeoJSON.Feature => ({
 export function routeData(
   project: Project, routes: Route[], travelled: Map<string, number> | null,
   ahead: "show" | "faint" | "hide", highlight: number | null = null, selectedLeg: string | null = null,
+  /** 3D video: flights fly in an arc drawn over the map; their line on the ground is a faint shadow. */
+  airborne = false,
 ): GeoJSON.FeatureCollection {
   const features: GeoJSON.Feature[] = [];
   const aheadOpacity = { show: 1, faint: 0.35, hide: 0 }[ahead];
@@ -443,7 +445,7 @@ export function routeData(
       if (from === undefined || to === undefined) return;
       const picked = selectedLeg === key;
       const style = { color: leg.color, width: picked ? leg.width + 4 : leg.width, line: leg.line, leg: i, team: t, picked };
-      const dim = (highlight !== null && highlight !== t ? 0.45 : 1) * (selectedLeg && !picked ? 0.5 : 1);
+      const dim = (highlight !== null && highlight !== t ? 0.45 : 1) * (selectedLeg && !picked ? 0.5 : 1) * (airborne && leg.mode === "flight" ? 0.3 : 1);
       const share = travelled ? travelled.get(key) ?? 0 : 1;
       const split = from + (to - from) * share;
       if (split > from) features.push(line(route.between(from, split), { ...style, opacity: dim }));
@@ -491,6 +493,10 @@ export interface TravelerMark {
   /** The look of the leg before, fading out (share of the new look: `fade`). */
   from?: { icon: string; color: string; image: string | null; mode?: string };
   fade?: number;
+  /** A plane's height (metres as drawn, from sea level): it is drawn in the air, not on the map. */
+  altitude?: number;
+  /** On terrain: where the marker is just before and after, whose ground heights it averages. */
+  trail?: LatLng[];
 }
 
 const smoothstep = (x: number) => {
@@ -599,6 +605,8 @@ export function travelerData(marks: TravelerMark[], size: number, camera: Camera
     badge: [mark.badge, grouped[i] ? `+${grouped[i]}` : ""].filter(Boolean).join("  "),
     // Fading markers sink below the ones they join.
     order: opacity[i],
+    ...(mark.altitude !== undefined ? { altitude: mark.altitude } : {}),
+    ...(mark.trail ? { trail: mark.trail, origin: mark.point } : {}),
   }));
   return { type: "FeatureCollection", features: [...features, ...combined] };
 }

@@ -1,7 +1,10 @@
+import type { Project } from "../model/types";
+import { addTimecodeTrack, startFrame } from "../model/timecode";
 import { store } from "../model/store";
 import { buildTimeline } from "../model/clock";
 import { partDuration, type Part } from "../model/parts";
 import { describeFrame, frameSize, SHORT_SIDE } from "../view/scene";
+import { heightsLoading } from "../services/elevation";
 import type { Stage } from "../view/Stage";
 import { heavy3d } from "../model/view3d";
 
@@ -120,7 +123,7 @@ export async function exportVideo(stage: Stage, onProgress: (share: number) => v
     frames = Math.max(1, Math.ceil((to - from + (range ? 0 : project.video.endHold)) * fps));
     for (let i = 0; i < frames; i += 1) {
       if (signal.aborted) throw new DOMException("Export cancelled.", "AbortError");
-      stage.render(describeFrame(project, store.routes, store.paths, Math.min(to, from + i / fps), part));
+      stage.render(await completeFrame(project, Math.min(to, from + i / fps), part));
       if (!(await stage.settle())) slowFrames += 1;
       stage.composite(context, scale);
       await source.add(i / fps, 1 / fps);
@@ -134,10 +137,29 @@ export async function exportVideo(stage: Stage, onProgress: (share: number) => v
     release?.();
     stage.setPixelRatio(previousRatio);
   }
-  const blob = new Blob([output.target.buffer!], { type: "video/mp4" });
+  let bytes: Uint8Array = new Uint8Array(output.target.buffer!);
+  // A timecode track: the clip starts at its place in the whole video, so clips line up in an editor.
+  if (project.video.timecode !== "off") {
+    const from = range ? Math.max(0, range.from) : 0;
+    const start = (part ? part.start - part.intro : 0) + from;
+    bytes = addTimecodeTrack(bytes, startFrame(project.video.timecode, start, fps), fps, frames);
+  }
+  const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "video/mp4" });
   // Sizes are learned as if at "standard" and 30 fps, so every choice can be estimated from them.
   learn(speedKey(project.video.quality, heavy3d(project.video)), { msPerFrame: (performance.now() - started) / frames, bytesPerSecond: blob.size / (frames / fps) / sizeFactor(bitrate, fps) });
   return { blob, slowFrames, frames };
+}
+
+/** A frame whose ground heights have all arrived (on terrain the camera's height needs them). */
+async function completeFrame(project: Project, time: number, part: Part | null) {
+  let frame = describeFrame(project, store.routes, store.paths, time, part);
+  for (let tries = 0; frame.heightsMissing && tries < 3; tries++) {
+    const loading = heightsLoading();
+    if (!loading) break;
+    await loading;
+    frame = describeFrame(project, store.routes, store.paths, time, part);
+  }
+  return frame;
 }
 
 /** One frame at export resolution as PNG. */
@@ -151,7 +173,7 @@ export async function exportStill(stage: Stage, time: number, part: Part | null 
   const previousRatio = stage.map.getPixelRatio();
   stage.setPixelRatio(scale);
   try {
-    stage.render(describeFrame(project, store.routes, store.paths, time, part));
+    stage.render(await completeFrame(project, time, part));
     await stage.settle();
     stage.composite(canvas.getContext("2d")!, scale);
   } finally {

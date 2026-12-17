@@ -24,7 +24,8 @@ export interface OverlayInfo {
   /** Ending card with the distance travelled. */
   stats: { big: string; small: string; opacity: number } | null;
   /** Several teams: who leads, who has finished. */
-  leaderboard: { rank: number; name: string; value: string; color: string; marker: string; done: boolean }[] | null;
+  /** `gain`: a change of score just now (points scoring), shown next to the value. */
+  leaderboard: { rank: number; name: string; value: string; color: string; marker: string; done: boolean; gain?: { text: string; opacity: number; up: boolean } | null }[] | null;
   /** A challenge, penalty or other event at the end of a leg, as a banner above the caption. */
   event: { text: string; color: string; opacity: number } | null;
   /** Arrival photo card. */
@@ -116,10 +117,62 @@ function drawMarkers(context: CanvasRenderingContext2D, scale: number, markers: 
   context.textAlign = "left";
 }
 
-export function drawOverlay(context: CanvasRenderingContext2D, width: number, height: number, scale: number, info: OverlayInfo, markers: ScreenMarker[] = []) {
+/** A line drawn over the map (a flight's arc), in CSS pixels. */
+export interface ScreenLine {
+  points: ([number, number] | null)[];
+  color: string;
+  width: number;
+  line: string;
+  /** Points up to this index (fractional) are flown; the rest shows at `ahead` opacity. */
+  split: number;
+  ahead: number;
+}
+
+function drawLines(context: CanvasRenderingContext2D, scale: number, lines: ScreenLine[]) {
+  const dash: Record<string, number[]> = { dashed: [2, 1.5], dotted: [0, 2] };
+  for (const line of lines) {
+    const draw = (from: number, to: number, opacity: number) => {
+      if (opacity <= 0 || to <= from) return;
+      context.save();
+      context.globalAlpha = opacity;
+      context.strokeStyle = line.color;
+      context.lineWidth = line.width * scale;
+      context.lineCap = line.line === "dashed" ? "butt" : "round";
+      context.lineJoin = "round";
+      context.setLineDash((dash[line.line] ?? []).map((value) => value * line.width * scale));
+      context.beginPath();
+      let open = false;
+      const at = (index: number): [number, number] | null => {
+        const i = Math.floor(index);
+        const a = line.points[i];
+        const b = line.points[Math.min(line.points.length - 1, i + 1)];
+        if (!a || !b) return a ?? null;
+        const f = index - i;
+        return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+      };
+      const indices = [from, ...line.points.map((_, i) => i).filter((i) => i > from && i < to), to];
+      for (const index of indices) {
+        const point = at(index);
+        if (!point) { open = false; continue; }
+        if (open) context.lineTo(point[0] * scale, point[1] * scale);
+        else context.moveTo(point[0] * scale, point[1] * scale);
+        open = true;
+      }
+      context.stroke();
+      context.restore();
+    };
+    const last = line.points.length - 1;
+    const split = Math.max(0, Math.min(last, line.split));
+    draw(0, split, 1);
+    draw(split, last, line.ahead);
+  }
+}
+
+export function drawOverlay(context: CanvasRenderingContext2D, width: number, height: number, scale: number, info: OverlayInfo, markers: ScreenMarker[] = [], lines: ScreenLine[] = []) {
   const u = (value: number) => value * scale;
   const pad = u(22);
   context.save();
+  drawLines(context, scale, lines);
   drawMarkers(context, scale, markers);
   context.textBaseline = "top";
 
@@ -202,6 +255,19 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
       context.font = `600 ${u(12)}px ${MONO}`;
       context.textAlign = "right";
       context.fillText(row.value, x + boxWidth - u(10), middle);
+      if (row.gain && row.gain.opacity > 0) {
+        // "+3" floats left of the box, rising a little as it fades.
+        context.save();
+        context.globalAlpha = row.gain.opacity;
+        context.font = `800 ${u(14)}px ${FONT}`;
+        const gainWidth = context.measureText(row.gain.text).width + u(14);
+        context.fillStyle = row.gain.up ? "#2f9e44" : "#e03131";
+        roundedRect(context, x - gainWidth - u(6), middle - u(11) - (1 - row.gain.opacity) * u(6), gainWidth, u(22), u(11));
+        context.fillStyle = "#ffffff";
+        context.textAlign = "center";
+        context.fillText(row.gain.text, x - u(6) - gainWidth / 2, middle - (1 - row.gain.opacity) * u(6));
+        context.restore();
+      }
       context.textAlign = "left";
       y += rowHeight;
     }

@@ -474,6 +474,17 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .range-text { font-family: var(--mono); color: var(--stage-muted); }
 .move-bar .stepper-button, .move-bar .stepper .stepper-input { background: var(--stage-control); border-color: var(--stage-control); color: var(--stage-ink); }
 .move-bar .stepper-words, .move-bar .mini-label { color: var(--stage-muted); }
+.range-divider { width: 1px; align-self: stretch; background: var(--stage-control); }
+.bar-break { flex-basis: 100%; height: 0; }
+.move-bar .bar-note { min-width: 0; flex: 1 1 10rem; max-width: 18rem; background: var(--stage-control); border-color: var(--stage-control); color: var(--stage-ink); }
+.award-list { display: grid; gap: 6px; }
+.award-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.award-row input[type=text] { min-width: 0; }
+.switch-list { display: grid; gap: 6px; margin: -4px 0 10px; }
+.switch-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.switch-row select { min-width: 0; flex: 1 1 6rem; }
+.keep-together { display: flex; flex: 1 1 12rem; align-items: center; gap: 6px 8px; min-width: 0; }
+.award-row .keep-together input[type=text] { flex: 1 1 6rem; }
 /* Phones: the move button is its icon alone, so the player bar keeps to two rows. */
 @media (max-width: 480px) { .wide-only { display: none; } }
 /* The marked stretch shows on the scrubber's track. */
@@ -578,7 +589,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .timeline-row:has(.timeline-team) { grid-template-columns: 112px minmax(0, 1fr) auto; }
 .timeline-team { display: flex; align-items: center; gap: 5px; overflow: hidden; padding-left: 8px; border-left: 4px solid var(--team-color); font-size: var(--text-sm); font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
 .timeline-row:not(.is-active) .timeline-team { color: var(--muted); }
-.timeline-track { display: flex; height: 30px; overflow: hidden; border-radius: var(--radius-md); background: var(--card); border: 1.5px solid var(--line); }
+.timeline-track { position: relative; display: flex; height: 30px; overflow: hidden; border-radius: var(--radius-md); background: var(--card); border: 1.5px solid var(--line); }
 .segment { position: relative; display: flex; min-width: 18px; height: 100%; cursor: pointer; }
 .segment + .segment { border-left: 2px solid var(--paper); }
 .segment-travel { display: flex; align-items: center; min-width: 0; padding: 0 8px; overflow: hidden; background: color-mix(in srgb, var(--leg-color) 75%, var(--card)); color: var(--on-map); font: 600 var(--text-xs) var(--mono); white-space: nowrap; text-shadow: var(--shadow-text); }
@@ -587,6 +598,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .move-tick { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; background: var(--on-map); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 35%, transparent); z-index: 1; }
 .move-tick::before { content: ""; position: absolute; top: 0; left: -3px; border: 4px solid transparent; border-top-color: var(--on-map); border-bottom: 0; }
 .timeline-clock .move-tick { pointer-events: none; }
+.switch-mark { position: absolute; top: 50%; transform: translate(-50%, -50%); z-index: 2; font-size: var(--text-xs); line-height: 1; padding: 1px; border-radius: var(--radius-sm); background: var(--paper); box-shadow: 0 0 0 1px var(--ink); pointer-events: none; }
 .segment-hold { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--leg-color) 35%, var(--card)) 0 4px, var(--card) 4px 8px); }
 .segment:hover .segment-travel { background: var(--leg-color); }
 .segment.is-selected { box-shadow: inset 0 0 0 2px var(--ink); z-index: 1; }
@@ -886,6 +898,11 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1.5px so
 .part-row .button-small { padding: 0 10px; }
 .parts-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .parts-panel .more { margin-top: 4px; }
+.exports-section { display: grid; gap: 8px; justify-items: start; padding: 12px 0; border-top: 1px solid var(--line); }
+.exports-section h3 { margin: 0; font-size: var(--text-md); }
+.exports-section .hint { margin: 0; }
+.exports-section .switches { display: grid; gap: 0; }
+.exports-panel .button-row { display: flex; flex-wrap: wrap; gap: 8px; }
 #part-select { max-width: 260px; }
 @media (max-width: 760px) {
   #part-select { flex: 1 1 100%; max-width: none; order: -1; }

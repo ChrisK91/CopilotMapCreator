@@ -1,9 +1,14 @@
 import { MAX_DAYS } from "./clock";
-import { defaultView3D, EXAGGERATION_RANGE, MAX_PITCH, normalizeBearing, type View3D } from "./view3d";
+import { MAX_SWITCHES, tidySwitches } from "./follow";
+import { MAX_AWARDS } from "./points";
+
+/** Grounds that key out cleanly: keying green, keying blue, magenta and black. */
+export const KEY_COLORS = ["#00b140", "#0047bb", "#ff00ff", "#000000"] as const;
+import { defaultView3D, EXAGGERATION_RANGE, MAX_ARC, MAX_PITCH, normalizeBearing, type View3D } from "./view3d";
 import { validPoint } from "./geo";
 import { MODES, defaultLeg } from "./modes";
 import { LAYERS, LAYER_IDS, PRESETS, defaultTheme, themeFromPreset, type LayerId, LABEL_LANGUAGES } from "./themes";
-import type { Aspect, VideoCamera, CameraKey, CameraShot, Leg, LegAngle, LatLng, LegMode, MapPicture, MapTheme, Project, Stop, Team, TimingSettings, VideoSettings } from "./types";
+import type { Aspect, Award, VideoCamera, CameraKey, CameraShot, Leg, LegAngle, LatLng, LegMode, MapPicture, MapTheme, Project, Stop, Team, TimingSettings, VideoSettings } from "./types";
 
 export const FORMAT = "waypoint-slop-project";
 export const VERSION = 3;
@@ -57,6 +62,8 @@ export function defaultVideo(): VideoSettings {
     fps: 30,
     bitrate: "standard",
     layers: "all",
+    keyColor: "#00b140",
+    timecode: "off",
     view: "flat",
     headline: "",
     subtitle: "",
@@ -68,6 +75,8 @@ export function defaultVideo(): VideoSettings {
     routeAhead: "faint",
     traveler: { show: true, size: 1 },
     follow: "all",
+    switches: [],
+    news: "visit",
     overlap: "side",
     intro: 2,
     outro: 3,
@@ -76,6 +85,7 @@ export function defaultVideo(): VideoSettings {
     endHold: 1,
     stats: true,
     leaderboard: true,
+    points: false,
     photoSeconds: 2.5,
     cuts: [],
     partLabel: true,
@@ -86,7 +96,7 @@ export function defaultVideo(): VideoSettings {
   };
 }
 
-export const defaultVideoCamera = (): VideoCamera => ({ mode: "follow", zoom: 6, offsetX: 0, offsetY: 0, lookAhead: 0, blend: 0.2, blendCurve: "ease", maxSpeed: 480 });
+export const defaultVideoCamera = (): VideoCamera => ({ mode: "follow", zoom: 6, offsetX: 0, offsetY: 0, lookAhead: 0, blend: 0.2, blendCurve: "ease", maxSpeed: 480, damping: 0 });
 
 export function defaultTiming(): TimingSettings {
   return { mode: "seconds", pace: "distance", paceFactor: 1, scale: 8, skipQuiet: true, showClock: true, showWaiting: true, showMeetups: true };
@@ -176,6 +186,7 @@ function readLeg(raw: any): Leg {
     shot: readShot(raw.shot),
     event: text(raw.event, 80).trim(),
     keys: readKeys(raw.keys),
+    points: readAwards(raw.points),
   };
 }
 
@@ -198,6 +209,16 @@ function readKeys(raw: unknown): CameraKey[] {
     .sort((a, b) => a.at - b.at)
     // Two moves at the same point would be a hard cut: the later one moves on a little.
     .map((key, i, keys) => (i > 0 && key.at - keys[i - 1].at < 0.01 ? Object.assign(key, { at: Math.min(0.99, keys[i - 1].at + 0.01) }) : key));
+}
+
+/** Score changes along a leg: share 0..1, whole points from −999 to 999, a short note. */
+function readAwards(raw: unknown): Award[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((award) => award && typeof award === "object" && typeof award.value === "number" && Number.isFinite(award.value) && award.value !== 0)
+    .slice(0, MAX_AWARDS)
+    .map((award): Award => ({ at: number(award.at, 0, 1, 1), value: Math.round(number(award.value, -999, 999, 1)), note: text(award.note, 60) }))
+    .filter((award) => award.value !== 0)
+    .sort((a, b) => a.at - b.at);
 }
 
 /** A camera shot after a leg, or null. Areas need valid bounds. */
@@ -298,7 +319,9 @@ function readVideo(v: any = {}): VideoSettings {
     quality: oneOf(v.quality, QUALITIES, video.quality),
     fps: oneOf(v.fps, [25, 30, 60] as const, video.fps),
     bitrate: oneOf(v.bitrate, ["small", "standard", "high"] as const, video.bitrate),
-    layers: oneOf(v.layers, ["all", "map", "plain", "key"] as const, video.layers),
+    layers: oneOf(v.layers, ["all", "map", "plain", "key", "overlay"] as const, video.layers),
+    keyColor: oneOf(v.keyColor, KEY_COLORS, video.keyColor),
+    timecode: oneOf(v.timecode, ["off", "zero", "hour"] as const, video.timecode),
     view: oneOf(v.view, ["flat", "globe"] as const, video.view),
     headline: text(v.headline, 120),
     subtitle: text(v.subtitle, 200),
@@ -310,6 +333,11 @@ function readVideo(v: any = {}): VideoSettings {
     routeAhead: oneOf(v.routeAhead, ["show", "faint", "hide"] as const, video.routeAhead),
     traveler: { show: bool(v.traveler?.show, true), size: number(v.traveler?.size, 0.5, 2, 1) },
     follow: text(v.follow, 40, "all") || "all",
+    switches: (Array.isArray(v.switches) ? v.switches : []).slice(0, MAX_SWITCHES)
+      .filter((item: any) => item && Number.isFinite(item.at) && typeof item.follow === "string")
+      .map((item: any) => ({ at: number(item.at, 0, 100000, 0), follow: text(item.follow, 40, "all") || "all" })),
+    // Files from before showed every team's news wherever the camera was.
+    news: oneOf(v.news, ["visit", "note", "all"] as const, "all"),
     // "merge" was the name of "group" for a short while.
     overlap: oneOf(v.overlap === "merge" ? "group" : v.overlap, ["group", "side", "combine"] as const, video.overlap),
     // Older files had no opening or ending; keep them that way.
@@ -320,6 +348,7 @@ function readVideo(v: any = {}): VideoSettings {
     endHold: number(v.endHold, 0, 5, video.endHold),
     stats: bool(v.stats, video.stats),
     leaderboard: bool(v.leaderboard, video.leaderboard),
+    points: bool(v.points, video.points),
     photoSeconds: number(v.photoSeconds, 1, 10, video.photoSeconds),
     cuts: Array.isArray(v.cuts) ? v.cuts.filter((id: unknown) => typeof id === "string" && id.length <= 40).slice(0, MAX_PARTS - 1) : [],
     partLabel: bool(v.partLabel, video.partLabel),
@@ -342,6 +371,7 @@ function readVideoCamera(raw: any = {}): VideoCamera {
     blendCurve: oneOf(raw?.blendCurve, ["ease", "linear", "ease-in", "ease-out"] as const, base.blendCurve),
     // Files from before the speed limit keep their zoom on fast legs.
     maxSpeed: number(raw?.maxSpeed, 0, 4000, 0),
+    damping: number(raw?.damping, 0, 3, 0),
   };
 }
 
@@ -356,6 +386,8 @@ function readView3D(raw: any = {}): View3D {
     exaggeration: number(raw?.exaggeration, EXAGGERATION_RANGE[0], EXAGGERATION_RANGE[1], base.exaggeration),
     buildings: bool(raw?.buildings, base.buildings),
     turn: oneOf(raw?.turn, ["fixed", "route"] as const, base.turn),
+    smoothing: number(raw?.smoothing, 0, 10, base.smoothing),
+    arc: number(raw?.arc, 0, MAX_ARC, base.arc),
   };
 }
 
@@ -406,6 +438,9 @@ function readVersion3(data: any): Project {
   // Stops get new ids when a file opens; the cuts for parts follow them (they were lost before).
   project.video.cuts = project.video.cuts.map((id) => ids.get(id)).filter(Boolean) as string[];
   if (project.video.follow !== "all" && !teams.some((team: Team) => team.id === project.video.follow)) project.video.follow = "all";
+  // A switch to a team that isn't there (any more) keeps everyone in view instead.
+  project.video.switches.forEach((item) => { if (item.follow !== "all" && !teams.some((team: Team) => team.id === item.follow)) item.follow = "all"; });
+  tidySwitches(project.video);
   return pruneStops(project);
 }
 
