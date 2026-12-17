@@ -8,12 +8,12 @@ Feature ideas and open work, roughly by area. Nothing here is promised; the owne
 
 - **Smoother marker on fast turns.** On S-curves and hairpins the marker follows every bend at full speed, which looks jittery at close zoom. Smooth its path or ease its speed through tight bends. The real route stays as drawn.
 - **Non-linear marker movement** (expert, maybe useful for amateurs too). Let the marker slow down, speed up or wait along a leg while the camera keeps moving, e.g. "wait here while the camera flies to the castle". Could reuse the camera-move keyframes (a share of the leg plus a value).
-- **Camera moves while the marker waits at a stop.** Already possible: a leg's "Pause at end" (up to 30 s) makes the marker wait, and "After arriving" shows an area or the whole trip during it. Missing: zooming in on the stop, tilting or turning around it during the wait, like the camera moves along a leg.
 - **Custom marker shapes.** Besides today's round marker: a teardrop (map pin) and a 3D-looking marker, each with an optional shadow on the ground. One place decides the look (`view/marker.ts`), so the editor, the chips and the video stay alike.
 - **Waits shown as captioned pauses** (events already cover challenges and penalties).
 
 ## Camera
 
+- **Zooming, tilting or turning around the stop while the marker waits.** Camera moves like those along a leg, but during a stop's wait: zoom in on the stop, tilt down, circle around it. Already possible: a leg's "Pause at end" (up to 30 s) makes the marker wait, and "After arriving" shows an area or the whole trip during it.
 - **Selectable camera and place for the start.** Today the opening always starts on the whole trip. Let the user pick where the video starts (a place, a zoom, an angle) before it flies to the first leg.
 - **Free camera, independent of the marker** (expert). Position the camera anywhere for a stretch of the video (a place, zoom, tilt and turn) without tying it to a leg. Camera moves that look at a place do part of this today, but only inside a following leg.
 - **Camera handles on the timeline** (desktop only, expert). Drag camera moves and follow switches on the timeline under the map instead of editing numbers.
