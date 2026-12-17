@@ -294,6 +294,15 @@
               <option value="auto">Where there is room</option>
             </select>
           </label>
+          <label class="field field-row"><span class="field-label">Marker path</span>
+            <select data-bind="video.traveler.smooth" data-type="number" aria-label="How closely the moving marker follows the route's bends">
+              <option value="0">Exact</option>
+              <option value="12">Rounded</option>
+              <option value="30">Smooth</option>
+              <option value="70">Very smooth</option>
+            </select>
+          </label>
+          <p class="hint">On S-curves and hairpins the marker cuts the corners a little instead of following every bend. It still starts and stops exactly on the stops; the drawn route stays as it is.</p>
           <p class="hint">Names keep clear of the moving marker when it arrives. Whether the route lies over the map's own place names: Style tab → Fine-tune every layer → Route.</p>
           <label class="field field-row" id="photo-seconds-field" hidden><span class="field-label">Arrival photos</span>
             <span class="stepper">

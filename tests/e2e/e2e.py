@@ -1789,6 +1789,38 @@ def suite_camera(browser):
     if not section.evaluate("d => d.open"): section.locator("summary").click()
     ok("Damping: the Camera section names it when folded", "very steady" in page.locator('[data-summary="camera"]').inner_text(), page.locator('[data-summary="camera"]').inner_text())
 
+    # Marker path: on the serpentine the marker rounds off the bends, and still stops exactly on the stops.
+    wiggly = [[47.0 + i * 0.3 / 400, 11.0 + 0.0027 * math.sin(i / 400 * 2 * math.pi * 22)] for i in range(401)]
+    swung = data["teams"][0]["legs"][0]["track"]
+    data["teams"][0]["legs"][0]["track"] = wiggly
+    def marker_path(smooth):
+        data["video"]["traveler"]["smooth"] = smooth
+        data["video"]["camera"].update({"damping": 2.5})
+        load(page, data)
+        page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+        def marker_at(k):
+            before = page.locator("#stage").get_attribute("data-idle") or "0"
+            page.evaluate("v => { const s = document.querySelector('#scrubber'); s.value = String(v); s.dispatchEvent(new Event('input')); }", k)
+            try: page.wait_for_function(f"(document.querySelector('#stage').dataset.idle || '0') !== '{before}'", timeout=20000)
+            except Exception: pass
+            x, y = page.locator("#stage").get_attribute("data-marker").split(",")
+            return float(x), float(y)
+        points = [marker_at(k) for k in range(300, 400, 2)]
+        end = marker_at(1000)
+        page.click("#close-player")
+        xs = [p[0] for p in points]
+        return max(xs) - min(xs), end
+    exact_range, exact_end = marker_path(0)
+    smooth_range, smooth_end = marker_path(70)
+    ok("Marker path: a smooth marker swings and turns less on tight bends", smooth_range < exact_range * 0.6, f"sideways swing {exact_range:.0f} px exact, {smooth_range:.0f} px very smooth")
+    ok("Marker path: it still arrives exactly on the stop", abs(exact_end[0] - smooth_end[0]) < 1.5 and abs(exact_end[1] - smooth_end[1]) < 1.5, f"{exact_end} exact, {smooth_end} smooth")
+    page.click("#tab-video")
+    section = page.locator("#route-section")
+    if not section.evaluate("d => d.open"): section.locator("summary").click()
+    ok("Marker path: the Route section names it when folded", "marker very smooth" in page.locator('[data-summary="route"]').inner_text(), page.locator('[data-summary="route"]').inner_text())
+    data["video"]["traveler"]["smooth"] = 0; data["video"]["camera"]["damping"] = 0
+    data["teams"][0]["legs"][0]["track"] = swung
+
     # Turning with the route: a road south that swings a little, then a leg back north. The blend
     # between them turns half a circle; the wobbling heading must not flip the way round.
     turn = json.loads(json.dumps(data))

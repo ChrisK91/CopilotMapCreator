@@ -101,6 +101,7 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
   - The credits switch stays on by default, with its note about private use.
   - Opening and ending overviews are set in seconds (0 turns them off), plus a distance card.
   - "Route ahead of the marker" is *Show*, *Faint* or *Draw as it goes*.
+  - **Marker path** (`video.traveler.smooth`, frame pixels; Exact 0, Rounded 12 (new projects), Smooth 30, Very smooth 70; Route & photos): the marker rounds off tight bends and wiggles within ±that distance along the road (`Route.smoothedPointAt` with the run's stops as bounds), so it still starts and stops exactly on each stop. The drawn route is untouched; planes keep their straight line; files from before stay exact.
   - Stop names sit right of the stop (or left, above, below, where there is room) and keep clear of the moving marker. Layer order (route over place names) is a switch in the Style tab's fine-tuning.
   - Sliders show their value in words next to them (`data-readout`: "10 % left", "1.2×").
 - **Photos:**
@@ -176,7 +177,7 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions per area; 
 - **Browser tests: `tests/e2e/`** (see its README). It is a Playwright (Python) suite with fake servers for vector tiles, routing (BRouter), Overpass (rail stations), Nominatim (search and reverse lookups), adsbdb and terrarium elevation tiles.
   - It covers routing, rendering, camera steadiness, phone layouts and real MP4 exports.
   - It is split into 18 independent suites (`--list`). They run 4 at a time, so a full run takes about 2 minutes. While working, run only the suites you touch (`--only editor,view3d`); run everything before a commit.
-  - Last run: 324/324 passing (18 suites, about 4 minutes). The `editing` suite covers follow switches, perspectives, timecodes, markers, chapters, arrival pictures, text-only video and points. The `camera` suite also covers the tile-level fades. The `creator` suite covers presets, zoom names, the frame-guide dot, camera moves, frame rate, green screen and in/out points. The `features` suite covers the guided start, mini preview, history and versions, bend-point legs, the video camera and the team extras.
+  - Last run: 327/327 passing (18 suites, about 4 minutes). The `editing` suite covers follow switches, perspectives, timecodes, markers, chapters, arrival pictures, text-only video and points. The `camera` suite also covers the tile-level fades. The `creator` suite covers presets, zoom names, the frame-guide dot, camera moves, frame rate, green screen and in/out points. The `features` suite covers the guided start, mini preview, history and versions, bend-point legs, the video camera and the team extras.
   - Run after `npm run build`: `python3 -I tests/e2e/e2e.py dist <chrome-executable> <screenshot-dir> [--only a,b]`. In the cloud container, Chrome is `/opt/pw-browsers/chromium`.
   - Add a check for every fix or feature, in the suite for its area. Every check is an `ok(name, condition, detail)` line. Keep exports to a few seconds, and wait for conditions rather than fixed times.
 - When changing the map, camera or export, check route creation, rendering, camera movement and an MP4 export in a real browser, as AGENTS.md requires.

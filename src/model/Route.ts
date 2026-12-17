@@ -74,9 +74,11 @@ export class Route {
    * Camera position: weighted average of the route around `progress`, so small zigzags
    * don't shake the camera. The window is `radiusPx` screen pixels at the given zoom and
    * shrinks near the start and end so the camera starts and stops exactly on the route.
+   * `from` and `to` (default: the whole route) are where it must start and stop, e.g. a leg's
+   * stops for the marker, which has to arrive exactly on each of them.
    */
-  smoothedPointAt(progress: number, zoom: number, radiusPx = 120): LatLng {
-    const half = Math.min(radiusPx * this.progressPerPixel(progress, zoom), progress, 1 - progress);
+  smoothedPointAt(progress: number, zoom: number, radiusPx = 120, from = 0, to = 1): LatLng {
+    const half = Math.min(radiusPx * this.progressPerPixel(progress, zoom), progress - from, to - progress);
     if (!(half > 0)) return this.pointAt(progress);
     const [, referenceLng] = this.pointAt(progress);
     let lat = 0;

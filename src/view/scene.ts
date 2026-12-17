@@ -497,12 +497,19 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       // On terrain, the marker's height is smoothed along its way (the ground under a road is
       // bumpy at close zoom); a plane flies its arc instead.
       const air = flying({ team, route: routes[t], moment, point });
+      // Rounds off the corners of the marker's path (S-curves, hairpins) within the run it is on,
+      // so it still starts and stops exactly on the stops; planes keep their straight line.
+      const round = video.traveler.smooth;
+      const run = moment.run ?? { first: moment.legIndex, last: moment.legIndex };
+      const path = round > 0 && !air && routes[t].legStarts[run.first] !== undefined && routes[t].legStarts[run.last + 1] !== undefined
+        ? routes[t].smoothedPointAt(moment.progress, camera.zoom, round, routes[t].legStarts[run.first], routes[t].legStarts[run.last + 1])
+        : point!;
       const trail = !air && drawnHeight ? MARKER_TRAIL.map((offset) => {
         const near = timeline.team(t, Math.max(0, Math.min(duration, time + offset))).moment.progress;
         return routes[t].pointAt(near);
       }) : undefined;
       return {
-        point: point!, ...now,
+        point: path, ...now,
         ...(air ? { altitude: air.height } : {}),
         ...(trail ? { trail } : {}),
         ...(fade < 1 ? { from: before!, fade } : {}),

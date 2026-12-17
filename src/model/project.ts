@@ -73,7 +73,7 @@ export function defaultVideo(): VideoSettings {
     stopNamePlace: "right",
     credits: true,
     routeAhead: "faint",
-    traveler: { show: true, size: 1 },
+    traveler: { show: true, size: 1, smooth: 12 },
     follow: "all",
     switches: [],
     news: "visit",
@@ -331,7 +331,7 @@ function readVideo(v: any = {}): VideoSettings {
     stopNamePlace: oneOf(v.stopNamePlace, ["right", "left", "above", "below", "auto"] as const, video.stopNamePlace),
     credits: bool(v.credits, video.credits),
     routeAhead: oneOf(v.routeAhead, ["show", "faint", "hide"] as const, video.routeAhead),
-    traveler: { show: bool(v.traveler?.show, true), size: number(v.traveler?.size, 0.5, 2, 1) },
+    traveler: { show: bool(v.traveler?.show, true), size: number(v.traveler?.size, 0.5, 2, 1), smooth: number(v.traveler?.smooth, 0, 120, 0) },
     follow: text(v.follow, 40, "all") || "all",
     switches: (Array.isArray(v.switches) ? v.switches : []).slice(0, MAX_SWITCHES)
       .filter((item: any) => item && Number.isFinite(item.at) && typeof item.follow === "string")

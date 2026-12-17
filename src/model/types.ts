@@ -230,7 +230,8 @@ export interface VideoSettings {
   credits: boolean;
   /** How the part of the route that lies ahead is drawn. */
   routeAhead: "show" | "faint" | "hide";
-  traveler: { show: boolean; size: number };
+  /** The moving marker: shown, its size, and how far (frame pixels) it rounds off the route's corners. */
+  traveler: { show: boolean; size: number; smooth: number };
   /** Which team the camera follows at the start, or "all" to keep every team in view. */
   follow: string;
   /** Who the camera follows from a moment on (sorted by time; see `model/follow.ts`). */
