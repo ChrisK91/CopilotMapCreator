@@ -292,7 +292,13 @@
             </label>
           </div>
           <label class="switch"><input type="checkbox" data-bind="video.stats"><span>Distance card at the end</span></label>
-          <p class="hint">The video starts on the whole trip and flies to the first leg, and ends on the whole trip again. 0 turns either off.</p>
+          <div class="field field-row" id="start-view-row"><span class="field-label">Starts on</span>
+            <span class="inline-actions"><b id="start-view-name">Whole trip</b>
+              <button class="button button-light" id="start-view-set" type="button" title="Start the video on what the map shows inside the video frame">Use the map's view</button>
+              <button class="icon-button" id="start-view-clear" type="button" aria-label="Start on the whole trip" hidden>×</button></span>
+          </div>
+          <p class="hint" id="start-view-note" hidden>Needs an opening: set its seconds above.</p>
+          <p class="hint">The video starts on the whole trip (or the map's view above) and flies to the first leg, and ends on the whole trip again. 0 turns either off.</p>
           <details class="more" id="ending-timing">
             <summary>Camera timing <span class="more-value" data-summary="endingTiming"></span></summary>
             <label class="field field-row"><span class="field-label">Opening</span>

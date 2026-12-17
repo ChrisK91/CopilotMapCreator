@@ -276,6 +276,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .field { display: grid; gap: 5px; margin-bottom: 10px; }
 .field-row { grid-template-columns: 110px 1fr; align-items: center; }
 .field-row select { width: 100%; }
+.inline-actions { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
 /* A row whose controls wrap: the label stays level with the first line. */
 .field-row.field-top { align-items: start; }
 .field-row.field-top > .field-label { padding-top: 9px; }

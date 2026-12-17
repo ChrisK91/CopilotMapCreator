@@ -7,7 +7,7 @@ Feature ideas and open work, roughly by area. Nothing here is promised; the owne
 ## Camera
 
 - **Zooming, tilting or turning around the stop while the marker waits.** Camera moves like those along a leg, but during a stop's wait: zoom in on the stop, tilt down, circle around it. Already possible: a leg's "Pause at end" (up to 30 s) makes the marker wait, and "After arriving" shows an area or the whole trip during it.
-- **Selectable camera and place for the start.** Today the opening always starts on the whole trip. Let the user pick where the video starts (a place, a zoom, an angle) before it flies to the first leg.
+- **Pick a place by name for the start.** The opening can start on the map's view (Opening & ending → Starts on); searching a place for it, with a name, is still open.
 - **Free camera, independent of the marker** (expert). Position the camera anywhere for a stretch of the video (a place, zoom, tilt and turn) without tying it to a leg. Camera moves that look at a place do part of this today, but only inside a following leg.
 - **Camera handles on the timeline** (desktop only, expert). Drag camera moves and follow switches on the timeline under the map instead of editing numbers.
 

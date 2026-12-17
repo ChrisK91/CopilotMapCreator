@@ -1,3 +1,4 @@
+import { SHORT_SIDE } from "../view/scene";
 import { renderVideoSummaries } from "../view/videoSummary";
 import { onFlagReady } from "../view/flags";
 import { buildTimeline, departuresFrom, teamSchedule, travelMinutes } from "../model/clock";
@@ -410,6 +411,37 @@ export function setupEditor() {
     project().video.camera.zoom = editorMap.zoom;
     refreshForms();
     drawList();
+    notify("look");
+  });
+  // The video's opening can start on the map's view. The map isn't the size of the video frame:
+  // what the frame guide covers is what the video shows, so the zoom is raised by the size ratio.
+  function drawStartView() {
+    const { startView, intro } = project().video;
+    const guide = !$("#frame-guide").hidden;
+    $("#start-view-name").textContent = startView?.name ?? "Whole trip";
+    $("#start-view-clear").hidden = !startView;
+    $<HTMLButtonElement>("#start-view-set").disabled = !(intro > 0) || !guide;
+    $("#start-view-note").hidden = intro > 0;
+  }
+  $("#start-view-set").addEventListener("click", () => {
+    const map = editorMap.map;
+    const box = $("#frame-box").getBoundingClientRect();
+    if (!(box.width > 0 && box.height > 0)) return;
+    const canvas = map.getContainer().getBoundingClientRect();
+    const middle = map.unproject([box.left + box.width / 2 - canvas.left, box.top + box.height / 2 - canvas.top]).wrap();
+    project().video.startView = {
+      name: "Your view",
+      center: [middle.lat, middle.lng],
+      zoom: Math.max(1, Math.min(18, map.getZoom() + Math.log2(SHORT_SIDE / Math.min(box.width, box.height)))),
+      pitch: Math.max(0, Math.min(MAX_PITCH, map.getPitch())),
+      bearing: normalizeBearing(map.getBearing()),
+    };
+    refreshForms();
+    notify("look");
+  });
+  $("#start-view-clear").addEventListener("click", () => {
+    project().video.startView = null;
+    refreshForms();
     notify("look");
   });
   $("#camera-center").addEventListener("click", () => {
@@ -976,6 +1008,7 @@ export function setupEditor() {
     const sides = drawEdgeWarning();
     const visible = document.body.dataset.tab === "video" && project().teams.some((team) => team.stopIds.length);
     frame.hidden = !visible;
+    drawStartView();
     if (!visible) return;
     const [w, h] = project().video.aspect.split(":").map(Number);
     const area = frame.getBoundingClientRect();
@@ -1040,7 +1073,7 @@ export function setupEditor() {
   onChange((change) => {
     // A leg into a bend point has no pause or camera step of its own (they belong to the end of the leg).
     if (change === "route" || change === "stops" || change === "load") tidyRuns(project());
-    if (change !== "geometry" && change !== "notes") renderVideoSummaries(project(), photosEnabled());
+    if (change !== "geometry" && change !== "notes") { renderVideoSummaries(project(), photosEnabled()); drawStartView(); }
     switch (change) {
       case "load":
         fitNext = true;

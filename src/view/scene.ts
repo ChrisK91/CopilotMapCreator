@@ -1,5 +1,5 @@
 import { fitPoints, mix, overviewFrame, pixelsPerMeter, project as project2d, sceneCamera, sightLine, teamsZoomLimit, turnBetween, wholeZoom, type Camera, type FrameSize, type TeamState } from "../model/camera";
-import { cameraAngle, isFree, terrainOn } from "../model/view3d";
+import { cameraAngle, isFree, MAX_PITCH, terrainOn } from "../model/view3d";
 import { pathKm } from "../model/geo";
 import { MODES } from "../model/modes";
 import { legKey } from "../model/project";
@@ -336,6 +336,14 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   // so a team starting a leg with a different zoom doesn't make the whole view lurch.
   const followsAll = (follow: string) => teams.length > 1 && !teams.some((team) => team.id === follow);
   const overview = (insetBottom = 0) => fitPoints(part?.focus.length ? part.focus : routes.flatMap((route) => route.points), overviewFrame(frame), 14, insetBottom);
+  /** Where the opening starts: the view chosen for the video (also the first part), else the whole trip or the part. */
+  const openingView = (): Camera => {
+    const start = video.startView;
+    if (!start || (part && part.index > 0)) return overview();
+    // The tilt and turn go through the video's 3D mode (flat stays flat, Tilted is 45°).
+    const angle = video.view3d.mode === "free" ? { pitch: Math.min(MAX_PITCH, start.pitch), bearing: start.bearing } : cameraAngle(video);
+    return { center: [start.center[0], start.center[1]], zoom: start.zoom, ...angle };
+  };
   // The distance card closes the whole video, or the last part.
   const showStats = video.stats && (!part || part.index === part.count - 1);
   /** The camera at `at` (video or part time), with where every team is then. */
@@ -361,7 +369,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     // The opening holds the overview for its first share (`introHold`), then flies in; the ending
     // flies out in its first share (`outroMove`), then holds.
     const hold = Math.min(0.8, video.introHold);
-    const camera = phase.intro !== null ? mix(overview(), tripCamera, ease((phase.intro - hold) / (1 - hold)), frame)
+    const camera = phase.intro !== null ? mix(openingView(), tripCamera, ease((phase.intro - hold) / (1 - hold)), frame, introTurn(at))
       // The ending keeps the lower part free for the distance card.
       : phase.outro !== null ? mix(tripCamera, overview(showStats ? 0.24 : 0), ease(phase.outro / Math.max(0.2, video.outroMove)), frame, outroTurn(at, phase.outro))
       : tripCamera;
@@ -380,6 +388,17 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       turns.set(key, turnBetween(start.trip.bearing, start.following(step.to).bearing));
     }
     return turns.get(key);
+  };
+  // The opening's turn is taken once, from the cameras where the fly-in starts (like the ending's):
+  // the chase view's heading already changes during the opening, so it can't depend on the frame asked first.
+  const introTurn = (at: number) => {
+    const length = part ? part.intro : video.intro;
+    if (!(length > 0) || !(at >= 0)) return undefined;
+    if (!turns.has("intro")) {
+      turns.set("intro", undefined);
+      turns.set("intro", turnBetween(openingView().bearing, cameraFor(Math.min(0.8, video.introHold) * length).trip.bearing));
+    }
+    return turns.get("intro");
   };
   const outroTurn = (at: number, share: number) => {
     const length = part ? part.outro : video.outro;

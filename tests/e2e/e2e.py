@@ -1630,6 +1630,57 @@ def suite_camera(browser):
     flying = zoom_at(page, 1, total)
     page.click("#close-player")
     ok("Opening: the overview holds as long as chosen before the flight in", flying > holding + 1, f"held {holding}, flying {flying}")
+    # Selectable start: the opening starts on a chosen view instead of the whole trip.
+    import copy
+    def stage_at(seconds, total):
+        zoom_at(page, seconds, total)
+        a = page.locator("#stage")
+        lat, lng = [float(v) for v in a.get_attribute("data-center").split(",")]
+        return lat, lng, float(a.get_attribute("data-zoom")), float(a.get_attribute("data-bearing"))
+    data["video"].update({"intro": 2, "introHold": 0.35, "startView": None})
+    load(page, data)
+    page.click("#preview-button"); page.wait_for_timeout(800)
+    overview_start = stage_at(0, total)
+    page.click("#close-player")
+    view = {"name": "Your view", "center": [47.0, 8.0], "zoom": 9, "pitch": 0, "bearing": 90}
+    mine = copy.deepcopy(data); mine["video"]["startView"] = view
+    load(page, mine)
+    ok("Start view: the folded Opening & ending section says so", "on your view" in page.locator("#ending-section .summary-value").inner_text(), page.locator("#ending-section .summary-value").inner_text())
+    page.click("#preview-button"); page.wait_for_timeout(800)
+    first = stage_at(0, total)
+    ok("Start view: the first frame shows the chosen view (flat video: north up)", abs(first[0] - 47) < 0.01 and abs(first[1] - 8) < 0.01 and abs(first[2] - 9) < 0.01 and abs(first[3]) < 1, str(first))
+    ok("Start view: without one the first frame shows the whole trip (files from before)", abs(overview_start[2] - 9) > 0.5 and abs(overview_start[3]) < 1, str(overview_start))
+    page.click("#close-player")
+    # Flying in with a chase-cam heading (Free 3D, turning with the route) never flips the way round.
+    chase = copy.deepcopy(mine)
+    chase["video"]["view3d"].update({"mode": "free", "pitch": 60, "bearing": 0, "turn": "route"})
+    chase["video"]["startView"]["bearing"] = 170; chase["video"]["startView"]["pitch"] = 50
+    load(page, chase); page.click("#preview-button"); page.wait_for_timeout(800)
+    bearings = [stage_at(0.1 * i, total)[3] for i in range(0, 21)]
+    steps = [((b - a + 540) % 360) - 180 for a, b in zip(bearings, bearings[1:])]
+    ok("Start view: the first frame turns the start bearing, and the fly-in goes one way round", abs(((bearings[0] - 170 + 540) % 360) - 180) < 1 and max(steps) * min(steps) >= -1 and max(abs(x) for x in steps) < 30, str([round(x) for x in steps]))
+    page.click("#close-player")
+    # Flat video: the stored tilt and turn don't apply.
+    flat = copy.deepcopy(mine); flat["video"]["startView"]["bearing"] = 120
+    load(page, flat); page.click("#preview-button"); page.wait_for_timeout(800)
+    ok("Start view: in a flat video the start view is flat and north up", abs(stage_at(0, total)[3]) < 1)
+    page.click("#close-player")
+    # No opening: the row is switched off and says why.
+    page.click("#tab-video")
+    if not page.locator("#ending-section").evaluate("d => d.open"): page.locator("#ending-section > summary").click()
+    ok("Start view: with an opening the button works", page.locator("#start-view-set").is_enabled() and page.locator("#start-view-note").is_hidden())
+    set_bound(page, "video.intro", 0); page.wait_for_timeout(200)
+    ok("Start view: without an opening the row is off, with a note", page.locator("#start-view-set").is_disabled() and page.locator("#start-view-note").is_visible())
+    set_bound(page, "video.intro", 2); page.wait_for_timeout(200)
+    # "Use the map's view": the zoom is raised from the map's size to the video frame's.
+    page.locator("#start-view-clear").click(); page.wait_for_timeout(100)
+    page.evaluate("document.querySelector('#start-view-set').click()"); page.wait_for_timeout(300)
+    got = save_project(page, "camera-startview.json")["video"]["startView"]
+    box_side = page.evaluate("(() => { const r = document.querySelector('#frame-box').getBoundingClientRect(); return Math.min(r.width, r.height); })()")
+    shown = float(page.inner_text(".zoom-readout, #zoom-readout, .map-zoom").split("Zoom ")[1].split(" ")[0]) if page.locator(".zoom-readout, #zoom-readout, .map-zoom").count() else None
+    ok("Start view: the map's view is saved, its zoom raised to the video frame's size", got is not None and shown is not None and abs(got["zoom"] - (shown + math.log2(540 / box_side))) < 0.15, f"{got} readout {shown} box {box_side}")
+    page.locator("#start-view-clear").click(); page.wait_for_timeout(100)
+    ok("Start view: × goes back to the whole trip", page.locator("#start-view-name").inner_text() == "Whole trip")
     short = {**data, "teams": [{**data["teams"][0], "stopIds": data["teams"][0]["stopIds"][:2], "legs": data["teams"][0]["legs"][:1]}]}
     short["teams"][0]["legs"][0]["duration"] = 1
     short["video"].update({"intro": 0, "outro": 0, "endHold": 2, "quality": 720})

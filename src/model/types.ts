@@ -1,6 +1,9 @@
 import type { Detail, LayerId, LayerSetting } from "./themes";
 export type LatLng = [lat: number, lng: number];
 
+/** A view the video's opening starts on (zoom as in the video frame, tilt and turn as in MapLibre). */
+export interface StartView { name: string; center: LatLng; zoom: number; pitch: number; bearing: number }
+
 /** How a leg's path is made. See `MODES` in modes.ts. */
 export type LegMode = "road" | "bike" | "walk" | "rail" | "flight" | "boat" | "line" | "gpx";
 export type LineStyle = "solid" | "dashed" | "dotted";
@@ -298,6 +301,8 @@ export interface VideoSettings {
   intro: number;
   /** Seconds of overview at the end (0 = none). */
   outro: number;
+  /** Where the opening starts instead of on the whole trip (null = the whole trip); needs an opening. */
+  startView: StartView | null;
   /** Share of the opening the camera stays on the overview before it flies to the first leg (0..0.8). */
   introHold: number;
   /** Share of the ending the camera takes to fly out to the overview, then it holds (0.2..1). */

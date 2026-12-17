@@ -9,7 +9,7 @@ import { defaultView3D, EXAGGERATION_RANGE, MAX_ARC, MAX_PITCH, normalizeBearing
 import { validPoint } from "./geo";
 import { MODES, defaultLeg } from "./modes";
 import { LAYERS, LAYER_IDS, PRESETS, defaultTheme, themeFromPreset, type LayerId, LABEL_LANGUAGES } from "./themes";
-import type { Aspect, Award, VideoCamera, CameraKey, CameraShot, Leg, LegAngle, LegWait, LatLng, LegMode, MapPicture, MapTheme, MarkerFine, MarkerShape, Project, Stop, Team, TimingSettings, VideoSettings } from "./types";
+import type { Aspect, Award, VideoCamera, CameraKey, CameraShot, Leg, LegAngle, LegWait, LatLng, LegMode, MapPicture, MapTheme, MarkerFine, MarkerShape, Project, StartView, Stop, Team, TimingSettings, VideoSettings } from "./types";
 
 export const FORMAT = "waypoint-slop-project";
 export const VERSION = 3;
@@ -81,6 +81,7 @@ export function defaultVideo(): VideoSettings {
     overlap: "side",
     intro: 2,
     outro: 3,
+    startView: null,
     introHold: 0.35,
     outroMove: 0.6,
     endHold: 1,
@@ -375,6 +376,7 @@ function readVideo(v: any = {}): VideoSettings {
     // Older files had no opening or ending; keep them that way.
     intro: number(v.intro, 0, 10, 0),
     outro: number(v.outro, 0, 10, 0),
+    startView: readStartView(v.startView),
     introHold: number(v.introHold, 0, 0.8, video.introHold),
     outroMove: number(v.outroMove, 0.2, 1, video.outroMove),
     endHold: number(v.endHold, 0, 5, video.endHold),
@@ -686,4 +688,18 @@ export function removeStopFromTeam(team: Team, index: number): number {
   // In the middle, the next leg now starts at the stop before.
   const next = index > 0 ? team.legs[index - 1] : undefined;
   return next && index < team.stopIds.length && newStart(next) ? 1 : 0;
+}
+
+/** A start view from a file; anything that isn't a clear view means "the whole trip". */
+function readStartView(raw: any): StartView | null {
+  if (!raw || typeof raw !== "object" || !Array.isArray(raw.center)) return null;
+  const [lat, lng] = raw.center;
+  if (typeof lat !== "number" || typeof lng !== "number" || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  return {
+    name: text(raw.name, 60, "Your view") || "Your view",
+    center: [lat, lng],
+    zoom: number(raw.zoom, 1, 18, 8),
+    pitch: number(raw.pitch, 0, MAX_PITCH, 0),
+    bearing: normalizeBearing(number(raw.bearing, -360, 360, 0)),
+  };
 }
