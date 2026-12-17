@@ -33,6 +33,10 @@ export interface ItineraryActions {
   videoCamera(): VideoCamera;
   /** Leg `index` is part of a longer leg with bend points: its first and last stop names, and whether it ends at a bend point. */
   runOf(index: number): { from: string; to: string; endsAtBend: boolean } | null;
+  /** How many legs come after the run of leg `index` (legs joined at bend points). */
+  legsAfter(index: number): number;
+  /** Gives this leg's marker shape to it and every later leg of the active team (one undo step). */
+  setShapeFrom(index: number): void;
   /** Names of the other teams that also stop here (a stop's look is shared with them). */
   otherTeamsAt(stopId: string): string[];
   /** The arrival photo feature is switched on (⋯ menu). */
@@ -384,11 +388,25 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
     on: { change: () => { leg.blend = blend.value === "auto" ? null : Number(blend.value); look(); } },
   }, ...([["auto", `Video setting (last ${Math.round(video.blend * 100)} %)`], ["0.1", "Late (last 10 %)"], ["0.2", "Normal (last 20 %)"], ["0.35", "Early (last 35 %)"], ["0.5", "Very early (last half)"]] as const)
     .map(([value, text]) => h("option", { value, selected: value === "auto" ? leg.blend === null : leg.blend === Number(value) }, text)));
+  const shapeSource = actions.markerTeam().team.markerShape !== "auto" ? "Team" : "Video";
+  // "From this leg on": the shape (or the default) for every later leg too, in one go.
+  const shapeFrom = h("button", { type: "button", class: "link-button shape-from", on: { click: () => actions.setShapeFrom(index) } });
+  const shapeHint = h("p", { class: "hint" });
+  const drawShapeFrom = () => {
+    shapeFrom.textContent = leg.markerShape === "auto" ? `${shapeSource} setting for this and later legs` : "Use for this and all later legs";
+    const { team, multi } = actions.markerTeam();
+    shapeHint.textContent = leg.markerShape === "auto"
+      ? `Later legs with their own shape go back to the ${shapeSource.toLowerCase()} setting${multi ? `, for ${team.name} only` : ""}.`
+      : `Later legs keep this shape even if the ${shapeSource.toLowerCase()}'s shape changes${multi ? `; ${team.name} only` : ""}.`;
+  };
+  drawShapeFrom();
+  const shapeField = (_leg: Leg, at: number, from: ItineraryActions, control: HTMLElement) => (from.legsAfter(at) > 0
+    ? h("div", { class: "shape-from-field" }, control, shapeFrom, shapeHint) : control);
   return h("div", { class: "leg-details" },
     group("Look",
       emojiField(icon, actions),
       field("Color", color),
-      field("Marker shape", select("markerShape", [["auto", `${actions.markerTeam().team.markerShape !== "auto" ? "Team" : "Video"} setting (${SHAPE_NAMES[actions.markerOf().shape]})`], ...SHAPES.map((shape): [Leg["markerShape"], string] => [shape, SHAPE_NAMES[shape]])]), true),
+      field("Marker shape", shapeField(leg, index, actions, select("markerShape", [["auto", `${shapeSource} setting (${SHAPE_NAMES[actions.markerOf().shape]})`], ...SHAPES.map((shape): [Leg["markerShape"], string] => [shape, SHAPE_NAMES[shape]])], () => drawShapeFrom())), true),
       field("Line", select("line", [["solid", "Solid"], ["dashed", "Dashed"], ["dotted", "Dotted"]])),
       field("Width", number("width", "Width", 1, 12))),
     group("Camera",

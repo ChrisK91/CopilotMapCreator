@@ -638,6 +638,23 @@ export function setupEditor() {
     otherTeamsAt(stopId) {
       return project().teams.filter((team) => team !== activeTeam() && team.stopIds.includes(stopId)).map((team) => team.name);
     },
+    legsAfter(index) {
+      const team = activeTeam();
+      const run = legRuns(project(), team)[index];
+      return Math.max(0, team.legs.length - 1 - (run?.last ?? index));
+    },
+    setShapeFrom(index) {
+      const team = activeTeam();
+      const shape = team.legs[index]?.markerShape;
+      if (!shape) return;
+      for (let k = index; k < team.legs.length; k += 1) team.legs[k].markerShape = shape;
+      // Keep every touched run in step (a leg in the middle of a run changes its earlier parts too).
+      const runs = legRuns(project(), team);
+      for (let k = index; k < team.legs.length; k += 1) if (k === index || runs[k]?.first === k) syncRun(project(), team, k);
+      const later = team.legs.length - 1 - index;
+      setStatus(shape === "auto" ? `This leg and ${later} later leg${later === 1 ? "" : "s"} use the default marker shape.` : `This leg and ${later} later leg${later === 1 ? "" : "s"} use the ${SHAPE_NAMES[shape]} shape.`);
+      notify("look");
+    },
     runOf(index) {
       const team = activeTeam();
       const run = legRuns(project(), team)[index];

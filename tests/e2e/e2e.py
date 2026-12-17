@@ -2582,6 +2582,44 @@ def shapes_phase2(browser):
     near_size, near_on = size_at(True)
     ok("Perspective: off keeps the size, on makes a marker low in a tilted frame larger", not flat_on and near_on and near_size > flat_size * 1.08, f"{flat_size} vs {near_size}")
     ok("Old files: open with the round marker and classic ring, no pulse, and no style in the icon name", len(old_icon.split("|")) == 4 and t["shape"] == "round" and t["ring"] == "classic" and t["pulse"] is False and t["badge"] == "auto" and again["teams"][0]["markerShape"] == "auto", f"{old_icon} {t}")
+    # "From this leg on": a leg's shape for it and every later leg, in one undo step.
+    four = save_project(page, "from-leg.json")
+    team = four["teams"][0]
+    last = next(x for x in four["stops"] if x["id"] == team["stopIds"][-1])
+    extra = dict(last, id="extra-stop", name="Extra", lat=last["lat"] + 0.05, lng=last["lng"] + 0.05)
+    four["stops"].append(extra); team["stopIds"].append(extra["id"]); team["legs"].append(json.loads(json.dumps(team["legs"][-1])))
+    for l in team["legs"]: l["markerShape"] = "auto"
+    page.set_input_files("#project-file", {"name": "f.json", "mimeType": "application/json", "buffer": json.dumps(four).encode()})
+    page.wait_for_timeout(1500)
+    page.click("#tab-route")
+    def leg_shape(i):
+        leg = open_leg(page, i)
+        if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more > summary").click()
+        return leg.locator(".shape-from-field")
+    field = leg_shape(1)
+    field.locator("select").select_option("pin"); page.wait_for_timeout(700)
+    button = field.locator("button.shape-from")
+    ok("From this leg on: offered next to the leg's shape, with what it does", button.inner_text() == "Use for this and all later legs" and "Later legs keep this shape" in field.locator(".hint").inner_text(), button.inner_text())
+    button.click(); page.wait_for_timeout(700)
+    shapes_now = [l["markerShape"] for l in save_project(page, "from-leg-2.json")["teams"][0]["legs"]]
+    ok("From this leg on: this and every later leg get the shape, earlier ones keep theirs", shapes_now == ["auto", "pin", "pin"], str(shapes_now))
+    page.click("#undo-button"); page.wait_for_timeout(500)
+    shapes_now = [l["markerShape"] for l in save_project(page, "from-leg-3.json")["teams"][0]["legs"]]
+    ok("From this leg on: one Undo takes it back", shapes_now == ["auto", "pin", "auto"], str(shapes_now))
+    ok("From this leg on: the last leg has nothing later, so no button", leg_shape(2).locator("button.shape-from").count() == 0 and page.locator(".leg").nth(2).locator(".leg-details select:has(option[value=pin])").count() >= 1)
+    # From the middle of a run (stop 2 is a bend point): the run's earlier part changes too.
+    stop_menu(page, 1, "Hide marker"); page.wait_for_timeout(400)
+    field = leg_shape(1)
+    field.locator("select").select_option("flag"); page.wait_for_timeout(300)
+    field.locator("button.shape-from").click(); page.wait_for_timeout(400)
+    shapes_now = [l["markerShape"] for l in save_project(page, "from-leg-4.json")["teams"][0]["legs"]]
+    ok("From this leg on: from the middle of a run, the whole run and later legs", shapes_now == ["flag", "flag", "flag"], str(shapes_now))
+    field = leg_shape(1)
+    field.locator("select").select_option("auto"); page.wait_for_timeout(300)
+    ok("From this leg on: on 'Video setting' it resets later legs instead", "Video setting for this and later legs" == field.locator("button.shape-from").inner_text(), field.locator("button.shape-from").inner_text())
+    field.locator("button.shape-from").click(); page.wait_for_timeout(400)
+    shapes_now = [l["markerShape"] for l in save_project(page, "from-leg-5.json")["teams"][0]["legs"]]
+    ok("From this leg on: later legs go back to the video setting", shapes_now == ["auto", "auto", "auto"], str(shapes_now))
     ctx.close()
 
 def suite_screens(browser):

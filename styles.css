@@ -370,6 +370,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .leg-details .file-button { margin: 0 0 6px; }
 .emoji-input { width: 100%; font-size: var(--text-2xl); }
 .inline-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px; }
+.shape-from-field { display: grid; gap: 4px; justify-items: start; }
+.shape-from-field select { justify-self: stretch; }
+.shape-from-field .hint { margin: 0; }
 .inline-form input { flex: 1; }
 .inline-form .hint { flex-basis: 100%; margin: 0; }
 
