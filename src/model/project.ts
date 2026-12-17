@@ -1,6 +1,7 @@
 import { MAX_DAYS } from "./clock";
 import { MAX_SWITCHES, tidySwitches } from "./follow";
 import { MAX_AWARDS } from "./points";
+import { MAX_WAITS, WAIT_NOTE } from "./waits";
 
 /** Grounds that key out cleanly: keying green, keying blue, magenta and black. */
 export const KEY_COLORS = ["#00b140", "#0047bb", "#ff00ff", "#000000"] as const;
@@ -8,7 +9,7 @@ import { defaultView3D, EXAGGERATION_RANGE, MAX_ARC, MAX_PITCH, normalizeBearing
 import { validPoint } from "./geo";
 import { MODES, defaultLeg } from "./modes";
 import { LAYERS, LAYER_IDS, PRESETS, defaultTheme, themeFromPreset, type LayerId, LABEL_LANGUAGES } from "./themes";
-import type { Aspect, Award, VideoCamera, CameraKey, CameraShot, Leg, LegAngle, LatLng, LegMode, MapPicture, MapTheme, Project, Stop, Team, TimingSettings, VideoSettings } from "./types";
+import type { Aspect, Award, VideoCamera, CameraKey, CameraShot, Leg, LegAngle, LegWait, LatLng, LegMode, MapPicture, MapTheme, MarkerFine, MarkerShape, Project, Stop, Team, TimingSettings, VideoSettings } from "./types";
 
 export const FORMAT = "waypoint-slop-project";
 export const VERSION = 3;
@@ -49,7 +50,7 @@ export function teamColor(index: number): string {
 
 export function createTeam(index: number): Team {
   const name = index < COLOR_NAMES.length ? `Team ${COLOR_NAMES[index]}` : `Team ${index + 1}`;
-  return { id: newId(), name, color: teamColor(index), image: null, mark: "", modeBadge: true, stopIds: [], legs: [] };
+  return { id: newId(), name, color: teamColor(index), image: null, mark: "", modeBadge: true, imageCrop: { zoom: 1, x: 0, y: 0 }, markerShape: "auto", stopIds: [], legs: [] };
 }
 
 /** Most parts a video can be cut into. */
@@ -73,7 +74,7 @@ export function defaultVideo(): VideoSettings {
     stopNamePlace: "right",
     credits: true,
     routeAhead: "faint",
-    traveler: { show: true, size: 1 },
+    traveler: { show: true, size: 1, smooth: 12, shape: "round", ring: "edge", shadow: true, pulse: true, perspective: false, shadowOpacity: 0.26, ...MARKER_FINE },
     follow: "all",
     switches: [],
     news: "visit",
@@ -117,6 +118,11 @@ export function serializeProject(project: Project) {
 class InvalidProject extends Error {
   constructor() { super("This is not a valid Waypoint Slop project file."); }
 }
+
+/** Every marker shape, in the pickers' order. */
+export const MARKER_SHAPES: readonly MarkerShape[] = ["round", "pin", "tile", "flag", "arrow", "dot", "float"];
+/** The marker's fine-tuning as standard: paints it exactly as without it. */
+export const MARKER_FINE: Readonly<MarkerFine> = { border: 1, icon: 1, iconX: 0, iconY: 0, badge: "auto", badgeSize: 1 };
 
 const isColor = (value: unknown): value is string => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
 const text = (value: unknown, max: number, fallback = "") => typeof value === "string" ? value.slice(0, max) : fallback;
@@ -170,6 +176,7 @@ function readLeg(raw: any): Leg {
     // Files from before auto pace keep their durations.
     autoDuration: bool(raw.autoDuration, false),
     overlap: oneOf(raw.overlap, ["auto", "group", "side", "combine"] as const, "auto"),
+    markerShape: oneOf(raw.markerShape, ["auto", ...MARKER_SHAPES] as const, "auto"),
     hold: number(raw.hold, 0, 30, 0),
     easing: oneOf(raw.easing, ["ease", "linear", "ease-in", "ease-out"] as const, "ease"),
     // Files from before the video-wide camera kept the camera and zoom on every leg.
@@ -186,6 +193,7 @@ function readLeg(raw: any): Leg {
     shot: readShot(raw.shot),
     event: text(raw.event, 80).trim(),
     keys: readKeys(raw.keys),
+    waits: readWaits(raw.waits),
     points: readAwards(raw.points),
   };
 }
@@ -209,6 +217,16 @@ function readKeys(raw: unknown): CameraKey[] {
     .sort((a, b) => a.at - b.at)
     // Two moves at the same point would be a hard cut: the later one moves on a little.
     .map((key, i, keys) => (i > 0 && key.at - keys[i - 1].at < 0.01 ? Object.assign(key, { at: Math.min(0.99, keys[i - 1].at + 0.01) }) : key));
+}
+
+/** Waits along a leg: valid ones only, at most `MAX_WAITS`, sorted, at least 5 % apart. */
+function readWaits(raw: unknown): LegWait[] {
+  if (!Array.isArray(raw)) return [];
+  const waits = raw.filter((wait) => wait && typeof wait === "object" && typeof wait.at === "number" && Number.isFinite(wait.at) && typeof wait.seconds === "number" && Number.isFinite(wait.seconds))
+    .slice(0, MAX_WAITS)
+    .map((wait): LegWait => ({ at: Math.round(number(wait.at, 0.05, 0.95, 0.5) * 100) / 100, seconds: number(wait.seconds, 0.5, 30, 2), note: text(wait.note, 1000).trim().slice(0, WAIT_NOTE).trim() }))
+    .sort((a, b) => a.at - b.at);
+  return waits.filter((wait, i) => i === 0 || wait.at - waits[i - 1].at >= 0.049);
 }
 
 /** Score changes along a leg: share 0..1, whole points from −999 to 999, a short note. */
@@ -331,7 +349,21 @@ function readVideo(v: any = {}): VideoSettings {
     stopNamePlace: oneOf(v.stopNamePlace, ["right", "left", "above", "below", "auto"] as const, video.stopNamePlace),
     credits: bool(v.credits, video.credits),
     routeAhead: oneOf(v.routeAhead, ["show", "faint", "hide"] as const, video.routeAhead),
-    traveler: { show: bool(v.traveler?.show, true), size: number(v.traveler?.size, 0.5, 2, 1) },
+    traveler: { show: bool(v.traveler?.show, true), size: number(v.traveler?.size, 0.5, 2, 1), smooth: number(v.traveler?.smooth, 0, 120, 0),
+      // Files from before the marker shapes keep today's round marker and its classic ring, without a shadow.
+      shape: oneOf(v.traveler?.shape, MARKER_SHAPES, "round"),
+      ring: oneOf(v.traveler?.ring, ["classic", "edge", "team", "band", "white"] as const, "classic"),
+      shadow: bool(v.traveler?.shadow, false),
+      // Files from before the pulse keep a still dot.
+      pulse: bool(v.traveler?.pulse, false),
+      perspective: bool(v.traveler?.perspective, false),
+      shadowOpacity: number(v.traveler?.shadowOpacity, 0.1, 0.6, 0.26),
+      border: number(v.traveler?.border, 0.5, 2, 1),
+      icon: number(v.traveler?.icon, 0.7, 1.3, 1),
+      iconX: number(v.traveler?.iconX, -1, 1, 0),
+      iconY: number(v.traveler?.iconY, -1, 1, 0),
+      badge: oneOf(v.traveler?.badge, ["auto", "br", "tr", "bl", "tl"] as const, "auto"),
+      badgeSize: number(v.traveler?.badgeSize, 0.7, 1.5, 1) },
     follow: text(v.follow, 40, "all") || "all",
     switches: (Array.isArray(v.switches) ? v.switches : []).slice(0, MAX_SWITCHES)
       .filter((item: any) => item && Number.isFinite(item.at) && typeof item.follow === "string")
@@ -429,6 +461,8 @@ function readVersion3(data: any): Project {
       image: image(raw?.image),
       mark: cleanMark(raw?.mark),
       modeBadge: bool(raw?.modeBadge, true),
+      imageCrop: { zoom: number(raw?.imageCrop?.zoom, 1, 3, 1), x: number(raw?.imageCrop?.x, -1, 1, 0), y: number(raw?.imageCrop?.y, -1, 1, 0) },
+      markerShape: oneOf(raw?.markerShape, ["auto", ...MARKER_SHAPES] as const, "auto"),
       stopIds,
       legs: stopIds.slice(1).map((_, i) => readLeg(raw.legs?.[i])),
     };

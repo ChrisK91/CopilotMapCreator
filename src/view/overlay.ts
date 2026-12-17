@@ -1,4 +1,4 @@
-import { decodedImage, fillCentered, iconCanvas } from "./images";
+import { decodedImage, fillCentered, iconCanvas, iconFrame } from "./images";
 interface Chip {
   icon: string;
   text: string;
@@ -79,6 +79,13 @@ export interface ScreenMarker {
   size: number;
   opacity: number;
   badge: string;
+  /** The map point on the icon, as shares of it (x from the left, y from the top); the middle for the classic round marker. */
+  anchor: [number, number];
+  fromAnchor?: [number, number];
+  /** A shadow on the ground in tilted views: its centre below the point and its half width (shares of the size), and the camera's tilt in degrees. */
+  shadow?: { dy: number; w: number; tilt: number; opacity: number };
+  /** A Dot's pulse: a ring in `color` that grows and fades as `phase` goes from 0 to 1. */
+  pulse?: { phase: number; color: string };
 }
 
 /**
@@ -90,15 +97,36 @@ function drawMarkers(context: CanvasRenderingContext2D, scale: number, markers: 
   for (const marker of markers) {
     if (marker.opacity <= 0.01) continue;
     const size = marker.size * scale;
-    const draw = (icon: HTMLCanvasElement, alpha: number) => {
+    const draw = (icon: HTMLCanvasElement, alpha: number, anchor: [number, number]) => {
       context.globalAlpha = Math.min(1, marker.opacity) * alpha;
-      context.drawImage(icon, marker.x * scale - size / 2, marker.y * scale - size / 2, size, size);
+      context.drawImage(icon, marker.x * scale - anchor[0] * size, marker.y * scale - anchor[1] * size, size, size);
     };
+    if (marker.shadow && marker.shadow.tilt > 1) {
+      // The ground shadow, flatter the more the view looks along the ground.
+      const rx = marker.shadow.w * size;
+      context.globalAlpha = Math.min(1, marker.opacity) * marker.shadow.opacity;
+      context.fillStyle = "#000000";
+      context.beginPath();
+      context.ellipse(marker.x * scale, marker.y * scale + marker.shadow.dy * size, rx, rx * (0.15 + 0.5 * Math.sin((marker.shadow.tilt * Math.PI) / 180)), 0, 0, Math.PI * 2);
+      context.fill();
+    }
+    if (marker.pulse) {
+      // A ring leaves the dot, grows and fades (the dot's middle is the icon's middle).
+      const { phase, color } = marker.pulse;
+      const cx = marker.x * scale + (0.5 - marker.anchor[0]) * size;
+      const cy = marker.y * scale + (0.5 - marker.anchor[1]) * size;
+      context.globalAlpha = Math.min(1, marker.opacity) * 0.75 * (1 - phase);
+      context.strokeStyle = color;
+      context.lineWidth = Math.max(1, size * 0.035);
+      context.beginPath();
+      context.arc(cx, cy, size * (0.13 + 0.52 * phase), 0, Math.PI * 2);
+      context.stroke();
+    }
     if (marker.from && marker.fade !== undefined) {
       // The old look stays solid underneath, so the map doesn't show through halfway.
-      draw(marker.from, 1);
-      draw(marker.icon, marker.fade);
-    } else draw(marker.icon, 1);
+      draw(marker.from, 1, marker.fromAnchor ?? marker.anchor);
+      draw(marker.icon, marker.fade, marker.anchor);
+    } else draw(marker.icon, 1, marker.anchor);
     context.globalAlpha = Math.min(1, marker.opacity);
     if (marker.badge) {
       context.font = `700 ${12 * scale}px ${FONT}`;
@@ -107,10 +135,11 @@ function drawMarkers(context: CanvasRenderingContext2D, scale: number, markers: 
       context.lineJoin = "round";
       context.lineWidth = 6 * scale;
       context.strokeStyle = "#161512";
-      const y = marker.y * scale - size / 2 - 4 * scale;
-      context.strokeText(marker.badge, marker.x * scale, y);
+      const y = marker.y * scale - marker.anchor[1] * size - 4 * scale;
+      const x = marker.x * scale + (0.5 - marker.anchor[0]) * size;
+      context.strokeText(marker.badge, x, y);
       context.fillStyle = "#ffffff";
-      context.fillText(marker.badge, marker.x * scale, y);
+      context.fillText(marker.badge, x, y);
     }
   }
   context.globalAlpha = 1;
@@ -247,7 +276,7 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
       context.fillText(String(row.rank), x + u(22), middle);
       context.textAlign = "left";
       const marker = iconCanvas(row.marker);
-      if (marker) context.drawImage(marker, x + u(26), middle - u(11), u(22), u(22));
+      if (marker) context.drawImage(marker, ...iconFrame(row.marker), x + u(26), middle - u(11), u(22), u(22));
       context.fillStyle = "#ffffff";
       context.font = `700 ${u(13)}px ${FONT}`;
       context.fillText(row.name, x + u(52), middle, nameWidth);
@@ -285,7 +314,7 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
     roundedRect(context, x, y, boxWidth, chip + u(8), (chip + u(8)) / 2);
     const marker = chipInfo.marker ? iconCanvas(chipInfo.marker) : null;
     if (marker) {
-      context.drawImage(marker, x + u(2), y + u(2), chip + u(4), chip + u(4));
+      context.drawImage(marker, ...iconFrame(chipInfo.marker!), x + u(2), y + u(2), chip + u(4), chip + u(4));
     } else {
       context.fillStyle = chipInfo.color;
       context.beginPath();

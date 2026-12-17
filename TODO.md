@@ -4,13 +4,6 @@ Feature ideas and open work, roughly by area. Nothing here is promised; the owne
 
 "Amateur" means someone showing a holiday, "expert" someone making a race video or cutting the result in an editor.
 
-## Marker movement
-
-- **Smoother marker on fast turns.** On S-curves and hairpins the marker follows every bend at full speed, which looks jittery at close zoom. Smooth its path or ease its speed through tight bends. The real route stays as drawn.
-- **Non-linear marker movement** (expert, maybe useful for amateurs too). Let the marker slow down, speed up or wait along a leg while the camera keeps moving, e.g. "wait here while the camera flies to the castle". Could reuse the camera-move keyframes (a share of the leg plus a value).
-- **Custom marker shapes.** Besides today's round marker: a teardrop (map pin) and a 3D-looking marker, each with an optional shadow on the ground. One place decides the look (`view/marker.ts`), so the editor, the chips and the video stay alike.
-- **Waits shown as captioned pauses** (events already cover challenges and penalties).
-
 ## Camera
 
 - **Zooming, tilting or turning around the stop while the marker waits.** Camera moves like those along a leg, but during a stop's wait: zoom in on the stop, tilt down, circle around it. Already possible: a leg's "Pause at end" (up to 30 s) makes the marker wait, and "After arriving" shows an area or the whole trip during it.

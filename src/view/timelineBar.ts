@@ -1,9 +1,10 @@
 import { formatClock, type LegTimes } from "../model/clock";
 import { legKey, stopById } from "../model/project";
-import { markerLook, markerPreview } from "./marker";
+import { markerLook, markerPreview, markerSettings } from "./marker";
 import { totalDuration, projectDuration } from "../model/timeline";
 import { legRuns } from "../model/runs";
 import { moveTimes } from "../model/cameraKeys";
+import { runSeconds, waitSpans } from "../model/waits";
 import { zoomName } from "../model/cameraPresets";
 import type { Project } from "../model/types";
 import { h } from "./dom";
@@ -23,12 +24,18 @@ const moveTick = (key: Project["teams"][number]["legs"][number]["keys"][number],
   title: `Camera move ${index + 1} at ${Math.round(key.at * 100)} %${key.zoom !== null ? `: zoom ${key.zoom} (${zoomName(key.zoom)})` : ""}${key.angle ? `, ${key.angle.pitch}° tilt` : ""}${key.look ? `, looks at ${key.look.name}` : ""}`,
 });
 
+/** A wait along a leg: a hatched stretch where the marker stands still. */
+const waitMark = (seconds: number, left: number, width: number) => h("span", {
+  class: "wait-mark", style: `left: ${left}%; width: ${width}%`, "aria-hidden": "true",
+  title: `The marker waits ${seconds} s here`,
+});
+
 /** Where a leg goes, short ("Salzburg Hbf"), so a bar can be told apart without tapping it. */
 const destination = (project: Project, stopId: string | undefined) => (stopId ? stopById(project, stopId)?.name.split(",")[0].trim() ?? "" : "");
 
 /** The team column: the team's marker and name (the marker alone where space is short). */
-const teamLabel = (team: Project["teams"][number], multi: boolean) =>
-  h("span", { class: "timeline-team", title: team.name }, markerPreview(markerLook(team, team.legs[0], multi), 18, "marker-preview timeline-marker"), h("span", { class: "timeline-team-name" }, team.name));
+const teamLabel = (team: Project["teams"][number], multi: boolean, video: Project["video"]) =>
+  h("span", { class: "timeline-team", title: team.name }, markerPreview(markerLook(team, team.legs[0], multi, markerSettings(video, team.legs[0], team)), 18, "marker-preview timeline-marker"), h("span", { class: "timeline-team-name" }, team.name));
 
 /** Emoji, destination (its stop number, as on the map pins, when the bar is narrow) and the value. */
 const segmentLabel = (icon: string, name: string, value: string, stop: number) => {
@@ -144,6 +151,25 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
         travels[k]?.append(moveTick(key, index, `${Math.min(100, (within / team.legs[k].duration) * 100)}%`));
       }
     }
+    // Waits along a run: where in its legs the marker stands still.
+    runs.forEach((run, i) => {
+      const lead = team.legs[run.first];
+      if (i !== run.first || !lead.waits.length) return;
+      let travel = 0;
+      for (let k = run.first; k <= run.last; k += 1) travel += team.legs[k].duration;
+      waitSpans(lead.waits, lead.easing, travel).forEach((span, w) => {
+        // Drawn in the leg it starts in (a wait across a bend point is cut at the bend).
+        let within = span.start * travel;
+        let k = run.first;
+        while (k < run.last && within >= team.legs[k].duration) {
+          within -= team.legs[k].duration;
+          k += 1;
+        }
+        const left = (within / team.legs[k].duration) * 100;
+        const width = Math.min(100 - left, ((span.end - span.start) * travel / team.legs[k].duration) * 100);
+        travels[k]?.append(waitMark(lead.waits[w].seconds, left, width));
+      });
+    });
     // Follow switches: a camera mark where the video's camera starts following this team (or everyone).
     for (const item of project.video.switches) {
       if (item.follow !== team.id && item.follow !== "all") continue;
@@ -156,7 +182,7 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
     }
     const total = totalDuration(team.legs);
     return h("div", { class: t === active ? "timeline-row is-active" : "timeline-row", style: `--team-color: ${team.color}` },
-      several ? teamLabel(team, several) : null,
+      several ? teamLabel(team, several, project.video) : null,
       track,
       h("span", { class: "timeline-total" }, `${Math.floor(total / 60)}:${String(Math.round(total % 60)).padStart(2, "0")}`));
   });
@@ -203,10 +229,23 @@ function renderClockTimeline(root: HTMLElement, project: Project, active: number
       if (!from || !to) continue;
       for (const { key, index, time } of run.moves) track.append(moveTick(key, index, at(from.depart + time * (to.arrive - from.depart))));
     }
+    // Waits along a run: hatched where the marker stands still, in trip minutes.
+    const runs = legRuns(project, team);
+    runs.forEach((run, i) => {
+      const lead = team.legs[run.first];
+      const from = schedules[t][run.first];
+      const to = schedules[t][run.last];
+      if (i !== run.first || !lead.waits.length || !from || !to) return;
+      const minutes = to.arrive - from.depart;
+      waitSpans(lead.waits, lead.easing, runSeconds(project, team, schedules[t], i)).forEach((wait, w) => {
+        const left = ((from.depart + wait.start * minutes - start) / span) * 100;
+        track.append(waitMark(lead.waits[w].seconds, left, ((wait.end - wait.start) * minutes / span) * 100));
+      });
+    });
     const first = schedules[t][0];
     const last = schedules[t].at(-1);
     return h("div", { class: t === active ? "timeline-row is-active" : "timeline-row", style: `--team-color: ${team.color}` },
-      several ? teamLabel(team, several) : null,
+      several ? teamLabel(team, several, project.video) : null,
       track,
       h("span", { class: "timeline-total" }, first && last ? `${formatClock(first.depart)}–${formatClock(last.arrive)}` : ""));
   });

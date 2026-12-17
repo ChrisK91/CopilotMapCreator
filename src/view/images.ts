@@ -1,3 +1,4 @@
+import { fillInked, GEOMETRY, paintShape, readStyleKey } from "./markerShape";
 import type * as maplibregl from "maplibre-gl";
 
 // Pictures for markers and the map. They are stored in the project as small data URLs;
@@ -105,14 +106,22 @@ async function shrink(file: File): Promise<string> {
 }
 
 // --- Map icons -----------------------------------------------------------------
-// Icon names: "traveler|<emoji or text>|<color>|<mode badge>", "traveler-img|<key>|<color>|<mode badge>", "stop-img|<key>", "pic|<key>".
+// Icon names: "traveler|<emoji or text>|<color>|<mode badge>[|<shape style>]", "traveler-img|<key>|<color>|<mode badge>[|<shape style>]", "stop-img|<key>", "pic|<key>".
 
-export const travelerIcon = (emoji: string, color: string, image: string | null, mode = "") =>
-  image ? `traveler-img|${imageKey(image)}|${color}|${mode}` : `traveler|${emoji}|${color}|${mode}`;
+export const travelerIcon = (emoji: string, color: string, image: string | null, mode = "", style = "") =>
+  (image ? `traveler-img|${imageKey(image)}|${color}|${mode}` : `traveler|${emoji}|${color}|${mode}`) + (style ? `|${style}` : "");
 export const stopIcon = (image: string) => `stop-img|${imageKey(image)}`;
 export const pictureIcon = (image: string) => `pic|${imageKey(image)}`;
 
 const SIZES: Record<string, number> = { traveler: 96, "traveler-img": 96, "stop-img": 72, pic: 160, combo: 104 };
+
+/** The shape style of a marker icon (its last part), or null for the look from before the shapes. */
+const styleOf = (kind: string, parts: string[]) => (kind === "traveler" || kind === "traveler-img" ? readStyleKey(parts[3] ?? "") : null);
+/** An icon's painted size: marker shapes have their own. */
+const sizeOf = (kind: string, parts: string[]) => {
+  const style = styleOf(kind, parts);
+  return style ? GEOMETRY[style.shape].size : SIZES[kind];
+};
 
 /** One slice of a combined marker. */
 interface Slice {
@@ -204,6 +213,8 @@ function paint(kind: string, parts: string[], size: number): ImageData {
   };
   if (kind === "combo") {
     paintCombined(context, parts, size);
+  } else if ((kind === "traveler" || kind === "traveler-img") && styleOf(kind, parts)) {
+    paintShape(context, styleOf(kind, parts)!, { text: kind === "traveler" ? parts[0] : "", picture, color: parts[1], mode: parts[2] }, { fillCentered, markFont: MARK_FONT, emojiFont: EMOJI_FONT });
   } else if (kind === "traveler" || kind === "traveler-img") {
     const color = parts[1];
     circle(5);
@@ -286,7 +297,7 @@ const iconCanvases = new Map<string, { canvas: HTMLCanvasElement; complete: bool
  */
 export function iconCanvas(name: string): HTMLCanvasElement | null {
   const [kind, ...parts] = name.split("|");
-  const size = SIZES[kind];
+  const size = sizeOf(kind, parts);
   if (!size) return null;
   const keys = kind === "combo" ? parts.map((part) => part.split("~")[0]).filter((key) => key !== "-") : kind === "traveler" ? [] : [parts[0]];
   const ready = keys.every((key) => !urls.has(key) || decoded.has(key));
@@ -296,19 +307,50 @@ export function iconCanvas(name: string): HTMLCanvasElement | null {
   canvas.width = canvas.height = size;
   canvas.getContext("2d")!.putImageData(paint(kind, parts, size), 0, 0);
   iconCanvases.set(name, { canvas, complete: ready });
+  // An arrow is painted once per heading: keep the cache from growing without end.
+  if (iconCanvases.size > 600) iconCanvases.delete(iconCanvases.keys().next().value!);
   if (!ready) keys.forEach((key) => { if (urls.has(key) && !decoded.has(key)) decode(key); });
   return canvas;
 }
 
+/** Where an icon stands on its canvas (the map point, as shares) and how it casts a ground shadow. */
+export function iconGeometry(name: string) {
+  const [kind, ...parts] = name.split("|");
+  const style = styleOf(kind, parts);
+  const geometry = GEOMETRY[style?.shape ?? "round"];
+  return { anchor: geometry.anchor, shadow: geometry.shadow };
+}
+
+/**
+ * The part of an icon's canvas that small copies (editor previews, chips) show: all of it, but
+ * for an arrow only the square around its body (its canvas leaves room for turning).
+ */
+export function iconFrame(name: string): [number, number, number, number] {
+  const [kind, ...parts] = name.split("|");
+  const size = sizeOf(kind, parts) ?? 96;
+  const style = styleOf(kind, parts);
+  if (style?.shape !== "arrow") return [0, 0, size, size];
+  const turn = (style.heading * Math.PI) / 180;
+  const reach = 96 * 0.325 * 1.8 * 0.72;
+  const side = 116;
+  const x = size / 2 - Math.sin(turn) * reach - side / 2;
+  const y = size / 2 + Math.cos(turn) * reach - side / 2;
+  const clamp = (value: number) => Math.max(0, Math.min(size - side, value));
+  return [clamp(x), clamp(y), side, side];
+}
+
 /** Display size (CSS pixels) of an icon at size 1. */
-export const iconSize = (name: string) => (SIZES[name.split("|")[0]] ?? 96) / 2;
+export const iconSize = (name: string) => {
+  const [kind, ...parts] = name.split("|");
+  return (sizeOf(kind, parts) ?? 96) / 2;
+};
 
 /** Paints marker and picture icons on demand. Pictures that still decode are filled in afterwards. */
 export function enableMapImages(map: maplibregl.Map) {
   map.on("styleimagemissing", ({ id }) => {
     if (map.hasImage(id)) return;
     const [kind, ...parts] = id.split("|");
-    const size = SIZES[kind];
+    const size = sizeOf(kind, parts);
     if (!size) return;
     map.addImage(id, paint(kind, parts, size), { pixelRatio: 2 });
     // Pictures that are still decoding are filled in when ready.
@@ -324,19 +366,9 @@ export function enableMapImages(map: maplibregl.Map) {
 
 /**
  * Draws text centered on its visible shape. Emoji fonts differ a lot in where they put the glyph
- * inside the text box, so "middle"/"center" alone leaves icons off center on some devices.
+ * inside the text box (and report their box, not their ink), so the middle of the drawn pixels is
+ * measured instead (`fillInked`).
  */
 export function fillCentered(context: CanvasRenderingContext2D, text: string, x: number, y: number) {
-  context.textAlign = "left";
-  context.textBaseline = "alphabetic";
-  const box = context.measureText(text);
-  const width = box.actualBoundingBoxLeft + box.actualBoundingBoxRight;
-  const height = box.actualBoundingBoxAscent + box.actualBoundingBoxDescent;
-  if (!width || !height) {
-    context.textAlign = "center";
-    context.textBaseline = "middle";
-    context.fillText(text, x, y);
-    return;
-  }
-  context.fillText(text, x - width / 2 + box.actualBoundingBoxLeft, y + height / 2 - box.actualBoundingBoxDescent);
+  fillInked(context, text, x, y);
 }

@@ -2,6 +2,7 @@ import { MODES, MODE_ORDER } from "../model/modes";
 import { freeKeyAt, insertKey } from "../model/cameraKeys";
 import { zoomName } from "../model/cameraPresets";
 import { MAX_AWARDS } from "../model/points";
+import { editWaits, MAX_WAITS, WAIT_NOTE } from "../model/waits";
 import { cleanMark, MAX_CAMERA_KEYS, MAX_STOP_PHOTOS, MAX_TEAMS, sharedWith, teamStops, type JoinOption } from "../model/project";
 import { formatClock, type LegTimes } from "../model/clock";
 import { projectDuration, totalDuration } from "../model/timeline";
@@ -9,7 +10,9 @@ import type { CameraKey, Leg, LegMode, MapPicture, Project, Stop, Team, VideoCam
 import { h, stepper } from "./dom";
 import { MAX_PITCH } from "../model/view3d";
 import { showMenu } from "./popover";
-import { hasOwnMarker, markerLook, markerPreview } from "./marker";
+import { SHAPES, SHAPE_NAMES } from "./markerShape";
+import { decodedImage } from "./images";
+import { hasOwnMarker, markerLook, markerPreview, type MarkerSettings } from "./marker";
 import { flagCode } from "./flags";
 
 /** The stop or leg that is open in the list (and highlighted on the map). */
@@ -30,6 +33,10 @@ export interface ItineraryActions {
   videoCamera(): VideoCamera;
   /** Leg `index` is part of a longer leg with bend points: its first and last stop names, and whether it ends at a bend point. */
   runOf(index: number): { from: string; to: string; endsAtBend: boolean } | null;
+  /** How many legs come after the run of leg `index` (legs joined at bend points). */
+  legsAfter(index: number): number;
+  /** Gives this leg's marker shape to it and every later leg of the active team (one undo step). */
+  setShapeFrom(index: number): void;
   /** Names of the other teams that also stop here (a stop's look is shared with them). */
   otherTeamsAt(stopId: string): string[];
   /** The arrival photo feature is switched on (⋯ menu). */
@@ -65,11 +72,15 @@ export interface ItineraryActions {
   pointsOn(): boolean;
   /** The team whose list is shown, and whether there are several (for the marker hints). */
   markerTeam(): { team: Team; multi: boolean };
+  /** The video's marker shape and ring for a leg (its own shape, else the video's). */
+  markerOf(leg?: Pick<Leg, "markerShape">, team?: Team): MarkerSettings;
   /** Ways to meet or ride along with another team from the end of this route. */
   joinOptions(): JoinOption[];
   join(option: JoinOption): void;
   /** Trip clock: the active team's leg times, or null in seconds mode. */
   schedule(): LegTimes[] | null;
+  /** The video seconds the leg's run (legs joined at bend points) travels, for waits along it. */
+  runSeconds(index: number): number;
   /** Trip clock: when other teams leave the stop where leg `index` starts. */
   departures(index: number): { team: Team; minutes: number }[];
 }
@@ -282,7 +293,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
   const look = () => actions.legChanged(index, false);
   const number = (key: "hold" | "width", label: string, min: number, max: number, step = 1, unit?: string) =>
     stepper({ value: leg[key], min, max, step, label, unit, onChange: (value) => { leg[key] = value; look(); } });
-  const select = <K extends "line" | "easing" | "camera" | "overlap">(key: K, options: [Leg[K], string][], after?: () => void) => {
+  const select = <K extends "line" | "easing" | "camera" | "overlap" | "markerShape">(key: K, options: [Leg[K], string][], after?: () => void) => {
     const element = h("select", { on: { change: () => { (leg as any)[key] = element.value; after?.(); look(); } } },
       ...options.map(([value, text]) => h("option", { value, selected: leg[key] === value }, text)));
     return element;
@@ -340,6 +351,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
     h("div", { class: "detail-group" }, h("h3", {}, title), h("div", { class: "detail-grid" }, ...children));
   const zoomEnd = zoomEndField(leg, index, actions);
   const moves = keysField(leg, index, actions);
+  const waits = waitsField(leg, index, actions, () => moves.refresh());
   const endsAtBend = Boolean(actions.runOf(index)?.endsAtBend);
   const holdStepper = number("hold", "Pause at end", 0, 30, 0.5, "s");
   // A challenge, penalty or note: shown as a caption when the marker arrives. It needs a moment
@@ -376,10 +388,25 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
     on: { change: () => { leg.blend = blend.value === "auto" ? null : Number(blend.value); look(); } },
   }, ...([["auto", `Video setting (last ${Math.round(video.blend * 100)} %)`], ["0.1", "Late (last 10 %)"], ["0.2", "Normal (last 20 %)"], ["0.35", "Early (last 35 %)"], ["0.5", "Very early (last half)"]] as const)
     .map(([value, text]) => h("option", { value, selected: value === "auto" ? leg.blend === null : leg.blend === Number(value) }, text)));
+  const shapeSource = actions.markerTeam().team.markerShape !== "auto" ? "Team" : "Video";
+  // "From this leg on": the shape (or the default) for every later leg too, in one go.
+  const shapeFrom = h("button", { type: "button", class: "link-button shape-from", on: { click: () => actions.setShapeFrom(index) } });
+  const shapeHint = h("p", { class: "hint" });
+  const drawShapeFrom = () => {
+    shapeFrom.textContent = leg.markerShape === "auto" ? `${shapeSource} setting for this and later legs` : "Use for this and all later legs";
+    const { team, multi } = actions.markerTeam();
+    shapeHint.textContent = leg.markerShape === "auto"
+      ? `Later legs with their own shape go back to the ${shapeSource.toLowerCase()} setting${multi ? `, for ${team.name} only` : ""}.`
+      : `Later legs keep this shape even if the ${shapeSource.toLowerCase()}'s shape changes${multi ? `; ${team.name} only` : ""}.`;
+  };
+  drawShapeFrom();
+  const shapeField = (_leg: Leg, at: number, from: ItineraryActions, control: HTMLElement) => (from.legsAfter(at) > 0
+    ? h("div", { class: "shape-from-field" }, control, shapeFrom, shapeHint) : control);
   return h("div", { class: "leg-details" },
     group("Look",
       emojiField(icon, actions),
       field("Color", color),
+      field("Marker shape", shapeField(leg, index, actions, select("markerShape", [["auto", `${shapeSource} setting (${SHAPE_NAMES[actions.markerOf().shape]})`], ...SHAPES.map((shape): [Leg["markerShape"], string] => [shape, SHAPE_NAMES[shape]])], () => drawShapeFrom())), true),
       field("Line", select("line", [["solid", "Solid"], ["dashed", "Dashed"], ["dotted", "Dotted"]])),
       field("Width", number("width", "Width", 1, 12))),
     group("Camera",
@@ -395,7 +422,8 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
     group("Timing",
       actions.schedule() || endsAtBend ? null : field("Pause at end", holdStepper),
       endsAtBend ? null : field("Event at the end", eventInput, true),
-      field("Motion", select("easing", [["ease", "Smooth"], ["linear", "Steady"], ["ease-in", "Speed up"], ["ease-out", "Slow down"]]))),
+      field("Motion", select("easing", [["ease", "Smooth"], ["linear", "Steady"], ["ease-in", "Speed up"], ["ease-out", "Slow down"]])),
+      waits),
     actions.teamsEnabled() ? group("Teams",
       field("Teams close together", select("overlap", [["auto", "Video setting"], ["group", "Group (+1)"], ["side", "Side by side"], ["combine", "Combined marker"]]), true),
       actions.pointsOn() ? pointsField(leg, index, actions) : null) : null,
@@ -457,7 +485,7 @@ function emojiField(icon: HTMLInputElement, actions: ItineraryActions) {
     h("span", { class: "field-label" }, team.modeBadge ? "Emoji (badge)" : "Emoji"),
     h("div", { class: "inline-form" }, icon,
       h("span", { class: "emoji-marker-note" },
-        markerPreview(markerLook(team, { icon: icon.value, color: team.color }, multi), 30),
+        markerPreview(markerLook(team, { icon: icon.value, color: team.color }, multi, actions.markerOf()), 30),
         h("span", { class: "hint" }, team.modeBadge
           ? `${who} has its own marker; this emoji is its small badge on this leg.`
           : `${who} has its own marker. This emoji shows in the list, timeline and caption.`,
@@ -496,7 +524,10 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
   const list = h("div", { class: "camera-keys" });
   const count = h("span", { class: "more-value" });
   const add = h("button", { type: "button", class: "button button-small" }, "＋ Add a camera move");
+  // With waits along the leg, moves are placed in its time, so one can happen while the marker waits.
+  const timeNote = h("p", { class: "hint moves-in-time" }, "This leg has waits: moves are placed in % of its time, so a move can happen while the marker waits.");
   const draw = () => {
+    timeNote.hidden = !leg.waits.length;
     count.textContent = leg.keys.length ? `${leg.keys.length} move${leg.keys.length === 1 ? "" : "s"}` : "none";
     add.hidden = leg.keys.length >= MAX_CAMERA_KEYS;
     list.replaceChildren(...leg.keys.map((key, k) => keyRow(key, k)));
@@ -562,7 +593,7 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
       use.addEventListener("click", take);
       return h("div", { class: "key-line" }, h("label", { class: "switch" }, box, h("span", {}, "Tilt and turn")), value, use);
     })() : null;
-    const atStepper = stepper({ value: Math.round(key.at * 100), min: 1, max: 99, step: 1, unit: "%", label: `Where move ${k + 1} is, in % of the leg`,
+    const atStepper = stepper({ value: Math.round(key.at * 100), min: 1, max: 99, step: 1, unit: "%", label: `Where move ${k + 1} is, in % of the leg${leg.waits.length ? "'s time" : ""}`,
       onChange: (value) => {
         // Moving past another move swaps their order; landing on one takes the next free step.
         key.at = freeKeyAt(leg.keys, value / 100, 0.01, key) ?? key.at;
@@ -571,7 +602,7 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
         draw();
       } });
     return h("div", { class: "camera-key", "data-key": k },
-      h("div", { class: "key-line" }, h("b", {}, `Move ${k + 1} at`), atStepper,
+      h("div", { class: "key-line" }, h("b", {}, `Move ${k + 1} at`), atStepper, leg.waits.length ? h("span", { class: "hint" }, "of the time") : null,
         h("button", { type: "button", class: "icon-button key-remove", "aria-label": `Remove move ${k + 1}`, title: "Remove this move",
           on: { click: () => { leg.keys.splice(k, 1); changed(); draw(); } } }, "×")),
       h("div", { class: "key-line" }, h("label", { class: "switch" }, zoomBox, h("span", {}, "Zoom")), zoomStepper),
@@ -593,12 +624,13 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
   const details = h("details", { class: "more camera-moves", open: leg.keys.length > 0 },
     h("summary", {}, "Camera moves ", count),
     h("p", { class: "hint" }, "Change the zoom, the angle or what the camera looks at anywhere along the leg. Each move eases from the one before; after the last one the camera holds. In the preview, 🎥 Move adds one at the moment you are watching."),
-    list, add);
+    timeNote, list, add);
   // Moves only work while the leg follows the marker; switched to another view, they are kept
   // and the leg says so instead of hiding them.
   const idle = h("p", { class: "hint" });
   const wrapper = Object.assign(h("div", { class: "field field-wide" }, details, idle), {
     refresh() {
+      draw();
       details.hidden = !follows();
       idle.hidden = follows() || !leg.keys.length;
       idle.textContent = `This leg has ${leg.keys.length} camera move${leg.keys.length === 1 ? "" : "s"}; they work when it follows the marker.`;
@@ -608,6 +640,69 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
   draw();
   wrapper.refresh();
   return wrapper;
+}
+
+/**
+ * Waits along the leg (expert): the marker stops on the way for some seconds while the video and
+ * the camera go on. Folded away like camera moves; its summary says how many and how long.
+ */
+function waitsField(leg: Leg, index: number, actions: ItineraryActions, movesChanged: () => void) {
+  const list = h("div", { class: "camera-keys wait-list" });
+  const count = h("span", { class: "more-value" });
+  const add = h("button", { type: "button", class: "button button-small" }, "＋ Add a wait");
+  const note = h("p", { class: "hint" });
+  /** Applies a change to the waits, carrying camera moves over when the first wait comes or the last goes. */
+  const change = (edit: () => void, rows = true) => {
+    editWaits(leg, edit, actions.runSeconds(index));
+    actions.legChanged(index, false);
+    draw(rows);
+    movesChanged();
+  };
+  const draw = (rows = true) => {
+    const total = leg.waits.reduce((sum, wait) => sum + wait.seconds, 0);
+    count.textContent = leg.waits.length ? `${leg.waits.length} wait${leg.waits.length === 1 ? "" : "s"}, ${total} s` : "none";
+    add.hidden = leg.waits.length >= MAX_WAITS;
+    const seconds = actions.runSeconds(index);
+    note.textContent = `The leg still lasts ${Math.round(seconds * 10) / 10} s: waits take their time from the travel${total > seconds * 0.8 ? ", so these are shortened to fit" : ""}.`;
+    note.hidden = !leg.waits.length;
+    if (!rows) return;
+    list.replaceChildren(...leg.waits.map((wait, k) => h("div", { class: "camera-key leg-wait", "data-wait": k },
+      h("div", { class: "key-line" }, h("b", {}, `Wait ${k + 1} at`),
+        stepper({ value: Math.round(wait.at * 100), min: 5, max: 95, step: 5, unit: "%", label: `Where wait ${k + 1} is, in % of the way`,
+          onChange: (value) => change(() => {
+            // Two waits at the same place would be one: the next free step instead.
+            const taken = (at: number) => leg.waits.some((other) => other !== wait && Math.abs(other.at - at) < 0.04);
+            const steps = [0, 5, -5, 10, -10, 15, -15, 20, -20].map((d) => (value + d) / 100).filter((at) => at >= 0.05 && at <= 0.95);
+            wait.at = steps.find((at) => !taken(at)) ?? wait.at;
+          }) }),
+        h("span", { class: "hint" }, "for"),
+        stepper({ value: wait.seconds, min: 0.5, max: 30, step: 0.5, unit: "s", label: `How long wait ${k + 1} is`, onChange: (value) => change(() => { wait.seconds = value; }, false) }),
+        h("button", { type: "button", class: "icon-button key-remove", "aria-label": `Remove wait ${k + 1}`, title: "Remove this wait",
+          on: { click: () => change(() => { leg.waits.splice(k, 1); }) } }, "×")),
+      h("div", { class: "key-line" }, (() => {
+        // A caption shows as a banner while the marker waits ("Lunch in Lyon").
+        const caption = h("input", { type: "text", class: "wait-note", maxLength: WAIT_NOTE, value: wait.note, placeholder: "Caption (optional)", "aria-label": `Caption of wait ${k + 1}`,
+          on: { change: () => change(() => { wait.note = caption.value.trim().slice(0, WAIT_NOTE); }, false) } }) as HTMLInputElement;
+        return caption;
+      })()))));
+  };
+  add.addEventListener("click", () => {
+    // A new wait goes halfway between the last one and the end of the way, at a free 5 % step.
+    const last = leg.waits.at(-1)?.at ?? 0;
+    const wanted = Math.round(((last + 1) / 2) * 20) / 20;
+    const free = [0, 0.05, -0.05, 0.1, -0.1, 0.15, -0.15, 0.2, -0.2, 0.25, -0.25, 0.3, -0.3, 0.35, -0.35, 0.4, -0.4, 0.45, -0.45]
+      .map((d) => Math.round((wanted + d) * 100) / 100)
+      .find((at) => at >= 0.05 && at <= 0.95 && !leg.waits.some((wait) => Math.abs(wait.at - at) < 0.04));
+    if (free === undefined) return;
+    change(() => { leg.waits.push({ at: free, seconds: 2, note: "" }); });
+    details.open = true;
+  });
+  const details = h("details", { class: "more leg-waits", open: leg.waits.length > 0 },
+    h("summary", {}, "Waits along the leg ", count),
+    h("p", { class: "hint" }, "The marker stops on the way for a moment while the video and the camera go on, e.g. while a camera move looks at a castle. It slows into each wait and sets off again smoothly. A caption shows as a banner while it waits."),
+    list, note, add);
+  draw();
+  return h("div", { class: "field field-wide" }, details);
 }
 
 /**
@@ -940,6 +1035,8 @@ export interface TeamActions {
   remove(index: number): void;
   changed(redraw: boolean): void;
   chooseImage(team: Team): void;
+  /** The video's marker shape and ring for a leg (its own shape, else the video's). */
+  markerOf(leg?: Pick<Leg, "markerShape">, team?: Team): MarkerSettings;
   /** Shows the timing settings (trip clock) in the video tab. */
   openTiming(): void;
 }
@@ -971,7 +1068,7 @@ export function renderTeams(root: HTMLElement, below: HTMLElement, project: Proj
       settings.open = !settings.open;
       if (settings.open) settings.scrollIntoView({ block: "nearest", behavior: "smooth" });
     } },
-  }, markerPreview(markerLook(other, other.legs[0], multi), 22, "marker-preview team-marker"), other.name));
+  }, markerPreview(markerLook(other, other.legs[0], multi, actions.markerOf(other.legs[0], other)), 22, "marker-preview team-marker"), other.name));
 
   const name = h("input", { value: team.name, maxLength: 40, "aria-label": "Team name",
     on: { change: () => { team.name = name.value.trim() || team.name; name.value = team.name; actions.changed(true); } } });
@@ -988,7 +1085,7 @@ export function renderTeams(root: HTMLElement, below: HTMLElement, project: Proj
 
   // The row says what it holds and shows the marker, so it doesn't read as an empty extra.
   const summary = h("span", { class: "settings-summary" },
-    markerPreview(markerLook(team, team.legs[0], multi), 28),
+    markerPreview(markerLook(team, team.legs[0], multi, actions.markerOf(team.legs[0], team)), 28),
     h("span", { class: "settings-summary-text" },
       h("strong", {}, enabled ? team.name : "Moving marker"),
       h("span", {}, enabled ? `${markerSummary(team)} · name, colour, timing` : `${markerSummary(team)} · change it here`)));
@@ -1046,12 +1143,77 @@ function markerFields(team: Team, multi: boolean, actions: TeamActions) {
   return h("div", { class: "field field-wide marker-field" },
     h("span", { class: "field-label" }, "Marker"),
     h("div", { class: "inline-form" },
-      markerPreview(markerLook(team, team.legs[0], multi), 40, "marker-preview marker-preview-large"),
+      markerPreview(markerLook(team, team.legs[0], multi, actions.markerOf(team.legs[0], team)), 40, "marker-preview marker-preview-large"),
       team.image ? null : text,
       h("button", { type: "button", class: "button button-small", on: { click: () => actions.chooseImage(team) } }, team.image ? "Change picture" : "Use a picture"),
       team.image ? h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => { team.image = null; actions.changed(true); } } }, "Remove") : null),
     h("span", { class: looseFlag && isWindows() ? "hint hint-warn" : "hint" }, hint),
-    own ? h("label", { class: "switch" }, badge, h("span", {}, "Small badge with the travel mode (each leg's emoji)")) : null);
+    own ? h("label", { class: "switch" }, badge, h("span", {}, "Small badge with the travel mode (each leg's emoji)")) : null,
+    shapeField(team, actions),
+    team.image ? pictureSection(team, actions) : null);
+}
+
+/** The team's own marker shape (else the video's); a leg's own shape still wins. */
+function shapeField(team: Team, actions: TeamActions) {
+  const video = actions.markerOf(undefined, { ...team, markerShape: "auto" }).shape;
+  const select = h("select", { "aria-label": "Marker shape of this team", class: "team-shape",
+    on: { change: () => { team.markerShape = select.value as Team["markerShape"]; actions.changed(true); } } },
+    h("option", { value: "auto", selected: team.markerShape === "auto" }, `Video setting (${SHAPE_NAMES[video]})`),
+    ...SHAPES.map((shape) => h("option", { value: shape, selected: team.markerShape === shape }, SHAPE_NAMES[shape])));
+  return h("label", { class: "field field-row" }, h("span", { class: "field-label" }, "Marker shape"), select);
+}
+
+/** How far the picture may be moved (shares of the marker's body) before the body would show an edge. */
+function panLimit(team: Team) {
+  const picture = team.image ? decodedImage(team.image) : undefined;
+  const aspect = picture && picture.naturalHeight ? picture.naturalWidth / picture.naturalHeight : 1;
+  return { x: Math.max(0, (team.imageCrop.zoom * Math.max(1, aspect) - 1) / 2), y: Math.max(0, (team.imageCrop.zoom * Math.max(1, 1 / aspect) - 1) / 2) };
+}
+
+/**
+ * Which part of the picture shows in the marker: zoom, and move it by dragging the preview or
+ * with the arrow buttons (so it works with a keyboard and on a phone too).
+ */
+function pictureSection(team: Team, actions: TeamActions) {
+  const crop = team.imageCrop;
+  const preview = h("div", { class: "crop-preview-box", title: "Drag to move the picture" });
+  const readout = h("output", { class: "range-value" });
+  const draw = () => {
+    preview.replaceChildren(markerPreview(markerLook(team, team.legs[0], false, actions.markerOf(team.legs[0], team)), 96, "marker-preview crop-preview"));
+    readout.textContent = `${crop.zoom.toFixed(2).replace(/0$/, "")}×`;
+  };
+  const apply = () => {
+    const limit = panLimit(team);
+    crop.x = Math.max(-limit.x, Math.min(limit.x, crop.x));
+    crop.y = Math.max(-limit.y, Math.min(limit.y, crop.y));
+    draw();
+    actions.changed(false);
+  };
+  const zoom = h("input", { type: "range", min: "1", max: "3", step: "0.05", value: String(crop.zoom), "aria-label": "Picture zoom",
+    on: { input: () => { crop.zoom = Number(zoom.value); apply(); } } });
+  let drag: { x: number; y: number } | null = null;
+  preview.addEventListener("pointerdown", (event) => { drag = { x: event.clientX, y: event.clientY }; preview.setPointerCapture(event.pointerId); });
+  preview.addEventListener("pointermove", (event) => {
+    if (!drag) return;
+    // The picture follows the pointer; the body is about three quarters of the preview.
+    crop.x += (event.clientX - drag.x) / 72;
+    crop.y += (event.clientY - drag.y) / 72;
+    drag = { x: event.clientX, y: event.clientY };
+    apply();
+  });
+  preview.addEventListener("pointerup", () => { drag = null; });
+  preview.addEventListener("pointercancel", () => { drag = null; });
+  const nudge = (label: string, dx: number, dy: number) => h("button", { type: "button", class: "button button-small button-ghost", "aria-label": `Move the picture ${label}`,
+    on: { click: () => { crop.x += dx; crop.y += dy; apply(); } } }, { left: "←", right: "→", up: "↑", down: "↓" }[label]!);
+  const reset = h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => { Object.assign(crop, { zoom: 1, x: 0, y: 0 }); zoom.value = "1"; apply(); } } }, "Reset");
+  draw();
+  return h("details", { class: "more crop-section" },
+    h("summary", {}, "Picture section", h("span", { class: "hint" }, " · zoom and move")),
+    h("div", { class: "crop-editor" }, preview,
+      h("div", { class: "crop-controls" },
+        h("label", { class: "field field-row range-row" }, h("span", { class: "field-label" }, "Zoom"), zoom, readout),
+        h("div", { class: "inline-form" }, nudge("left", -0.05, 0), nudge("up", 0, -0.05), nudge("down", 0, 0.05), nudge("right", 0.05, 0), reset),
+        h("p", { class: "hint" }, "Choose which part of the picture shows. Drag the marker, or use the arrows."))));
 }
 
 // --- Pictures on the map --------------------------------------------------------

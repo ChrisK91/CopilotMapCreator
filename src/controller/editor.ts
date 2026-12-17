@@ -8,7 +8,7 @@ import { VIEW3D_EVENT } from "../view/stylePanel";
 import { exampleProject } from "../model/example";
 import { parseGpx, MAX_GPX_BYTES } from "../model/gpx";
 import { changeMode, defaultLeg } from "../model/modes";
-import { createStop, createTeam, joinOptions, joinTeam, legKey, moveStopInTeam, removeStopFromTeam, MAX_PICTURES, MAX_STOP_PHOTOS, MAX_STOPS, newId, pruneStops, stopById, syncSharedLeg, teamStops } from "../model/project";
+import { createStop, createTeam, joinOptions, joinTeam, legKey, moveStopInTeam, removeStopFromTeam, MARKER_FINE, MAX_PICTURES, MAX_STOP_PHOTOS, MAX_STOPS, newId, pruneStops, stopById, syncSharedLeg, teamStops } from "../model/project";
 import { activeTeam, allRoutePoints, notify, onChange, photosEnabled, store, teamsEnabled } from "../model/store";
 import type { Leg, LegMode, Stop, Team } from "../model/types";
 import { lookupPlace, placeNameAt } from "../services/geocoding";
@@ -16,6 +16,7 @@ import type { Airport } from "../services/flights";
 import { pathKm } from "../model/geo";
 import { applyPace } from "../model/pace";
 import { legRuns, syncRun, tidyRuns } from "../model/runs";
+import { runSeconds } from "../model/waits";
 import { setupSearch } from "./search";
 import { setupGuide } from "./guide";
 import { setupPhotos, type PhotoPlan } from "./photos";
@@ -28,6 +29,8 @@ import { pickImage, pickImages } from "../view/images";
 import { MOVES_EVENT } from "./player";
 import { tidySwitches } from "../model/follow";
 import { markerLeaves } from "../model/camera";
+import { hasPicture, markerLook, markerPreview, markerSettings } from "../view/marker";
+import { SHAPES, SHAPE_HINTS, SHAPE_NAMES } from "../view/markerShape";
 import { openLegSettings, openTeamSettings, renderItinerary, renderPictures, renderSummary, renderTeams, updateLegNotes, updateLegTimes, type ItineraryActions, type PictureActions, type Selection, type TeamActions } from "../view/itinerary";
 import { showMenu, type MenuItem } from "../view/popover";
 import { markTip, renderTip } from "../view/tips";
@@ -397,6 +400,8 @@ export function setupEditor() {
     if (path === "video.view") document.dispatchEvent(new Event(VIEW3D_EVENT));
     // Open legs say what the video's camera is ("Video setting: 6").
     if (path.startsWith("video.camera")) drawList();
+    // Team chips and leg previews show the marker as the video draws it.
+    if (path.startsWith("video.traveler.")) { drawList(); drawTeams(); }
     // Switching timing changes what the itinerary shows (seconds or times).
     notify(path === "timing.mode" ? "stops" : "look");
   });
@@ -445,6 +450,63 @@ export function setupEditor() {
     $("#camera-angle-value").textContent = mode === "2d" ? "flat (2D)" : mode === "tilt" ? `tilted ${TILT_PITCH}°`
       : `free 3D, ${pitch}° tilt, ${turn === "route" ? "turns with the route" : `turned ${bearing}°`}`;
   }
+  // --- Marker shape (Video tab): a row of the shapes, each drawn with the active team's marker ---
+
+  const shapeBox = $("#marker-shapes");
+  const ringBox = $<HTMLInputElement>("#marker-ring");
+  function drawShapes() {
+    const video = project().video;
+    const team = activeTeam();
+    const multi = project().teams.length > 1;
+    const flat = video.view3d.mode === "2d";
+    shapeBox.replaceChildren(...SHAPES.map((shape) => {
+      const used = video.traveler.shape === shape;
+      const needsTilt = shape === "float" && flat;
+      return h("button", {
+        type: "button", role: "radio", class: needsTilt ? "shape-button needs-tilt" : "shape-button", "aria-checked": String(used), "data-shape": shape,
+        title: SHAPE_HINTS[shape],
+        on: { click: () => {
+          video.traveler.shape = shape;
+          drawShapes();
+          // Team settings and legs name the video's shape ("Video setting (Pin)").
+          drawList();
+          drawTeams();
+          notify("look");
+          setStatus(needsTilt ? "Float hovers above the ground, so it needs a tilted view; until then the marker is round." : `Marker: ${SHAPE_NAMES[shape]}.`, true);
+        } },
+      }, markerPreview(markerLook(team, team.legs[0], multi, markerSettings({ ...video, view3d: { ...video.view3d, mode: "tilt" } }, { markerShape: shape })), 40, "marker-preview shape-preview"), h("small", {}, SHAPE_NAMES[shape]));
+    }));
+    // The fine-tuning shows the active team's marker in the video's shape (a leg's or the team's own aside).
+    $("#marker-fine-preview").replaceChildren(markerPreview(markerLook(team, team.legs[0], multi, markerSettings({ ...video, view3d: { ...video.view3d, mode: "tilt" } }, undefined, team)), 64, "marker-preview"));
+    // "Classic" (the ring from before the shapes) is offered only while the trip uses it.
+    $<HTMLOptionElement>('#marker-ring-select option[value="classic"]').hidden = video.traveler.ring !== "classic";
+    const dots = video.traveler.shape === "dot" || project().teams.some((other) => other.markerShape === "dot" || other.legs.some((leg) => leg.markerShape === "dot"));
+    $("#marker-pulse-field").hidden = !dots;
+    const wanted = video.traveler.shape;
+    $("#marker-shape-hint").textContent = `${SHAPE_HINTS[wanted]}.${wanted === "float" && flat ? " Round until the view is tilted (Map style → 3D view)." : ""} A leg can have its own shape (Style, camera & more → Look).`;
+    const picture = project().teams.some(hasPicture);
+    $("#marker-ring-field").hidden = !picture;
+    $("#marker-ring-select-field").hidden = !picture;
+    ringBox.checked = video.traveler.ring !== "white";
+  }
+  ringBox.addEventListener("change", () => {
+    const traveler = project().video.traveler;
+    traveler.ring = ringBox.checked ? (traveler.ring === "white" ? "edge" : traveler.ring) : "white";
+    refreshForms();
+    notify("look");
+    drawShapes();
+  });
+  $("#marker-fine-reset").addEventListener("click", () => {
+    Object.assign(project().video.traveler, MARKER_FINE, { shadowOpacity: 0.26 });
+    refreshForms();
+    drawList();
+    drawTeams();
+    notify("look");
+    setStatus("Marker look reset.", true);
+  });
+  drawShapes();
+  onChange((change) => { if (change === "look" || change === "load" || change === "history" || change === "team" || change === "stops") drawShapes(); });
+
   // "Turn with the route" and the tilt live with the map's projection (Map style tab).
   $("#camera-angle-open").addEventListener("click", () => {
     showTab(1);
@@ -576,6 +638,23 @@ export function setupEditor() {
     otherTeamsAt(stopId) {
       return project().teams.filter((team) => team !== activeTeam() && team.stopIds.includes(stopId)).map((team) => team.name);
     },
+    legsAfter(index) {
+      const team = activeTeam();
+      const run = legRuns(project(), team)[index];
+      return Math.max(0, team.legs.length - 1 - (run?.last ?? index));
+    },
+    setShapeFrom(index) {
+      const team = activeTeam();
+      const shape = team.legs[index]?.markerShape;
+      if (!shape) return;
+      for (let k = index; k < team.legs.length; k += 1) team.legs[k].markerShape = shape;
+      // Keep every touched run in step (a leg in the middle of a run changes its earlier parts too).
+      const runs = legRuns(project(), team);
+      for (let k = index; k < team.legs.length; k += 1) if (k === index || runs[k]?.first === k) syncRun(project(), team, k);
+      const later = team.legs.length - 1 - index;
+      setStatus(shape === "auto" ? `This leg and ${later} later leg${later === 1 ? "" : "s"} use the default marker shape.` : `This leg and ${later} later leg${later === 1 ? "" : "s"} use the ${SHAPE_NAMES[shape]} shape.`);
+      notify("look");
+    },
     runOf(index) {
       const team = activeTeam();
       const run = legRuns(project(), team)[index];
@@ -599,6 +678,7 @@ export function setupEditor() {
     pointsOn: () => project().video.points && project().teams.length > 1,
     followsAll: () => project().teams.length > 1 && !project().teams.some((team) => team.id === project().video.follow),
     markerTeam: () => ({ team: activeTeam(), multi: project().teams.length > 1 }),
+    markerOf: (leg, team = activeTeam()) => markerSettings(project().video, leg, team),
     chooseStopImage: (stop) => choosePicture((image) => { stop.image = image; }),
     setMode(index: number, mode: LegMode) {
       changeMode(activeTeam().legs[index], mode);
@@ -639,6 +719,7 @@ export function setupEditor() {
     freeView: () => isFree(project().video),
     mapAngle: () => editorMap.angle,
     schedule: activeSchedule,
+    runSeconds: (index) => runSeconds(project(), activeTeam(), activeSchedule(), index),
     departures: (index) => departuresFrom(project(), schedules() ?? [], activeTeam(), index),
     loadExample(kind) {
       store.project = exampleProject(kind);
@@ -677,7 +758,8 @@ export function setupEditor() {
       notify("route");
     },
     changed: (redraw) => notify(redraw ? "stops" : "look"),
-    chooseImage: (team) => choosePicture((image) => { team.image = image; }),
+    chooseImage: (team) => choosePicture((image) => { team.image = image; team.imageCrop = { zoom: 1, x: 0, y: 0 }; }),
+    markerOf: (leg, team = activeTeam()) => markerSettings(project().video, leg, team),
     openTiming() {
       $("#tab-video").click();
       const section = $<HTMLDetailsElement>("#timing-section");

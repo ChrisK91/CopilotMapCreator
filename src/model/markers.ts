@@ -3,13 +3,14 @@ import type { Part } from "./parts";
 import type { Project } from "./types";
 import { timecodeLabel, startFrame } from "./timecode";
 import { signed, timedAwards } from "./points";
+import { timedWaits } from "./waits";
 
 /** A moment worth a marker in a video editor: an arrival, an event, a camera switch. */
 export interface VideoMarker {
   /** Seconds into the exported file. */
   at: number;
   name: string;
-  kind: "opening" | "arrival" | "event" | "switch" | "points" | "ending";
+  kind: "opening" | "arrival" | "event" | "wait" | "switch" | "points" | "ending";
 }
 
 /** The stretch of the whole video a file covers: the part (or all of it) and the in/out range. */
@@ -46,6 +47,7 @@ export function videoMarkers(project: Project, timeline: Timeline, clip: Clip): 
   for (const award of timedAwards(project, timeline)) {
     add(award.time, `${teams[award.team].name} ${signed(award.value)}${award.note ? `: ${award.note}` : ""}`, "points");
   }
+  for (const wait of timedWaits(project, timeline)) add(wait.start, several ? `${teams[wait.team].name}: ${wait.note}` : wait.note, "wait");
   for (const item of video.switches) {
     const team = teams.find((candidate) => candidate.id === item.follow);
     add(item.at, `Camera follows ${team ? team.name : "everyone"}`, "switch");

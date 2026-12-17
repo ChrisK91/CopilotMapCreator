@@ -49,6 +49,8 @@ export interface Leg {
   track: LatLng[] | null;
   /** How this team's marker meets other teams' markers on this leg; "auto" uses the video setting. */
   overlap: Overlap | "auto";
+  /** The marker's shape on this leg; "auto" uses the video setting. */
+  markerShape: MarkerShape | "auto";
   /** Trip clock only: time of day (minutes after midnight) the leg leaves and arrives; null = estimated. */
   depart: number | null;
   arrive: number | null;
@@ -66,8 +68,23 @@ export interface Leg {
    * last one the camera holds. Empty = none.
    */
   keys: CameraKey[];
+  /**
+   * Waits along the leg (expert): the marker stops at a share of the way for some seconds while
+   * the video and the camera go on. The time comes out of the leg's own, so the leg lasts as long
+   * as before. Sorted by `at`; empty = none. On a leg with waits, camera moves (`keys`) are at a
+   * share of the leg's time instead of its way, so they can happen while the marker waits.
+   */
+  waits: LegWait[];
   /** Points scoring (when switched on): score changes along this leg, sorted by `at`. */
   points: Award[];
+}
+
+/** A wait along a leg: where (a share of the way, 0.05..0.95) and how long (video seconds). */
+export interface LegWait {
+  at: number;
+  seconds: number;
+  /** A caption shown as a banner while the marker waits ("Lunch in Lyon"); "" = none. At most 60 characters. */
+  note: string;
 }
 
 /** A change of a team's score: at a share of the leg's travel (1 = on arrival). */
@@ -148,8 +165,33 @@ export interface Team {
   mark: string;
   /** With a picture or `mark`: a small badge shows the travel mode (the leg's emoji). */
   modeBadge: boolean;
+  /** Which part of the picture shows in the marker (zoom 1 = all of it, pan as a share of the marker's size). */
+  imageCrop: PictureCrop;
+  /** The team's own marker shape; "auto" = the video's. A leg's own shape wins over it. */
+  markerShape: MarkerShape | "auto";
   stopIds: string[];
   legs: Leg[];
+}
+
+/** The shape of the moving marker. "float" hovers above its place and needs a tilted view; flat views draw "round". */
+export type MarkerShape = "round" | "pin" | "tile" | "flag" | "arrow" | "dot" | "float";
+/** How a picture marker's outline shows the team colour: as before the shapes ("classic"), a colour ring with a white edge, a colour ring, a white ring with a colour band inside, or a plain white ring. */
+export type MarkerRing = "classic" | "edge" | "team" | "band" | "white";
+export interface PictureCrop { zoom: number; x: number; y: number }
+/** Where a marker's travel-mode badge sits: the shape's usual corner ("auto": bottom right, a flag's top right) or a corner of the body. */
+export type BadgeCorner = "auto" | "br" | "tr" | "bl" | "tl";
+/** Fine-tuning of the marker's painting (Video tab → Fine-tune marker); the defaults paint it as before. */
+export interface MarkerFine {
+  /** Outline width, times the standard (0.5–2). */
+  border: number;
+  /** Size of the emoji or text, times the standard (0.7–1.3). */
+  icon: number;
+  /** Where the emoji or text sits in the body: -1..1, ±1 = a quarter of the body. */
+  iconX: number;
+  iconY: number;
+  badge: BadgeCorner;
+  /** Size of the travel-mode badge, times the standard (0.7–1.5). */
+  badgeSize: number;
 }
 
 /** A picture placed on the map, e.g. to highlight a sight. */
@@ -230,7 +272,16 @@ export interface VideoSettings {
   credits: boolean;
   /** How the part of the route that lies ahead is drawn. */
   routeAhead: "show" | "faint" | "hide";
-  traveler: { show: boolean; size: number };
+  /** The moving marker: shown, its size, and how far (frame pixels) it rounds off the route's corners. */
+  traveler: {
+    show: boolean; size: number; smooth: number; shape: MarkerShape; ring: MarkerRing; shadow: boolean;
+    /** A Dot marker sends out a slow ring in its colour. */
+    pulse: boolean;
+    /** The marker's size follows perspective in tilted views: smaller far away, larger close up. Off: the same size on screen. */
+    perspective: boolean;
+    /** How dark the ground shadow is (0.1–0.6). */
+    shadowOpacity: number;
+  } & MarkerFine;
   /** Which team the camera follows at the start, or "all" to keep every team in view. */
   follow: string;
   /** Who the camera follows from a moment on (sorted by time; see `model/follow.ts`). */

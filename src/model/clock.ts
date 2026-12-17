@@ -1,4 +1,5 @@
-import { easedProgress, pathKm } from "./geo";
+import { pathKm } from "./geo";
+import { waitedProgress } from "./waits";
 import type { Route } from "./Route";
 import { blendCurve, momentAt, totalDuration, type Moment } from "./timeline";
 import { legRuns } from "./runs";
@@ -256,7 +257,9 @@ function buildMainTimeline(project: Project, routes: Route[], paths: LatLng[][][
       const nextRun = runs[index][run.last + 1] ?? null;
       if (trip < arrive) {
         const raw = (trip - depart) / Math.max(1e-6, arrive - depart);
-        const eased = easedProgress(Math.max(0, raw), legs[run.first].easing);
+        const lead = legs[run.first];
+        // Waits along the run stop the marker on the way (in the run's video seconds).
+        const eased = waitedProgress(Math.max(0, raw), lead.easing, lead.waits, map.toVideo(arrive) - map.toVideo(depart));
         const reached = depart + eased * (arrive - depart);
         let k = run.first;
         while (k < run.last && reached >= times[k].arrive) k += 1;
@@ -265,7 +268,7 @@ function buildMainTimeline(project: Project, routes: Route[], paths: LatLng[][][
         const share = legs[run.last].blend ?? project.video.camera.blend;
         const blend = next && next.depart <= arrive ? blendCurve((raw - (1 - share)) / share, project.video.camera.blendCurve) : 0;
         return {
-          moment: { time, legIndex: k, legT, progress: at(k) + (at(k + 1) - at(k)) * legT, blend, elapsed: time - map.toVideo(depart), run: { first: run.first, last: run.last, t: eased, next: nextRun } },
+          moment: { time, legIndex: k, legT, progress: at(k) + (at(k + 1) - at(k)) * legT, blend, elapsed: time - map.toVideo(depart), run: { first: run.first, last: run.last, t: lead.waits.length ? Math.max(0, raw) : eased, next: nextRun } },
           waiting: null,
         };
       }

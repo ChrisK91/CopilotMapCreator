@@ -1,4 +1,5 @@
 import type { Project } from "../model/types";
+import { isStandardFine } from "./markerShape";
 
 // The collapsed video sections say what they are set to, so nothing hides behind a closed section.
 
@@ -10,8 +11,14 @@ export function renderVideoSummaries(project: Project, photos: boolean) {
     ending: `Start ${seconds(video.intro)} · end ${seconds(video.outro)}${video.stats ? " · distance card" : ""}${video.endHold !== 1 ? ` · last frame ${video.endHold} s` : ""}`,
     route: [
       { show: "Route shown", faint: "Route faint", hide: "Drawn as it goes" }[video.routeAhead],
+      video.traveler.smooth > 0 ? (video.traveler.smooth > 50 ? "marker very smooth" : video.traveler.smooth > 20 ? "marker smooth" : "marker rounded") : "marker exact",
       video.stopNamePlace !== "right" ? { right: "", left: "names left", above: "names above", below: "names below", auto: "names where there is room" }[video.stopNamePlace] : "",
       photos ? `photos ${video.photoSeconds} s` : "",
+    ].filter(Boolean).join(" · "),
+    marker: [
+      isStandardFine(video.traveler) && video.traveler.shadowOpacity === 0.26 ? "Standard" : "Custom",
+      { classic: "", edge: "", team: "team-colour ring", band: "colour band", white: "white ring" }[video.traveler.ring],
+      video.traveler.perspective ? "size by perspective" : "",
     ].filter(Boolean).join(" · "),
     timing: timing.mode === "clock" ? "Trip clock" : "Seconds per leg",
     export: [

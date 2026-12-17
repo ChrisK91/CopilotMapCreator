@@ -10,12 +10,13 @@ import type { Aspect, LatLng, Project } from "../model/types";
 import type { Moment } from "../model/timeline";
 import { FADE_LEVELS, attributionFor, groundOnly, legEnds, videoTheme, pictureData, routeData, stopData, travelerData, type TripData } from "./mapStyle";
 import type { OverlayInfo } from "./overlay";
-import { hasOwnMarker, markerLook, markerName } from "./marker";
+import { hasOwnMarker, markerLook, markerName, markerSettings } from "./marker";
 import { legRuns } from "../model/runs";
 import { partDuration, type Part } from "../model/parts";
 import { followAt, followBlends, withVisits } from "../model/follow";
 import { groundAt } from "../services/elevation";
 import { AWARD_SECONDS, scoresAt, signed, timedAwards } from "../model/points";
+import { timedWaits } from "../model/waits";
 
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 
@@ -200,6 +201,12 @@ const MARKER_TRAIL = [-0.6, -0.45, -0.3, -0.15, 0, 0.15, 0.3, 0.45, 0.6];
 /** Seconds over which the marker fades into a new leg's look. */
 const MARKER_FADE = 0.5;
 
+/** How far (frame pixels each way along the route) an arrow looks to find its heading, at least. */
+const HEADING_PX = 16;
+
+/** Seconds between two rings of a pulsing Dot. */
+const PULSE_SECONDS = 2;
+
 /** Shortest time an event caption stays on screen (longer if the marker waits longer). */
 const EVENT_SECONDS = 3;
 /** Longest an event caption stays, even during a long wait (a banner that stays on clutters the picture). */
@@ -221,10 +228,12 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   const timeline = buildTimeline(project, routes, paths);
   // News of other teams: with "visit", the camera flies over for it (extra follow switches).
   const awards = timedAwards(project, timeline);
+  const waitNotes = timedWaits(project, timeline);
   const followPlan = teams.length > 1 ? withVisits(video, [
     ...timeline.arrivals.filter((arrival) => teams[arrival.team].legs[arrival.leg]?.event)
       .map((arrival) => ({ at: arrival.at, team: teams[arrival.team].id, length: eventLength(arrival.hold) })),
     ...awards.filter((award) => award.note).map((award) => ({ at: award.time, team: teams[award.team].id, length: AWARD_SECONDS })),
+    ...waitNotes.map((wait) => ({ at: wait.start, team: teams[wait.team].id, length: eventLength(wait.end - wait.start) })),
   ]) : video;
   const duration = timeline.duration;
   // Time on the whole video's timeline, and the opening/ending share (of the part, or of the whole video).
@@ -476,6 +485,25 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       arcs.push({ points: arc.points, heights: shares.map(arc.height), color: leg.color, width: leg.width, line: leg.line, travelled: travelled.get(key) ?? 0, ahead: aheadOpacity });
     }));
   }
+  /**
+   * Which way a marker at `progress` travels on screen, in degrees clockwise from up: the chord
+   * across a few screen pixels of its route (within its run), turned by the camera. It depends
+   * only on where the marker is, so it holds still while the marker waits.
+   */
+  const screenHeading = (route: Route, progress: number, from: number, to: number, here: LatLng) => {
+    const reach = Math.max(HEADING_PX, video.traveler.smooth) * route.progressPerPixel(progress, camera.zoom);
+    const a = route.pointAt(Math.max(from, progress - reach));
+    const b = route.pointAt(Math.min(to, progress + reach));
+    if (a[0] === b[0] && a[1] === b[1]) return 0;
+    const ahead: LatLng = [here[0] + (b[0] - a[0]) * 0.05, here[1] + (b[1] - a[1]) * 0.05];
+    const p = project2d(camera, here, frame);
+    const q = project2d(camera, ahead, frame);
+    if (p && q && (p[0] !== q[0] || p[1] !== q[1])) return (Math.atan2(q[0] - p[0], p[1] - q[1]) * 180) / Math.PI;
+    // Behind the camera: the compass direction, turned by the camera.
+    const north = b[0] - a[0];
+    const east = (b[1] - a[1]) * Math.cos((here[0] * Math.PI) / 180);
+    return (Math.atan2(east, north) * 180) / Math.PI - camera.bearing;
+  };
   const quiet = phase.intro !== null || phase.outro !== null;
   const moving = states.filter((state) => state.point);
   const marks = video.traveler.show
@@ -488,26 +516,45 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       const waiting = clockMode && timing.showWaiting ? waitingByTeam.get(team) : null;
       // The marker shows the team's picture, else its own text, else the leg's emoji. With its
       // own marker, a small badge can show the travel mode.
-      const look = (l: typeof leg) => markerLook(team, l, teams.length > 1);
+      // Rounds off the corners of the marker's path (S-curves, hairpins) within the run it is on,
+      // so it still starts and stops exactly on the stops; planes keep their straight line.
+      const air = flying({ team, route: routes[t], moment, point });
+      const round = video.traveler.smooth;
+      const run = moment.run ?? { first: moment.legIndex, last: moment.legIndex };
+      const runFrom = routes[t].legStarts[run.first];
+      const runTo = routes[t].legStarts[run.last + 1];
+      const path = round > 0 && !air && runFrom !== undefined && runTo !== undefined
+        ? routes[t].smoothedPointAt(moment.progress, camera.zoom, round, runFrom, runTo)
+        : point!;
+      const shapeOf = (l: typeof leg) => markerSettings(video, l, team);
+      const previous = legIndex > 0 && legIndex === moment.legIndex ? team.legs[legIndex - 1] : undefined;
+      // An arrow points the way the marker travels on screen (part of its icon, so the same
+      // heading for the look before keeps a turn from fading as a new look).
+      const heading = shapeOf(leg).shape === "arrow" || (previous && shapeOf(previous).shape === "arrow")
+        ? screenHeading(routes[t], moment.progress, runFrom ?? 0, runTo ?? 1, path) : 0;
+      const look = (l: typeof leg) => markerLook(team, l, teams.length > 1, { ...shapeOf(l), heading });
       const now = look(leg);
       // A new leg's look (e.g. 🚆 → ✈️) fades in over the first half second instead of switching.
-      const before = legIndex > 0 && legIndex === moment.legIndex ? look(team.legs[legIndex - 1]) : null;
-      const changes = before && (before.icon !== now.icon || before.color !== now.color || before.mode !== now.mode);
+      const before = previous ? look(previous) : null;
+      const changes = before && (before.icon !== now.icon || before.color !== now.color || before.mode !== now.mode || before.style !== now.style);
       const fade = changes && moment.elapsed !== undefined ? Math.min(1, Math.max(0, moment.elapsed / MARKER_FADE)) : 1;
       // On terrain, the marker's height is smoothed along its way (the ground under a road is
-      // bumpy at close zoom); a plane flies its arc instead.
-      const air = flying({ team, route: routes[t], moment, point });
+      // bumpy at close zoom); a plane flies its arc instead (see `air`).
       const trail = !air && drawnHeight ? MARKER_TRAIL.map((offset) => {
         const near = timeline.team(t, Math.max(0, Math.min(duration, time + offset))).moment.progress;
         return routes[t].pointAt(near);
       }) : undefined;
       return {
-        point: point!, ...now,
+        point: path, ...now,
         ...(air ? { altitude: air.height } : {}),
         ...(trail ? { trail } : {}),
         ...(fade < 1 ? { from: before!, fade } : {}),
         badge: waiting && waiting >= 1 ? `⏸ ${formatWait(waiting)}` : "",
         overlap: leg.overlap,
+        shadow: video.traveler.shadow ? video.traveler.shadowOpacity : 0,
+        perspective: video.traveler.perspective,
+        // A Dot sends out a ring every two seconds (from the video's time, so every frame agrees).
+        ...(video.traveler.pulse && shapeOf(leg).shape === "dot" ? { pulse: (((at % PULSE_SECONDS) + PULSE_SECONDS) % PULSE_SECONDS) / PULSE_SECONDS } : {}),
       };
     })
     : [];
@@ -525,12 +572,12 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     const run = index === followed.moment.legIndex ? followed.moment.run : legRuns(project, followed.team).find((r) => r.first <= index && index <= r.last);
     const [from, to] = run ? [stopById(project, followed.team.stopIds[run.first]), stopById(project, followed.team.stopIds[run.last + 1])] : legEnds(project, t, index);
     // A team with its own marker shows it here too, so the caption matches the map.
-    if (leg && from && to) caption = { icon: leg.icon, text: `${from.name} → ${to.name}`, color: leg.color, ...(hasOwnMarker(followed.team) ? { marker: markerName(markerLook(followed.team, leg, teams.length > 1)) } : {}) };
+    if (leg && from && to) caption = { icon: leg.icon, text: `${from.name} → ${to.name}`, color: leg.color, ...(hasOwnMarker(followed.team) ? { marker: markerName(markerLook(followed.team, leg, teams.length > 1, markerSettings(video, leg, followed.team))) } : {}) };
   }
   const legend = video.legCaption && !followed && !quiet && moving.length > 1
     ? moving.map(({ team, moment }) => {
       const leg = team.legs[moment.legIndex];
-      return { icon: leg.icon, text: team.name, color: team.color, marker: markerName(markerLook(team, leg, true)) };
+      return { icon: leg.icon, text: team.name, color: team.color, marker: markerName(markerLook(team, leg, true, markerSettings(video, leg, team))) };
     })
     : null;
 
@@ -641,6 +688,14 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     const team = teams[award.team];
     event = { text: onScreen(award.team) ? `${team.name} ${signed(award.value)} · ${award.note}` : `Meanwhile · ${team.name} ${signed(award.value)} · ${award.note}`, color: team.color, opacity: Math.min(1, age / 0.3, (AWARD_SECONDS - age) / 0.3) };
   }
+  // Waits along a leg with a caption: a banner while the marker waits (3–6 s, like events).
+  for (const wait of waitNotes) {
+    const age = time - wait.start;
+    const length = eventLength(wait.end - wait.start);
+    if (age < 0 || age > length || wait.start < latestEvent) continue;
+    latestEvent = wait.start;
+    event = { text: elsewhere(wait.team, wait.note), color: teams[wait.team].color, opacity: Math.min(1, age / 0.3, (length - age) / 0.3) };
+  }
 
   // Leaderboard: finished teams in the order they arrived, then the others by how much of
   // their own route is done. With points scoring: by points, ties by the same order.
@@ -668,7 +723,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       value: video.points ? `${entry.done ? "🏁 " : ""}${scores[entry.t] < 0 ? `−${-scores[entry.t]}` : scores[entry.t]}` : entry.done ? "🏁" : `${Math.round(entry.share * 100)}%`,
       gain: video.points ? gainOf(entry.t) : null,
       color: entry.team.color,
-      marker: markerName(markerLook(entry.team, entry.team.legs[Math.min(entry.team.legs.length - 1, states[entry.t].moment.legIndex)], true)),
+      marker: markerName(markerLook(entry.team, entry.team.legs[Math.min(entry.team.legs.length - 1, states[entry.t].moment.legIndex)], true, markerSettings(video, entry.team.legs[Math.min(entry.team.legs.length - 1, states[entry.t].moment.legIndex)], entry.team))),
       done: entry.done,
     }));
   }

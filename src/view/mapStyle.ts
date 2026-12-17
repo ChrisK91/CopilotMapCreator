@@ -490,8 +490,16 @@ export interface TravelerMark {
   overlap?: Overlap | "auto";
   /** Travel mode for the small badge (when the team has its own marker), or "". */
   mode?: string;
+  /** Shape and ring of the marker (see `styleKey`), "" for the classic round one. */
+  style?: string;
+  /** A shadow on the ground in tilted views: how dark it is (0 or missing: none). */
+  shadow?: number;
+  /** A Dot's pulse: where its ring is (0..1), drawn in the marker's colour. */
+  pulse?: number;
+  /** Its size follows perspective in tilted views. */
+  perspective?: boolean;
   /** The look of the leg before, fading out (share of the new look: `fade`). */
-  from?: { icon: string; color: string; image: string | null; mode?: string };
+  from?: { icon: string; color: string; image: string | null; mode?: string; style?: string };
   fade?: number;
   /** A plane's height (metres as drawn, from sea level): it is drawn in the air, not on the map. */
   altitude?: number;
@@ -598,8 +606,11 @@ export function travelerData(marks: TravelerMark[], size: number, camera: Camera
   }
 
   const features = marks.map((mark, i) => point(camera ? toLatLng(position[i]) : mark.point, {
-    image: travelerIcon(mark.icon, mark.color, mark.image, mark.mode),
-    ...(mark.from && (mark.fade ?? 1) < 1 ? { imageFrom: travelerIcon(mark.from.icon, mark.from.color, mark.from.image, mark.from.mode), fade: mark.fade } : {}),
+    image: travelerIcon(mark.icon, mark.color, mark.image, mark.mode, mark.style),
+    ...(mark.from && (mark.fade ?? 1) < 1 ? { imageFrom: travelerIcon(mark.from.icon, mark.from.color, mark.from.image, mark.from.mode, mark.from.style), fade: mark.fade } : {}),
+    ...(mark.shadow ? { shadow: mark.shadow } : {}),
+    ...(mark.pulse !== undefined ? { pulse: mark.pulse, pulseColor: mark.color } : {}),
+    ...(mark.perspective ? { perspective: 1 } : {}),
     size,
     opacity: opacity[i],
     badge: [mark.badge, grouped[i] ? `+${grouped[i]}` : ""].filter(Boolean).join("  "),

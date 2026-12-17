@@ -117,6 +117,22 @@ export function project(camera: Camera, point: LatLng, frame: FrameSize): [numbe
   return [(sx * distance) / depth, (sy * Math.cos(p) * distance) / depth];
 }
 
+/**
+ * How large something on the ground looks at `point` compared with at the middle of the frame:
+ * above 1 closer to the camera, below 1 further away. 1 without tilt or when the point is
+ * beyond the horizon.
+ */
+export function perspectiveScale(camera: Camera, point: LatLng, frame: FrameSize): number {
+  if (!camera.pitch) return 1;
+  const [cx, cy] = toWorld(camera.center);
+  const [x, y] = toWorld([point[0], camera.center[1] + wrappedLongitudeDelta(camera.center[1], point[1])]);
+  const scale = TILE * 2 ** camera.zoom;
+  const [, sy] = turn((x - cx) * scale, (y - cy) * scale, camera.bearing);
+  const distance = frame.height / 2 / Math.tan(FOV / 2);
+  const depth = distance - sy * Math.sin(rad(camera.pitch));
+  return depth < distance * 0.05 ? 1 : distance / depth;
+}
+
 /** Earth's radius as MapLibre uses it, for metres ↔ pixels. */
 const EARTH_RADIUS = 6371008.8;
 

@@ -2,6 +2,7 @@ import { easedProgress } from "./geo";
 import type { Route } from "./Route";
 import type { Easing, Leg, Project, VideoCamera } from "./types";
 import { singleRuns, type Run } from "./runs";
+import { waitedProgress } from "./waits";
 
 /** Where the animation stands at a given time. */
 export interface Moment {
@@ -26,7 +27,10 @@ export interface Moment {
    * (set by the scene when the camera is damped); the camera aims at their weighted average.
    */
   trail?: number[];
-  /** The run (legs joined at bend points) the leg belongs to, and the eased progress through it. */
+  /**
+   * The run (legs joined at bend points) the leg belongs to, and where camera moves are measured
+   * through it (`t`): the eased progress, or the share of its time when the run has waits.
+   */
   run?: { first: number; last: number; t: number; next: Run | null };
   /** The moment just before the blend to the next leg began (set by the scene when turning with the route). */
   turnFrom?: Moment;
@@ -68,7 +72,9 @@ export function momentAt(time: number, legs: Leg[], route: Route, runs: Run[] = 
     if (time < end || isLast) {
       const local = Math.max(0, time - start);
       const raw = Math.min(1, local / travel);
-      const eased = easedProgress(raw, legs[run.first].easing);
+      const lead = legs[run.first];
+      // Waits along the run stop the marker on the way; the run still takes `travel` seconds.
+      const eased = waitedProgress(raw, lead.easing, lead.waits, travel);
       // The eased time within the run, then the leg it falls in.
       let within = eased * travel;
       let k = run.first;
@@ -90,7 +96,7 @@ export function momentAt(time: number, legs: Leg[], route: Route, runs: Run[] = 
       }
       const pause = hold > 0 && local >= travel ? Math.min(1, (local - travel) / hold) : undefined;
       const next = runs[run.last + 1] ?? (isLast ? null : { first: run.last + 1, last: run.last + 1 });
-      return { time, legIndex: k, legT, progress: from + (to - from) * legT, blend, pause, elapsed: local, run: { first: run.first, last: run.last, t: eased, next } };
+      return { time, legIndex: k, legT, progress: from + (to - from) * legT, blend, pause, elapsed: local, run: { first: run.first, last: run.last, t: lead.waits.length ? raw : eased, next } };
     }
     start = end;
     i = run.last + 1;

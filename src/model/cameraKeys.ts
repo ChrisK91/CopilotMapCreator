@@ -1,10 +1,11 @@
 import { followAt } from "./follow";
 import { legMode, legZoom, zoomAlong } from "./camera";
-import { easedProgress } from "./geo";
+import { uneasedProgress } from "./geo";
 import type { Timeline } from "./clock";
 import type { Part } from "./parts";
 import { MAX_CAMERA_KEYS } from "./project";
 import { legRuns } from "./runs";
+import { MAX_WAITS, runSeconds, waitedProgress, waitSpans } from "./waits";
 import type { CameraKey, Leg, Project, Team } from "./types";
 
 /**
@@ -50,11 +51,17 @@ export function cameraTeam(project: Project, fallback: number, time = 0) {
   return followed >= 0 ? followed : project.teams.length === 1 ? 0 : Math.min(fallback, project.teams.length - 1);
 }
 
+/** Where a preview moment falls on a team's travel: its run, the share of it, or why not. */
+export type TravelSpot =
+  | { ok: true; team: number; run: { first: number; last: number; t: number }; time: number }
+  | { ok: false; reason: string };
+
 /**
- * The camera move a preview at `at` seconds (of the whole video or of `part`) would add or edit.
- * Moves belong to travel: the opening, the ending, pauses and waits have none.
+ * Where a preview at `at` seconds (of the whole video or of `part`) falls on team `team`'s
+ * travel, for things placed along a leg (`noun`: "camera move", "wait"). The opening, the
+ * ending, pauses and waiting have none. `time` is the moment on the whole video's timeline.
  */
-export function moveSpot(project: Project, timeline: Timeline, at: number, part: Part | null, team: number): MoveSpot {
+export function travelSpot(project: Project, timeline: Timeline, at: number, part: Part | null, team: number, noun: string): TravelSpot {
   let time = at;
   let phase = timeline.phase(at);
   if (part) {
@@ -62,14 +69,25 @@ export function moveSpot(project: Project, timeline: Timeline, at: number, part:
     time = Math.max(part.start, Math.min(part.end, part.start + at - part.intro));
     phase = { intro: part.intro && at < part.intro ? 1 : null, outro: part.outro && at > part.intro + length ? 1 : null };
   }
-  if (phase.intro !== null) return { ok: false, reason: "This is the opening overview: move to where the marker travels to add a camera move." };
-  if (phase.outro !== null) return { ok: false, reason: "This is the ending overview: camera moves work while the marker travels." };
+  if (phase.intro !== null) return { ok: false, reason: `This is the opening overview: move to where the marker travels to add a ${noun}.` };
+  if (phase.outro !== null) return { ok: false, reason: `This is the ending overview: ${noun}s work while the marker travels.` };
   const owner: Team | undefined = project.teams[team];
   if (!owner?.legs.length) return { ok: false, reason: "This team has no legs yet." };
   const { moment, waiting } = timeline.team(team, time);
-  if (waiting !== null || moment.pause !== undefined) return { ok: false, reason: `${project.teams.length > 1 ? `${owner.name} is` : "The marker is"} stopping here: move to where it travels to add a camera move.` };
+  if (waiting !== null || moment.pause !== undefined) return { ok: false, reason: `${project.teams.length > 1 ? `${owner.name} is` : "The marker is"} stopping here: move to where it travels to add a ${noun}.` };
   const run = moment.run ?? { first: moment.legIndex, last: moment.legIndex, t: moment.legT };
-  const leg = owner.legs[run.first];
+  return { ok: true, team, run: { first: run.first, last: run.last, t: run.t }, time };
+}
+
+/**
+ * The camera move a preview at `at` seconds (of the whole video or of `part`) would add or edit.
+ * Moves belong to travel: the opening, the ending, pauses and waits have none.
+ */
+export function moveSpot(project: Project, timeline: Timeline, at: number, part: Part | null, team: number): MoveSpot {
+  const spot = travelSpot(project, timeline, at, part, team, "camera move");
+  if (!spot.ok) return spot;
+  const { run } = spot;
+  const leg = project.teams[team].legs[run.first];
   const mode = legMode(leg, { camera: project.video.camera });
   if (mode !== "follow") {
     return { ok: false, reason: `Leg ${run.first + 1} ${mode === "overview" ? "shows the whole leg" : "looks at a fixed place"}: camera moves work on legs that follow the marker (its camera is in the leg's settings).` };
@@ -80,10 +98,44 @@ export function moveSpot(project: Project, timeline: Timeline, at: number, part:
   return { ok: true, team, leg: run.first, at: key?.at ?? share, zoom: key?.zoom ?? zoomAlong(leg, share, legZoom(leg, { camera: project.video.camera })), key };
 }
 
+/** Where a preview moment falls for waits along a leg: a new wait's place, the wait that is here, or why not. */
+export type WaitSpot =
+  | { ok: true; team: number; leg: number; at: number; seconds: number; inWait: number | null }
+  | { ok: false; reason: string };
+
+/**
+ * The wait a preview at `at` seconds (of the whole video or of `part`) would add, or the wait the
+ * marker of team `team` stands in. Any travelling leg can have waits; `at` is the share of the
+ * way the marker has come (`seconds`: its run's video seconds).
+ */
+export function waitSpot(project: Project, timeline: Timeline, at: number, part: Part | null, team: number): WaitSpot {
+  const spot = travelSpot(project, timeline, at, part, team, "wait");
+  if (!spot.ok) return spot;
+  const { run } = spot;
+  const owner = project.teams[team];
+  const lead = owner.legs[run.first];
+  const seconds = runSeconds(project, owner, timeline.schedules?.[team] ?? null, run.first);
+  const waits = lead.waits;
+  if (waits.length) {
+    // On a run with waits, `run.t` is its share of time: inside a wait's span, that wait is here.
+    const inWait = waitSpans(waits, lead.easing, seconds).findIndex((span) => run.t >= span.start && run.t <= span.end);
+    if (inWait >= 0) return { ok: true, team, leg: run.first, at: waits[inWait].at, seconds, inWait };
+  }
+  const share = Math.round((waits.length ? waitedProgress(run.t, lead.easing, waits, seconds) : run.t) * 100) / 100;
+  const who = project.teams.length > 1 ? owner.name : "The marker";
+  if (share < 0.05) return { ok: false, reason: `${who} has only just set off: waits go between 5 % and 95 % of the way.` };
+  if (share > 0.95) return { ok: false, reason: `${who} is nearly there: waits go between 5 % and 95 % of the way.` };
+  if (waits.length >= MAX_WAITS) return { ok: false, reason: `Leg ${run.first + 1} already has ${MAX_WAITS} waits.` };
+  const near = waits.findIndex((wait) => Math.abs(wait.at - share) < 0.05);
+  if (near >= 0) return { ok: false, reason: `Too close to wait ${near + 1}: waits are at least 5 % of the way apart.` };
+  return { ok: true, team, leg: run.first, at: share, seconds, inWait: null };
+}
+
 /**
  * Where a team's camera moves happen in time, for ticks on the timeline: per run (legs joined
  * at bend points share their moves) whose camera follows the marker, each move with `time`, its
- * share of the run's travel time. `at` is a share of the eased motion, so the curve is undone here.
+ * share of the run's travel time. `at` is a share of the eased motion, so the curve is undone here
+ * (on a run with waits, `at` is already a share of its time).
  */
 export function moveTimes(project: Project, team: Team) {
   const runs = legRuns(project, team);
@@ -95,19 +147,7 @@ export function moveTimes(project: Project, team: Team) {
     seen.add(run.first);
     const first = team.legs[run.first];
     if (!first.keys.length || legMode(first, { camera: project.video.camera }) !== "follow") return;
-    result.push({ first: run.first, last: run.last, moves: first.keys.map((key, index) => ({ key, index, time: unease(key.at, first.easing) })) });
+    result.push({ first: run.first, last: run.last, moves: first.keys.map((key, index) => ({ key, index, time: first.waits.length ? key.at : uneasedProgress(key.at, first.easing) })) });
   });
   return result;
-}
-
-/** The share of time at which an eased motion reaches `value` (bisection; the curves only rise). */
-function unease(value: number, easing: Leg["easing"]) {
-  let low = 0;
-  let high = 1;
-  for (let step = 0; step < 30; step += 1) {
-    const middle = (low + high) / 2;
-    if (easedProgress(middle, easing) < value) low = middle;
-    else high = middle;
-  }
-  return (low + high) / 2;
 }
