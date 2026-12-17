@@ -4,7 +4,7 @@ import { markerLook, markerPreview, markerSettings } from "./marker";
 import { totalDuration, projectDuration } from "../model/timeline";
 import { legRuns } from "../model/runs";
 import { moveTimes } from "../model/cameraKeys";
-import { waitSpans } from "../model/waits";
+import { runSeconds, waitSpans } from "../model/waits";
 import { zoomName } from "../model/cameraPresets";
 import type { Project } from "../model/types";
 import { h } from "./dom";
@@ -229,6 +229,19 @@ function renderClockTimeline(root: HTMLElement, project: Project, active: number
       if (!from || !to) continue;
       for (const { key, index, time } of run.moves) track.append(moveTick(key, index, at(from.depart + time * (to.arrive - from.depart))));
     }
+    // Waits along a run: hatched where the marker stands still, in trip minutes.
+    const runs = legRuns(project, team);
+    runs.forEach((run, i) => {
+      const lead = team.legs[run.first];
+      const from = schedules[t][run.first];
+      const to = schedules[t][run.last];
+      if (i !== run.first || !lead.waits.length || !from || !to) return;
+      const minutes = to.arrive - from.depart;
+      waitSpans(lead.waits, lead.easing, runSeconds(project, team, schedules[t], i)).forEach((wait, w) => {
+        const left = ((from.depart + wait.start * minutes - start) / span) * 100;
+        track.append(waitMark(lead.waits[w].seconds, left, ((wait.end - wait.start) * minutes / span) * 100));
+      });
+    });
     const first = schedules[t][0];
     const last = schedules[t].at(-1);
     return h("div", { class: t === active ? "timeline-row is-active" : "timeline-row", style: `--team-color: ${team.color}` },

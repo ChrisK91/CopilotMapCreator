@@ -2062,6 +2062,17 @@ def suite_creator(browser):
     load(page, bad)
     read = save_project(page, "creator-bad-waits.json")["teams"][0]["legs"][0]["waits"]
     ok("Waits: the reader keeps valid waits only, within range and apart", read == [{"at": 0.95, "seconds": 30}], json.dumps(read))
+    # The trip-clock timeline hatches waits too, in trip minutes (09:00–10:00 a leg, 10 s of video per hour).
+    clock = json.loads(json.dumps(data)); clock["timing"].update({"mode": "clock", "scale": 10, "skipQuiet": False})
+    for i, l in enumerate(clock["teams"][0]["legs"]): l.update({"depart": 540 + 60 * i, "arrive": 600 + 60 * i, "easing": "ease", "waits": []})
+    clock["teams"][0]["legs"][0]["waits"] = [{"at": 0.5, "seconds": 2}]
+    load(page, clock)
+    page.wait_for_selector("#timeline .timeline-clock .wait-mark", state="attached", timeout=5000)
+    marks = page.locator("#timeline .timeline-clock .wait-mark")
+    legs_n = len(clock["teams"][0]["legs"])
+    box_style = marks.first.evaluate("e => [parseFloat(e.style.left), parseFloat(e.style.width), getComputedStyle(e).position, e.getBoundingClientRect().width]")
+    ok("Waits: the trip-clock timeline hatches the wait where it happens", marks.count() == 1 and abs(box_style[0] - 2400 / (60 * legs_n)) < 0.2
+       and abs(box_style[1] - 1200 / (60 * legs_n)) < 0.2 and box_style[2] == "absolute" and box_style[3] > 1, json.dumps(box_style))
     first["waits"] = []
 
     # Export options: 25 fps, high quality, route and markers on green, no text.

@@ -612,6 +612,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .move-tick { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; background: var(--on-map); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 35%, transparent); z-index: 1; }
 .move-tick::before { content: ""; position: absolute; top: 0; left: -3px; border: 4px solid transparent; border-top-color: var(--on-map); border-bottom: 0; }
 .timeline-clock .move-tick { pointer-events: none; }
+.timeline-clock .wait-mark { z-index: 1; }
 .wait-mark { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ink) 30%, transparent) 0 3px, transparent 3px 6px); pointer-events: none; }
 .switch-mark { position: absolute; top: 50%; transform: translate(-50%, -50%); z-index: 2; font-size: var(--text-xs); line-height: 1; padding: 1px; border-radius: var(--radius-sm); background: var(--paper); box-shadow: 0 0 0 1px var(--ink); pointer-events: none; }
 .segment-hold { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--leg-color) 35%, var(--card)) 0 4px, var(--card) 4px 8px); }

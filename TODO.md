@@ -7,7 +7,7 @@ Feature ideas and open work, roughly by area. Nothing here is promised; the owne
 ## Marker movement
 
 - **Waits shown as captioned pauses** (events already cover challenges and penalties).
-- **Waits along a leg, still open.** Add a wait at the moment on screen from the preview's 🎥 bar (today waits are added in the leg's Timing fold), and show the waits as hatched stretches on the trip-clock timeline (only the seconds-mode timeline has them).
+- **Waits along a leg, still open.** Add a wait at the moment on screen from the preview's 🎥 bar (today waits are added in the leg's Timing fold).
 - **A marker shape per moment on the timeline** (like follow switches): the marker changes shape or look at a chosen moment of the video, with a short crossfade. A shape per leg, per team and per video already exists.
 
 ## Camera
