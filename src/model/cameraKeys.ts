@@ -5,6 +5,7 @@ import type { Timeline } from "./clock";
 import type { Part } from "./parts";
 import { MAX_CAMERA_KEYS } from "./project";
 import { legRuns } from "./runs";
+import { MAX_WAITS, runSeconds, waitedProgress, waitSpans } from "./waits";
 import type { CameraKey, Leg, Project, Team } from "./types";
 
 /**
@@ -95,6 +96,39 @@ export function moveSpot(project: Project, timeline: Timeline, at: number, part:
   // An existing move at (about) this point is edited instead of adding a second one.
   const key = leg.keys.find((candidate) => Math.abs(candidate.at - share) < 0.006) ?? null;
   return { ok: true, team, leg: run.first, at: key?.at ?? share, zoom: key?.zoom ?? zoomAlong(leg, share, legZoom(leg, { camera: project.video.camera })), key };
+}
+
+/** Where a preview moment falls for waits along a leg: a new wait's place, the wait that is here, or why not. */
+export type WaitSpot =
+  | { ok: true; team: number; leg: number; at: number; seconds: number; inWait: number | null }
+  | { ok: false; reason: string };
+
+/**
+ * The wait a preview at `at` seconds (of the whole video or of `part`) would add, or the wait the
+ * marker of team `team` stands in. Any travelling leg can have waits; `at` is the share of the
+ * way the marker has come (`seconds`: its run's video seconds).
+ */
+export function waitSpot(project: Project, timeline: Timeline, at: number, part: Part | null, team: number): WaitSpot {
+  const spot = travelSpot(project, timeline, at, part, team, "wait");
+  if (!spot.ok) return spot;
+  const { run } = spot;
+  const owner = project.teams[team];
+  const lead = owner.legs[run.first];
+  const seconds = runSeconds(project, owner, timeline.schedules?.[team] ?? null, run.first);
+  const waits = lead.waits;
+  if (waits.length) {
+    // On a run with waits, `run.t` is its share of time: inside a wait's span, that wait is here.
+    const inWait = waitSpans(waits, lead.easing, seconds).findIndex((span) => run.t >= span.start && run.t <= span.end);
+    if (inWait >= 0) return { ok: true, team, leg: run.first, at: waits[inWait].at, seconds, inWait };
+  }
+  const share = Math.round((waits.length ? waitedProgress(run.t, lead.easing, waits, seconds) : run.t) * 100) / 100;
+  const who = project.teams.length > 1 ? owner.name : "The marker";
+  if (share < 0.05) return { ok: false, reason: `${who} has only just set off: waits go between 5 % and 95 % of the way.` };
+  if (share > 0.95) return { ok: false, reason: `${who} is nearly there: waits go between 5 % and 95 % of the way.` };
+  if (waits.length >= MAX_WAITS) return { ok: false, reason: `Leg ${run.first + 1} already has ${MAX_WAITS} waits.` };
+  const near = waits.findIndex((wait) => Math.abs(wait.at - share) < 0.05);
+  if (near >= 0) return { ok: false, reason: `Too close to wait ${near + 1}: waits are at least 5 % of the way apart.` };
+  return { ok: true, team, leg: run.first, at: share, seconds, inWait: null };
 }
 
 /**

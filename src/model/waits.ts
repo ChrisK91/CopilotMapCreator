@@ -178,6 +178,23 @@ export interface TimedWait {
 let memo: { key: string; list: TimedWait[] } | null = null;
 
 /**
+ * When the waits of team `t`'s run starting at leg `first` happen, in video time (whole video,
+ * with the opening). A run travels for its video seconds (`runSeconds`) up to its arrival, so it
+ * starts that long before; each wait's span is a share of that time.
+ */
+export function waitTimes(project: Project, timeline: Timeline, t: number, first: number): { start: number; end: number }[] {
+  const team = project.teams[t];
+  const lead = team?.legs[first];
+  if (!lead?.waits.length) return [];
+  const run = legRuns(project, team)[first] ?? { first, last: first };
+  const arrival = timeline.arrivals.find((candidate) => candidate.team === t && candidate.leg === run.last);
+  if (!arrival) return [];
+  const seconds = runSeconds(project, team, timeline.schedules?.[t] ?? null, first);
+  const begin = arrival.at - seconds;
+  return waitSpans(lead.waits, lead.easing, seconds).map((span) => ({ start: begin + span.start * seconds, end: begin + span.end * seconds }));
+}
+
+/**
  * Every wait with a caption, of every team, in video time and time order. A run travels for its
  * video seconds (`runSeconds`) up to its arrival, so it starts that long before; the wait's span
  * is a share of that time.
@@ -194,13 +211,9 @@ export function timedWaits(project: Project, timeline: Timeline): TimedWait[] {
     runs.forEach((run, i) => {
       const lead = team.legs[run.first];
       if (i !== run.first || !lead.waits.some((wait) => wait.note)) return;
-      const arrival = timeline.arrivals.find((candidate) => candidate.team === t && candidate.leg === run.last);
-      if (!arrival) return;
-      const seconds = runSeconds(project, team, timeline.schedules?.[t] ?? null, i);
-      const begin = arrival.at - seconds;
-      waitSpans(lead.waits, lead.easing, seconds).forEach((span, w) => {
+      waitTimes(project, timeline, t, run.first).forEach((span, w) => {
         const { note } = lead.waits[w];
-        if (note) list.push({ team: t, leg: run.first, index: w, start: begin + span.start * seconds, end: begin + span.end * seconds, note });
+        if (note) list.push({ team: t, leg: run.first, index: w, start: span.start, end: span.end, note });
       });
     });
   });

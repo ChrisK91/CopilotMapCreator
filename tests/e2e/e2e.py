@@ -2103,6 +2103,41 @@ def suite_creator(browser):
     page.click("#close-player"); page.wait_for_timeout(300)
     ok("Wait captions: with the trip clock too", early == "" and during == "Ferry", f"{early!r} {during!r}")
     first["waits"] = []
+    # Adding a wait at the moment on screen, from the preview's 🎥 bar (the leg has two camera moves).
+    load(page, data)
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    scrub(page, 0.05, total)
+    page.click("#move-button"); page.wait_for_timeout(200)
+    ok("Preview waits: no wait right at the start of a leg, and the bar says why", "only just set off" in bar.inner_text() and bar.locator(".wait-add").count() == 0, bar.inner_text())
+    scrub(page, 1.0, total); page.click("#move-button") if not bar.is_visible() else None; page.wait_for_timeout(200)
+    adder = bar.locator(".wait-add")
+    ok("Preview waits: the bar offers to stop the marker here", adder.is_visible() and adder.inner_text() == "＋ Stop the marker here for", bar.inner_text())
+    adder.click(); page.wait_for_timeout(300)
+    ok("Preview waits: after adding, the preview stands in the new wait, which can be removed",
+       "Wait 1 · leg 1 at" in bar.inner_text() and "Remove wait" in bar.inner_text() and "stayed where the marker is" in bar.inner_text(), bar.inner_text())
+    def marker_now(seconds):
+        before = page.locator("#stage").get_attribute("data-idle") or "0"
+        scrub(page, seconds, total)
+        try: page.wait_for_function(f"(document.querySelector('#stage').dataset.idle || '0') !== '{before}'", timeout=20000)
+        except Exception: pass
+        return [float(v) for v in page.locator("#stage").get_attribute("data-center").split(",")]
+    a, b = marker_now(1.1), marker_now(1.9)
+    page.click("#close-player"); page.wait_for_timeout(700)
+    added = save_project(page, "creator-preview-wait.json")["teams"][0]["legs"][0]
+    ok("Preview waits: a 2 s wait where the marker was, and it stands still there", len(added["waits"]) == 1 and abs(added["waits"][0]["at"] - 0.156) < 0.011
+       and added["waits"][0]["seconds"] == 2 and abs(a[0] - b[0]) + abs(a[1] - b[1]) < 1e-4, json.dumps(added["waits"]) + f" {a} {b}")
+    ok("Preview waits: the leg's camera moves were carried over to its time", [k["at"] for k in added["keys"]] != [0.3, 0.6], json.dumps([k["at"] for k in added["keys"]]))
+    ok("Preview waits: the timeline marks it", page.locator("#timeline .wait-mark").count() == 1)
+    page.click("#undo-button"); page.wait_for_timeout(500)
+    undone = save_project(page, "creator-preview-wait-undo.json")["teams"][0]["legs"][0]
+    ok("Preview waits: one Undo takes the wait back, moves and all", undone["waits"] == [] and [k["at"] for k in undone["keys"]] == [0.3, 0.6], json.dumps(undone["waits"]))
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    scrub(page, 1.0, total); page.click("#move-button") if not bar.is_visible() else None; page.wait_for_timeout(200)
+    bar.locator(".wait-add").click(); page.wait_for_timeout(300)
+    bar.get_by_role("button", name="Remove wait").click(); page.wait_for_timeout(300)
+    ok("Preview waits: Remove wait takes it away again", "Remove wait" not in bar.inner_text() and "Wait 1 ·" not in bar.inner_text(), bar.inner_text())
+    page.click("#close-player"); page.wait_for_timeout(300)
+    ok("Preview waits: removed, the leg has none", save_project(page, "creator-preview-wait-gone.json")["teams"][0]["legs"][0]["waits"] == [])
 
     # Export options: 25 fps, high quality, route and markers on green, no text.
     first["keys"] = []

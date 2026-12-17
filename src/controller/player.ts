@@ -1,7 +1,8 @@
 import { notify, onChange, store } from "../model/store";
 import { buildTimeline } from "../model/clock";
 import { $, download, h, isPhone, stepper } from "../view/dom";
-import { cameraTeam, insertKey, moveSpot } from "../model/cameraKeys";
+import { cameraTeam, insertKey, moveSpot, waitSpot } from "../model/cameraKeys";
+import { editWaits, waitTimes } from "../model/waits";
 import { zoomName } from "../model/cameraPresets";
 import { syncRun } from "../model/runs";
 import { formatTime } from "../view/itinerary";
@@ -138,10 +139,10 @@ export function setupPlayer() {
   function drawMove() {
     if (moveBar.hidden) return;
     if (playing) {
-      moveBar.replaceChildren(h("span", { class: "range-text" }, "Pause where the camera should change, then add a move or switch teams there."));
+      moveBar.replaceChildren(h("span", { class: "range-text" }, "Pause where the camera should change or the marker should stop, then add a move, a wait or a switch there."));
       return;
     }
-    moveBar.replaceChildren(...moveControls(), ...followControls(), ...pointsControls());
+    moveBar.replaceChildren(...moveControls(), ...waitControls(), ...followControls(), ...pointsControls());
   }
 
   /**
@@ -218,6 +219,57 @@ export function setupPlayer() {
         if (index >= 0) list.splice(index, 1);
         followChanged();
       } } }, `Remove ${signed(award.value)}`))];
+  }
+
+  /**
+   * Waits along a leg at the moment on screen: "Stop the marker here for 2 s", or, while it waits,
+   * that wait with Remove. With several teams it is the team the camera shows (named).
+   */
+  let waitSeconds = 2;
+  /** Said once after adding a wait, e.g. that the leg's camera moves were carried over. */
+  let waitNote = "";
+  function waitControls(): HTMLElement[] {
+    const timeline = buildTimeline(store.project, store.routes, store.paths);
+    const spot = waitSpot(store.project, timeline, time, part, cameraTeam(store.project, store.activeTeam, videoTime()));
+    const head = [h("span", { class: "bar-break", "aria-hidden": "true" }), h("span", { class: "mini-label" }, "Wait")];
+    const note = waitNote ? [h("span", { class: "range-text", role: "status" }, waitNote)] : [];
+    waitNote = "";
+    if (!spot.ok) return [...head, h("span", { class: "range-text", role: "status" }, spot.reason)];
+    const team = store.project.teams[spot.team];
+    const leg = team.legs[spot.leg];
+    const several = store.project.teams.length > 1;
+    /** Changes the run's waits as the leg's Timing fold does: tidy, moves carried, run in step, one undo step. */
+    const edit = (mutate: (waits: typeof leg.waits) => void) => {
+      const carried = editWaits(leg, mutate, spot.seconds);
+      syncRun(store.project, team, spot.leg);
+      notify("look");
+      document.dispatchEvent(new Event(MOVES_EVENT));
+      return carried;
+    };
+    if (spot.inWait === null) {
+      return [...head,
+        h("button", { type: "button", class: "button button-light button-small wait-add", on: { click: () => {
+          const carried = edit((waits) => { waits.push({ at: spot.at, seconds: waitSeconds, note: "" }); });
+          if (carried) waitNote = "The leg's camera moves now count in its time, so they stayed where the marker is.";
+          // The waits are squeezed into the leg's time, so the marker reaches this place at
+          // another moment now: go to where the new wait starts.
+          const index = leg.waits.findIndex((wait) => wait.at === spot.at);
+          const start = waitTimes(store.project, buildTimeline(store.project, store.routes, store.paths), spot.team, spot.leg)[index]?.start;
+          if (start !== undefined) show((part ? start - part.start + part.intro : start) + 0.02);
+          drawMove();
+        } } }, `＋ Stop ${several ? team.name : "the marker"} here for`),
+        stepper({ value: waitSeconds, min: 0.5, max: 30, step: 0.5, unit: "s", label: "How long the new wait is", onChange: (value) => { waitSeconds = value; } }),
+        ...note];
+    }
+    const index = spot.inWait;
+    const where = `${several ? `${team.name} · ` : ""}leg ${spot.leg + 1} at ${Math.round(spot.at * 100)} %`;
+    return [...head,
+      h("span", { class: "range-text", role: "status" }, `Wait ${index + 1} · ${where}`),
+      h("button", { type: "button", class: "link-button", on: { click: () => {
+        edit((waits) => { waits.splice(index, 1); });
+        drawMove();
+      } } }, "Remove wait"),
+      ...note];
   }
 
   /** Follow switches changed in the preview: redraw the frame, the bar and the editor. */
