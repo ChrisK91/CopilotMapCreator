@@ -1,5 +1,5 @@
 import { easedProgress, uneasedProgress } from "./geo";
-import type { LegTimes } from "./clock";
+import type { LegTimes, Timeline } from "./clock";
 import { legRuns } from "./runs";
 import type { Leg, LegWait, Project, Team } from "./types";
 
@@ -10,6 +10,9 @@ import type { Leg, LegWait, Project, Team } from "./types";
 
 /** Most waits along one leg (or run of legs joined at bend points). */
 export const MAX_WAITS = 4;
+
+/** Longest caption of a wait (characters). */
+export const WAIT_NOTE = 60;
 
 /** Seconds over which the marker slows into a wait and speeds up out of it (no dead stop). */
 export const WAIT_EASE = 0.5;
@@ -159,4 +162,49 @@ export function editWaits(leg: Leg, mutate: (waits: LegWait[]) => void, seconds:
   const keys = JSON.stringify(leg.keys);
   carryMoves(leg.keys, leg.easing, before, leg.waits, seconds);
   return JSON.stringify(leg.keys) !== keys;
+}
+
+/** A wait with a caption, placed in video time (whole video, with the opening). */
+export interface TimedWait {
+  team: number;
+  /** The run's first leg (where its waits are kept) and the wait's place in its list. */
+  leg: number;
+  index: number;
+  start: number;
+  end: number;
+  note: string;
+}
+
+let memo: { key: string; list: TimedWait[] } | null = null;
+
+/**
+ * Every wait with a caption, of every team, in video time and time order. A run travels for its
+ * video seconds (`runSeconds`) up to its arrival, so it starts that long before; the wait's span
+ * is a share of that time.
+ */
+export function timedWaits(project: Project, timeline: Timeline): TimedWait[] {
+  const noted = project.teams.map((team) => team.legs.map((leg) => (leg.waits.some((wait) => wait.note) ? [leg.waits, leg.easing, leg.duration] : null)));
+  if (!noted.some((legs) => legs.some(Boolean))) return [];
+  const key = JSON.stringify([noted, project.timing, project.stops.filter((stop) => !stop.showMarker).map((stop) => stop.id),
+    timeline.arrivals.map((arrival) => [arrival.team, arrival.leg, arrival.at.toFixed(4)])]);
+  if (memo?.key === key) return memo.list;
+  const list: TimedWait[] = [];
+  project.teams.forEach((team, t) => {
+    const runs = legRuns(project, team);
+    runs.forEach((run, i) => {
+      const lead = team.legs[run.first];
+      if (i !== run.first || !lead.waits.some((wait) => wait.note)) return;
+      const arrival = timeline.arrivals.find((candidate) => candidate.team === t && candidate.leg === run.last);
+      if (!arrival) return;
+      const seconds = runSeconds(project, team, timeline.schedules?.[t] ?? null, i);
+      const begin = arrival.at - seconds;
+      waitSpans(lead.waits, lead.easing, seconds).forEach((span, w) => {
+        const { note } = lead.waits[w];
+        if (note) list.push({ team: t, leg: run.first, index: w, start: begin + span.start * seconds, end: begin + span.end * seconds, note });
+      });
+    });
+  });
+  list.sort((a, b) => a.start - b.start);
+  memo = { key, list };
+  return list;
 }

@@ -83,6 +83,8 @@ export interface Leg {
 export interface LegWait {
   at: number;
   seconds: number;
+  /** A caption shown as a banner while the marker waits ("Lunch in Lyon"); "" = none. At most 60 characters. */
+  note: string;
 }
 
 /** A change of a team's score: at a share of the leg's travel (1 = on arrival). */

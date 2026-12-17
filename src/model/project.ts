@@ -1,7 +1,7 @@
 import { MAX_DAYS } from "./clock";
 import { MAX_SWITCHES, tidySwitches } from "./follow";
 import { MAX_AWARDS } from "./points";
-import { MAX_WAITS } from "./waits";
+import { MAX_WAITS, WAIT_NOTE } from "./waits";
 
 /** Grounds that key out cleanly: keying green, keying blue, magenta and black. */
 export const KEY_COLORS = ["#00b140", "#0047bb", "#ff00ff", "#000000"] as const;
@@ -224,7 +224,7 @@ function readWaits(raw: unknown): LegWait[] {
   if (!Array.isArray(raw)) return [];
   const waits = raw.filter((wait) => wait && typeof wait === "object" && typeof wait.at === "number" && Number.isFinite(wait.at) && typeof wait.seconds === "number" && Number.isFinite(wait.seconds))
     .slice(0, MAX_WAITS)
-    .map((wait): LegWait => ({ at: Math.round(number(wait.at, 0.05, 0.95, 0.5) * 100) / 100, seconds: number(wait.seconds, 0.5, 30, 2) }))
+    .map((wait): LegWait => ({ at: Math.round(number(wait.at, 0.05, 0.95, 0.5) * 100) / 100, seconds: number(wait.seconds, 0.5, 30, 2), note: text(wait.note, 1000).trim().slice(0, WAIT_NOTE).trim() }))
     .sort((a, b) => a.at - b.at);
   return waits.filter((wait, i) => i === 0 || wait.at - waits[i - 1].at >= 0.049);
 }

@@ -1935,13 +1935,17 @@ def suite_creator(browser):
     waits.locator("summary").click()
     waits.locator("text=Add a wait").click(); page.wait_for_timeout(200)
     saved = save_project(page, "creator-waits.json")["teams"][0]["legs"]
-    ok("Waits: adding one gives a 2 s wait halfway, shown on the folded row", saved[0]["waits"] == [{"at": 0.5, "seconds": 2}] and "1 wait, 2 s" in waits.locator("summary").inner_text(), json.dumps(saved[0]["waits"]) + " " + waits.locator("summary").inner_text())
+    ok("Waits: adding one gives a 2 s wait halfway, shown on the folded row", saved[0]["waits"] == [{"at": 0.5, "seconds": 2, "note": ""}] and "1 wait, 2 s" in waits.locator("summary").inner_text(), json.dumps(saved[0]["waits"]) + " " + waits.locator("summary").inner_text())
     ok("Waits: the camera moves now count in the leg's time, and say so",
        [k["at"] for k in saved[0]["keys"]] != [k["at"] for k in keys] and moves.locator(".moves-in-time").is_visible(), json.dumps([k["at"] for k in saved[0]["keys"]]))
     ok("Waits: the timeline marks the wait", page.locator("#timeline .wait-mark").count() == 1)
     waits.locator('button[aria-label="More How long wait 1 is"]').click(); page.wait_for_timeout(200)
     ok("Waits: a longer wait updates the folded row", "1 wait, 2.5 s" in waits.locator("summary").inner_text(), waits.locator("summary").inner_text())
     waits.locator('button[aria-label="Less How long wait 1 is"]').click(); page.wait_for_timeout(200)
+    caption = waits.locator('input[aria-label="Caption of wait 1"]')
+    caption.fill("  Lunch in Lyon  "); caption.dispatch_event("change"); page.wait_for_timeout(200)
+    noted = save_project(page, "creator-waits-note.json")["teams"][0]["legs"][0]["waits"]
+    ok("Waits: a caption is typed in the wait's row and saved trimmed", noted == [{"at": 0.5, "seconds": 2, "note": "Lunch in Lyon"}] and caption.input_value() == "  Lunch in Lyon  " and caption.get_attribute("maxlength") == "60", json.dumps(noted))
     waits.locator('button[aria-label="Remove wait 1"]').click(); page.wait_for_timeout(200)
     saved = save_project(page, "creator-waits-gone.json")["teams"][0]["legs"]
     ok("Waits: removing the last one folds back to none and the moves to the way",
@@ -1955,7 +1959,7 @@ def suite_creator(browser):
     if not waits.evaluate("d => d.open"): waits.locator("summary").click()
     waits.locator("text=Add a wait").click(); page.wait_for_timeout(200)
     saved = save_project(page, "creator-waits-run.json")["teams"][0]["legs"]
-    ok("Waits: legs joined at a bend point keep the same waits", saved[0]["waits"] == saved[1]["waits"] == [{"at": 0.5, "seconds": 2}], json.dumps([saved[0]["waits"], saved[1]["waits"]]))
+    ok("Waits: legs joined at a bend point keep the same waits", saved[0]["waits"] == saved[1]["waits"] == [{"at": 0.5, "seconds": 2, "note": ""}], json.dumps([saved[0]["waits"], saved[1]["waits"]]))
     stop_menu(page, 1, "Show marker"); page.wait_for_timeout(300)
 
 
@@ -2052,20 +2056,38 @@ def suite_creator(browser):
     ok("Waits: it moves on faster before the wait and arrives at the same moment", abs(waited[0][0] - plain[0][0]) + abs(waited[0][1] - plain[0][1]) > 3
        and all(abs(a[0] - b[0]) + abs(a[1] - b[1]) < 1.5 for a, b in zip(waited[4:], plain[4:])), json.dumps([waited[0][:2], plain[0][:2], waited[4][:2], plain[4][:2]]))
     ok("Waits: the leg keeps its length", page.locator("#timeline .timeline-total").inner_text() == plain_total, page.locator("#timeline .timeline-total").inner_text() + " vs " + plain_total)
+    # A caption shows as a banner while the marker waits (1.25–2.75 s here; a banner stays at least 3 s).
+    first["waits"] = [{"at": 0.5, "seconds": 1.5, "note": "Lunch in Lyon"}]
+    load(page, data)
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    def banner_at(seconds):
+        scrub(page, seconds, total); page.wait_for_timeout(150)
+        return page.locator("#stage").get_attribute("data-banner") or ""
+    banners = [banner_at(t) for t in (1.0, 1.5, 2.5, 4.5)]
+    ok("Wait captions: the banner shows while the marker waits, not before or long after", banners == ["", "Lunch in Lyon", "Lunch in Lyon", ""], json.dumps(banners))
+    page.click("#more-exports"); page.wait_for_timeout(300)
+    with page.expect_download() as dl:
+        page.locator("#exports-panel button", has_text="Markers (CSV)").click()
+    dl.value.save_as(f"{OUT}/creator-wait-markers.csv")
+    import csv as _csv
+    rows = [r for r in _csv.DictReader(open(f"{OUT}/creator-wait-markers.csv", encoding="utf-8")) if r["Kind"] == "wait"]
+    ok("Wait captions: the markers CSV lists them where the wait starts", len(rows) == 1 and rows[0]["Name"] == "Lunch in Lyon" and abs(float(rows[0]["Seconds"]) - 1.25) < 0.05, json.dumps(rows))
+    page.keyboard.press("Escape"); page.wait_for_timeout(200)
+    page.click("#close-player"); page.wait_for_timeout(300)
     # A camera move inside the wait: on a leg with waits, moves are at a share of its time.
     for l in data["teams"][0]["legs"]: l["camera"] = "auto"
     data["video"]["camera"].update({"damping": 0})
     first["keys"] = [{"at": 0.3, "zoom": 10, "angle": None, "look": None}, {"at": 0.6, "zoom": 7, "angle": None, "look": None}]
     during = run_preview([1.8, 2.2])
     ok("Waits: a camera move zooms while the marker waits", during[0][2] - during[1][2] > 0.5, json.dumps(during))
-    bad = json.loads(json.dumps(data)); bad["teams"][0]["legs"][0]["waits"] = [{"at": 2, "seconds": 100}, {"at": "x", "seconds": 1}, {"at": 0.96, "seconds": 1}]
+    bad = json.loads(json.dumps(data)); bad["teams"][0]["legs"][0]["waits"] = [{"at": 2, "seconds": 100, "note": "   " + "x" * 80}, {"at": "x", "seconds": 1}, {"at": 0.96, "seconds": 1}]
     load(page, bad)
     read = save_project(page, "creator-bad-waits.json")["teams"][0]["legs"][0]["waits"]
-    ok("Waits: the reader keeps valid waits only, within range and apart", read == [{"at": 0.95, "seconds": 30}], json.dumps(read))
+    ok("Waits: the reader keeps valid waits only, within range and apart", read == [{"at": 0.95, "seconds": 30, "note": "x" * 60}], json.dumps(read))
     # The trip-clock timeline hatches waits too, in trip minutes (09:00–10:00 a leg, 10 s of video per hour).
     clock = json.loads(json.dumps(data)); clock["timing"].update({"mode": "clock", "scale": 10, "skipQuiet": False})
     for i, l in enumerate(clock["teams"][0]["legs"]): l.update({"depart": 540 + 60 * i, "arrive": 600 + 60 * i, "easing": "ease", "waits": []})
-    clock["teams"][0]["legs"][0]["waits"] = [{"at": 0.5, "seconds": 2}]
+    clock["teams"][0]["legs"][0]["waits"] = [{"at": 0.5, "seconds": 2, "note": "Ferry"}]
     load(page, clock)
     page.wait_for_selector("#timeline .timeline-clock .wait-mark", state="attached", timeout=5000)
     marks = page.locator("#timeline .timeline-clock .wait-mark")
@@ -2073,6 +2095,13 @@ def suite_creator(browser):
     box_style = marks.first.evaluate("e => [parseFloat(e.style.left), parseFloat(e.style.width), getComputedStyle(e).position, e.getBoundingClientRect().width]")
     ok("Waits: the trip-clock timeline hatches the wait where it happens", marks.count() == 1 and abs(box_style[0] - 2400 / (60 * legs_n)) < 0.2
        and abs(box_style[1] - 1200 / (60 * legs_n)) < 0.2 and box_style[2] == "absolute" and box_style[3] > 1, json.dumps(box_style))
+    # With the trip clock, the caption shows during the wait too (4–6 s of video here).
+    clock_total = 10 * legs_n
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    scrub(page, 2.0, clock_total); page.wait_for_timeout(150); early = page.locator("#stage").get_attribute("data-banner") or ""
+    scrub(page, 5.0, clock_total); page.wait_for_timeout(150); during = page.locator("#stage").get_attribute("data-banner") or ""
+    page.click("#close-player"); page.wait_for_timeout(300)
+    ok("Wait captions: with the trip clock too", early == "" and during == "Ferry", f"{early!r} {during!r}")
     first["waits"] = []
 
     # Export options: 25 fps, high quality, route and markers on green, no text.
@@ -2326,6 +2355,21 @@ def suite_editing(browser):
     scrub(page, 9.5); early = page.locator("#stage").get_attribute("data-banner")
     scrub(page, 10.6); late = page.locator("#stage").get_attribute("data-banner")
     ok("News: a banner stays at most 6 s, even during a long wait", "Lost the tickets" in early and late == "", f"{early!r} then {late!r}")
+    page.click("#close-player"); page.wait_for_timeout(300)
+    # A captioned wait along another team's leg is news too: visited, or a short note.
+    paused = json.loads(json.dumps(news))
+    paused["teams"][1]["legs"][0].update(event="", hold=0, duration=8, easing="ease", waits=[{"at": 0.6, "seconds": 2, "note": "Coffee stop"}])
+    paused["video"]["news"] = "visit"
+    load(page, paused); route_ready(page)
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    scrub(page, 4.9); visiting = center_lng(page); banner = page.locator("#stage").get_attribute("data-banner")
+    ok("Wait captions: 'Fly there' visits the other team while it waits", visiting < 10 and banner == "Coffee stop", f"{visiting:.2f} {banner!r}")
+    page.click("#close-player"); page.wait_for_timeout(300)
+    paused["video"]["news"] = "note"
+    load(page, paused); route_ready(page)
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    scrub(page, 4.9); staying = center_lng(page); banner = page.locator("#stage").get_attribute("data-banner")
+    ok("Wait captions: as a short note the camera stays and the banner says who", staying > 12 and banner == "Meanwhile · Team B: Coffee stop", f"{staying:.2f} {banner!r}")
     page.click("#close-player"); page.wait_for_timeout(300)
     # A switch made while the camera is still flying over starts from where the camera is: no jump.
     quick = json.loads(json.dumps(trip))

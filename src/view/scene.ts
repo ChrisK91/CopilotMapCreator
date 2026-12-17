@@ -16,6 +16,7 @@ import { partDuration, type Part } from "../model/parts";
 import { followAt, followBlends, withVisits } from "../model/follow";
 import { groundAt } from "../services/elevation";
 import { AWARD_SECONDS, scoresAt, signed, timedAwards } from "../model/points";
+import { timedWaits } from "../model/waits";
 
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 
@@ -227,10 +228,12 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   const timeline = buildTimeline(project, routes, paths);
   // News of other teams: with "visit", the camera flies over for it (extra follow switches).
   const awards = timedAwards(project, timeline);
+  const waitNotes = timedWaits(project, timeline);
   const followPlan = teams.length > 1 ? withVisits(video, [
     ...timeline.arrivals.filter((arrival) => teams[arrival.team].legs[arrival.leg]?.event)
       .map((arrival) => ({ at: arrival.at, team: teams[arrival.team].id, length: eventLength(arrival.hold) })),
     ...awards.filter((award) => award.note).map((award) => ({ at: award.time, team: teams[award.team].id, length: AWARD_SECONDS })),
+    ...waitNotes.map((wait) => ({ at: wait.start, team: teams[wait.team].id, length: eventLength(wait.end - wait.start) })),
   ]) : video;
   const duration = timeline.duration;
   // Time on the whole video's timeline, and the opening/ending share (of the part, or of the whole video).
@@ -684,6 +687,14 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     latestEvent = award.time;
     const team = teams[award.team];
     event = { text: onScreen(award.team) ? `${team.name} ${signed(award.value)} · ${award.note}` : `Meanwhile · ${team.name} ${signed(award.value)} · ${award.note}`, color: team.color, opacity: Math.min(1, age / 0.3, (AWARD_SECONDS - age) / 0.3) };
+  }
+  // Waits along a leg with a caption: a banner while the marker waits (3–6 s, like events).
+  for (const wait of waitNotes) {
+    const age = time - wait.start;
+    const length = eventLength(wait.end - wait.start);
+    if (age < 0 || age > length || wait.start < latestEvent) continue;
+    latestEvent = wait.start;
+    event = { text: elsewhere(wait.team, wait.note), color: teams[wait.team].color, opacity: Math.min(1, age / 0.3, (length - age) / 0.3) };
   }
 
   // Leaderboard: finished teams in the order they arrived, then the others by how much of

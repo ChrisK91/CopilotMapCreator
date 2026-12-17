@@ -6,7 +6,6 @@ Feature ideas and open work, roughly by area. Nothing here is promised; the owne
 
 ## Marker movement
 
-- **Waits shown as captioned pauses** (events already cover challenges and penalties).
 - **Waits along a leg, still open.** Add a wait at the moment on screen from the preview's 🎥 bar (today waits are added in the leg's Timing fold).
 
 ## Camera

@@ -2,7 +2,7 @@ import { MODES, MODE_ORDER } from "../model/modes";
 import { freeKeyAt, insertKey } from "../model/cameraKeys";
 import { zoomName } from "../model/cameraPresets";
 import { MAX_AWARDS } from "../model/points";
-import { editWaits, MAX_WAITS } from "../model/waits";
+import { editWaits, MAX_WAITS, WAIT_NOTE } from "../model/waits";
 import { cleanMark, MAX_CAMERA_KEYS, MAX_STOP_PHOTOS, MAX_TEAMS, sharedWith, teamStops, type JoinOption } from "../model/project";
 import { formatClock, type LegTimes } from "../model/clock";
 import { projectDuration, totalDuration } from "../model/timeline";
@@ -678,7 +678,13 @@ function waitsField(leg: Leg, index: number, actions: ItineraryActions, movesCha
         h("span", { class: "hint" }, "for"),
         stepper({ value: wait.seconds, min: 0.5, max: 30, step: 0.5, unit: "s", label: `How long wait ${k + 1} is`, onChange: (value) => change(() => { wait.seconds = value; }, false) }),
         h("button", { type: "button", class: "icon-button key-remove", "aria-label": `Remove wait ${k + 1}`, title: "Remove this wait",
-          on: { click: () => change(() => { leg.waits.splice(k, 1); }) } }, "×")))));
+          on: { click: () => change(() => { leg.waits.splice(k, 1); }) } }, "×")),
+      h("div", { class: "key-line" }, (() => {
+        // A caption shows as a banner while the marker waits ("Lunch in Lyon").
+        const caption = h("input", { type: "text", class: "wait-note", maxLength: WAIT_NOTE, value: wait.note, placeholder: "Caption (optional)", "aria-label": `Caption of wait ${k + 1}`,
+          on: { change: () => change(() => { wait.note = caption.value.trim().slice(0, WAIT_NOTE); }, false) } }) as HTMLInputElement;
+        return caption;
+      })()))));
   };
   add.addEventListener("click", () => {
     // A new wait goes halfway between the last one and the end of the way, at a free 5 % step.
@@ -688,12 +694,12 @@ function waitsField(leg: Leg, index: number, actions: ItineraryActions, movesCha
       .map((d) => Math.round((wanted + d) * 100) / 100)
       .find((at) => at >= 0.05 && at <= 0.95 && !leg.waits.some((wait) => Math.abs(wait.at - at) < 0.04));
     if (free === undefined) return;
-    change(() => { leg.waits.push({ at: free, seconds: 2 }); });
+    change(() => { leg.waits.push({ at: free, seconds: 2, note: "" }); });
     details.open = true;
   });
   const details = h("details", { class: "more leg-waits", open: leg.waits.length > 0 },
     h("summary", {}, "Waits along the leg ", count),
-    h("p", { class: "hint" }, "The marker stops on the way for a moment while the video and the camera go on, e.g. while a camera move looks at a castle. It slows into each wait and sets off again smoothly."),
+    h("p", { class: "hint" }, "The marker stops on the way for a moment while the video and the camera go on, e.g. while a camera move looks at a castle. It slows into each wait and sets off again smoothly. A caption shows as a banner while it waits."),
     list, note, add);
   draw();
   return h("div", { class: "field field-wide" }, details);
