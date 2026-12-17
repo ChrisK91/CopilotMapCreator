@@ -1,5 +1,7 @@
 import { easedProgress, uneasedProgress } from "./geo";
-import type { LegWait } from "./types";
+import type { LegTimes } from "./clock";
+import { legRuns } from "./runs";
+import type { Leg, LegWait, Project, Team } from "./types";
 
 // Waits along a leg (`leg.waits`): the marker stops at a share of the way for some seconds while
 // the video clock and the camera go on. The leg keeps its length: the waits take their time out
@@ -120,4 +122,41 @@ export function carryMoves(keys: { at: number }[], easing: string, before: LegWa
   }
   // Two moves at the same point would be a hard cut (as when a file is read).
   keys.forEach((key, i) => { if (i > 0 && key.at - keys[i - 1].at < 0.01) key.at = Math.min(0.99, keys[i - 1].at + 0.01); });
+}
+
+/**
+ * The video seconds the run of leg `index` travels, which waits along it take their time from:
+ * with the trip clock (`times`: the team's own schedule) from its first departure to its last
+ * arrival at the clock's scale, else the sum of its legs' seconds.
+ */
+export function runSeconds(project: Pick<Project, "stops" | "timing">, team: Team, times: LegTimes[] | null, index: number) {
+  const run = legRuns(project, team)[index] ?? { first: index, last: index };
+  if (times?.[run.first] && times[run.last]) return Math.max(0, ((times[run.last].arrive - times[run.first].depart) / 60) * project.timing.scale);
+  let seconds = 0;
+  for (let k = run.first; k <= run.last; k += 1) seconds += team.legs[k]?.duration ?? 0;
+  return seconds;
+}
+
+/**
+ * Changes a leg's waits (`mutate`) and tidies them: `at` on whole percents within 5–95 % and at
+ * least 5 % apart (a clash moves the later one on, or drops it with no room), seconds within
+ * 0.5–30, sorted. When the first wait comes or the last goes, camera moves are carried over
+ * (`seconds`: the run's video seconds). Returns true if the camera moves changed. The caller
+ * keeps the run in step (`syncRun`).
+ */
+export function editWaits(leg: Leg, mutate: (waits: LegWait[]) => void, seconds: number): boolean {
+  const before = structuredClone(leg.waits);
+  mutate(leg.waits);
+  const tidy = leg.waits
+    .map((wait) => Object.assign(wait, { at: Math.round(Math.max(0.05, Math.min(0.95, wait.at)) * 100) / 100, seconds: Math.max(0.5, Math.min(30, wait.seconds)) }))
+    .sort((a, b) => a.at - b.at)
+    .filter((wait, i, all) => {
+      if (i > 0 && wait.at - all[i - 1].at < 0.049) wait.at = Math.round((all[i - 1].at + 0.05) * 100) / 100;
+      return wait.at <= 0.95;
+    })
+    .slice(0, MAX_WAITS);
+  leg.waits.splice(0, leg.waits.length, ...tidy);
+  const keys = JSON.stringify(leg.keys);
+  carryMoves(leg.keys, leg.easing, before, leg.waits, seconds);
+  return JSON.stringify(leg.keys) !== keys;
 }

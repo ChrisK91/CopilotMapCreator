@@ -2,7 +2,7 @@ import { MODES, MODE_ORDER } from "../model/modes";
 import { freeKeyAt, insertKey } from "../model/cameraKeys";
 import { zoomName } from "../model/cameraPresets";
 import { MAX_AWARDS } from "../model/points";
-import { carryMoves, MAX_WAITS } from "../model/waits";
+import { editWaits, MAX_WAITS } from "../model/waits";
 import { cleanMark, MAX_CAMERA_KEYS, MAX_STOP_PHOTOS, MAX_TEAMS, sharedWith, teamStops, type JoinOption } from "../model/project";
 import { formatClock, type LegTimes } from "../model/clock";
 import { projectDuration, totalDuration } from "../model/timeline";
@@ -635,10 +635,7 @@ function waitsField(leg: Leg, index: number, actions: ItineraryActions, movesCha
   const note = h("p", { class: "hint" });
   /** Applies a change to the waits, carrying camera moves over when the first wait comes or the last goes. */
   const change = (edit: () => void, rows = true) => {
-    const before = structuredClone(leg.waits);
-    edit();
-    leg.waits.sort((a, b) => a.at - b.at);
-    carryMoves(leg.keys, leg.easing, before, leg.waits, actions.runSeconds(index));
+    editWaits(leg, edit, actions.runSeconds(index));
     actions.legChanged(index, false);
     draw(rows);
     movesChanged();

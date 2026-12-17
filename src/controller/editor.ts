@@ -16,6 +16,7 @@ import type { Airport } from "../services/flights";
 import { pathKm } from "../model/geo";
 import { applyPace } from "../model/pace";
 import { legRuns, syncRun, tidyRuns } from "../model/runs";
+import { runSeconds } from "../model/waits";
 import { setupSearch } from "./search";
 import { setupGuide } from "./guide";
 import { setupPhotos, type PhotoPlan } from "./photos";
@@ -701,15 +702,7 @@ export function setupEditor() {
     freeView: () => isFree(project().video),
     mapAngle: () => editorMap.angle,
     schedule: activeSchedule,
-    runSeconds(index) {
-      const team = activeTeam();
-      const run = legRuns(project(), team)[index] ?? { first: index, last: index };
-      const times = activeSchedule();
-      if (times?.[run.first] && times[run.last]) return Math.max(0, ((times[run.last].arrive - times[run.first].depart) / 60) * project().timing.scale);
-      let seconds = 0;
-      for (let k = run.first; k <= run.last; k += 1) seconds += team.legs[k]?.duration ?? 0;
-      return seconds;
-    },
+    runSeconds: (index) => runSeconds(project(), activeTeam(), activeSchedule(), index),
     departures: (index) => departuresFrom(project(), schedules() ?? [], activeTeam(), index),
     loadExample(kind) {
       store.project = exampleProject(kind);

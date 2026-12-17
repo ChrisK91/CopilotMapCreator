@@ -50,11 +50,17 @@ export function cameraTeam(project: Project, fallback: number, time = 0) {
   return followed >= 0 ? followed : project.teams.length === 1 ? 0 : Math.min(fallback, project.teams.length - 1);
 }
 
+/** Where a preview moment falls on a team's travel: its run, the share of it, or why not. */
+export type TravelSpot =
+  | { ok: true; team: number; run: { first: number; last: number; t: number }; time: number }
+  | { ok: false; reason: string };
+
 /**
- * The camera move a preview at `at` seconds (of the whole video or of `part`) would add or edit.
- * Moves belong to travel: the opening, the ending, pauses and waits have none.
+ * Where a preview at `at` seconds (of the whole video or of `part`) falls on team `team`'s
+ * travel, for things placed along a leg (`noun`: "camera move", "wait"). The opening, the
+ * ending, pauses and waiting have none. `time` is the moment on the whole video's timeline.
  */
-export function moveSpot(project: Project, timeline: Timeline, at: number, part: Part | null, team: number): MoveSpot {
+export function travelSpot(project: Project, timeline: Timeline, at: number, part: Part | null, team: number, noun: string): TravelSpot {
   let time = at;
   let phase = timeline.phase(at);
   if (part) {
@@ -62,14 +68,25 @@ export function moveSpot(project: Project, timeline: Timeline, at: number, part:
     time = Math.max(part.start, Math.min(part.end, part.start + at - part.intro));
     phase = { intro: part.intro && at < part.intro ? 1 : null, outro: part.outro && at > part.intro + length ? 1 : null };
   }
-  if (phase.intro !== null) return { ok: false, reason: "This is the opening overview: move to where the marker travels to add a camera move." };
-  if (phase.outro !== null) return { ok: false, reason: "This is the ending overview: camera moves work while the marker travels." };
+  if (phase.intro !== null) return { ok: false, reason: `This is the opening overview: move to where the marker travels to add a ${noun}.` };
+  if (phase.outro !== null) return { ok: false, reason: `This is the ending overview: ${noun}s work while the marker travels.` };
   const owner: Team | undefined = project.teams[team];
   if (!owner?.legs.length) return { ok: false, reason: "This team has no legs yet." };
   const { moment, waiting } = timeline.team(team, time);
-  if (waiting !== null || moment.pause !== undefined) return { ok: false, reason: `${project.teams.length > 1 ? `${owner.name} is` : "The marker is"} stopping here: move to where it travels to add a camera move.` };
+  if (waiting !== null || moment.pause !== undefined) return { ok: false, reason: `${project.teams.length > 1 ? `${owner.name} is` : "The marker is"} stopping here: move to where it travels to add a ${noun}.` };
   const run = moment.run ?? { first: moment.legIndex, last: moment.legIndex, t: moment.legT };
-  const leg = owner.legs[run.first];
+  return { ok: true, team, run: { first: run.first, last: run.last, t: run.t }, time };
+}
+
+/**
+ * The camera move a preview at `at` seconds (of the whole video or of `part`) would add or edit.
+ * Moves belong to travel: the opening, the ending, pauses and waits have none.
+ */
+export function moveSpot(project: Project, timeline: Timeline, at: number, part: Part | null, team: number): MoveSpot {
+  const spot = travelSpot(project, timeline, at, part, team, "camera move");
+  if (!spot.ok) return spot;
+  const { run } = spot;
+  const leg = project.teams[team].legs[run.first];
   const mode = legMode(leg, { camera: project.video.camera });
   if (mode !== "follow") {
     return { ok: false, reason: `Leg ${run.first + 1} ${mode === "overview" ? "shows the whole leg" : "looks at a fixed place"}: camera moves work on legs that follow the marker (its camera is in the leg's settings).` };
