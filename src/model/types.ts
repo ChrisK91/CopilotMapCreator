@@ -80,6 +80,41 @@ export interface Leg {
   waits: LegWait[];
   /** Points scoring (when switched on): score changes along this leg, sorted by `at`. */
   points: Award[];
+  /**
+   * Camera stops (sorted by `at`, at most 4): the camera flies away from the route camera to a
+   * view, stays there, and always flies back. Kept on every part of a run (legs joined at bend
+   * points). Empty = none.
+   */
+  cameraStops: CameraStop[];
+}
+
+/**
+ * What a camera stop looks at: a fixed view ("place": centre, zoom, tilt and turn), the marker
+ * `zoomBy` levels closer than the route camera ("marker", needs a followed team), or the stop the
+ * leg ends at ("stop", circling it by `turnBy`; kept in files, not played yet).
+ */
+export interface StopView {
+  look: "marker" | "place" | "stop";
+  center?: LatLng;
+  zoom?: number;
+  zoomBy?: number;
+  pitch?: number;
+  bearing?: number;
+  name?: string;
+  turnBy?: number;
+}
+
+/**
+ * A camera stop: when the marker reaches `at` (a share of the run's way, 1 = on arrival) the
+ * camera flies to `view` in `flyIn` seconds, stays `hold` seconds and flies back to the route in
+ * `flyOut` seconds (video seconds).
+ */
+export interface CameraStop {
+  at: number;
+  hold: number;
+  flyIn: number;
+  flyOut: number;
+  view: StopView;
 }
 
 /** A wait along a leg: where (a share of the way, 0.05..0.95) and how long (video seconds). */

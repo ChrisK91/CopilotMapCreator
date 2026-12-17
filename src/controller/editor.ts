@@ -17,6 +17,7 @@ import type { Airport } from "../services/flights";
 import { pathKm } from "../model/geo";
 import { applyPace } from "../model/pace";
 import { legRuns, syncRun, tidyRuns } from "../model/runs";
+import { MAX_CAMERA_STOPS, reconcileStops } from "../model/cameraStops";
 import { runSeconds } from "../model/waits";
 import { setupSearch } from "./search";
 import { setupGuide } from "./guide";
@@ -84,6 +85,9 @@ function placeStop(team: Team, stop: Stop, mode?: LegMode) {
     // A GPX track no longer fits once a stop is put in the middle of it.
     if (before.mode === "gpx") changeMode(before, "line");
     team.legs.splice(at, 0, { ...structuredClone(before), depart: null, arrive: null, autoDuration: true });
+    // Camera stops stay with the leg's first part: the run from the new stop on starts without them.
+    const run = legRuns(project(), team)[at];
+    for (let k = at; k <= (run?.last ?? at); k += 1) team.legs[k].cameraStops = [];
   }
   if (mode && at > 0) changeMode(team.legs[at - 1], mode);
   // Several stops in a row (a list, a flight) go in one after another.
@@ -659,10 +663,14 @@ export function setupEditor() {
       setInsertAfter(null);
       const team = activeTeam();
       const name = stopById(project(), team.stopIds[index])?.name ?? "Stop";
+      // The leg to the stop goes with it, and so do its camera stops (a bend point's run keeps its copies).
+      const gone = team.legs.length ? team.legs[Math.max(0, index - 1)].cameraStops.length : 0;
+      const visible = stopById(project(), team.stopIds[index])?.showMarker !== false;
       const dropped = removeStopFromTeam(team, index);
       pruneStops(project());
       notify("route");
-      setStatus(`Removed ${name}.${dropped ? " The GPX track after it no longer fitted and is now a straight line." : ""}`, true);
+      const stopsNote = gone && visible ? ` Its camera stop${gone === 1 ? "" : "s"} went with the leg.` : "";
+      setStatus(`Removed ${name}.${dropped ? " The GPX track after it no longer fitted and is now a straight line." : ""}${stopsNote}`, true);
     },
     findAgain: (stop) => search.replaceStop(stop),
     addAfter: (index) => setInsertAfter(index),
@@ -1070,9 +1078,16 @@ export function setupEditor() {
 
   // A flag marker's picture arrives a moment after it is typed: show it everywhere.
   onFlagReady(() => notify("team"));
+  // Each team's runs as last seen: camera stops follow their run when a bend point is shown or hidden.
+  const runsSeen = new Map<string, { first: number; last: number }[]>();
   onChange((change) => {
     // A leg into a bend point has no pause or camera step of its own (they belong to the end of the leg).
     if (change === "route" || change === "stops" || change === "load") tidyRuns(project());
+    if (change === "stops" || change === "route") {
+      const dropped = project().teams.reduce((sum, team) => sum + reconcileStops(project(), team, runsSeen.get(team.id) ?? []), 0);
+      if (dropped) window.setTimeout(() => setStatus(`The joined leg had more than ${MAX_CAMERA_STOPS} camera stops: ${dropped} ${dropped === 1 ? "was" : "were"} removed.`, true));
+    }
+    if (change !== "geometry" && change !== "notes") for (const team of project().teams) runsSeen.set(team.id, legRuns(project(), team).map((run) => ({ ...run })));
     if (change !== "geometry" && change !== "notes") { renderVideoSummaries(project(), photosEnabled()); drawStartView(); }
     switch (change) {
       case "load":

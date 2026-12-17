@@ -4,13 +4,14 @@ import type { Project } from "./types";
 import { timecodeLabel, startFrame } from "./timecode";
 import { signed, timedAwards } from "./points";
 import { timedWaits } from "./waits";
+import { playingStops } from "./cameraStops";
 
 /** A moment worth a marker in a video editor: an arrival, an event, a camera switch. */
 export interface VideoMarker {
   /** Seconds into the exported file. */
   at: number;
   name: string;
-  kind: "opening" | "arrival" | "event" | "wait" | "switch" | "points" | "ending";
+  kind: "opening" | "arrival" | "event" | "wait" | "stop" | "switch" | "points" | "ending";
 }
 
 /** The stretch of the whole video a file covers: the part (or all of it) and the in/out range. */
@@ -48,6 +49,11 @@ export function videoMarkers(project: Project, timeline: Timeline, clip: Clip): 
     add(award.time, `${teams[award.team].name} ${signed(award.value)}${award.note ? `: ${award.note}` : ""}`, "points");
   }
   for (const wait of timedWaits(project, timeline)) add(wait.start, several ? `${teams[wait.team].name}: ${wait.note}` : wait.note, "wait");
+  // Camera stops that play with this file's camera (a perspective of another team has none).
+  for (const stop of playingStops(project, timeline)) {
+    const what = stop.view.look === "marker" ? "Camera zooms in" : `Camera stop${stop.view.name ? `: ${stop.view.name}` : ""}`;
+    add(stop.start, several ? `${teams[stop.team].name} · ${what}` : what, "stop");
+  }
   for (const item of video.switches) {
     const team = teams.find((candidate) => candidate.id === item.follow);
     add(item.at, `Camera follows ${team ? team.name : "everyone"}`, "switch");

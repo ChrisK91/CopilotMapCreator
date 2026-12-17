@@ -5,6 +5,7 @@ import { totalDuration, projectDuration } from "../model/timeline";
 import { legRuns } from "../model/runs";
 import { moveTimes } from "../model/cameraKeys";
 import { runSeconds, waitSpans } from "../model/waits";
+import { stopShare } from "../model/cameraStops";
 import { zoomName } from "../model/cameraPresets";
 import type { Project } from "../model/types";
 import { h } from "./dom";
@@ -29,6 +30,19 @@ const waitMark = (seconds: number, left: number, width: number) => h("span", {
   class: "wait-mark", style: `left: ${left}%; width: ${width}%`, "aria-hidden": "true",
   title: `The marker waits ${seconds} s here`,
 });
+
+/**
+ * A camera stop: a band from where the camera leaves the route to where it is back, rising over
+ * the flight there and falling over the flight back, with 📌 (a view) or 🔍 (a zoom on the marker).
+ */
+const stopMark = (stop: Project["teams"][number]["legs"][number]["cameraStops"][number], index: number, left: number, width: number) => {
+  const window = stop.flyIn + stop.hold + stop.flyOut;
+  const share = (seconds: number) => `${((seconds / window) * 100).toFixed(1)}%`;
+  return h("span", {
+    class: "stop-mark", style: `left: ${left}%; width: ${width}%; --in: ${share(stop.flyIn)}; --out: ${share(stop.flyOut)}`, "aria-hidden": "true",
+    title: `Camera stop ${index + 1}: ${stop.view.look === "marker" ? `zooms in by ${stop.view.zoomBy ?? 0}` : stop.view.name ? `looks at ${stop.view.name}` : "holds a view"}, stays ${stop.hold} s, back in ${stop.flyOut} s`,
+  }, h("span", {}, stop.view.look === "marker" ? "🔍" : stop.view.look === "stop" ? "🔄" : "📌"));
+};
 
 /** Where a leg goes, short ("Salzburg Hbf"), so a bar can be told apart without tapping it. */
 const destination = (project: Project, stopId: string | undefined) => (stopId ? stopById(project, stopId)?.name.split(",")[0].trim() ?? "" : "");
@@ -170,6 +184,21 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
         travels[k]?.append(waitMark(lead.waits[w].seconds, left, width));
       });
     });
+    // Camera stops: in the track's own seconds, from where the run starts (its legs and pauses before it).
+    let begin = 0;
+    runs.forEach((run, i) => {
+      const lead = team.legs[run.first];
+      if (i === run.first && lead.cameraStops.length) {
+        let travel = 0;
+        for (let k = run.first; k <= run.last; k += 1) travel += team.legs[k].duration;
+        lead.cameraStops.forEach((stop, index) => {
+          const left = ((begin + stopShare(lead, stop.at, travel) * travel) / longest) * 100;
+          if (left > 100) return;
+          track.append(stopMark(stop, index, left, Math.min(100 - left, ((stop.flyIn + stop.hold + stop.flyOut) / longest) * 100)));
+        });
+      }
+      begin += team.legs[i].duration + team.legs[i].hold;
+    });
     // Follow switches: a camera mark where the video's camera starts following this team (or everyone).
     for (const item of project.video.switches) {
       if (item.follow !== team.id && item.follow !== "all") continue;
@@ -240,6 +269,19 @@ function renderClockTimeline(root: HTMLElement, project: Project, active: number
       waitSpans(lead.waits, lead.easing, runSeconds(project, team, schedules[t], i)).forEach((wait, w) => {
         const left = ((from.depart + wait.start * minutes - start) / span) * 100;
         track.append(waitMark(lead.waits[w].seconds, left, ((wait.end - wait.start) * minutes / span) * 100));
+      });
+    });
+    // Camera stops, in trip minutes (their seconds are video seconds at the clock's scale).
+    runs.forEach((run, i) => {
+      const lead = team.legs[run.first];
+      const from = schedules[t][run.first];
+      const to = schedules[t][run.last];
+      if (i !== run.first || !lead.cameraStops.length || !from || !to) return;
+      const seconds = runSeconds(project, team, schedules[t], i);
+      lead.cameraStops.forEach((stop, index) => {
+        const left = ((from.depart + stopShare(lead, stop.at, seconds) * (to.arrive - from.depart) - start) / span) * 100;
+        const minutes = ((stop.flyIn + stop.hold + stop.flyOut) / Math.max(1e-6, project.timing.scale)) * 60;
+        track.append(stopMark(stop, index, left, Math.min(100 - left, (minutes / span) * 100)));
       });
     });
     const first = schedules[t][0];

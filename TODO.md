@@ -6,10 +6,10 @@ Feature ideas and open work, roughly by area. Nothing here is promised; the owne
 
 ## Camera
 
-- **Zooming, tilting or turning around the stop while the marker waits.** Camera moves like those along a leg, but during a stop's wait: zoom in on the stop, tilt down, circle around it. Already possible: a leg's "Pause at end" (up to 30 s) makes the marker wait, and "After arriving" shows an area or the whole trip during it.
+- **Circling the stop while the marker waits** (orbit). Camera stops (🎥 bar: "📌 Hold the camera here", "🔍 Zoom in for a moment") already hold a view or zoom in for a moment, also during a stop's wait; still open: turning around the stop (`look: "stop"`, `turnBy`, kept in files but not played) and an "After arriving" chooser that writes it.
 - **Pick a place by name for the start.** The opening can start on the map's view (Opening & ending → Starts on); searching a place for it, with a name, is still open.
-- **Free camera, independent of the marker** (expert). Position the camera anywhere for a stretch of the video (a place, zoom, tilt and turn) without tying it to a leg. Camera moves that look at a place do part of this today, but only inside a following leg.
-- **Camera handles on the timeline** (desktop only, expert). Drag camera moves and follow switches on the timeline under the map instead of editing numbers.
+- **Camera stops in the leg list** (expert). Camera stops (the camera flies to a view, stays, and flies back) are added and edited in the preview's 🎥 bar and shown on the timeline. Still open: a "Camera stops" fold in a leg's Camera group (time, stays, back in, fly times, tilt and turn), "Use the map's view", numbered frames on the editor map while the leg is open, and a hint when the marker leaves the picture for most of a stop.
+- **Camera handles on the timeline** (desktop only, expert). Drag camera moves, camera stops and follow switches on the timeline under the map (or a camera strip of their own) instead of editing numbers. The timeline already shows each camera stop as a band.
 
 ## Editor and timeline
 

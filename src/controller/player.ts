@@ -3,6 +3,8 @@ import { buildTimeline } from "../model/clock";
 import { $, download, h, isPhone, stepper } from "../view/dom";
 import { cameraTeam, insertKey, moveSpot, waitSpot } from "../model/cameraKeys";
 import { editWaits, WAIT_NOTE, waitTimes } from "../model/waits";
+import { insertStop, STOP_FLY, STOP_HOLD, stopSpot, timedStops, ZOOM_STOP, type TimedStop } from "../model/cameraStops";
+import type { Camera } from "../model/camera";
 import { zoomName } from "../model/cameraPresets";
 import { syncRun } from "../model/runs";
 import { formatTime } from "../view/itinerary";
@@ -143,10 +145,10 @@ export function setupPlayer() {
   function drawMove() {
     if (moveBar.hidden) return;
     if (playing) {
-      moveBar.replaceChildren(h("span", { class: "range-text" }, "Pause where the camera should change or the marker should stop, then add a move, a wait or a switch there."));
+      moveBar.replaceChildren(h("span", { class: "range-text" }, "Pause where the camera should change or the marker should stop, then add a move, a wait, a camera stop or a switch there."));
       return;
     }
-    moveBar.replaceChildren(...moveControls(), ...waitControls(), ...followControls(), ...pointsControls());
+    moveBar.replaceChildren(...moveControls(), ...waitControls(), ...stopControls(), ...followControls(), ...pointsControls());
   }
 
   /**
@@ -287,6 +289,83 @@ export function setupPlayer() {
       ...note];
   }
 
+  /**
+   * Camera stops at the moment on screen: "📌 Hold the camera here" (this view, 3 s) and "🔍 Zoom in
+   * for a moment" (+2, 2 s); inside a stop, how long it stays, how fast it flies back, and Remove.
+   * With several teams the stop goes on the leg of the team the camera shows.
+   */
+  let shownCamera: Camera | null = null;
+  function stopControls(): HTMLElement[] {
+    const { project } = store;
+    const timeline = buildTimeline(project, store.routes, store.paths);
+    const now = videoTime();
+    const spot = stopSpot(project, timeline, time, part, cameraTeam(project, store.activeTeam, now));
+    const head = [h("span", { class: "bar-break", "aria-hidden": "true" }), h("span", { class: "mini-label" }, "Camera stop")];
+    if (!spot.ok) return [...head, h("span", { class: "range-text", role: "status" }, spot.reason)];
+    const team = project.teams[spot.team];
+    const leg = team.legs[spot.leg];
+    /** Shows the moment (whole-video time) in the preview's own time. */
+    const seek = (at: number) => show((part ? at - part.start + part.intro : at) + 0.02);
+    /** One change of the run's stops: the run in step, the frame and editor redrawn, one undo step. */
+    const changed = () => {
+      syncRun(project, team, spot.leg);
+      notify("look");
+      document.dispatchEvent(new Event(MOVES_EVENT));
+    };
+    const timedAgain = (index: number): TimedStop | undefined => timedStops(project, buildTimeline(project, store.routes, store.paths)).find((stop) => stop.team === spot.team && stop.leg === spot.leg && stop.index === index);
+    if (!spot.inStop) {
+      const camera = shownCamera;
+      const followsOne = project.teams.length < 2 || project.teams.some((other) => other.id === followAt(project.video, now).to);
+      const add = (stop: Parameters<typeof insertStop>[1]) => {
+        const added = insertStop(leg, stop);
+        if (!added) return;
+        changed();
+        // Show it holding: the bar then edits it, and the view is on screen.
+        const timed = timedAgain(leg.cameraStops.indexOf(added));
+        if (timed) seek(timed.start + timed.flyIn);
+        drawMove();
+      };
+      return [...head,
+        h("button", { type: "button", class: "button button-light button-small stop-hold", disabled: !camera, on: { click: () => {
+          if (!camera) return;
+          const round = (value: number, digits: number) => Math.round(value * 10 ** digits) / 10 ** digits;
+          add({ at: spot.at, hold: STOP_HOLD, flyIn: STOP_FLY, flyOut: STOP_FLY,
+            view: { look: "place", center: [round(camera.center[0], 6), round(camera.center[1], 6)], zoom: round(camera.zoom, 2), pitch: round(camera.pitch, 1), bearing: round(camera.bearing, 1) } });
+        } } }, "📌 Hold the camera here"),
+        h("button", { type: "button", class: "button button-light button-small stop-zoom", disabled: !followsOne,
+          title: followsOne ? "" : "Zooming in needs the camera on one team: switch Follow to a team first.",
+          on: { click: () => add({ at: spot.at, hold: ZOOM_STOP.hold, flyIn: STOP_FLY, flyOut: STOP_FLY, view: { look: "marker", zoomBy: ZOOM_STOP.by } }) } }, "🔍 Zoom in for a moment"),
+        ...(followsOne ? [] : [h("span", { class: "range-text" }, "Zooming in needs the camera on one team.")])];
+    }
+    const on = spot.inStop;
+    const stop = leg.cameraStops[on.index];
+    if (!stop) return head;
+    const several = project.teams.length > 1;
+    const what = stop.view.look === "marker" ? `zooms in by ${stop.view.zoomBy ?? 0}` : stop.view.name ? `looks at ${stop.view.name}` : "holds this view";
+    /** Changes the stop; the moment on screen stays in it (back to where it holds, if it moved out). */
+    const edit = (mutate: () => void) => {
+      mutate();
+      changed();
+      const timed = timedAgain(on.index);
+      if (timed && (videoTime() < timed.start || videoTime() >= timed.end)) seek(timed.start + timed.flyIn);
+      else show(time);
+    };
+    return [head[0],
+      h("span", { class: "range-text", role: "status" }, `Camera stop ${on.index + 1} · ${several ? `${team.name} · ` : ""}leg ${on.leg + 1} · ${what}`),
+      h("span", { class: "mini-label" }, "Stays"),
+      stepper({ value: stop.hold, min: 0, max: 30, step: 0.5, unit: "s", label: `How long camera stop ${on.index + 1} stays`, onChange: (value) => edit(() => { stop.hold = value; }) }),
+      h("span", { class: "mini-label" }, "Back to the route in"),
+      stepper({ value: stop.flyOut, min: 0.5, max: 5, step: 0.5, unit: "s", label: `How long camera stop ${on.index + 1} takes back to the route`, onChange: (value) => edit(() => { stop.flyOut = value; }) }),
+      ...(stop.view.look === "marker" ? [h("span", { class: "mini-label" }, "Zoom"),
+        stepper({ value: stop.view.zoomBy ?? ZOOM_STOP.by, min: -4, max: 6, step: 0.5, label: `How much closer camera stop ${on.index + 1} zooms`, describe: (value) => `${value > 0 ? "+" : ""}${value}`,
+          onChange: (value) => edit(() => { stop.view.zoomBy = value || 0.5; }) })] : []),
+      h("button", { type: "button", class: "link-button", on: { click: () => {
+        leg.cameraStops.splice(on.index, 1);
+        changed();
+        drawMove();
+      } } }, "Remove camera stop")];
+  }
+
   /** Follow switches changed in the preview: redraw the frame, the bar and the editor. */
   function followChanged() {
     notify("look");
@@ -342,6 +421,7 @@ export function setupPlayer() {
   function show(at: number) {
     time = Math.max(0, Math.min(duration(), at));
     const frame = describeFrame(store.project, store.routes, store.paths, time, part);
+    shownCamera = frame.camera;
     stage.render(frame);
     // On terrain, ground heights for the camera may still be loading: draw again once they are.
     if (frame.heightsMissing) {

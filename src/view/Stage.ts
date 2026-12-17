@@ -131,6 +131,9 @@ export class Stage {
     if (this.map.getCenterClampedToGround() !== (elevation === undefined)) this.map.setCenterClampedToGround(elevation === undefined);
     this.map.jumpTo({ center: [center[1], center[0]], zoom, pitch, bearing, ...(elevation !== undefined ? { elevation } : {}) });
     this.markers = this.placeMarkers(frame);
+    // Where the first marker is drawn for this frame, readable for checks (scrubbing frame by frame).
+    this.root.dataset.markerAt = this.markers[0] ? `${this.markers[0].x.toFixed(2)},${this.markers[0].y.toFixed(2)}` : "";
+    this.root.dataset.pitch = pitch.toFixed(2);
     this.drawOverlay(frame);
   }
 

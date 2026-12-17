@@ -618,6 +618,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .timeline-clock .move-tick { pointer-events: none; }
 .timeline-clock .wait-mark { z-index: 1; }
 .wait-mark { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ink) 30%, transparent) 0 3px, transparent 3px 6px); pointer-events: none; }
+/* A camera stop: ramps while the camera flies there and back, solid while it stays. */
+.stop-mark { --band: color-mix(in srgb, var(--ink) 55%, transparent); position: absolute; bottom: 0; height: 5px; z-index: 1; pointer-events: none; border-radius: var(--radius-sm);
+  background: linear-gradient(90deg, transparent 0, var(--band) var(--in), var(--band) calc(100% - var(--out)), transparent 100%); }
+.stop-mark > span { position: absolute; bottom: 4px; left: var(--in); font-size: var(--text-xs); line-height: 1; padding: 1px; border-radius: var(--radius-sm); background: var(--paper); box-shadow: 0 0 0 1px var(--ink); }
 .switch-mark { position: absolute; top: 50%; transform: translate(-50%, -50%); z-index: 2; font-size: var(--text-xs); line-height: 1; padding: 1px; border-radius: var(--radius-sm); background: var(--paper); box-shadow: 0 0 0 1px var(--ink); pointer-events: none; }
 .segment-hold { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--leg-color) 35%, var(--card)) 0 4px, var(--card) 4px 8px); }
 .segment:hover .segment-travel { background: var(--leg-color); }

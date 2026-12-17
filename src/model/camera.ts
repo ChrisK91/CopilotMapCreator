@@ -547,7 +547,7 @@ const smoothStep = (t: number) => {
 };
 
 /** Share of a pause used to move to a camera shot, and again to move on from it. */
-const SHOT_MOVE = 0.3;
+export const SHOT_MOVE = 0.3;
 
 /** The view of a camera shot: the area (no closer than street level) or the whole trip. */
 function shotCamera(shot: CameraShot, route: Route, frame: FrameSize): Camera {
@@ -602,6 +602,26 @@ export function cameraAt(moment: Moment, legs: Leg[], route: Route, frame: Frame
   // From a camera move that looks at a place, the whole move on stays free of the marker pull,
   // or it snapped out to the marker as the move began.
   return current.shot ? { ...mix(current, next, moment.blend, frame, turn), shot: true } : mix(current, next, moment.blend, frame, turn);
+}
+
+/**
+ * The camera zoomed by `by` levels about `point`: the point stays where it is on screen (the
+ * centre moves as the offset code moves it). Exact for any camera, so a zoom stop never jumps at
+ * its ends.
+ */
+export function zoomAbout(camera: Camera, point: LatLng, by: number, frame: FrameSize): Camera {
+  if (!by) return camera;
+  const target = project(camera, point, frame);
+  const zoomed: Camera = { ...camera, zoom: Math.min(18, camera.zoom + by) };
+  if (!target) return zoomed;
+  for (let round = 0; round < 4; round += 1) {
+    const at = project(zoomed, point, frame);
+    if (!at) break;
+    const miss: [number, number] = [at[0] - target[0], at[1] - target[1]];
+    if (Math.hypot(miss[0], miss[1]) < 0.05) break;
+    zoomed.center = unproject(zoomed, miss, frame);
+  }
+  return zoomed;
 }
 
 /** Space kept free around the frame edge, and above the leg caption at the bottom (CSS pixels). */

@@ -1,4 +1,4 @@
-import { fitPoints, mix, overviewFrame, pixelsPerMeter, project as project2d, sceneCamera, sightLine, teamsZoomLimit, turnBetween, wholeZoom, type Camera, type FrameSize, type TeamState } from "../model/camera";
+import { fitPoints, mix, overviewFrame, pixelsPerMeter, project as project2d, sceneCamera, SHOT_MOVE, sightLine, teamsZoomLimit, turnBetween, wholeZoom, zoomAbout, type Camera, type FrameSize, type TeamState } from "../model/camera";
 import { cameraAngle, isFree, MAX_PITCH, terrainOn } from "../model/view3d";
 import { pathKm } from "../model/geo";
 import { MODES } from "../model/modes";
@@ -17,6 +17,8 @@ import { followAt, followBlends, withVisits } from "../model/follow";
 import { groundAt } from "../services/elevation";
 import { AWARD_SECONDS, scoresAt, signed, timedAwards } from "../model/points";
 import { timedWaits } from "../model/waits";
+import { playingStops, type TimedStop } from "../model/cameraStops";
+import type { StopView } from "../model/types";
 
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 
@@ -120,7 +122,7 @@ export function levelFades(zoom: number, zoomAt: (step: number) => number, at: n
  * Grid zooms for the fades, kept while nothing that moves the camera changes (preview and export
  * render frame after frame, so each frame adds about one new zoom instead of a dozen).
  */
-const zoomMemo = { key: "", routes: null as Route[] | null, zooms: new Map<number, number>(), cameras: new Map<number, Camera>(), heights: new Map<number, number | null>(), starts: new Map<string, { start: number; end: number } | null>() };
+const zoomMemo = { key: "", routes: null as Route[] | null, zooms: new Map<number, number>(), cameras: new Map<number, Camera>(), heights: new Map<number, number | null>(), starts: new Map<string, { start: number; end: number } | null>(), turns: new Map<string, number | undefined>() };
 
 /** Ground heights for a smoothed camera are taken on this grid of video time (seconds). */
 const HEIGHT_GRID = 0.1;
@@ -224,17 +226,20 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   const { video, theme, teams, timing } = project;
   const frame = frameSize(project);
   const key = cameraKey(project, part);
-  if (zoomMemo.key !== key || zoomMemo.routes !== routes) Object.assign(zoomMemo, { key, routes, zooms: new Map(), cameras: new Map(), heights: new Map(), starts: new Map() });
+  if (zoomMemo.key !== key || zoomMemo.routes !== routes) Object.assign(zoomMemo, { key, routes, zooms: new Map(), cameras: new Map(), heights: new Map(), starts: new Map(), turns: new Map() });
   const timeline = buildTimeline(project, routes, paths);
   // News of other teams: with "visit", the camera flies over for it (extra follow switches).
   const awards = timedAwards(project, timeline);
   const waitNotes = timedWaits(project, timeline);
+  // Camera stops that play with this video's camera (by its own follow setting, so news visits
+  // can keep out of them: the camera is away then).
+  const stopList = playingStops(project, timeline);
   const followPlan = teams.length > 1 ? withVisits(video, [
     ...timeline.arrivals.filter((arrival) => teams[arrival.team].legs[arrival.leg]?.event)
       .map((arrival) => ({ at: arrival.at, team: teams[arrival.team].id, length: eventLength(arrival.hold) })),
     ...awards.filter((award) => award.note).map((award) => ({ at: award.time, team: teams[award.team].id, length: AWARD_SECONDS })),
     ...waitNotes.map((wait) => ({ at: wait.start, team: teams[wait.team].id, length: eventLength(wait.end - wait.start) })),
-  ]) : video;
+  ], stopList) : video;
   const duration = timeline.duration;
   // Time on the whole video's timeline, and the opening/ending share (of the part, or of the whole video).
   const timeAt = (at: number) => {
@@ -325,10 +330,15 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   };
   // In a part, the camera stays with the part's last leg instead of moving on to the next
   // one (which opens the next part); otherwise it would zoom there and back for the ending.
+  // Its last pause belongs to the part too: a camera step there holds to the end instead of
+  // moving on towards the next leg (the next part's), so the ending flies out from it.
   const forCamera = (state: TeamState, t: number): TeamState => {
     if (!part || part.lastLeg === null || t !== part.team || state.moment.legIndex < part.lastLeg) return state;
     const beyond = state.moment.legIndex > part.lastLeg;
-    return { ...state, moment: { ...state.moment, legIndex: part.lastLeg, legT: beyond ? 1 : state.moment.legT, blend: 0 } };
+    const held = 1 - SHOT_MOVE;
+    const pause = beyond ? (teams[t].legs[part.lastLeg]?.shot ? held : undefined)
+      : state.moment.pause === undefined ? undefined : Math.min(state.moment.pause, held);
+    return { ...state, moment: { ...state.moment, legIndex: part.lastLeg, legT: beyond ? 1 : state.moment.legT, blend: 0, pause, ...(beyond ? { run: undefined } : {}) } };
   };
   // Opening: the whole trip (or part), then the camera flies to the first leg. Ending: back out to it.
   const ease = (t: number) => { const x = Math.max(0, Math.min(1, t)); return x * x * (3 - 2 * x); };
@@ -346,9 +356,8 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   };
   // The distance card closes the whole video, or the last part.
   const showStats = video.stats && (!part || part.index === part.count - 1);
-  /** The camera at `at` (video or part time), with where every team is then. */
-  const cameraFor = (at: number) => {
-    const { time, phase } = timeAt(at);
+  /** The route camera at `time` (whole video): who it follows and where every team is then, before camera stops. */
+  const routeAt = (time: number) => {
     const states = teams.map((_, t) => stateAt(t, time));
     const following = (follow: string) => {
       let zoomLimit: number | undefined;
@@ -365,7 +374,67 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     // Who the camera follows can change during the video: it flies over to the new team.
     const target = followAt(followPlan, time);
     const blends = followBlends(followPlan, time);
-    const tripCamera = blends.steps.reduce((from, step) => mix(from, following(step.to), step.blend, frame, switchTurn(step)), following(blends.base));
+    const route = blends.steps.reduce((from, step) => mix(from, following(step.to), step.blend, frame, switchTurn(step)), following(blends.base));
+    return { states, following, target, route };
+  };
+  /** A camera stop's fixed view; its tilt and turn go through the video's 3D mode (flat stays flat). */
+  const placeView = (view: StopView): Camera => ({
+    center: view.center ?? [0, 0], zoom: view.zoom ?? 10,
+    ...(video.view3d.mode === "free" ? { pitch: Math.min(MAX_PITCH, view.pitch ?? 0), bearing: view.bearing ?? 0 } : cameraAngle(video)),
+  });
+  /**
+   * Camera stops on top of the route camera at `time` (whole video), in the order they start
+   * (up to `until`): each flies from the camera as it is to its view, stays, and flies back to
+   * the camera below it, which is the live route camera, so coming back never jumps. A stop that
+   * starts while another is on starts from where the camera is then. A zoom on the marker zooms
+   * about the marker's place on screen, so the marker stays put. `away`: how far the camera has
+   * gone to a place (for the plane's height).
+   */
+  const applyStops = (route: Camera, time: number, states: TeamState[], until?: TimedStop) => {
+    let camera = route;
+    let away = 0;
+    for (const stop of stopList) {
+      if (stop === until || stop.start > time) break;
+      // Looking at the stop itself (circling it) comes later; such stops are kept but not played yet.
+      if (time >= stop.end || stop.view.look === "stop") continue;
+      const local = time - stop.start;
+      const holdEnd = stop.flyIn + stop.hold;
+      const share = local < stop.flyIn ? ease(local / stop.flyIn) : local < holdEnd ? 1 : 1 - ease((local - holdEnd) / stop.flyOut);
+      if (stop.view.look === "marker") {
+        const point = states[stop.team]?.point;
+        if (point) camera = zoomAbout(camera, point, (stop.view.zoomBy ?? 0) * share, frame);
+        continue;
+      }
+      const view = placeView(stop.view);
+      camera = local < stop.flyIn ? mix(camera, view, share, frame, stopTurn(stop, "in"))
+        : local < holdEnd ? view
+        : mix(view, camera, 1 - share, frame, stopTurn(stop, "out"));
+      away = Math.max(away, share);
+    }
+    return { camera, away };
+  };
+  /**
+   * A camera stop's flight keeps turning the way it began: the turn is taken once, in whole-video
+   * time (a part may start in the middle of a stop), from the cameras where the flight starts.
+   */
+  const stopTurn = (stop: TimedStop, which: "in" | "out") => {
+    const key = `stop|${which}|${stop.id}`;
+    if (!zoomMemo.turns.has(key)) {
+      zoomMemo.turns.set(key, undefined);
+      const start = which === "in" ? stop.start : stop.start + stop.flyIn + stop.hold;
+      const here = routeAt(start);
+      const before = applyStops(here.route, start, here.states, stop).camera;
+      const view = placeView(stop.view);
+      zoomMemo.turns.set(key, which === "in" ? turnBetween(before.bearing, view.bearing) : turnBetween(view.bearing, before.bearing));
+    }
+    return zoomMemo.turns.get(key);
+  };
+  /** The camera at `at` (video or part time), with where every team is then. */
+  const cameraFor = (at: number) => {
+    const { time, phase } = timeAt(at);
+    const { states, following, target, route } = routeAt(time);
+    // Camera stops come before the opening and ending: a part that starts during one opens into it.
+    const { camera: tripCamera, away } = stopList.length ? applyStops(route, time, states) : { camera: route, away: 0 };
     // The opening holds the overview for its first share (`introHold`), then flies in; the ending
     // flies out in its first share (`outroMove`), then holds.
     const hold = Math.min(0.8, video.introHold);
@@ -373,7 +442,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       // The ending keeps the lower part free for the distance card.
       : phase.outro !== null ? mix(tripCamera, overview(showStats ? 0.24 : 0), ease(phase.outro / Math.max(0.2, video.outroMove)), frame, outroTurn(at, phase.outro))
       : tripCamera;
-    return { time, phase, states, target, trip: tripCamera, following, camera: { ...camera, zoom: wholeZoom(camera.zoom) } };
+    return { time, phase, states, target, route, trip: tripCamera, away, following, camera: { ...camera, zoom: wholeZoom(camera.zoom) } };
   };
   // A blend keeps turning the way it began (see `mix`): the turn is taken from the cameras at
   // the blend's start. Times strictly decrease, so asking for an earlier camera always ends.
@@ -385,7 +454,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       // At its own start the switch hasn't moved the camera yet (blend 0): no turn needed there.
       turns.set(key, undefined);
       const start = cameraFor(atOf(step.at));
-      turns.set(key, turnBetween(start.trip.bearing, start.following(step.to).bearing));
+      turns.set(key, turnBetween(start.route.bearing, start.following(step.to).bearing));
     }
     return turns.get(key);
   };
@@ -409,7 +478,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     }
     return turns.get("outro");
   };
-  const { time, phase, states, target, camera } = cameraFor(at);
+  const { time, phase, states, target, camera, away } = cameraFor(at);
   const follow = target.blend < 0.5 ? target.from : target.to;
   const waitingByTeam = new Map(states.map((state) => [state.team, state.waiting]));
   const travelled = new Map<string, number>();
@@ -486,7 +555,9 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     };
     const blends = followBlends(followPlan, time);
     const lift = blends.steps.reduce((from, step) => (1 - step.blend) * from + step.blend * liftOf(step.to), liftOf(blends.base))
-      * (phase.intro !== null || phase.outro !== null ? 0 : 1);
+      * (phase.intro !== null || phase.outro !== null ? 0 : 1)
+      // At a camera stop that looks at a place, the camera comes down from the plane's height.
+      * (1 - away);
     if (lift > 0) camera.elevation = (camera.elevation ?? 0) + lift / (drawnHeight || 1);
   }
   const arcs: FlightArc[] = [];
