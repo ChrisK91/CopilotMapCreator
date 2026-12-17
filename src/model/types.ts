@@ -262,6 +262,8 @@ export interface VideoSettings {
     show: boolean; size: number; smooth: number; shape: MarkerShape; ring: MarkerRing; shadow: boolean;
     /** A Dot marker sends out a slow ring in its colour. */
     pulse: boolean;
+    /** The marker's size follows perspective in tilted views: smaller far away, larger close up. Off: the same size on screen. */
+    perspective: boolean;
     /** How dark the ground shadow is (0.1–0.6). */
     shadowOpacity: number;
   } & MarkerFine;

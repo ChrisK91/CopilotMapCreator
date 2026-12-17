@@ -143,6 +143,7 @@
           </div>
           <p class="hint" id="points-hint" hidden>The leaderboard ranks teams by points. Give points in a leg's settings (Style, camera &amp; more → Teams), or at an exact moment with 🎥 in the preview.</p>
           <label class="field field-row range-row"><span class="field-label">Marker size</span><input type="range" min="0.5" max="2" step="0.1" data-bind="video.traveler.size" data-readout="times" aria-label="Marker size"><output class="range-value" aria-hidden="true"></output></label>
+          <div class="switches"><label class="switch" id="marker-perspective-field" title="Tilted and 3D views: the marker looks smaller far away and larger close up. Off: it keeps its size on screen"><input type="checkbox" data-bind="video.traveler.perspective"><span>Marker size follows perspective (tilted views)</span></label></div>
           <div class="field field-wide" id="marker-style-field">
             <span class="field-label" id="marker-shape-label">Marker shape</span>
             <div class="shape-picker" id="marker-shapes" role="radiogroup" aria-labelledby="marker-shape-label"></div>

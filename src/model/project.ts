@@ -73,7 +73,7 @@ export function defaultVideo(): VideoSettings {
     stopNamePlace: "right",
     credits: true,
     routeAhead: "faint",
-    traveler: { show: true, size: 1, smooth: 12, shape: "round", ring: "edge", shadow: true, pulse: true, shadowOpacity: 0.26, ...MARKER_FINE },
+    traveler: { show: true, size: 1, smooth: 12, shape: "round", ring: "edge", shadow: true, pulse: true, perspective: false, shadowOpacity: 0.26, ...MARKER_FINE },
     follow: "all",
     switches: [],
     news: "visit",
@@ -344,6 +344,7 @@ function readVideo(v: any = {}): VideoSettings {
       shadow: bool(v.traveler?.shadow, false),
       // Files from before the pulse keep a still dot.
       pulse: bool(v.traveler?.pulse, false),
+      perspective: bool(v.traveler?.perspective, false),
       shadowOpacity: number(v.traveler?.shadowOpacity, 0.1, 0.6, 0.26),
       border: number(v.traveler?.border, 0.5, 2, 1),
       icon: number(v.traveler?.icon, 0.7, 1.3, 1),

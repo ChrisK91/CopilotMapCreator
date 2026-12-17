@@ -1,4 +1,4 @@
-import { projectRaised, sightLine, type Camera, type FrameSize } from "../model/camera";
+import { perspectiveScale, projectRaised, sightLine, type Camera, type FrameSize } from "../model/camera";
 import type { LatLng } from "../model/types";
 import * as maplibregl from "maplibre-gl";
 import type { MapTheme, VideoSettings } from "../model/types";
@@ -54,6 +54,7 @@ export class Stage {
       this.root.dataset.marker = first ? `${first.x.toFixed(2)},${first.y.toFixed(2)}` : "";
       // Its icon name (shape and style) and a Dot's pulse, readable for checks.
       this.root.dataset.markerIcon = String(this.last.data.traveler.features[0]?.properties?.image ?? "");
+      this.root.dataset.markerSize = first ? first.size.toFixed(1) : "";
       this.root.dataset.pulse = first?.pulse ? first.pulse.phase.toFixed(3) : "";
       // How far above its place on the map the first marker is drawn (a plane in its arc).
       const feature = this.last.data.traveler.features[0] as GeoJSON.Feature<GeoJSON.Point> | undefined;
@@ -186,6 +187,9 @@ export class Stage {
     // On terrain, markers float a little above the ground, like the map's own symbols.
     const lift = this.map.getTerrain() ? 14 : 0;
     const toScreen = this.raised();
+    const center = this.map.getCenter();
+    const camera: Camera = { center: [center.lat, center.lng], zoom: this.map.getZoom(), pitch: this.map.getPitch(), bearing: this.map.getBearing() };
+    const frameSize: FrameSize = { width: this.width, height: this.height, insetTop: 0, pitch: camera.pitch, bearing: camera.bearing };
     const features = frame.data.traveler.features
       .map((feature) => feature as GeoJSON.Feature<GeoJSON.Point>)
       .sort((a, b) => (a.properties?.order ?? 0) - (b.properties?.order ?? 0));
@@ -197,9 +201,11 @@ export class Stage {
       const at = this.markerAt([lat, lng], props, toScreen);
       const from = props.imageFrom ? iconCanvas(String(props.imageFrom)) ?? undefined : undefined;
       const geometry = iconGeometry(String(props.image));
+      // Following perspective: smaller far away, larger close up (never extreme near the horizon).
+      const near = props.perspective ? Math.min(2.2, Math.max(0.4, perspectiveScale(camera, [lat, lng], frameSize))) : 1;
       return [{
         x: at.x, y: at.y - lift, icon, from, fade: from ? Number(props.fade) : undefined,
-        size: iconSize(String(props.image)) * (Number(props.size) || 1), opacity: Number(props.opacity ?? 1), badge: String(props.badge ?? ""),
+        size: iconSize(String(props.image)) * (Number(props.size) || 1) * near, opacity: Number(props.opacity ?? 1), badge: String(props.badge ?? ""),
         anchor: geometry.anchor,
         ...(from ? { fromAnchor: iconGeometry(String(props.imageFrom)).anchor } : {}),
         ...(props.shadow ? { shadow: { ...geometry.shadow, tilt: frame.camera.pitch, opacity: Number(props.shadow) } } : {}),

@@ -496,6 +496,8 @@ export interface TravelerMark {
   shadow?: number;
   /** A Dot's pulse: where its ring is (0..1), drawn in the marker's colour. */
   pulse?: number;
+  /** Its size follows perspective in tilted views. */
+  perspective?: boolean;
   /** The look of the leg before, fading out (share of the new look: `fade`). */
   from?: { icon: string; color: string; image: string | null; mode?: string; style?: string };
   fade?: number;
@@ -608,6 +610,7 @@ export function travelerData(marks: TravelerMark[], size: number, camera: Camera
     ...(mark.from && (mark.fade ?? 1) < 1 ? { imageFrom: travelerIcon(mark.from.icon, mark.from.color, mark.from.image, mark.from.mode, mark.from.style), fade: mark.fade } : {}),
     ...(mark.shadow ? { shadow: mark.shadow } : {}),
     ...(mark.pulse !== undefined ? { pulse: mark.pulse, pulseColor: mark.color } : {}),
+    ...(mark.perspective ? { perspective: 1 } : {}),
     size,
     opacity: opacity[i],
     badge: [mark.badge, grouped[i] ? `+${grouped[i]}` : ""].filter(Boolean).join("  "),

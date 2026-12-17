@@ -549,6 +549,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
         badge: waiting && waiting >= 1 ? `⏸ ${formatWait(waiting)}` : "",
         overlap: leg.overlap,
         shadow: video.traveler.shadow ? video.traveler.shadowOpacity : 0,
+        perspective: video.traveler.perspective,
         // A Dot sends out a ring every two seconds (from the video's time, so every frame agrees).
         ...(video.traveler.pulse && shapeOf(leg).shape === "dot" ? { pulse: (((at % PULSE_SECONDS) + PULSE_SECONDS) % PULSE_SECONDS) / PULSE_SECONDS } : {}),
       };

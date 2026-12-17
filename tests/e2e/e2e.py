@@ -2483,6 +2483,20 @@ def shapes_phase2(browser):
     page.click("#close-player")
     again = save_project(page, "old-again.json")
     t = again["video"]["traveler"]
+    # Perspective: tilted, with the marker low in the frame (closer), its size follows the view when asked.
+    sized = save_project(page, "persp.json")
+    sized["video"]["view3d"]["mode"] = "tilt"; sized["video"]["camera"].update(offsetY=0.3, mode="follow", lookAhead=0)
+    def size_at(on):
+        sized["video"]["traveler"]["perspective"] = on
+        page.set_input_files("#project-file", {"name": "p.json", "mimeType": "application/json", "buffer": json.dumps(sized).encode()})
+        page.wait_for_timeout(1500)
+        page.click("#tab-video"); box = page.locator('input[data-bind="video.traveler.perspective"]')
+        page.click("#preview-button"); page.wait_for_timeout(600); scrub(300, 1500)
+        value = float(page.locator("#stage").get_attribute("data-marker-size")); page.click("#close-player")
+        return value, box.is_checked()
+    flat_size, flat_on = size_at(False)
+    near_size, near_on = size_at(True)
+    ok("Perspective: off keeps the size, on makes a marker low in a tilted frame larger", not flat_on and near_on and near_size > flat_size * 1.08, f"{flat_size} vs {near_size}")
     ok("Old files: open with the round marker and classic ring, no pulse, and no style in the icon name", len(old_icon.split("|")) == 4 and t["shape"] == "round" and t["ring"] == "classic" and t["pulse"] is False and t["badge"] == "auto" and again["teams"][0]["markerShape"] == "auto", f"{old_icon} {t}")
     ctx.close()
 
