@@ -35,7 +35,7 @@ export function timedAwards(project: Project, timeline: Timeline): TimedAward[] 
   if (!awards.some((legs) => legs.some((list) => list.length))) return [];
   // The search runs once per change of awards or timing, not every frame.
   // Waits, the motion curve and seconds move an award within its leg even when arrivals stay.
-  const motion = project.teams.map((team) => team.legs.map((leg) => [leg.waits, leg.easing, leg.duration]));
+  const motion = project.teams.map((team) => team.legs.map((leg) => [leg.waits, leg.easing, leg.duration, leg.depart]));
   const key = JSON.stringify([awards, motion, timeline.arrivals.map((arrival) => [arrival.team, arrival.leg, arrival.at.toFixed(4)])]);
   if (memo?.key === key) return memo.list;
   const list: TimedAward[] = [];

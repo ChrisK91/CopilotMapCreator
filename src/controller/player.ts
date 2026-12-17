@@ -266,7 +266,8 @@ export function setupPlayer() {
     const where = `${several ? `${team.name} · ` : ""}leg ${spot.leg + 1} at ${Math.round(spot.at * 100)} %`;
     const caption = h("input", { type: "text", maxLength: WAIT_NOTE, value: wait.note, placeholder: "Caption (optional)", class: "bar-note", "aria-label": `Caption of wait ${index + 1}`,
       on: { change: () => { edit((waits) => { waits[index].note = caption.value.trim().slice(0, WAIT_NOTE); }); } } }) as HTMLInputElement;
-    return [...head,
+    // The status names the wait, so the "Wait" label isn't repeated.
+    return [head[0],
       h("span", { class: "range-text", role: "status" }, `Wait ${index + 1} · ${where}`),
       stepper({ value: wait.seconds, min: 0.5, max: 30, step: 0.5, unit: "s", label: `How long wait ${index + 1} is`, onChange: (value) => {
         edit((waits) => { waits[index].seconds = value; });

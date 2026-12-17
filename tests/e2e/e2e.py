@@ -1944,6 +1944,7 @@ def suite_creator(browser):
     waits.locator('button[aria-label="Less How long wait 1 is"]').click(); page.wait_for_timeout(200)
     caption = waits.locator('input[aria-label="Caption of wait 1"]')
     caption.fill("  Lunch in Lyon  "); caption.dispatch_event("change"); page.wait_for_timeout(200)
+    leg.screenshot(path=f"{OUT}/creator-wait-fold.png")
     noted = save_project(page, "creator-waits-note.json")["teams"][0]["legs"][0]["waits"]
     ok("Waits: a caption is typed in the wait's row and saved trimmed", noted == [{"at": 0.5, "seconds": 2, "note": "Lunch in Lyon"}] and caption.input_value() == "  Lunch in Lyon  " and caption.get_attribute("maxlength") == "60", json.dumps(noted))
     waits.locator('button[aria-label="Remove wait 1"]').click(); page.wait_for_timeout(200)
@@ -2139,6 +2140,7 @@ def suite_creator(browser):
     note = bar.locator('input[aria-label="Caption of wait 1"]'); note.fill("Ferry ride"); note.dispatch_event("change"); page.wait_for_timeout(300)
     banner = page.locator("#stage").get_attribute("data-banner")
     still_here = "Wait 1 ·" in bar.inner_text()
+    page.screenshot(path=f"{OUT}/creator-wait-bar.png")
     page.click("#close-player"); page.wait_for_timeout(700)
     edited = save_project(page, "creator-preview-wait-edit.json")["teams"][0]["legs"][0]["waits"]
     ok("Preview waits: the bar changes the wait's length and caption in place", len(edited) == 1 and edited[0]["seconds"] == 2.5 and edited[0]["note"] == "Ferry ride"

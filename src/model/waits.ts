@@ -200,7 +200,7 @@ export function waitTimes(project: Project, timeline: Timeline, t: number, first
  * is a share of that time.
  */
 export function timedWaits(project: Project, timeline: Timeline): TimedWait[] {
-  const noted = project.teams.map((team) => team.legs.map((leg) => (leg.waits.some((wait) => wait.note) ? [leg.waits, leg.easing, leg.duration] : null)));
+  const noted = project.teams.map((team) => team.legs.map((leg) => (leg.waits.some((wait) => wait.note) ? [leg.waits, leg.easing, leg.duration, leg.depart] : null)));
   if (!noted.some((legs) => legs.some(Boolean))) return [];
   const key = JSON.stringify([noted, project.timing, project.stops.filter((stop) => !stop.showMarker).map((stop) => stop.id),
     timeline.arrivals.map((arrival) => [arrival.team, arrival.leg, arrival.at.toFixed(4)])]);
