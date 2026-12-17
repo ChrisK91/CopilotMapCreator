@@ -2134,6 +2134,17 @@ def suite_creator(browser):
     page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
     scrub(page, 1.0, total); page.click("#move-button") if not bar.is_visible() else None; page.wait_for_timeout(200)
     bar.locator(".wait-add").click(); page.wait_for_timeout(300)
+    # In the wait, its length and caption change in place.
+    bar.locator('button[aria-label="More How long wait 1 is"]').click(); page.wait_for_timeout(200)
+    note = bar.locator('input[aria-label="Caption of wait 1"]'); note.fill("Ferry ride"); note.dispatch_event("change"); page.wait_for_timeout(300)
+    banner = page.locator("#stage").get_attribute("data-banner")
+    still_here = "Wait 1 ·" in bar.inner_text()
+    page.click("#close-player"); page.wait_for_timeout(700)
+    edited = save_project(page, "creator-preview-wait-edit.json")["teams"][0]["legs"][0]["waits"]
+    ok("Preview waits: the bar changes the wait's length and caption in place", len(edited) == 1 and edited[0]["seconds"] == 2.5 and edited[0]["note"] == "Ferry ride"
+       and banner == "Ferry ride" and still_here, json.dumps(edited) + f" {banner!r}")
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    scrub(page, 1.0, total); page.click("#move-button") if not bar.is_visible() else None; page.wait_for_timeout(200)
     bar.get_by_role("button", name="Remove wait").click(); page.wait_for_timeout(300)
     ok("Preview waits: Remove wait takes it away again", "Remove wait" not in bar.inner_text() and "Wait 1 ·" not in bar.inner_text(), bar.inner_text())
     page.click("#close-player"); page.wait_for_timeout(300)

@@ -2,7 +2,7 @@ import { notify, onChange, store } from "../model/store";
 import { buildTimeline } from "../model/clock";
 import { $, download, h, isPhone, stepper } from "../view/dom";
 import { cameraTeam, insertKey, moveSpot, waitSpot } from "../model/cameraKeys";
-import { editWaits, waitTimes } from "../model/waits";
+import { editWaits, WAIT_NOTE, waitTimes } from "../model/waits";
 import { zoomName } from "../model/cameraPresets";
 import { syncRun } from "../model/runs";
 import { formatTime } from "../view/itinerary";
@@ -262,9 +262,19 @@ export function setupPlayer() {
         ...note];
     }
     const index = spot.inWait;
+    const wait = leg.waits[index];
     const where = `${several ? `${team.name} · ` : ""}leg ${spot.leg + 1} at ${Math.round(spot.at * 100)} %`;
+    const caption = h("input", { type: "text", maxLength: WAIT_NOTE, value: wait.note, placeholder: "Caption (optional)", class: "bar-note", "aria-label": `Caption of wait ${index + 1}`,
+      on: { change: () => { edit((waits) => { waits[index].note = caption.value.trim().slice(0, WAIT_NOTE); }); } } }) as HTMLInputElement;
     return [...head,
       h("span", { class: "range-text", role: "status" }, `Wait ${index + 1} · ${where}`),
+      stepper({ value: wait.seconds, min: 0.5, max: 30, step: 0.5, unit: "s", label: `How long wait ${index + 1} is`, onChange: (value) => {
+        edit((waits) => { waits[index].seconds = value; });
+        // A longer or shorter wait moves where it starts: stay in it.
+        const span = waitTimes(store.project, buildTimeline(store.project, store.routes, store.paths), spot.team, spot.leg)[index];
+        if (span && (videoTime() < span.start || videoTime() > span.end)) show((part ? span.start - part.start + part.intro : span.start) + 0.02);
+      } }),
+      caption,
       h("button", { type: "button", class: "link-button", on: { click: () => {
         edit((waits) => { waits.splice(index, 1); });
         drawMove();

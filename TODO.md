@@ -4,10 +4,6 @@ Feature ideas and open work, roughly by area. Nothing here is promised; the owne
 
 "Amateur" means someone showing a holiday, "expert" someone making a race video or cutting the result in an editor.
 
-## Marker movement
-
-- **Waits along a leg, still open.** Add a wait at the moment on screen from the preview's 🎥 bar (today waits are added in the leg's Timing fold).
-
 ## Camera
 
 - **Zooming, tilting or turning around the stop while the marker waits.** Camera moves like those along a leg, but during a stop's wait: zoom in on the stop, tilt down, circle around it. Already possible: a leg's "Pause at end" (up to 30 s) makes the marker wait, and "After arriving" shows an area or the whole trip during it.
