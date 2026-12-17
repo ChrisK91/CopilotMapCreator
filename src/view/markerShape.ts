@@ -311,6 +311,9 @@ export function paintShape(context: CanvasRenderingContext2D, style: ShapeStyle,
         context.lineTo(poleX, top + ch);
         context.closePath();
       });
+      // The cloth's white outline would cut the pole under it: draw the pole's dark line over it again.
+      context.strokeStyle = "#3a3a3a"; context.lineWidth = 3.5 * unit;
+      context.beginPath(); context.moveTo(poleX, top); context.lineTo(poleX, top + ch); context.stroke();
       icon(poleX + cw / 2 - notch / 4, top + ch / 2, N * 0.3);
       // Its usual corner is the cloth's top right, clear of the pole.
       badge(poleX + cw / 2, top + ch / 2, cw / 2 - 2 * unit, ch / 2 - 2 * unit, N * 0.12, "tr");
