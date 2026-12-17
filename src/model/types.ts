@@ -49,6 +49,8 @@ export interface Leg {
   track: LatLng[] | null;
   /** How this team's marker meets other teams' markers on this leg; "auto" uses the video setting. */
   overlap: Overlap | "auto";
+  /** The marker's shape on this leg; "auto" uses the video setting. */
+  markerShape: MarkerShape | "auto";
   /** Trip clock only: time of day (minutes after midnight) the leg leaves and arrives; null = estimated. */
   depart: number | null;
   arrive: number | null;
@@ -148,9 +150,17 @@ export interface Team {
   mark: string;
   /** With a picture or `mark`: a small badge shows the travel mode (the leg's emoji). */
   modeBadge: boolean;
+  /** Which part of the picture shows in the marker (zoom 1 = all of it, pan as a share of the marker's size). */
+  imageCrop: PictureCrop;
   stopIds: string[];
   legs: Leg[];
 }
+
+/** The shape of the moving marker. "float" hovers above its place and needs a tilted view; flat views draw "round". */
+export type MarkerShape = "round" | "pin" | "tile" | "flag" | "dot" | "float";
+/** How a picture marker's outline shows the team colour: as before the shapes ("classic"), a colour ring with a white edge, a colour ring, a white ring with a colour band inside, or a plain white ring. */
+export type MarkerRing = "classic" | "edge" | "team" | "band" | "white";
+export interface PictureCrop { zoom: number; x: number; y: number }
 
 /** A picture placed on the map, e.g. to highlight a sight. */
 export interface MapPicture {
@@ -231,7 +241,7 @@ export interface VideoSettings {
   /** How the part of the route that lies ahead is drawn. */
   routeAhead: "show" | "faint" | "hide";
   /** The moving marker: shown, its size, and how far (frame pixels) it rounds off the route's corners. */
-  traveler: { show: boolean; size: number; smooth: number };
+  traveler: { show: boolean; size: number; smooth: number; shape: MarkerShape; ring: MarkerRing; shadow: boolean };
   /** Which team the camera follows at the start, or "all" to keep every team in view. */
   follow: string;
   /** Who the camera follows from a moment on (sorted by time; see `model/follow.ts`). */

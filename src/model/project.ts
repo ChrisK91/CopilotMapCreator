@@ -49,7 +49,7 @@ export function teamColor(index: number): string {
 
 export function createTeam(index: number): Team {
   const name = index < COLOR_NAMES.length ? `Team ${COLOR_NAMES[index]}` : `Team ${index + 1}`;
-  return { id: newId(), name, color: teamColor(index), image: null, mark: "", modeBadge: true, stopIds: [], legs: [] };
+  return { id: newId(), name, color: teamColor(index), image: null, mark: "", modeBadge: true, imageCrop: { zoom: 1, x: 0, y: 0 }, stopIds: [], legs: [] };
 }
 
 /** Most parts a video can be cut into. */
@@ -73,7 +73,7 @@ export function defaultVideo(): VideoSettings {
     stopNamePlace: "right",
     credits: true,
     routeAhead: "faint",
-    traveler: { show: true, size: 1, smooth: 12 },
+    traveler: { show: true, size: 1, smooth: 12, shape: "round", ring: "edge", shadow: true },
     follow: "all",
     switches: [],
     news: "visit",
@@ -170,6 +170,7 @@ function readLeg(raw: any): Leg {
     // Files from before auto pace keep their durations.
     autoDuration: bool(raw.autoDuration, false),
     overlap: oneOf(raw.overlap, ["auto", "group", "side", "combine"] as const, "auto"),
+    markerShape: oneOf(raw.markerShape, ["auto", "round", "pin", "tile", "flag", "dot", "float"] as const, "auto"),
     hold: number(raw.hold, 0, 30, 0),
     easing: oneOf(raw.easing, ["ease", "linear", "ease-in", "ease-out"] as const, "ease"),
     // Files from before the video-wide camera kept the camera and zoom on every leg.
@@ -331,7 +332,11 @@ function readVideo(v: any = {}): VideoSettings {
     stopNamePlace: oneOf(v.stopNamePlace, ["right", "left", "above", "below", "auto"] as const, video.stopNamePlace),
     credits: bool(v.credits, video.credits),
     routeAhead: oneOf(v.routeAhead, ["show", "faint", "hide"] as const, video.routeAhead),
-    traveler: { show: bool(v.traveler?.show, true), size: number(v.traveler?.size, 0.5, 2, 1), smooth: number(v.traveler?.smooth, 0, 120, 0) },
+    traveler: { show: bool(v.traveler?.show, true), size: number(v.traveler?.size, 0.5, 2, 1), smooth: number(v.traveler?.smooth, 0, 120, 0),
+      // Files from before the marker shapes keep today's round marker and its classic ring, without a shadow.
+      shape: oneOf(v.traveler?.shape, ["round", "pin", "tile", "flag", "dot", "float"] as const, "round"),
+      ring: oneOf(v.traveler?.ring, ["classic", "edge", "team", "band", "white"] as const, "classic"),
+      shadow: bool(v.traveler?.shadow, false) },
     follow: text(v.follow, 40, "all") || "all",
     switches: (Array.isArray(v.switches) ? v.switches : []).slice(0, MAX_SWITCHES)
       .filter((item: any) => item && Number.isFinite(item.at) && typeof item.follow === "string")
@@ -429,6 +434,7 @@ function readVersion3(data: any): Project {
       image: image(raw?.image),
       mark: cleanMark(raw?.mark),
       modeBadge: bool(raw?.modeBadge, true),
+      imageCrop: { zoom: number(raw?.imageCrop?.zoom, 1, 3, 1), x: number(raw?.imageCrop?.x, -1, 1, 0), y: number(raw?.imageCrop?.y, -1, 1, 0) },
       stopIds,
       legs: stopIds.slice(1).map((_, i) => readLeg(raw.legs?.[i])),
     };

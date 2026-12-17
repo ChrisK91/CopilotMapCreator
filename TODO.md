@@ -7,7 +7,7 @@ Feature ideas and open work, roughly by area. Nothing here is promised; the owne
 ## Marker movement
 
 - **Non-linear marker movement** (expert, maybe useful for amateurs too). Let the marker slow down, speed up or wait along a leg while the camera keeps moving, e.g. "wait here while the camera flies to the castle". Could reuse the camera-move keyframes (a share of the leg plus a value).
-- **Custom marker shapes.** Besides today's round marker: a teardrop (map pin) and a 3D-looking marker, each with an optional shadow on the ground. One place decides the look (`view/marker.ts`), so the editor, the chips and the video stay alike.
+- **Marker shapes, phase 2** (phase 1 is built: Round, Pin, Tile, Flag, Dot, Float, picture fill, ring colour, picture zoom and pan, a shape per leg). Still open: an expert fold "Fine-tune marker" (border, icon size and offset, badge position and style, shadow strength, halo), a shape per team, the Arrow (the pin outline turned to the heading, tip on the position), a pulsing Dot, and a shape per moment on the timeline (like follow switches). Phase 3: "Scale with perspective" next to the screen-size marker.
 - **Waits shown as captioned pauses** (events already cover challenges and penalties).
 
 ## Camera

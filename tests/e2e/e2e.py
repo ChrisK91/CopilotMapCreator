@@ -488,15 +488,15 @@ def suite_editor(browser):
 
     open_leg(page, 0).locator(".leg-more > summary").click()
     details = page.locator(".leg").nth(0).locator(".leg-details")
-    ok("A new leg uses the video's camera and zoom", details.locator("select").nth(1).input_value() == "auto" and "Video setting" in details.inner_text())
-    details.locator("select").nth(1).select_option("follow")
+    ok("A new leg uses the video's camera and zoom", details.locator("select").nth(2).input_value() == "auto" and "Video setting" in details.inner_text())
+    details.locator("select").nth(2).select_option("follow")
     details.locator("text=Use map zoom").click()
     map_zoom = float(page.inner_text("#zoom-readout").split()[1])
     leg_zoom = float(details.locator('input[aria-label="Zoom"]').input_value())
     ok("Use map zoom copies the map's zoom", abs(leg_zoom - round(map_zoom * 2) / 2) < 0.01, f"map {map_zoom}, leg {leg_zoom}")
     details.locator('button[aria-label="Use the video\'s zoom"]').click()
     ok("↺ gives the zoom back to the video setting", details.locator('input[aria-label="Zoom"]').count() == 0 and "Video setting" in details.inner_text())
-    details.locator("select").nth(1).select_option("overview")
+    details.locator("select").nth(2).select_option("overview")
     ok("A whole-leg view has no zoom to set", not details.locator("text=Use map zoom").is_visible())
     details.locator('input[aria-label="Pause at end"]').fill("2"); details.locator('input[aria-label="Pause at end"]').blur()
     ok("Leg details: camera and pause", page.locator(".leg").nth(0).locator(".leg-details").is_visible())
@@ -1514,7 +1514,7 @@ def suite_features(browser):
     page.click("#tab-route")
     leg = open_leg(page, 0)
     if not leg.locator(".leg-more").evaluate("d => d.open"): leg.locator(".leg-more > summary").click()
-    ok("A leg names the video setting it follows", "Video setting: 9" in leg.inner_text() and "Video setting (" in leg.locator("select").nth(1).inner_text())
+    ok("A leg names the video setting it follows", "Video setting: 9" in leg.inner_text() and "Video setting (" in leg.locator("select").nth(2).inner_text())
 
     # Mini preview: off by default, hidden while the full preview is open.
     ok("Mini preview is off by default", page.locator("#mini-preview").is_hidden())
@@ -2253,6 +2253,110 @@ def suite_editing(browser):
         scrub(page, at); lngs.append(center_lng(page))
     steps = [abs(lngs[i + 1] - lngs[i]) for i in range(3)]
     ok("Follow switches: a switch during a fly-over doesn't jump", steps[1] < 3 * max(steps[0], steps[2], 0.02), f"lng {[round(x, 2) for x in lngs]}")
+    ctx.close()
+
+def suite_shapes(browser):
+    """Marker shapes: the picker, where each shape stands on the map, the ring colour, the picture section."""
+    ctx, page = new_page(browser, **DESKTOP)
+    three_stops(page)
+    page.click("#tab-video")
+    shapes = page.locator("#marker-shapes .shape-button")
+    names = shapes.evaluate_all("bs => bs.map(b => b.dataset.shape + (b.getAttribute('aria-checked') === 'true' ? '*' : ''))")
+    ok("Shapes: the Video tab offers six, Round is the default", names == ["round*", "pin", "tile", "flag", "dot", "float"], str(names))
+    page.locator("#marker-shapes .shape-preview").first.wait_for(state="attached")
+    ok("Shapes: each button shows the marker in that shape", page.locator("#marker-shapes canvas").count() == 6)
+    page.click("#preview-button"); page.wait_for_timeout(600)
+    def below(shape, tilt=False):
+        """Opaque pixels under and left of the map point: the shape's body sits above (pin) or right of (flag) its anchor."""
+        page.evaluate("s => document.querySelector(`#marker-shapes [data-shape=${s}]`)?.click()", shape) if False else None
+        return page.evaluate("""() => {
+          const stage = document.querySelector('#stage'); const canvas = stage.querySelector('canvas.stage-overlay');
+          const [mx, my] = stage.dataset.marker.split(',').map(Number);
+          const k = canvas.width / stage.clientWidth * 1; const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          const count = (x0, y0, x1, y1) => { const d = ctx.getImageData(Math.round(x0 * k), Math.round(y0 * k), Math.max(1, Math.round((x1 - x0) * k)), Math.max(1, Math.round((y1 - y0) * k))).data; let c = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 40) c++; return c; };
+          return { below: count(mx - 30, my + 6, mx + 30, my + 40), left: count(mx - 60, my - 20, mx - 10, my + 4), mx, my };
+        }""")
+    page.locator("#scrubber").evaluate("e => { e.value = '450'; e.dispatchEvent(new Event('input')); }"); page.wait_for_timeout(700)
+    round_ = below("round")
+    page.click("#close-player")
+    page.locator('#marker-shapes [data-shape=pin]').click(); page.wait_for_timeout(300)
+    page.click("#preview-button"); page.wait_for_timeout(600)
+    page.locator("#scrubber").evaluate("e => { e.value = '450'; e.dispatchEvent(new Event('input')); }"); page.wait_for_timeout(700)
+    pin = below("pin")
+    ok("Shapes: a pin stands on its tip, a round marker is centred on the point", round_["below"] > 150 and pin["below"] < 25, f"round {round_['below']}, pin {pin['below']}")
+    page.click("#close-player")
+    page.locator('#marker-shapes [data-shape=flag]').click(); page.wait_for_timeout(300)
+    page.click("#preview-button"); page.wait_for_timeout(600)
+    page.locator("#scrubber").evaluate("e => { e.value = '450'; e.dispatchEvent(new Event('input')); }"); page.wait_for_timeout(700)
+    flag = below("flag")
+    ok("Shapes: a flag stands on the foot of its pole (its cloth lies to the right)", flag["left"] < 25 and round_["left"] > 80, f"round {round_['left']}, flag {flag['left']}")
+    page.click("#close-player")
+    # Float hovers; a flat view keeps it round.
+    page.locator('#marker-shapes [data-shape=float]').click(); page.wait_for_timeout(300)
+    ok("Shapes: Float says it needs a tilted view", "tilted" in page.locator("#status").inner_text().lower() or "tilted" in page.locator("#marker-shape-hint").inner_text().lower())
+    page.click("#preview-button"); page.wait_for_timeout(600)
+    page.locator("#scrubber").evaluate("e => { e.value = '450'; e.dispatchEvent(new Event('input')); }"); page.wait_for_timeout(700)
+    flat_float = below("float")
+    ok("Shapes: Float is round in a flat view", abs(flat_float["below"] - round_["below"]) < 40, f"round {round_['below']}, float {flat_float['below']}")
+    page.click("#close-player")
+    # A leg can have its own shape; the video's stays for the others.
+    page.locator('#marker-shapes [data-shape=round]').click(); page.wait_for_timeout(200)
+    page.click("#tab-route")
+    page.locator("#itinerary .leg").first.click(); page.wait_for_timeout(300)
+    page.locator("#itinerary .leg").first.locator(".leg-more > summary").click(); page.wait_for_timeout(200)
+    own = page.locator("#itinerary .leg").first.locator("select").filter(has=page.locator("option", has_text="Video setting (Round)"))
+    ok("Shapes: a leg offers its own shape, with the video's named", own.count() == 1, str(own.count()))
+    # A team with a picture: the ring switch and the picture section appear; look at every shape in a tilted view.
+    page.click("#tab-video")
+    ok("Shapes: no ring switch without a picture marker", page.locator("#marker-ring-field").is_hidden())
+    for shape in ["round", "pin", "tile", "flag", "float"]:  # (the shapes with an emoji, flat view)
+        page.locator(f"#marker-shapes [data-shape={shape}]").click(); page.wait_for_timeout(200)
+        page.click("#preview-button"); page.wait_for_timeout(500)
+        page.locator("#scrubber").evaluate("e => { e.value = '450'; e.dispatchEvent(new Event('input')); }"); page.wait_for_timeout(1000)
+        page.locator("#stage").screenshot(path=f"{OUT}/shape-{shape}-emoji.png")
+        page.click("#close-player")
+    page.locator("#marker-shapes [data-shape=round]").click()
+    save_project(page, "shapes.json")
+    data = json.load(open(f"{OUT}/shapes.json"))
+    picture = page.evaluate("""() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+      const sky = g.createLinearGradient(0, 0, 0, 128); sky.addColorStop(0, '#5aa0ff'); sky.addColorStop(1, '#bfe0ff'); g.fillStyle = sky; g.fillRect(0, 0, 128, 128);
+      g.fillStyle = '#f4f4f4'; g.beginPath(); g.moveTo(10, 120); g.lineTo(64, 20); g.lineTo(118, 120); g.closePath(); g.fill();
+      g.fillStyle = '#e4572e'; g.fillRect(0, 100, 128, 28); return c.toDataURL('image/png'); }""")
+    data["teams"][0]["image"] = picture
+    data["video"]["view3d"]["mode"] = "tilt"
+    page.set_input_files("#project-file", {"name": "f.json", "mimeType": "application/json", "buffer": json.dumps(data).encode()})
+    page.wait_for_timeout(2000)
+    page.click("#tab-video")
+    ok("Shapes: a picture marker offers the team colour switch, on by default", page.locator("#marker-ring-field").is_visible() and page.locator("#marker-ring").is_checked())
+    for shape in ["round", "pin", "tile", "flag", "dot", "float"]:
+        page.locator(f"#marker-shapes [data-shape={shape}]").click(); page.wait_for_timeout(300)
+        page.click("#preview-button"); page.wait_for_timeout(600)
+        page.locator("#scrubber").evaluate("e => { e.value = '450'; e.dispatchEvent(new Event('input')); }"); page.wait_for_timeout(1500)
+        page.locator("#stage").screenshot(path=f"{OUT}/shape-{shape}-picture.png")
+        page.click("#close-player")
+    # The picture section: zoom and move which part of the picture shows.
+    page.click("#tab-route")
+    settings = page.locator("#team-settings")
+    if not settings.evaluate("e => e.open"): settings.locator("summary").first.click()
+    section = settings.locator(".crop-section")
+    ok("Shapes: a picture marker has a picture section in the team settings", section.count() == 1)
+    section.locator("summary").click()
+    preview = lambda: section.locator("canvas.crop-preview").evaluate("c => c.toDataURL()")
+    section.locator("button", has_text="Reset").click(); page.wait_for_timeout(700)
+    before = preview()
+    section.locator('input[type=range]').evaluate("e => { e.value = '2'; e.dispatchEvent(new Event('input', { bubbles: true })); }"); page.wait_for_timeout(600)
+    zoomed = preview()
+    section.locator('button[aria-label="Move the picture left"]').click(); page.wait_for_timeout(600)
+    moved = preview()
+    section.locator("button", has_text="Reset").click(); page.wait_for_timeout(600)
+    ok("Shapes: zooming and moving change which part of the picture shows, and Reset brings it back", zoomed != before and moved != zoomed and preview() == before, f"zoom {zoomed != before}, move {moved != zoomed}, reset {preview() == before}, lengths {len(before)} {len(preview())} {len(zoomed)} blank={before.startswith('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAAAXNSR0IArs4c6QAAAA1JREFUeF7t') }")
+    page.click("#tab-video")
+    page.locator("#marker-ring").uncheck(force=True); page.wait_for_timeout(300)
+    page.locator("#marker-shapes [data-shape=pin]").click(); page.wait_for_timeout(300)
+    page.click("#preview-button"); page.wait_for_timeout(600)
+    page.locator("#scrubber").evaluate("e => { e.value = '450'; e.dispatchEvent(new Event('input')); }"); page.wait_for_timeout(1500)
+    page.locator("#stage").screenshot(path=f"{OUT}/shape-pin-white.png")
+    page.click("#close-player")
     ctx.close()
 
 def suite_screens(browser):

@@ -4,7 +4,7 @@ import * as maplibregl from "maplibre-gl";
 import type { MapTheme, VideoSettings } from "../model/types";
 import { styleExtras } from "../model/view3d";
 import { flagsReady } from "./flags";
-import { enableMapImages, iconCanvas, iconSize, imagesReady, preloadImages } from "./images";
+import { enableMapImages, iconCanvas, iconGeometry, iconSize, imagesReady, preloadImages } from "./images";
 import { FADE_LEVELS, buildStyle, groundOnly, levelKey, steadyTilt, videoTheme, type SourceId, type TripData } from "./mapStyle";
 import { drawOverlay, type ScreenLine, type ScreenMarker } from "./overlay";
 import type { FrameState } from "./scene";
@@ -193,9 +193,13 @@ export class Stage {
       const [lng, lat] = feature.geometry.coordinates;
       const at = this.markerAt([lat, lng], props, toScreen);
       const from = props.imageFrom ? iconCanvas(String(props.imageFrom)) ?? undefined : undefined;
+      const geometry = iconGeometry(String(props.image));
       return [{
         x: at.x, y: at.y - lift, icon, from, fade: from ? Number(props.fade) : undefined,
         size: iconSize(String(props.image)) * (Number(props.size) || 1), opacity: Number(props.opacity ?? 1), badge: String(props.badge ?? ""),
+        anchor: geometry.anchor,
+        ...(from ? { fromAnchor: iconGeometry(String(props.imageFrom)).anchor } : {}),
+        ...(props.shadow ? { shadow: { ...geometry.shadow, tilt: frame.camera.pitch } } : {}),
       }];
     });
   }

@@ -10,7 +10,7 @@ import type { Aspect, LatLng, Project } from "../model/types";
 import type { Moment } from "../model/timeline";
 import { FADE_LEVELS, attributionFor, groundOnly, legEnds, videoTheme, pictureData, routeData, stopData, travelerData, type TripData } from "./mapStyle";
 import type { OverlayInfo } from "./overlay";
-import { hasOwnMarker, markerLook, markerName } from "./marker";
+import { hasOwnMarker, markerLook, markerName, markerSettings } from "./marker";
 import { legRuns } from "../model/runs";
 import { partDuration, type Part } from "../model/parts";
 import { followAt, followBlends, withVisits } from "../model/follow";
@@ -488,11 +488,11 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       const waiting = clockMode && timing.showWaiting ? waitingByTeam.get(team) : null;
       // The marker shows the team's picture, else its own text, else the leg's emoji. With its
       // own marker, a small badge can show the travel mode.
-      const look = (l: typeof leg) => markerLook(team, l, teams.length > 1);
+      const look = (l: typeof leg) => markerLook(team, l, teams.length > 1, markerSettings(video, l));
       const now = look(leg);
       // A new leg's look (e.g. 🚆 → ✈️) fades in over the first half second instead of switching.
       const before = legIndex > 0 && legIndex === moment.legIndex ? look(team.legs[legIndex - 1]) : null;
-      const changes = before && (before.icon !== now.icon || before.color !== now.color || before.mode !== now.mode);
+      const changes = before && (before.icon !== now.icon || before.color !== now.color || before.mode !== now.mode || before.style !== now.style);
       const fade = changes && moment.elapsed !== undefined ? Math.min(1, Math.max(0, moment.elapsed / MARKER_FADE)) : 1;
       // On terrain, the marker's height is smoothed along its way (the ground under a road is
       // bumpy at close zoom); a plane flies its arc instead.
@@ -515,6 +515,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
         ...(fade < 1 ? { from: before!, fade } : {}),
         badge: waiting && waiting >= 1 ? `⏸ ${formatWait(waiting)}` : "",
         overlap: leg.overlap,
+        shadow: video.traveler.shadow,
       };
     })
     : [];
@@ -532,12 +533,12 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     const run = index === followed.moment.legIndex ? followed.moment.run : legRuns(project, followed.team).find((r) => r.first <= index && index <= r.last);
     const [from, to] = run ? [stopById(project, followed.team.stopIds[run.first]), stopById(project, followed.team.stopIds[run.last + 1])] : legEnds(project, t, index);
     // A team with its own marker shows it here too, so the caption matches the map.
-    if (leg && from && to) caption = { icon: leg.icon, text: `${from.name} → ${to.name}`, color: leg.color, ...(hasOwnMarker(followed.team) ? { marker: markerName(markerLook(followed.team, leg, teams.length > 1)) } : {}) };
+    if (leg && from && to) caption = { icon: leg.icon, text: `${from.name} → ${to.name}`, color: leg.color, ...(hasOwnMarker(followed.team) ? { marker: markerName(markerLook(followed.team, leg, teams.length > 1, markerSettings(video, leg))) } : {}) };
   }
   const legend = video.legCaption && !followed && !quiet && moving.length > 1
     ? moving.map(({ team, moment }) => {
       const leg = team.legs[moment.legIndex];
-      return { icon: leg.icon, text: team.name, color: team.color, marker: markerName(markerLook(team, leg, true)) };
+      return { icon: leg.icon, text: team.name, color: team.color, marker: markerName(markerLook(team, leg, true, markerSettings(video, leg))) };
     })
     : null;
 
@@ -675,7 +676,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       value: video.points ? `${entry.done ? "🏁 " : ""}${scores[entry.t] < 0 ? `−${-scores[entry.t]}` : scores[entry.t]}` : entry.done ? "🏁" : `${Math.round(entry.share * 100)}%`,
       gain: video.points ? gainOf(entry.t) : null,
       color: entry.team.color,
-      marker: markerName(markerLook(entry.team, entry.team.legs[Math.min(entry.team.legs.length - 1, states[entry.t].moment.legIndex)], true)),
+      marker: markerName(markerLook(entry.team, entry.team.legs[Math.min(entry.team.legs.length - 1, states[entry.t].moment.legIndex)], true, markerSettings(video, entry.team.legs[Math.min(entry.team.legs.length - 1, states[entry.t].moment.legIndex)]))),
       done: entry.done,
     }));
   }

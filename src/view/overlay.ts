@@ -79,6 +79,11 @@ export interface ScreenMarker {
   size: number;
   opacity: number;
   badge: string;
+  /** The map point on the icon, as shares of it (x from the left, y from the top); the middle for the classic round marker. */
+  anchor: [number, number];
+  fromAnchor?: [number, number];
+  /** A shadow on the ground in tilted views: its centre below the point and its half width (shares of the size), and the camera's tilt in degrees. */
+  shadow?: { dy: number; w: number; tilt: number };
 }
 
 /**
@@ -90,15 +95,24 @@ function drawMarkers(context: CanvasRenderingContext2D, scale: number, markers: 
   for (const marker of markers) {
     if (marker.opacity <= 0.01) continue;
     const size = marker.size * scale;
-    const draw = (icon: HTMLCanvasElement, alpha: number) => {
+    const draw = (icon: HTMLCanvasElement, alpha: number, anchor: [number, number]) => {
       context.globalAlpha = Math.min(1, marker.opacity) * alpha;
-      context.drawImage(icon, marker.x * scale - size / 2, marker.y * scale - size / 2, size, size);
+      context.drawImage(icon, marker.x * scale - anchor[0] * size, marker.y * scale - anchor[1] * size, size, size);
     };
+    if (marker.shadow && marker.shadow.tilt > 1) {
+      // The ground shadow, flatter the more the view looks along the ground.
+      const rx = marker.shadow.w * size;
+      context.globalAlpha = Math.min(1, marker.opacity) * 0.26;
+      context.fillStyle = "#000000";
+      context.beginPath();
+      context.ellipse(marker.x * scale, marker.y * scale + marker.shadow.dy * size, rx, rx * (0.15 + 0.5 * Math.sin((marker.shadow.tilt * Math.PI) / 180)), 0, 0, Math.PI * 2);
+      context.fill();
+    }
     if (marker.from && marker.fade !== undefined) {
       // The old look stays solid underneath, so the map doesn't show through halfway.
-      draw(marker.from, 1);
-      draw(marker.icon, marker.fade);
-    } else draw(marker.icon, 1);
+      draw(marker.from, 1, marker.fromAnchor ?? marker.anchor);
+      draw(marker.icon, marker.fade, marker.anchor);
+    } else draw(marker.icon, 1, marker.anchor);
     context.globalAlpha = Math.min(1, marker.opacity);
     if (marker.badge) {
       context.font = `700 ${12 * scale}px ${FONT}`;
@@ -107,10 +121,11 @@ function drawMarkers(context: CanvasRenderingContext2D, scale: number, markers: 
       context.lineJoin = "round";
       context.lineWidth = 6 * scale;
       context.strokeStyle = "#161512";
-      const y = marker.y * scale - size / 2 - 4 * scale;
-      context.strokeText(marker.badge, marker.x * scale, y);
+      const y = marker.y * scale - marker.anchor[1] * size - 4 * scale;
+      const x = marker.x * scale + (0.5 - marker.anchor[0]) * size;
+      context.strokeText(marker.badge, x, y);
       context.fillStyle = "#ffffff";
-      context.fillText(marker.badge, marker.x * scale, y);
+      context.fillText(marker.badge, x, y);
     }
   }
   context.globalAlpha = 1;

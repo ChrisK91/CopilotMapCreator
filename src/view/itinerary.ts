@@ -9,7 +9,9 @@ import type { CameraKey, Leg, LegMode, MapPicture, Project, Stop, Team, VideoCam
 import { h, stepper } from "./dom";
 import { MAX_PITCH } from "../model/view3d";
 import { showMenu } from "./popover";
-import { hasOwnMarker, markerLook, markerPreview } from "./marker";
+import { SHAPES, SHAPE_NAMES } from "./markerShape";
+import { decodedImage } from "./images";
+import { hasOwnMarker, markerLook, markerPreview, type MarkerSettings } from "./marker";
 import { flagCode } from "./flags";
 
 /** The stop or leg that is open in the list (and highlighted on the map). */
@@ -65,6 +67,8 @@ export interface ItineraryActions {
   pointsOn(): boolean;
   /** The team whose list is shown, and whether there are several (for the marker hints). */
   markerTeam(): { team: Team; multi: boolean };
+  /** The video's marker shape and ring for a leg (its own shape, else the video's). */
+  markerOf(leg?: Pick<Leg, "markerShape">): MarkerSettings;
   /** Ways to meet or ride along with another team from the end of this route. */
   joinOptions(): JoinOption[];
   join(option: JoinOption): void;
@@ -282,7 +286,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
   const look = () => actions.legChanged(index, false);
   const number = (key: "hold" | "width", label: string, min: number, max: number, step = 1, unit?: string) =>
     stepper({ value: leg[key], min, max, step, label, unit, onChange: (value) => { leg[key] = value; look(); } });
-  const select = <K extends "line" | "easing" | "camera" | "overlap">(key: K, options: [Leg[K], string][], after?: () => void) => {
+  const select = <K extends "line" | "easing" | "camera" | "overlap" | "markerShape">(key: K, options: [Leg[K], string][], after?: () => void) => {
     const element = h("select", { on: { change: () => { (leg as any)[key] = element.value; after?.(); look(); } } },
       ...options.map(([value, text]) => h("option", { value, selected: leg[key] === value }, text)));
     return element;
@@ -380,6 +384,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
     group("Look",
       emojiField(icon, actions),
       field("Color", color),
+      field("Marker shape", select("markerShape", [["auto", `Video setting (${SHAPE_NAMES[actions.markerOf().shape]})`], ...SHAPES.map((shape): [Leg["markerShape"], string] => [shape, SHAPE_NAMES[shape]])]), true),
       field("Line", select("line", [["solid", "Solid"], ["dashed", "Dashed"], ["dotted", "Dotted"]])),
       field("Width", number("width", "Width", 1, 12))),
     group("Camera",
@@ -457,7 +462,7 @@ function emojiField(icon: HTMLInputElement, actions: ItineraryActions) {
     h("span", { class: "field-label" }, team.modeBadge ? "Emoji (badge)" : "Emoji"),
     h("div", { class: "inline-form" }, icon,
       h("span", { class: "emoji-marker-note" },
-        markerPreview(markerLook(team, { icon: icon.value, color: team.color }, multi), 30),
+        markerPreview(markerLook(team, { icon: icon.value, color: team.color }, multi, actions.markerOf()), 30),
         h("span", { class: "hint" }, team.modeBadge
           ? `${who} has its own marker; this emoji is its small badge on this leg.`
           : `${who} has its own marker. This emoji shows in the list, timeline and caption.`,
@@ -940,6 +945,8 @@ export interface TeamActions {
   remove(index: number): void;
   changed(redraw: boolean): void;
   chooseImage(team: Team): void;
+  /** The video's marker shape and ring for a leg (its own shape, else the video's). */
+  markerOf(leg?: Pick<Leg, "markerShape">): MarkerSettings;
   /** Shows the timing settings (trip clock) in the video tab. */
   openTiming(): void;
 }
@@ -971,7 +978,7 @@ export function renderTeams(root: HTMLElement, below: HTMLElement, project: Proj
       settings.open = !settings.open;
       if (settings.open) settings.scrollIntoView({ block: "nearest", behavior: "smooth" });
     } },
-  }, markerPreview(markerLook(other, other.legs[0], multi), 22, "marker-preview team-marker"), other.name));
+  }, markerPreview(markerLook(other, other.legs[0], multi, actions.markerOf(other.legs[0])), 22, "marker-preview team-marker"), other.name));
 
   const name = h("input", { value: team.name, maxLength: 40, "aria-label": "Team name",
     on: { change: () => { team.name = name.value.trim() || team.name; name.value = team.name; actions.changed(true); } } });
@@ -988,7 +995,7 @@ export function renderTeams(root: HTMLElement, below: HTMLElement, project: Proj
 
   // The row says what it holds and shows the marker, so it doesn't read as an empty extra.
   const summary = h("span", { class: "settings-summary" },
-    markerPreview(markerLook(team, team.legs[0], multi), 28),
+    markerPreview(markerLook(team, team.legs[0], multi, actions.markerOf(team.legs[0])), 28),
     h("span", { class: "settings-summary-text" },
       h("strong", {}, enabled ? team.name : "Moving marker"),
       h("span", {}, enabled ? `${markerSummary(team)} · name, colour, timing` : `${markerSummary(team)} · change it here`)));
@@ -1046,12 +1053,66 @@ function markerFields(team: Team, multi: boolean, actions: TeamActions) {
   return h("div", { class: "field field-wide marker-field" },
     h("span", { class: "field-label" }, "Marker"),
     h("div", { class: "inline-form" },
-      markerPreview(markerLook(team, team.legs[0], multi), 40, "marker-preview marker-preview-large"),
+      markerPreview(markerLook(team, team.legs[0], multi, actions.markerOf(team.legs[0])), 40, "marker-preview marker-preview-large"),
       team.image ? null : text,
       h("button", { type: "button", class: "button button-small", on: { click: () => actions.chooseImage(team) } }, team.image ? "Change picture" : "Use a picture"),
       team.image ? h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => { team.image = null; actions.changed(true); } } }, "Remove") : null),
     h("span", { class: looseFlag && isWindows() ? "hint hint-warn" : "hint" }, hint),
-    own ? h("label", { class: "switch" }, badge, h("span", {}, "Small badge with the travel mode (each leg's emoji)")) : null);
+    own ? h("label", { class: "switch" }, badge, h("span", {}, "Small badge with the travel mode (each leg's emoji)")) : null,
+    team.image ? pictureSection(team, actions) : null);
+}
+
+/** How far the picture may be moved (shares of the marker's body) before the body would show an edge. */
+function panLimit(team: Team) {
+  const picture = team.image ? decodedImage(team.image) : undefined;
+  const aspect = picture && picture.naturalHeight ? picture.naturalWidth / picture.naturalHeight : 1;
+  return { x: Math.max(0, (team.imageCrop.zoom * Math.max(1, aspect) - 1) / 2), y: Math.max(0, (team.imageCrop.zoom * Math.max(1, 1 / aspect) - 1) / 2) };
+}
+
+/**
+ * Which part of the picture shows in the marker: zoom, and move it by dragging the preview or
+ * with the arrow buttons (so it works with a keyboard and on a phone too).
+ */
+function pictureSection(team: Team, actions: TeamActions) {
+  const crop = team.imageCrop;
+  const preview = h("div", { class: "crop-preview-box", title: "Drag to move the picture" });
+  const readout = h("output", { class: "range-value" });
+  const draw = () => {
+    preview.replaceChildren(markerPreview(markerLook(team, team.legs[0], false, actions.markerOf(team.legs[0])), 96, "marker-preview crop-preview"));
+    readout.textContent = `${crop.zoom.toFixed(2).replace(/0$/, "")}×`;
+  };
+  const apply = () => {
+    const limit = panLimit(team);
+    crop.x = Math.max(-limit.x, Math.min(limit.x, crop.x));
+    crop.y = Math.max(-limit.y, Math.min(limit.y, crop.y));
+    draw();
+    actions.changed(false);
+  };
+  const zoom = h("input", { type: "range", min: "1", max: "3", step: "0.05", value: String(crop.zoom), "aria-label": "Picture zoom",
+    on: { input: () => { crop.zoom = Number(zoom.value); apply(); } } });
+  let drag: { x: number; y: number } | null = null;
+  preview.addEventListener("pointerdown", (event) => { drag = { x: event.clientX, y: event.clientY }; preview.setPointerCapture(event.pointerId); });
+  preview.addEventListener("pointermove", (event) => {
+    if (!drag) return;
+    // The picture follows the pointer; the body is about three quarters of the preview.
+    crop.x += (event.clientX - drag.x) / 72;
+    crop.y += (event.clientY - drag.y) / 72;
+    drag = { x: event.clientX, y: event.clientY };
+    apply();
+  });
+  preview.addEventListener("pointerup", () => { drag = null; });
+  preview.addEventListener("pointercancel", () => { drag = null; });
+  const nudge = (label: string, dx: number, dy: number) => h("button", { type: "button", class: "button button-small button-ghost", "aria-label": `Move the picture ${label}`,
+    on: { click: () => { crop.x += dx; crop.y += dy; apply(); } } }, { left: "←", right: "→", up: "↑", down: "↓" }[label]!);
+  const reset = h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => { Object.assign(crop, { zoom: 1, x: 0, y: 0 }); zoom.value = "1"; apply(); } } }, "Reset");
+  draw();
+  return h("details", { class: "more crop-section" },
+    h("summary", {}, "Picture section", h("span", { class: "hint" }, " · zoom and move")),
+    h("div", { class: "crop-editor" }, preview,
+      h("div", { class: "crop-controls" },
+        h("label", { class: "field field-row range-row" }, h("span", { class: "field-label" }, "Zoom"), zoom, readout),
+        h("div", { class: "inline-form" }, nudge("left", -0.05, 0), nudge("up", 0, -0.05), nudge("down", 0, 0.05), nudge("right", 0.05, 0), reset),
+        h("p", { class: "hint" }, "Choose which part of the picture shows. Drag the marker, or use the arrows."))));
 }
 
 // --- Pictures on the map --------------------------------------------------------

@@ -1,6 +1,6 @@
 import { formatClock, type LegTimes } from "../model/clock";
 import { legKey, stopById } from "../model/project";
-import { markerLook, markerPreview } from "./marker";
+import { markerLook, markerPreview, markerSettings } from "./marker";
 import { totalDuration, projectDuration } from "../model/timeline";
 import { legRuns } from "../model/runs";
 import { moveTimes } from "../model/cameraKeys";
@@ -27,8 +27,8 @@ const moveTick = (key: Project["teams"][number]["legs"][number]["keys"][number],
 const destination = (project: Project, stopId: string | undefined) => (stopId ? stopById(project, stopId)?.name.split(",")[0].trim() ?? "" : "");
 
 /** The team column: the team's marker and name (the marker alone where space is short). */
-const teamLabel = (team: Project["teams"][number], multi: boolean) =>
-  h("span", { class: "timeline-team", title: team.name }, markerPreview(markerLook(team, team.legs[0], multi), 18, "marker-preview timeline-marker"), h("span", { class: "timeline-team-name" }, team.name));
+const teamLabel = (team: Project["teams"][number], multi: boolean, video: Project["video"]) =>
+  h("span", { class: "timeline-team", title: team.name }, markerPreview(markerLook(team, team.legs[0], multi, markerSettings(video, team.legs[0])), 18, "marker-preview timeline-marker"), h("span", { class: "timeline-team-name" }, team.name));
 
 /** Emoji, destination (its stop number, as on the map pins, when the bar is narrow) and the value. */
 const segmentLabel = (icon: string, name: string, value: string, stop: number) => {
@@ -156,7 +156,7 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
     }
     const total = totalDuration(team.legs);
     return h("div", { class: t === active ? "timeline-row is-active" : "timeline-row", style: `--team-color: ${team.color}` },
-      several ? teamLabel(team, several) : null,
+      several ? teamLabel(team, several, project.video) : null,
       track,
       h("span", { class: "timeline-total" }, `${Math.floor(total / 60)}:${String(Math.round(total % 60)).padStart(2, "0")}`));
   });
@@ -206,7 +206,7 @@ function renderClockTimeline(root: HTMLElement, project: Project, active: number
     const first = schedules[t][0];
     const last = schedules[t].at(-1);
     return h("div", { class: t === active ? "timeline-row is-active" : "timeline-row", style: `--team-color: ${team.color}` },
-      several ? teamLabel(team, several) : null,
+      several ? teamLabel(team, several, project.video) : null,
       track,
       h("span", { class: "timeline-total" }, first && last ? `${formatClock(first.depart)}–${formatClock(last.arrive)}` : ""));
   });

@@ -28,6 +28,8 @@ import { pickImage, pickImages } from "../view/images";
 import { MOVES_EVENT } from "./player";
 import { tidySwitches } from "../model/follow";
 import { markerLeaves } from "../model/camera";
+import { hasPicture, markerLook, markerPreview, markerSettings } from "../view/marker";
+import { SHAPES, SHAPE_HINTS, SHAPE_NAMES } from "../view/markerShape";
 import { openLegSettings, openTeamSettings, renderItinerary, renderPictures, renderSummary, renderTeams, updateLegNotes, updateLegTimes, type ItineraryActions, type PictureActions, type Selection, type TeamActions } from "../view/itinerary";
 import { showMenu, type MenuItem } from "../view/popover";
 import { markTip, renderTip } from "../view/tips";
@@ -445,6 +447,44 @@ export function setupEditor() {
     $("#camera-angle-value").textContent = mode === "2d" ? "flat (2D)" : mode === "tilt" ? `tilted ${TILT_PITCH}°`
       : `free 3D, ${pitch}° tilt, ${turn === "route" ? "turns with the route" : `turned ${bearing}°`}`;
   }
+  // --- Marker shape (Video tab): a row of the shapes, each drawn with the active team's marker ---
+
+  const shapeBox = $("#marker-shapes");
+  const ringBox = $<HTMLInputElement>("#marker-ring");
+  function drawShapes() {
+    const video = project().video;
+    const team = activeTeam();
+    const multi = project().teams.length > 1;
+    const flat = video.view3d.mode === "2d";
+    shapeBox.replaceChildren(...SHAPES.map((shape) => {
+      const used = video.traveler.shape === shape;
+      const needsTilt = shape === "float" && flat;
+      return h("button", {
+        type: "button", role: "radio", class: needsTilt ? "shape-button needs-tilt" : "shape-button", "aria-checked": String(used), "data-shape": shape,
+        title: SHAPE_HINTS[shape],
+        on: { click: () => {
+          video.traveler.shape = shape;
+          drawShapes();
+          notify("look");
+          setStatus(needsTilt ? "Float hovers above the ground, so it needs a tilted view; until then the marker is round." : `Marker: ${SHAPE_NAMES[shape]}.`, true);
+        } },
+      }, markerPreview(markerLook(team, team.legs[0], multi, markerSettings({ ...video, view3d: { ...video.view3d, mode: "tilt" } }, { markerShape: shape })), 40, "marker-preview shape-preview"), h("small", {}, SHAPE_NAMES[shape]));
+    }));
+    const wanted = video.traveler.shape;
+    $("#marker-shape-hint").textContent = `${SHAPE_HINTS[wanted]}.${wanted === "float" && flat ? " Round until the view is tilted (Map style → 3D view)." : ""} A leg can have its own shape (Style, camera & more → Look).`;
+    const picture = project().teams.some(hasPicture);
+    $("#marker-ring-field").hidden = !picture;
+    ringBox.checked = video.traveler.ring !== "white";
+  }
+  ringBox.addEventListener("change", () => {
+    const traveler = project().video.traveler;
+    traveler.ring = ringBox.checked ? (traveler.ring === "white" ? "edge" : traveler.ring) : "white";
+    notify("look");
+    drawShapes();
+  });
+  drawShapes();
+  onChange((change) => { if (change === "look" || change === "load" || change === "history" || change === "team" || change === "stops") drawShapes(); });
+
   // "Turn with the route" and the tilt live with the map's projection (Map style tab).
   $("#camera-angle-open").addEventListener("click", () => {
     showTab(1);
@@ -599,6 +639,7 @@ export function setupEditor() {
     pointsOn: () => project().video.points && project().teams.length > 1,
     followsAll: () => project().teams.length > 1 && !project().teams.some((team) => team.id === project().video.follow),
     markerTeam: () => ({ team: activeTeam(), multi: project().teams.length > 1 }),
+    markerOf: (leg) => markerSettings(project().video, leg),
     chooseStopImage: (stop) => choosePicture((image) => { stop.image = image; }),
     setMode(index: number, mode: LegMode) {
       changeMode(activeTeam().legs[index], mode);
@@ -677,7 +718,8 @@ export function setupEditor() {
       notify("route");
     },
     changed: (redraw) => notify(redraw ? "stops" : "look"),
-    chooseImage: (team) => choosePicture((image) => { team.image = image; }),
+    chooseImage: (team) => choosePicture((image) => { team.image = image; team.imageCrop = { zoom: 1, x: 0, y: 0 }; }),
+    markerOf: (leg) => markerSettings(project().video, leg),
     openTiming() {
       $("#tab-video").click();
       const section = $<HTMLDetailsElement>("#timing-section");

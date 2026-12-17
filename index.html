@@ -143,6 +143,15 @@
           </div>
           <p class="hint" id="points-hint" hidden>The leaderboard ranks teams by points. Give points in a leg's settings (Style, camera &amp; more → Teams), or at an exact moment with 🎥 in the preview.</p>
           <label class="field field-row range-row"><span class="field-label">Marker size</span><input type="range" min="0.5" max="2" step="0.1" data-bind="video.traveler.size" data-readout="times" aria-label="Marker size"><output class="range-value" aria-hidden="true"></output></label>
+          <div class="field field-wide" id="marker-style-field">
+            <span class="field-label" id="marker-shape-label">Marker shape</span>
+            <div class="shape-picker" id="marker-shapes" role="radiogroup" aria-labelledby="marker-shape-label"></div>
+            <p class="hint" id="marker-shape-hint"></p>
+            <div class="switches">
+              <label class="switch" id="marker-ring-field" hidden title="Picture markers get a ring in the team's colour. Off: a plain white ring"><input type="checkbox" id="marker-ring"><span>Team colour on picture markers</span></label>
+              <label class="switch" title="Tilted and 3D views: the marker casts a soft shadow on the ground"><input type="checkbox" data-bind="video.traveler.shadow"><span>Ground shadow in tilted views</span></label>
+            </div>
+          </div>
           <p class="hint">Map credits are required by the map data licences whenever you share or publish the video. Turn them off only for strictly private use.</p>
           <p class="hint hint-note" id="layers-hint" hidden></p>
           <h2>Camera</h2>

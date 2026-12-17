@@ -34,6 +34,7 @@ export function defaultLeg(mode: LegMode = "road", duration = 6): Leg {
     duration,
     autoDuration: true,
     overlap: "auto",
+    markerShape: "auto",
     hold: 0,
     easing: "ease",
     camera: "auto",
