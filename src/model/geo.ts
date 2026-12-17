@@ -69,6 +69,18 @@ export function easedProgress(progress: number, easing = "ease"): number {
   return value * value * (3 - 2 * value);
 }
 
+/** The share of time at which an eased motion reaches `value` (bisection; the curves only rise). */
+export function uneasedProgress(value: number, easing = "ease"): number {
+  let low = 0;
+  let high = 1;
+  for (let step = 0; step < 30; step += 1) {
+    const middle = (low + high) / 2;
+    if (easedProgress(middle, easing) < value) low = middle;
+    else high = middle;
+  }
+  return (low + high) / 2;
+}
+
 
 /** Rough squared distance, good enough to compare nearby points. */
 function nearness([lat1, lng1]: LatLng, [lat2, lng2]: LatLng): number {

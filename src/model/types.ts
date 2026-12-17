@@ -68,8 +68,21 @@ export interface Leg {
    * last one the camera holds. Empty = none.
    */
   keys: CameraKey[];
+  /**
+   * Waits along the leg (expert): the marker stops at a share of the way for some seconds while
+   * the video and the camera go on. The time comes out of the leg's own, so the leg lasts as long
+   * as before. Sorted by `at`; empty = none. On a leg with waits, camera moves (`keys`) are at a
+   * share of the leg's time instead of its way, so they can happen while the marker waits.
+   */
+  waits: LegWait[];
   /** Points scoring (when switched on): score changes along this leg, sorted by `at`. */
   points: Award[];
+}
+
+/** A wait along a leg: where (a share of the way, 0.05..0.95) and how long (video seconds). */
+export interface LegWait {
+  at: number;
+  seconds: number;
 }
 
 /** A change of a team's score: at a share of the leg's travel (1 = on arrival). */

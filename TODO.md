@@ -6,7 +6,6 @@ Feature ideas and open work, roughly by area. Nothing here is promised; the owne
 
 ## Marker movement
 
-- **Non-linear marker movement** (expert, maybe useful for amateurs too). Let the marker slow down, speed up or wait along a leg while the camera keeps moving, e.g. "wait here while the camera flies to the castle". Could reuse the camera-move keyframes (a share of the leg plus a value).
 - **Waits shown as captioned pauses** (events already cover challenges and penalties).
 
 ## Camera

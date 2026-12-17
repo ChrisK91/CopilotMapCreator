@@ -2,6 +2,7 @@ import { MODES, MODE_ORDER } from "../model/modes";
 import { freeKeyAt, insertKey } from "../model/cameraKeys";
 import { zoomName } from "../model/cameraPresets";
 import { MAX_AWARDS } from "../model/points";
+import { carryMoves, MAX_WAITS } from "../model/waits";
 import { cleanMark, MAX_CAMERA_KEYS, MAX_STOP_PHOTOS, MAX_TEAMS, sharedWith, teamStops, type JoinOption } from "../model/project";
 import { formatClock, type LegTimes } from "../model/clock";
 import { projectDuration, totalDuration } from "../model/timeline";
@@ -74,6 +75,8 @@ export interface ItineraryActions {
   join(option: JoinOption): void;
   /** Trip clock: the active team's leg times, or null in seconds mode. */
   schedule(): LegTimes[] | null;
+  /** The video seconds the leg's run (legs joined at bend points) travels, for waits along it. */
+  runSeconds(index: number): number;
   /** Trip clock: when other teams leave the stop where leg `index` starts. */
   departures(index: number): { team: Team; minutes: number }[];
 }
@@ -344,6 +347,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
     h("div", { class: "detail-group" }, h("h3", {}, title), h("div", { class: "detail-grid" }, ...children));
   const zoomEnd = zoomEndField(leg, index, actions);
   const moves = keysField(leg, index, actions);
+  const waits = waitsField(leg, index, actions, () => moves.refresh());
   const endsAtBend = Boolean(actions.runOf(index)?.endsAtBend);
   const holdStepper = number("hold", "Pause at end", 0, 30, 0.5, "s");
   // A challenge, penalty or note: shown as a caption when the marker arrives. It needs a moment
@@ -400,7 +404,8 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
     group("Timing",
       actions.schedule() || endsAtBend ? null : field("Pause at end", holdStepper),
       endsAtBend ? null : field("Event at the end", eventInput, true),
-      field("Motion", select("easing", [["ease", "Smooth"], ["linear", "Steady"], ["ease-in", "Speed up"], ["ease-out", "Slow down"]]))),
+      field("Motion", select("easing", [["ease", "Smooth"], ["linear", "Steady"], ["ease-in", "Speed up"], ["ease-out", "Slow down"]])),
+      waits),
     actions.teamsEnabled() ? group("Teams",
       field("Teams close together", select("overlap", [["auto", "Video setting"], ["group", "Group (+1)"], ["side", "Side by side"], ["combine", "Combined marker"]]), true),
       actions.pointsOn() ? pointsField(leg, index, actions) : null) : null,
@@ -501,7 +506,10 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
   const list = h("div", { class: "camera-keys" });
   const count = h("span", { class: "more-value" });
   const add = h("button", { type: "button", class: "button button-small" }, "＋ Add a camera move");
+  // With waits along the leg, moves are placed in its time, so one can happen while the marker waits.
+  const timeNote = h("p", { class: "hint moves-in-time" }, "This leg has waits: moves are placed in % of its time, so a move can happen while the marker waits.");
   const draw = () => {
+    timeNote.hidden = !leg.waits.length;
     count.textContent = leg.keys.length ? `${leg.keys.length} move${leg.keys.length === 1 ? "" : "s"}` : "none";
     add.hidden = leg.keys.length >= MAX_CAMERA_KEYS;
     list.replaceChildren(...leg.keys.map((key, k) => keyRow(key, k)));
@@ -567,7 +575,7 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
       use.addEventListener("click", take);
       return h("div", { class: "key-line" }, h("label", { class: "switch" }, box, h("span", {}, "Tilt and turn")), value, use);
     })() : null;
-    const atStepper = stepper({ value: Math.round(key.at * 100), min: 1, max: 99, step: 1, unit: "%", label: `Where move ${k + 1} is, in % of the leg`,
+    const atStepper = stepper({ value: Math.round(key.at * 100), min: 1, max: 99, step: 1, unit: "%", label: `Where move ${k + 1} is, in % of the leg${leg.waits.length ? "'s time" : ""}`,
       onChange: (value) => {
         // Moving past another move swaps their order; landing on one takes the next free step.
         key.at = freeKeyAt(leg.keys, value / 100, 0.01, key) ?? key.at;
@@ -576,7 +584,7 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
         draw();
       } });
     return h("div", { class: "camera-key", "data-key": k },
-      h("div", { class: "key-line" }, h("b", {}, `Move ${k + 1} at`), atStepper,
+      h("div", { class: "key-line" }, h("b", {}, `Move ${k + 1} at`), atStepper, leg.waits.length ? h("span", { class: "hint" }, "of the time") : null,
         h("button", { type: "button", class: "icon-button key-remove", "aria-label": `Remove move ${k + 1}`, title: "Remove this move",
           on: { click: () => { leg.keys.splice(k, 1); changed(); draw(); } } }, "×")),
       h("div", { class: "key-line" }, h("label", { class: "switch" }, zoomBox, h("span", {}, "Zoom")), zoomStepper),
@@ -598,12 +606,13 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
   const details = h("details", { class: "more camera-moves", open: leg.keys.length > 0 },
     h("summary", {}, "Camera moves ", count),
     h("p", { class: "hint" }, "Change the zoom, the angle or what the camera looks at anywhere along the leg. Each move eases from the one before; after the last one the camera holds. In the preview, 🎥 Move adds one at the moment you are watching."),
-    list, add);
+    timeNote, list, add);
   // Moves only work while the leg follows the marker; switched to another view, they are kept
   // and the leg says so instead of hiding them.
   const idle = h("p", { class: "hint" });
   const wrapper = Object.assign(h("div", { class: "field field-wide" }, details, idle), {
     refresh() {
+      draw();
       details.hidden = !follows();
       idle.hidden = follows() || !leg.keys.length;
       idle.textContent = `This leg has ${leg.keys.length} camera move${leg.keys.length === 1 ? "" : "s"}; they work when it follows the marker.`;
@@ -613,6 +622,66 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
   draw();
   wrapper.refresh();
   return wrapper;
+}
+
+/**
+ * Waits along the leg (expert): the marker stops on the way for some seconds while the video and
+ * the camera go on. Folded away like camera moves; its summary says how many and how long.
+ */
+function waitsField(leg: Leg, index: number, actions: ItineraryActions, movesChanged: () => void) {
+  const list = h("div", { class: "camera-keys wait-list" });
+  const count = h("span", { class: "more-value" });
+  const add = h("button", { type: "button", class: "button button-small" }, "＋ Add a wait");
+  const note = h("p", { class: "hint" });
+  /** Applies a change to the waits, carrying camera moves over when the first wait comes or the last goes. */
+  const change = (edit: () => void, rows = true) => {
+    const before = structuredClone(leg.waits);
+    edit();
+    leg.waits.sort((a, b) => a.at - b.at);
+    carryMoves(leg.keys, leg.easing, before, leg.waits, actions.runSeconds(index));
+    actions.legChanged(index, false);
+    draw(rows);
+    movesChanged();
+  };
+  const draw = (rows = true) => {
+    const total = leg.waits.reduce((sum, wait) => sum + wait.seconds, 0);
+    count.textContent = leg.waits.length ? `${leg.waits.length} wait${leg.waits.length === 1 ? "" : "s"}, ${total} s` : "none";
+    add.hidden = leg.waits.length >= MAX_WAITS;
+    const seconds = actions.runSeconds(index);
+    note.textContent = `The leg still lasts ${Math.round(seconds * 10) / 10} s: waits take their time from the travel${total > seconds * 0.8 ? ", so these are shortened to fit" : ""}.`;
+    note.hidden = !leg.waits.length;
+    if (!rows) return;
+    list.replaceChildren(...leg.waits.map((wait, k) => h("div", { class: "camera-key leg-wait", "data-wait": k },
+      h("div", { class: "key-line" }, h("b", {}, `Wait ${k + 1} at`),
+        stepper({ value: Math.round(wait.at * 100), min: 5, max: 95, step: 5, unit: "%", label: `Where wait ${k + 1} is, in % of the way`,
+          onChange: (value) => change(() => {
+            // Two waits at the same place would be one: the next free step instead.
+            const taken = (at: number) => leg.waits.some((other) => other !== wait && Math.abs(other.at - at) < 0.04);
+            const steps = [0, 5, -5, 10, -10, 15, -15, 20, -20].map((d) => (value + d) / 100).filter((at) => at >= 0.05 && at <= 0.95);
+            wait.at = steps.find((at) => !taken(at)) ?? wait.at;
+          }) }),
+        h("span", { class: "hint" }, "for"),
+        stepper({ value: wait.seconds, min: 0.5, max: 30, step: 0.5, unit: "s", label: `How long wait ${k + 1} is`, onChange: (value) => change(() => { wait.seconds = value; }, false) }),
+        h("button", { type: "button", class: "icon-button key-remove", "aria-label": `Remove wait ${k + 1}`, title: "Remove this wait",
+          on: { click: () => change(() => { leg.waits.splice(k, 1); }) } }, "×")))));
+  };
+  add.addEventListener("click", () => {
+    // A new wait goes halfway between the last one and the end of the way, at a free 5 % step.
+    const last = leg.waits.at(-1)?.at ?? 0;
+    const wanted = Math.round(((last + 1) / 2) * 20) / 20;
+    const free = [0, 0.05, -0.05, 0.1, -0.1, 0.15, -0.15, 0.2, -0.2, 0.25, -0.25, 0.3, -0.3, 0.35, -0.35, 0.4, -0.4, 0.45, -0.45]
+      .map((d) => Math.round((wanted + d) * 100) / 100)
+      .find((at) => at >= 0.05 && at <= 0.95 && !leg.waits.some((wait) => Math.abs(wait.at - at) < 0.04));
+    if (free === undefined) return;
+    change(() => { leg.waits.push({ at: free, seconds: 2 }); });
+    details.open = true;
+  });
+  const details = h("details", { class: "more leg-waits", open: leg.waits.length > 0 },
+    h("summary", {}, "Waits along the leg ", count),
+    h("p", { class: "hint" }, "The marker stops on the way for a moment while the video and the camera go on, e.g. while a camera move looks at a castle. It slows into each wait and sets off again smoothly."),
+    list, note, add);
+  draw();
+  return h("div", { class: "field field-wide" }, details);
 }
 
 /**

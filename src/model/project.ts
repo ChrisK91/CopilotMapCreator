@@ -1,6 +1,7 @@
 import { MAX_DAYS } from "./clock";
 import { MAX_SWITCHES, tidySwitches } from "./follow";
 import { MAX_AWARDS } from "./points";
+import { MAX_WAITS } from "./waits";
 
 /** Grounds that key out cleanly: keying green, keying blue, magenta and black. */
 export const KEY_COLORS = ["#00b140", "#0047bb", "#ff00ff", "#000000"] as const;
@@ -8,7 +9,7 @@ import { defaultView3D, EXAGGERATION_RANGE, MAX_ARC, MAX_PITCH, normalizeBearing
 import { validPoint } from "./geo";
 import { MODES, defaultLeg } from "./modes";
 import { LAYERS, LAYER_IDS, PRESETS, defaultTheme, themeFromPreset, type LayerId, LABEL_LANGUAGES } from "./themes";
-import type { Aspect, Award, VideoCamera, CameraKey, CameraShot, Leg, LegAngle, LatLng, LegMode, MapPicture, MapTheme, MarkerFine, MarkerShape, Project, Stop, Team, TimingSettings, VideoSettings } from "./types";
+import type { Aspect, Award, VideoCamera, CameraKey, CameraShot, Leg, LegAngle, LegWait, LatLng, LegMode, MapPicture, MapTheme, MarkerFine, MarkerShape, Project, Stop, Team, TimingSettings, VideoSettings } from "./types";
 
 export const FORMAT = "waypoint-slop-project";
 export const VERSION = 3;
@@ -192,6 +193,7 @@ function readLeg(raw: any): Leg {
     shot: readShot(raw.shot),
     event: text(raw.event, 80).trim(),
     keys: readKeys(raw.keys),
+    waits: readWaits(raw.waits),
     points: readAwards(raw.points),
   };
 }
@@ -215,6 +217,16 @@ function readKeys(raw: unknown): CameraKey[] {
     .sort((a, b) => a.at - b.at)
     // Two moves at the same point would be a hard cut: the later one moves on a little.
     .map((key, i, keys) => (i > 0 && key.at - keys[i - 1].at < 0.01 ? Object.assign(key, { at: Math.min(0.99, keys[i - 1].at + 0.01) }) : key));
+}
+
+/** Waits along a leg: valid ones only, at most `MAX_WAITS`, sorted, at least 5 % apart. */
+function readWaits(raw: unknown): LegWait[] {
+  if (!Array.isArray(raw)) return [];
+  const waits = raw.filter((wait) => wait && typeof wait === "object" && typeof wait.at === "number" && Number.isFinite(wait.at) && typeof wait.seconds === "number" && Number.isFinite(wait.seconds))
+    .slice(0, MAX_WAITS)
+    .map((wait): LegWait => ({ at: Math.round(number(wait.at, 0.05, 0.95, 0.5) * 100) / 100, seconds: number(wait.seconds, 0.5, 30, 2) }))
+    .sort((a, b) => a.at - b.at);
+  return waits.filter((wait, i) => i === 0 || wait.at - waits[i - 1].at >= 0.049);
 }
 
 /** Score changes along a leg: share 0..1, whole points from −999 to 999, a short note. */

@@ -30,7 +30,7 @@ export function legRuns(project: Pick<Project, "stops">, team: Team): Run[] {
 export const singleRuns = (legs: Leg[]): Run[] => legs.map((_, i) => ({ first: i, last: i }));
 
 /** What a leg's look and camera are; the same along a whole run, so it reads as one leg. */
-const SHARED: (keyof Leg)[] = ["icon", "color", "line", "width", "easing", "camera", "zoom", "zoomEnd", "fixed", "overlap", "markerShape", "angle", "keys"];
+const SHARED: (keyof Leg)[] = ["icon", "color", "line", "width", "easing", "camera", "zoom", "zoomEnd", "fixed", "overlap", "markerShape", "angle", "keys", "waits"];
 
 /**
  * Copies the look and camera of `team.legs[index]` to the other legs of its run, and its travel

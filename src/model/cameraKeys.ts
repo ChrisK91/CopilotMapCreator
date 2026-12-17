@@ -1,6 +1,6 @@
 import { followAt } from "./follow";
 import { legMode, legZoom, zoomAlong } from "./camera";
-import { easedProgress } from "./geo";
+import { uneasedProgress } from "./geo";
 import type { Timeline } from "./clock";
 import type { Part } from "./parts";
 import { MAX_CAMERA_KEYS } from "./project";
@@ -83,7 +83,8 @@ export function moveSpot(project: Project, timeline: Timeline, at: number, part:
 /**
  * Where a team's camera moves happen in time, for ticks on the timeline: per run (legs joined
  * at bend points share their moves) whose camera follows the marker, each move with `time`, its
- * share of the run's travel time. `at` is a share of the eased motion, so the curve is undone here.
+ * share of the run's travel time. `at` is a share of the eased motion, so the curve is undone here
+ * (on a run with waits, `at` is already a share of its time).
  */
 export function moveTimes(project: Project, team: Team) {
   const runs = legRuns(project, team);
@@ -95,19 +96,7 @@ export function moveTimes(project: Project, team: Team) {
     seen.add(run.first);
     const first = team.legs[run.first];
     if (!first.keys.length || legMode(first, { camera: project.video.camera }) !== "follow") return;
-    result.push({ first: run.first, last: run.last, moves: first.keys.map((key, index) => ({ key, index, time: unease(key.at, first.easing) })) });
+    result.push({ first: run.first, last: run.last, moves: first.keys.map((key, index) => ({ key, index, time: first.waits.length ? key.at : uneasedProgress(key.at, first.easing) })) });
   });
   return result;
-}
-
-/** The share of time at which an eased motion reaches `value` (bisection; the curves only rise). */
-function unease(value: number, easing: Leg["easing"]) {
-  let low = 0;
-  let high = 1;
-  for (let step = 0; step < 30; step += 1) {
-    const middle = (low + high) / 2;
-    if (easedProgress(middle, easing) < value) low = middle;
-    else high = middle;
-  }
-  return (low + high) / 2;
 }

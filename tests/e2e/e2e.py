@@ -1929,6 +1929,35 @@ def suite_creator(browser):
     ok("Camera moves: kept with a note when the leg stops following", note.is_visible() and not moves.is_visible() and "follows the marker" in note.inner_text(), note.inner_text() if note.count() else "no note")
     leg.locator("select:has(option[value=overview])").select_option("auto"); page.wait_for_timeout(200)
 
+    # Waits along a leg: folded and empty by default; adding one carries the camera moves over to the leg's time.
+    waits = leg.locator("details.leg-waits")
+    ok("Waits: folded on a leg without waits, saying so", waits.is_visible() and not waits.evaluate("d => d.open") and "none" in waits.locator("summary").inner_text(), waits.locator("summary").inner_text())
+    waits.locator("summary").click()
+    waits.locator("text=Add a wait").click(); page.wait_for_timeout(200)
+    saved = save_project(page, "creator-waits.json")["teams"][0]["legs"]
+    ok("Waits: adding one gives a 2 s wait halfway, shown on the folded row", saved[0]["waits"] == [{"at": 0.5, "seconds": 2}] and "1 wait, 2 s" in waits.locator("summary").inner_text(), json.dumps(saved[0]["waits"]) + " " + waits.locator("summary").inner_text())
+    ok("Waits: the camera moves now count in the leg's time, and say so",
+       [k["at"] for k in saved[0]["keys"]] != [k["at"] for k in keys] and moves.locator(".moves-in-time").is_visible(), json.dumps([k["at"] for k in saved[0]["keys"]]))
+    ok("Waits: the timeline marks the wait", page.locator("#timeline .wait-mark").count() == 1)
+    waits.locator('button[aria-label="More How long wait 1 is"]').click(); page.wait_for_timeout(200)
+    ok("Waits: a longer wait updates the folded row", "1 wait, 2.5 s" in waits.locator("summary").inner_text(), waits.locator("summary").inner_text())
+    waits.locator('button[aria-label="Less How long wait 1 is"]').click(); page.wait_for_timeout(200)
+    waits.locator('button[aria-label="Remove wait 1"]').click(); page.wait_for_timeout(200)
+    saved = save_project(page, "creator-waits-gone.json")["teams"][0]["legs"]
+    ok("Waits: removing the last one folds back to none and the moves to the way",
+       saved[0]["waits"] == [] and "none" in waits.locator("summary").inner_text() and all(abs(a["at"] - b["at"]) < 0.025 for a, b in zip(saved[0]["keys"], keys)),
+       json.dumps([k["at"] for k in saved[0]["keys"]]))
+    # Legs joined at a bend point keep their waits in step (shares of the whole run).
+    stop_menu(page, 1, "Hide marker"); page.wait_for_timeout(300)
+    leg = open_leg(page, 0)
+    if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more > summary").click()
+    waits = leg.locator("details.leg-waits")
+    if not waits.evaluate("d => d.open"): waits.locator("summary").click()
+    waits.locator("text=Add a wait").click(); page.wait_for_timeout(200)
+    saved = save_project(page, "creator-waits-run.json")["teams"][0]["legs"]
+    ok("Waits: legs joined at a bend point keep the same waits", saved[0]["waits"] == saved[1]["waits"] == [{"at": 0.5, "seconds": 2}], json.dumps([saved[0]["waits"], saved[1]["waits"]]))
+    stop_menu(page, 1, "Show marker"); page.wait_for_timeout(300)
+
 
     # The camera follows its moves: zoom out halfway, then look at a place far away (the marker leaves the frame).
     for team in data["teams"]:
@@ -1990,6 +2019,50 @@ def suite_creator(browser):
         return sum(1 for y in range(180) for x in range(320) if img.getpixel((x, y)) == (255, 0, 255))
     before, looking = pink_at(0.4), pink_at(3.5)
     ok("Camera moves: looking at a place lets the marker leave the frame", before > 0 and looking == 0, f"marker pixels before {before}, while looking away {looking}")
+
+    # Waits along a leg: the marker stands still while the video goes on; the leg keeps its length.
+    first["keys"] = []
+    data["teams"][0]["image"] = None
+    for l in data["teams"][0]["legs"]: l.pop("waits", None)
+    def marker_at(seconds):
+        before = page.locator("#stage").get_attribute("data-idle") or "0"
+        scrub(page, seconds, total)
+        try: page.wait_for_function(f"(document.querySelector('#stage').dataset.idle || '0') !== '{before}'", timeout=20000)
+        except Exception: pass
+        stage = page.locator("#stage")
+        x, y = stage.get_attribute("data-marker").split(",")
+        return float(x), float(y), float(stage.get_attribute("data-zoom")), stage.get_attribute("data-center")
+    def run_preview(times):
+        load(page, data)
+        page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+        found = [marker_at(t) for t in times]
+        page.click("#close-player")
+        return found
+    for l in data["teams"][0]["legs"]: l["camera"] = "fixed"
+    times = [1.0, 1.8, 2.0, 2.2, 3.98, 5.0]
+    plain = run_preview(times)
+    old = save_project(page, "creator-no-waits.json")
+    ok("Waits: a file from before opens without waits", all(l["waits"] == [] for l in old["teams"][0]["legs"]))
+    plain_total = page.locator("#timeline .timeline-total").inner_text()
+    first["waits"] = [{"at": 0.5, "seconds": 1.5}]
+    waited = run_preview(times)
+    still = max(abs(a[0] - b[0]) + abs(a[1] - b[1]) for a, b in zip(waited[1:4], waited[2:4]))
+    moving = abs(plain[1][0] - plain[3][0]) + abs(plain[1][1] - plain[3][1])
+    ok("Waits: the marker stands still during the wait", still < 0.6 and moving > 5, f"moved {still:.2f} px during the wait, {moving:.1f} px without it")
+    ok("Waits: it moves on faster before the wait and arrives at the same moment", abs(waited[0][0] - plain[0][0]) + abs(waited[0][1] - plain[0][1]) > 3
+       and all(abs(a[0] - b[0]) + abs(a[1] - b[1]) < 1.5 for a, b in zip(waited[4:], plain[4:])), json.dumps([waited[0][:2], plain[0][:2], waited[4][:2], plain[4][:2]]))
+    ok("Waits: the leg keeps its length", page.locator("#timeline .timeline-total").inner_text() == plain_total, page.locator("#timeline .timeline-total").inner_text() + " vs " + plain_total)
+    # A camera move inside the wait: on a leg with waits, moves are at a share of its time.
+    for l in data["teams"][0]["legs"]: l["camera"] = "auto"
+    data["video"]["camera"].update({"damping": 0})
+    first["keys"] = [{"at": 0.3, "zoom": 10, "angle": None, "look": None}, {"at": 0.6, "zoom": 7, "angle": None, "look": None}]
+    during = run_preview([1.8, 2.2])
+    ok("Waits: a camera move zooms while the marker waits", during[0][2] - during[1][2] > 0.5, json.dumps(during))
+    bad = json.loads(json.dumps(data)); bad["teams"][0]["legs"][0]["waits"] = [{"at": 2, "seconds": 100}, {"at": "x", "seconds": 1}, {"at": 0.96, "seconds": 1}]
+    load(page, bad)
+    read = save_project(page, "creator-bad-waits.json")["teams"][0]["legs"][0]["waits"]
+    ok("Waits: the reader keeps valid waits only, within range and apart", read == [{"at": 0.95, "seconds": 30}], json.dumps(read))
+    first["waits"] = []
 
     # Export options: 25 fps, high quality, route and markers on green, no text.
     first["keys"] = []
