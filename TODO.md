@@ -10,7 +10,6 @@ Feature ideas and open work, roughly by area. Nothing here is promised; the owne
 - **Selectable camera and place for the start.** Today the opening always starts on the whole trip. Let the user pick where the video starts (a place, a zoom, an angle) before it flies to the first leg.
 - **Free camera, independent of the marker** (expert). Position the camera anywhere for a stretch of the video (a place, zoom, tilt and turn) without tying it to a leg. Camera moves that look at a place do part of this today, but only inside a following leg.
 - **Camera handles on the timeline** (desktop only, expert). Drag camera moves and follow switches on the timeline under the map instead of editing numbers.
-- **Precise scrubbing.** The preview's scrubber has 1,000 steps, which on a 74 s video is 0.07 s and not frame-exact. Frame steps (arrow keys) would help with in/out points and camera moves.
 
 ## Editor and timeline
 

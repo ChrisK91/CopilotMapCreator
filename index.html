@@ -452,7 +452,7 @@
           <div class="player-screen" id="player-screen"><div class="stage" id="stage"></div></div>
           <div class="player-bar">
             <button class="button button-round" id="play-button" type="button" aria-label="Play">▶︎</button>
-            <input class="scrubber" id="scrubber" type="range" min="0" max="1000" value="0" aria-label="Position">
+            <input class="scrubber" id="scrubber" type="range" min="0" max="1000" value="0" aria-label="Position" title="Position. Keys: , and . step one frame, with Shift one second">
             <span class="time" id="time">0:00 / 0:00</span>
             <span class="time camera-zoom" id="camera-zoom" title="Camera zoom at this moment"></span>
             <select class="player-follow" id="player-follow" aria-label="Camera follows" hidden></select>
@@ -486,7 +486,7 @@
     <dialog class="shortcuts" id="shortcuts" aria-labelledby="shortcuts-title">
       <div class="dialog-head"><h2 id="shortcuts-title">Keyboard shortcuts</h2><button class="icon-button" type="button" data-close aria-label="Close">×</button></div>
       <ul class="shortcut-list"></ul>
-      <p class="hint">They work when you're not typing in a field. In the preview: Space plays and pauses, I and O mark where an export starts and ends, M adds a camera move, Esc closes.</p>
+      <p class="hint">They work when you're not typing in a field. In the preview: Space plays and pauses, <kbd>,</kbd> and <kbd>.</kbd> step one frame back or forward (with Shift a second; ← and → on the position slider too), I and O mark where an export starts and ends, M adds a camera move, Esc closes.</p>
     </dialog>
   </body>
 </html>

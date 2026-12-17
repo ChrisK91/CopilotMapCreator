@@ -87,6 +87,8 @@ export function setupPlayer() {
       ? `Exports ${exact(range.from)} – ${exact(range.to)} (${(range.to - range.from).toFixed(1)} s)`
       : "Move to where the clip starts and press Set in (I), then where it ends: Set out (O).";
     $("#clear-range").hidden = !range;
+    if (range) { rangeBar.dataset.from = range.from.toFixed(4); rangeBar.dataset.to = range.to.toFixed(4); }
+    else { delete rangeBar.dataset.from; delete rangeBar.dataset.to; }
     rangeButton.setAttribute("aria-pressed", String(Boolean(range)));
     scrubber.classList.toggle("has-range", Boolean(range));
     if (range && length) {
@@ -100,8 +102,10 @@ export function setupPlayer() {
     rangeBar.hidden = false;
     rangeButton.setAttribute("aria-expanded", "true");
     const length = duration();
-    if (which === "in") range = { from: time, to: range && range.to > time ? range.to : length };
-    else range = { from: range && range.from < time ? range.from : 0, to: time };
+    // A range starts and ends on a frame.
+    const at = Math.min(length, onFrame(time));
+    if (which === "in") range = { from: at, to: range && range.to > at ? range.to : length };
+    else range = { from: range && range.from < at ? range.from : 0, to: at };
     drawRange();
     status.textContent = estimate();
   }
@@ -345,8 +349,29 @@ export function setupPlayer() {
       heightsLoading()?.then(() => { if (!playing && time === shown) show(shown); });
     }
     scrubber.value = String(duration() ? Math.round((time / duration()) * 1000) : 0);
+    // The exact moment (the slider itself has 1000 steps), and what a screen reader says;
+    // while playing, not on every frame.
+    const now = performance.now();
+    if (!playing || now - spokenAt > 250) {
+      spokenAt = now;
+      scrubber.dataset.time = time.toFixed(4);
+      scrubber.setAttribute("aria-valuetext", `${exact(time)}, frame ${Math.round(time * fps()) + 1} of ${lastFrame() + 1}`);
+    }
     $("#time").textContent = `${formatTime(time)} / ${formatTime(duration())}`;
     $("#camera-zoom").textContent = cameraLabel(frame.camera.zoom, frame.camera.pitch, frame.camera.bearing);
+  }
+
+  let spokenAt = 0;
+  /** The last frame index of the (part's) video: the end stays on the frame grid. */
+  const lastFrame = () => Math.floor(duration() * fps() + 1e-9);
+  /** Frames of the video: steps of one frame stay on the grid the export renders (k / fps). */
+  const fps = () => store.project.video.fps;
+  const onFrame = (seconds: number) => Math.round(seconds * fps()) / fps();
+  /** One frame (or more) back or forward; from between two frames, the first step lands on the next one. */
+  function stepFrames(frames: number) {
+    pause();
+    show(Math.max(0, Math.min(lastFrame(), Math.round(time * fps()) + frames)) / fps());
+    drawMove();
   }
 
   function pause() {
@@ -654,6 +679,16 @@ export function setupPlayer() {
       if (event.key === "i" || event.key === "I") mark("in");
       if (event.key === "o" || event.key === "O") mark("out");
       if (event.key === "m" || event.key === "M") toggleMoves();
+      // One frame back or forward with , and . (Shift: a second); on the position slider also ← →.
+      // (Shift changes the typed character, and AZERTY or German keyboards put the keys elsewhere: with Shift the key's place counts.)
+      const back = event.key === "," || (event.shiftKey && event.code === "Comma");
+      const forward = event.key === "." || (event.shiftKey && event.code === "Period");
+      const arrow = event.target === scrubber && (event.key === "ArrowLeft" || event.key === "ArrowRight");
+      if (back || forward || arrow) {
+        event.preventDefault();
+        const direction = back || event.key === "ArrowLeft" ? -1 : 1;
+        stepFrames(direction * (event.shiftKey ? fps() : 1));
+      }
     }
     if (event.key === " " && event.target === player) {
       event.preventDefault();
