@@ -68,7 +68,7 @@ export interface ItineraryActions {
   /** The team whose list is shown, and whether there are several (for the marker hints). */
   markerTeam(): { team: Team; multi: boolean };
   /** The video's marker shape and ring for a leg (its own shape, else the video's). */
-  markerOf(leg?: Pick<Leg, "markerShape">): MarkerSettings;
+  markerOf(leg?: Pick<Leg, "markerShape">, team?: Team): MarkerSettings;
   /** Ways to meet or ride along with another team from the end of this route. */
   joinOptions(): JoinOption[];
   join(option: JoinOption): void;
@@ -384,7 +384,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
     group("Look",
       emojiField(icon, actions),
       field("Color", color),
-      field("Marker shape", select("markerShape", [["auto", `Video setting (${SHAPE_NAMES[actions.markerOf().shape]})`], ...SHAPES.map((shape): [Leg["markerShape"], string] => [shape, SHAPE_NAMES[shape]])]), true),
+      field("Marker shape", select("markerShape", [["auto", `${actions.markerTeam().team.markerShape !== "auto" ? "Team" : "Video"} setting (${SHAPE_NAMES[actions.markerOf().shape]})`], ...SHAPES.map((shape): [Leg["markerShape"], string] => [shape, SHAPE_NAMES[shape]])]), true),
       field("Line", select("line", [["solid", "Solid"], ["dashed", "Dashed"], ["dotted", "Dotted"]])),
       field("Width", number("width", "Width", 1, 12))),
     group("Camera",
@@ -946,7 +946,7 @@ export interface TeamActions {
   changed(redraw: boolean): void;
   chooseImage(team: Team): void;
   /** The video's marker shape and ring for a leg (its own shape, else the video's). */
-  markerOf(leg?: Pick<Leg, "markerShape">): MarkerSettings;
+  markerOf(leg?: Pick<Leg, "markerShape">, team?: Team): MarkerSettings;
   /** Shows the timing settings (trip clock) in the video tab. */
   openTiming(): void;
 }
@@ -978,7 +978,7 @@ export function renderTeams(root: HTMLElement, below: HTMLElement, project: Proj
       settings.open = !settings.open;
       if (settings.open) settings.scrollIntoView({ block: "nearest", behavior: "smooth" });
     } },
-  }, markerPreview(markerLook(other, other.legs[0], multi, actions.markerOf(other.legs[0])), 22, "marker-preview team-marker"), other.name));
+  }, markerPreview(markerLook(other, other.legs[0], multi, actions.markerOf(other.legs[0], other)), 22, "marker-preview team-marker"), other.name));
 
   const name = h("input", { value: team.name, maxLength: 40, "aria-label": "Team name",
     on: { change: () => { team.name = name.value.trim() || team.name; name.value = team.name; actions.changed(true); } } });
@@ -995,7 +995,7 @@ export function renderTeams(root: HTMLElement, below: HTMLElement, project: Proj
 
   // The row says what it holds and shows the marker, so it doesn't read as an empty extra.
   const summary = h("span", { class: "settings-summary" },
-    markerPreview(markerLook(team, team.legs[0], multi, actions.markerOf(team.legs[0])), 28),
+    markerPreview(markerLook(team, team.legs[0], multi, actions.markerOf(team.legs[0], team)), 28),
     h("span", { class: "settings-summary-text" },
       h("strong", {}, enabled ? team.name : "Moving marker"),
       h("span", {}, enabled ? `${markerSummary(team)} · name, colour, timing` : `${markerSummary(team)} · change it here`)));
@@ -1053,13 +1053,24 @@ function markerFields(team: Team, multi: boolean, actions: TeamActions) {
   return h("div", { class: "field field-wide marker-field" },
     h("span", { class: "field-label" }, "Marker"),
     h("div", { class: "inline-form" },
-      markerPreview(markerLook(team, team.legs[0], multi, actions.markerOf(team.legs[0])), 40, "marker-preview marker-preview-large"),
+      markerPreview(markerLook(team, team.legs[0], multi, actions.markerOf(team.legs[0], team)), 40, "marker-preview marker-preview-large"),
       team.image ? null : text,
       h("button", { type: "button", class: "button button-small", on: { click: () => actions.chooseImage(team) } }, team.image ? "Change picture" : "Use a picture"),
       team.image ? h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => { team.image = null; actions.changed(true); } } }, "Remove") : null),
     h("span", { class: looseFlag && isWindows() ? "hint hint-warn" : "hint" }, hint),
     own ? h("label", { class: "switch" }, badge, h("span", {}, "Small badge with the travel mode (each leg's emoji)")) : null,
+    shapeField(team, actions),
     team.image ? pictureSection(team, actions) : null);
+}
+
+/** The team's own marker shape (else the video's); a leg's own shape still wins. */
+function shapeField(team: Team, actions: TeamActions) {
+  const video = actions.markerOf(undefined, { ...team, markerShape: "auto" }).shape;
+  const select = h("select", { "aria-label": "Marker shape of this team", class: "team-shape",
+    on: { change: () => { team.markerShape = select.value as Team["markerShape"]; actions.changed(true); } } },
+    h("option", { value: "auto", selected: team.markerShape === "auto" }, `Video setting (${SHAPE_NAMES[video]})`),
+    ...SHAPES.map((shape) => h("option", { value: shape, selected: team.markerShape === shape }, SHAPE_NAMES[shape])));
+  return h("label", { class: "field field-row" }, h("span", { class: "field-label" }, "Marker shape"), select);
 }
 
 /** How far the picture may be moved (shares of the marker's body) before the body would show an edge. */
@@ -1078,7 +1089,7 @@ function pictureSection(team: Team, actions: TeamActions) {
   const preview = h("div", { class: "crop-preview-box", title: "Drag to move the picture" });
   const readout = h("output", { class: "range-value" });
   const draw = () => {
-    preview.replaceChildren(markerPreview(markerLook(team, team.legs[0], false, actions.markerOf(team.legs[0])), 96, "marker-preview crop-preview"));
+    preview.replaceChildren(markerPreview(markerLook(team, team.legs[0], false, actions.markerOf(team.legs[0], team)), 96, "marker-preview crop-preview"));
     readout.textContent = `${crop.zoom.toFixed(2).replace(/0$/, "")}×`;
   };
   const apply = () => {

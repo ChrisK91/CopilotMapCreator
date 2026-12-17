@@ -307,6 +307,8 @@ export function iconCanvas(name: string): HTMLCanvasElement | null {
   canvas.width = canvas.height = size;
   canvas.getContext("2d")!.putImageData(paint(kind, parts, size), 0, 0);
   iconCanvases.set(name, { canvas, complete: ready });
+  // An arrow is painted once per heading: keep the cache from growing without end.
+  if (iconCanvases.size > 600) iconCanvases.delete(iconCanvases.keys().next().value!);
   if (!ready) keys.forEach((key) => { if (urls.has(key) && !decoded.has(key)) decode(key); });
   return canvas;
 }
@@ -317,6 +319,24 @@ export function iconGeometry(name: string) {
   const style = styleOf(kind, parts);
   const geometry = GEOMETRY[style?.shape ?? "round"];
   return { anchor: geometry.anchor, shadow: geometry.shadow };
+}
+
+/**
+ * The part of an icon's canvas that small copies (editor previews, chips) show: all of it, but
+ * for an arrow only the square around its body (its canvas leaves room for turning).
+ */
+export function iconFrame(name: string): [number, number, number, number] {
+  const [kind, ...parts] = name.split("|");
+  const size = sizeOf(kind, parts) ?? 96;
+  const style = styleOf(kind, parts);
+  if (style?.shape !== "arrow") return [0, 0, size, size];
+  const turn = (style.heading * Math.PI) / 180;
+  const reach = 96 * 0.325 * 1.8 * 0.72;
+  const side = 116;
+  const x = size / 2 - Math.sin(turn) * reach - side / 2;
+  const y = size / 2 + Math.cos(turn) * reach - side / 2;
+  const clamp = (value: number) => Math.max(0, Math.min(size - side, value));
+  return [clamp(x), clamp(y), side, side];
 }
 
 /** Display size (CSS pixels) of an icon at size 1. */

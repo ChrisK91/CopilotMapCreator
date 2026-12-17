@@ -28,7 +28,7 @@ const destination = (project: Project, stopId: string | undefined) => (stopId ? 
 
 /** The team column: the team's marker and name (the marker alone where space is short). */
 const teamLabel = (team: Project["teams"][number], multi: boolean, video: Project["video"]) =>
-  h("span", { class: "timeline-team", title: team.name }, markerPreview(markerLook(team, team.legs[0], multi, markerSettings(video, team.legs[0])), 18, "marker-preview timeline-marker"), h("span", { class: "timeline-team-name" }, team.name));
+  h("span", { class: "timeline-team", title: team.name }, markerPreview(markerLook(team, team.legs[0], multi, markerSettings(video, team.legs[0], team)), 18, "marker-preview timeline-marker"), h("span", { class: "timeline-team-name" }, team.name));
 
 /** Emoji, destination (its stop number, as on the map pins, when the bar is narrow) and the value. */
 const segmentLabel = (icon: string, name: string, value: string, stop: number) => {

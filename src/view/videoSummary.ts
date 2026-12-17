@@ -1,4 +1,5 @@
 import type { Project } from "../model/types";
+import { isStandardFine } from "./markerShape";
 
 // The collapsed video sections say what they are set to, so nothing hides behind a closed section.
 
@@ -13,6 +14,10 @@ export function renderVideoSummaries(project: Project, photos: boolean) {
       video.traveler.smooth > 0 ? (video.traveler.smooth > 50 ? "marker very smooth" : video.traveler.smooth > 20 ? "marker smooth" : "marker rounded") : "marker exact",
       video.stopNamePlace !== "right" ? { right: "", left: "names left", above: "names above", below: "names below", auto: "names where there is room" }[video.stopNamePlace] : "",
       photos ? `photos ${video.photoSeconds} s` : "",
+    ].filter(Boolean).join(" · "),
+    marker: [
+      isStandardFine(video.traveler) && video.traveler.shadowOpacity === 0.26 ? "Standard" : "Custom",
+      { classic: "", edge: "", team: "team-colour ring", band: "colour band", white: "white ring" }[video.traveler.ring],
     ].filter(Boolean).join(" · "),
     timing: timing.mode === "clock" ? "Trip clock" : "Seconds per leg",
     export: [

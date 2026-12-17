@@ -1,20 +1,22 @@
-import type { MarkerRing, MarkerShape, PictureCrop } from "../model/types";
+import { MARKER_FINE, MARKER_SHAPES } from "../model/project";
+import type { BadgeCorner, MarkerFine, MarkerRing, MarkerShape, PictureCrop } from "../model/types";
 
 // The shapes of the moving marker. Each one is painted on a square canvas, with the map point it
 // stands on ("anchor") given as a share of that canvas, so the overlay can put the right spot
 // of the picture on the right spot of the map. The icon (emoji, text or picture) sits in the
 // middle of the shape's body, whatever the shape.
 
-export const SHAPES: MarkerShape[] = ["round", "pin", "tile", "flag", "dot", "float"];
+export const SHAPES: readonly MarkerShape[] = MARKER_SHAPES;
 
 /** Names and one-line descriptions for the pickers. */
-export const SHAPE_NAMES: Record<MarkerShape, string> = { round: "Round", pin: "Pin", tile: "Tile", flag: "Flag", dot: "Dot", float: "Float" };
+export const SHAPE_NAMES: Record<MarkerShape, string> = { round: "Round", pin: "Pin", tile: "Tile", flag: "Flag", arrow: "Arrow", dot: "Dot", float: "Float" };
 export const SHAPE_HINTS: Record<MarkerShape, string> = {
   round: "The classic round marker",
   pin: "A map pin; its tip is the place",
   tile: "A rounded square, good for pictures",
   flag: "A flag on a pole; the pole's foot is the place",
-  dot: "Only a dot with a halo (no icon)",
+  arrow: "Points the way it travels; its tip is the place",
+  dot: "Only a dot with a halo (no icon); it can pulse",
   float: "Hovers above its place on a stem. Tilted and 3D views only",
 };
 
@@ -40,6 +42,8 @@ export const GEOMETRY: Record<MarkerShape, Geometry> = {
   pin: { size: 96, anchor: [0.5, 0.96], shadow: { dy: 0, w: 0.14 } },
   tile: { size: 96, anchor: [0.5, 0.5], shadow: { dy: 0.42, w: 0.34 } },
   flag: { size: 128, anchor: [0.2, 0.96], shadow: { dy: 0, w: 0.16 } },
+  // Painted turned to its heading, with its tip (the place) in the middle, so it has room to turn.
+  arrow: { size: 208, anchor: [0.5, 0.5], shadow: { dy: 0, w: 0.05 } },
   dot: { size: 96, anchor: [0.5, 0.5], shadow: { dy: 0, w: 0.2 } },
   float: { size: 112, anchor: [0.5, 0.946], shadow: { dy: 0, w: 0.28 } },
 };
@@ -48,24 +52,55 @@ export interface ShapeStyle {
   shape: MarkerShape;
   ring: MarkerRing;
   crop: PictureCrop;
+  fine: MarkerFine;
+  /** An arrow's direction on screen, degrees clockwise from up. */
+  heading: number;
 }
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
+/** An arrow's heading as painted: in steps of 3°, so only a few versions are ever painted. */
+export const quantHeading = (degrees: number) => ((Math.round(degrees / 3) * 3) % 360 + 360) % 360;
+
+/** The direction an arrow points in the editor's previews. */
+export const PREVIEW_HEADING = 30;
+
+export const isStandardFine = (fine: MarkerFine) => (Object.keys(MARKER_FINE) as (keyof MarkerFine)[]).every((key) => fine[key] === MARKER_FINE[key]);
+
+// The fine values in an icon name: a letter and the value, only those that differ from the standard.
+const TAGS: [string, keyof MarkerFine][] = [["b", "border"], ["s", "icon"], ["u", "iconX"], ["v", "iconY"], ["c", "badge"], ["k", "badgeSize"]];
+
 /**
- * The style part of an icon name ("shape:ring:zoom:x:y"), or "" for the look from before the
- * shapes (round, classic ring, whole picture), which keeps its own painter and so stays exact.
+ * The style part of an icon name ("shape:ring:zoom:x:y", then the fine values that differ from
+ * the standard, e.g. ":b1.5", and an arrow's heading ":h93"), or "" for the look from before the
+ * shapes (round, classic ring, whole picture, standard fine values), which keeps its own painter
+ * and so stays exact.
  */
-export function styleKey({ shape, ring, crop }: ShapeStyle): string {
-  if (shape === "round" && ring === "classic" && crop.zoom === 1 && !crop.x && !crop.y) return "";
-  return `${shape}:${ring}:${round2(crop.zoom)}:${round2(crop.x)}:${round2(crop.y)}`;
+export function styleKey({ shape, ring, crop, fine, heading }: ShapeStyle): string {
+  if (shape === "round" && ring === "classic" && crop.zoom === 1 && !crop.x && !crop.y && isStandardFine(fine)) return "";
+  const tags = TAGS.filter(([, key]) => fine[key] !== MARKER_FINE[key])
+    .map(([tag, key]) => `:${tag}${typeof fine[key] === "number" ? round2(fine[key] as number) : fine[key]}`).join("");
+  return `${shape}:${ring}:${round2(crop.zoom)}:${round2(crop.x)}:${round2(crop.y)}${tags}${shape === "arrow" ? `:h${quantHeading(heading)}` : ""}`;
 }
+
+const CORNERS: BadgeCorner[] = ["auto", "br", "tr", "bl", "tl"];
 
 export function readStyleKey(key: string): ShapeStyle | null {
   if (!key) return null;
-  const [shape, ring, zoom, x, y] = key.split(":");
+  const [shape, ring, zoom, x, y, ...tags] = key.split(":");
   if (!SHAPES.includes(shape as MarkerShape)) return null;
-  return { shape: shape as MarkerShape, ring: (ring as MarkerRing) || "edge", crop: { zoom: Number(zoom) || 1, x: Number(x) || 0, y: Number(y) || 0 } };
+  const fine: MarkerFine = { ...MARKER_FINE };
+  let heading = 0;
+  for (const tag of tags) {
+    const value = tag.slice(1);
+    if (tag[0] === "h") heading = Number(value) || 0;
+    else if (tag[0] === "c") fine.badge = CORNERS.includes(value as BadgeCorner) ? value as BadgeCorner : "auto";
+    else {
+      const name = TAGS.find(([letter]) => letter === tag[0])?.[1];
+      if (name && name !== "badge" && Number.isFinite(Number(value))) fine[name] = Number(value);
+    }
+  }
+  return { shape: shape as MarkerShape, ring: (ring as MarkerRing) || "edge", crop: { zoom: Number(zoom) || 1, x: Number(x) || 0, y: Number(y) || 0 }, fine, heading };
 }
 
 /** Where an icon stands and how it casts a shadow. Without a style: the round marker's. */
@@ -122,12 +157,17 @@ export function fillInked(context: CanvasRenderingContext2D, text: string, x: nu
 /** Paints a marker of the given style on a canvas of its shape's size. */
 export function paintShape(context: CanvasRenderingContext2D, style: ShapeStyle, content: Content, helpers: Helpers) {
   const N = GEOMETRY[style.shape].size;
-  const unit = N / 96;
+  // Sizes are drawn for a 96-pixel marker; an arrow's canvas is larger only to give it room to turn.
+  const unit = (style.shape === "arrow" ? 96 : N) / 96;
   const { color, picture } = content;
+  const { fine } = style;
   // The ring of a picture marker shows the team colour in the chosen way; an emoji or text
   // marker has the team colour as its body and a white ring.
   const ring = style.ring === "classic" ? "edge" : style.ring;
-  const lw = 6 * unit;
+  const border = fine.border;
+  const lw = 6 * unit * border;
+  /** How far round bodies keep from the canvas edge, so a wider outline isn't cut off. */
+  const inset = 6 * unit * Math.max(1, border);
   let box = { x: 0, y: 0, w: 0, h: 0 };
   const setBox = (x: number, y: number, w: number, h: number) => { box = { x, y, w, h }; };
 
@@ -150,18 +190,19 @@ export function paintShape(context: CanvasRenderingContext2D, style: ShapeStyle,
     if (!picture || ring === "white") {
       path(); context.lineWidth = lw; context.strokeStyle = "#ffffff"; context.stroke();
     } else if (ring === "team") {
-      path(); context.lineWidth = lw + unit; context.strokeStyle = color; context.stroke();
+      path(); context.lineWidth = lw + unit * border; context.strokeStyle = color; context.stroke();
     } else if (ring === "band") {
-      path(); context.lineWidth = lw + 2 * unit; context.strokeStyle = "#ffffff"; context.stroke();
+      path(); context.lineWidth = lw + 2 * unit * border; context.strokeStyle = "#ffffff"; context.stroke();
       context.save(); path(); context.clip(); path(); context.lineWidth = lw * 1.9; context.strokeStyle = color; context.stroke(); context.restore();
     } else {
-      path(); context.lineWidth = lw + 5 * unit; context.strokeStyle = "#ffffff"; context.stroke();
+      path(); context.lineWidth = lw + 5 * unit * border; context.strokeStyle = "#ffffff"; context.stroke();
       path(); context.lineWidth = lw; context.strokeStyle = color; context.stroke();
     }
   };
-  /** The icon in the middle of the body. */
+  /** The icon in the middle of the body (moved and sized by the fine-tuning). */
   const icon = (x: number, y: number, size: number) => {
     if (picture || !content.text) return;
+    size *= fine.icon;
     let font = size;
     context.font = `800 ${font}px ${helpers.markFont}`;
     const width = context.measureText(content.text).width;
@@ -169,12 +210,21 @@ export function paintShape(context: CanvasRenderingContext2D, style: ShapeStyle,
     if (width > room) font *= room / width;
     context.font = `800 ${font}px ${helpers.markFont}`;
     context.fillStyle = "#ffffff";
-    fillInked(context, content.text, x, y);
+    fillInked(context, content.text, x + fine.iconX * 0.25 * box.w, y + fine.iconY * 0.25 * box.h);
   };
-  const badge = (x: number, y: number, r: number) => {
+  /**
+   * The travel-mode badge at a corner of the body: (x, y) is the body's middle, (dx, dy) how far
+   * the shape's usual corner (`own`) is from it. Kept inside the canvas.
+   */
+  const badge = (x: number, y: number, dx: number, dy: number, size: number, own: BadgeCorner = "br") => {
     if (!content.mode) return;
+    const corner = fine.badge === "auto" ? own : fine.badge;
+    const r = size * fine.badgeSize;
+    const room = (value: number) => Math.max(r + unit, Math.min(N - r - unit, value));
+    const bx = room(x + (corner.endsWith("l") ? -dx : dx));
+    const by = room(y + (corner.startsWith("t") ? -dy : dy));
     context.beginPath();
-    context.arc(x, y, r, 0, Math.PI * 2);
+    context.arc(bx, by, r, 0, Math.PI * 2);
     context.fillStyle = "#ffffff";
     context.fill();
     context.lineWidth = 2.5 * unit;
@@ -182,49 +232,59 @@ export function paintShape(context: CanvasRenderingContext2D, style: ShapeStyle,
     context.stroke();
     context.font = `${r * 1.15}px ${helpers.emojiFont}`;
     context.fillStyle = "#161512";
-    fillInked(context, content.mode, x, y);
+    fillInked(context, content.mode, bx, by);
   };
   const circle = (x: number, y: number, r: number) => () => { context.beginPath(); context.arc(x, y, r, 0, Math.PI * 2); };
 
   switch (style.shape) {
     case "round": {
-      const R = N / 2 - 6 * unit;
+      const R = N / 2 - inset;
       setBox(N / 2 - R, N / 2 - R, 2 * R, 2 * R);
       body(circle(N / 2, N / 2, R));
       icon(N / 2, N / 2, N * 0.42);
-      badge(N - 0.2 * N - 1, N - 0.2 * N - 1, 0.2 * N);
+      badge(N / 2, N / 2, 0.3 * N - 1, 0.3 * N - 1, 0.2 * N);
       break;
     }
     case "tile": {
-      const T = N - 12 * unit;
+      const T = N - 2 * inset;
       setBox(N / 2 - T / 2, N / 2 - T / 2, T, T);
       body(() => { context.beginPath(); context.roundRect(N / 2 - T / 2, N / 2 - T / 2, T, T, T * 0.27); });
       icon(N / 2, N / 2, N * 0.42);
-      badge(N - 0.2 * N - 1, N - 0.2 * N - 1, 0.2 * N);
+      badge(N / 2, N / 2, 0.3 * N - 1, 0.3 * N - 1, 0.2 * N);
       break;
     }
-    case "pin": {
-      // Straight sides run smoothly into the circle (tangents from the tip), like a map pin.
-      const r = N * 0.325;
+    case "pin":
+    case "arrow": {
+      // Straight sides run smoothly into the circle (tangents from the tip), like a map pin. An
+      // arrow is a pin turned to the way it travels: its tip leads, on the place; the circle,
+      // and the icon in it, stay upright.
+      const arrow = style.shape === "arrow";
+      const r = 96 * unit * 0.325;
       const d = r * 1.8;
-      const tipY = N * GEOMETRY.pin.anchor[1];
-      const cx = N / 2;
-      const cy = tipY - d;
+      const tipX = N * GEOMETRY[style.shape].anchor[0];
+      const tipY = N * GEOMETRY[style.shape].anchor[1];
+      // Pointing down (a pin) or the way it travels (an arrow): the circle lies behind the tip.
+      const turn = arrow ? (style.heading * Math.PI) / 180 : Math.PI;
+      const at = (along: number, side: number): [number, number] =>
+        [tipX + side * Math.cos(turn) - along * Math.sin(turn), tipY + side * Math.sin(turn) + along * Math.cos(turn)];
+      const [cx, cy] = at(d, 0);
       const length = Math.sqrt(d * d - r * r);
       const sin = r / d;
       const cos = Math.sqrt(1 - sin * sin);
-      const tx = length * sin;
-      const ty = -length * cos;
+      const along = length * cos;
+      const side = length * sin;
       setBox(cx - r, cy - r, 2 * r, 2 * r);
       body(() => {
+        const [ax, ay] = at(along, side);
+        const [bx, by] = at(along, -side);
         context.beginPath();
-        context.moveTo(cx, tipY);
-        context.lineTo(cx + tx, tipY + ty);
-        context.arc(cx, cy, r, Math.atan2(tipY + ty - cy, tx), Math.atan2(tipY + ty - cy, -tx), true);
+        context.moveTo(tipX, tipY);
+        context.lineTo(ax, ay);
+        context.arc(cx, cy, r, Math.atan2(ay - cy, ax - cx), Math.atan2(by - cy, bx - cx), false);
         context.closePath();
       }, circle(cx, cy, r));
-      icon(cx, cy, N * 0.4);
-      badge(cx + r * 0.8, cy + r * 0.8, N * 0.19);
+      icon(cx, cy, 96 * unit * 0.4);
+      badge(cx, cy, r * 0.8, r * 0.8, 96 * unit * 0.19);
       break;
     }
     case "flag": {
@@ -252,7 +312,8 @@ export function paintShape(context: CanvasRenderingContext2D, style: ShapeStyle,
         context.closePath();
       });
       icon(poleX + cw / 2 - notch / 4, top + ch / 2, N * 0.3);
-      badge(poleX + cw - 2 * unit, top + 2 * unit, N * 0.12);
+      // Its usual corner is the cloth's top right, clear of the pole.
+      badge(poleX + cw / 2, top + ch / 2, cw / 2 - 2 * unit, ch / 2 - 2 * unit, N * 0.12, "tr");
       break;
     }
     case "dot": {
@@ -265,7 +326,7 @@ export function paintShape(context: CanvasRenderingContext2D, style: ShapeStyle,
       context.beginPath(); context.arc(cx, cx, N * 0.32, 0, Math.PI * 2); context.fill();
       context.globalAlpha = 1;
       context.beginPath(); context.arc(cx, cx, N * 0.13, 0, Math.PI * 2); context.fill();
-      context.lineWidth = 4.5 * unit;
+      context.lineWidth = 4.5 * unit * border;
       context.strokeStyle = "#ffffff";
       context.stroke();
       break;
@@ -283,7 +344,7 @@ export function paintShape(context: CanvasRenderingContext2D, style: ShapeStyle,
       setBox(cx - R, cy - R, 2 * R, 2 * R);
       body(circle(cx, cy, R));
       icon(cx, cy, N * 0.36);
-      badge(cx + R * 0.78, cy + R * 0.78, N * 0.15);
+      badge(cx, cy, R * 0.78, R * 0.78, N * 0.15);
       break;
     }
   }

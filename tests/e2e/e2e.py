@@ -2262,9 +2262,9 @@ def suite_shapes(browser):
     page.click("#tab-video")
     shapes = page.locator("#marker-shapes .shape-button")
     names = shapes.evaluate_all("bs => bs.map(b => b.dataset.shape + (b.getAttribute('aria-checked') === 'true' ? '*' : ''))")
-    ok("Shapes: the Video tab offers six, Round is the default", names == ["round*", "pin", "tile", "flag", "dot", "float"], str(names))
+    ok("Shapes: the Video tab offers seven, Round is the default", names == ["round*", "pin", "tile", "flag", "arrow", "dot", "float"], str(names))
     page.locator("#marker-shapes .shape-preview").first.wait_for(state="attached")
-    ok("Shapes: each button shows the marker in that shape", page.locator("#marker-shapes canvas").count() == 6)
+    ok("Shapes: each button shows the marker in that shape", page.locator("#marker-shapes canvas").count() == 7)
     page.click("#preview-button"); page.wait_for_timeout(600)
     def below(shape, tilt=False):
         """Opaque pixels under and left of the map point: the shape's body sits above (pin) or right of (flag) its anchor."""
@@ -2309,7 +2309,7 @@ def suite_shapes(browser):
     # A team with a picture: the ring switch and the picture section appear; look at every shape in a tilted view.
     page.click("#tab-video")
     ok("Shapes: no ring switch without a picture marker", page.locator("#marker-ring-field").is_hidden())
-    for shape in ["round", "pin", "tile", "flag", "float"]:  # (the shapes with an emoji, flat view)
+    for shape in ["round", "pin", "tile", "flag", "arrow", "float"]:  # (the shapes with an emoji, flat view)
         page.locator(f"#marker-shapes [data-shape={shape}]").click(); page.wait_for_timeout(200)
         page.click("#preview-button"); page.wait_for_timeout(500)
         page.locator("#scrubber").evaluate("e => { e.value = '450'; e.dispatchEvent(new Event('input')); }"); page.wait_for_timeout(1000)
@@ -2328,7 +2328,7 @@ def suite_shapes(browser):
     page.wait_for_timeout(2000)
     page.click("#tab-video")
     ok("Shapes: a picture marker offers the team colour switch, on by default", page.locator("#marker-ring-field").is_visible() and page.locator("#marker-ring").is_checked())
-    for shape in ["round", "pin", "tile", "flag", "dot", "float"]:
+    for shape in ["round", "pin", "tile", "flag", "arrow", "dot", "float"]:
         page.locator(f"#marker-shapes [data-shape={shape}]").click(); page.wait_for_timeout(300)
         page.click("#preview-button"); page.wait_for_timeout(600)
         page.locator("#scrubber").evaluate("e => { e.value = '450'; e.dispatchEvent(new Event('input')); }"); page.wait_for_timeout(1500)
@@ -2357,6 +2357,133 @@ def suite_shapes(browser):
     page.locator("#scrubber").evaluate("e => { e.value = '450'; e.dispatchEvent(new Event('input')); }"); page.wait_for_timeout(1500)
     page.locator("#stage").screenshot(path=f"{OUT}/shape-pin-white.png")
     page.click("#close-player")
+    ctx.close()
+    shapes_phase2(browser)
+
+def shapes_phase2(browser):
+    """Arrow, pulsing Dot, shape per team, the marker's fine-tuning, old files."""
+    ctx, page = new_page(browser, **DESKTOP)
+    three_stops(page)
+    page.click("#tab-video")
+    def scrub(value, wait=900):
+        page.locator("#scrubber").evaluate("(e, v) => { e.value = String(v); e.dispatchEvent(new Event('input')); }", value); page.wait_for_timeout(wait)
+    def ink():
+        """The marker's point, the middle of the opaque pixels around it, and how many sit right at the point."""
+        return page.evaluate("""() => {
+          const stage = document.querySelector('#stage'); const canvas = stage.querySelector('canvas.stage-overlay');
+          const [mx, my] = stage.dataset.marker.split(',').map(Number);
+          const k = canvas.width / stage.clientWidth; const g = canvas.getContext('2d', { willReadFrequently: true });
+          const R = 60; const x0 = Math.round((mx - R) * k), y0 = Math.round((my - R) * k), w = Math.round(2 * R * k);
+          const d = g.getImageData(x0, y0, w, w).data; let sx = 0, sy = 0, n = 0, near = 0, faint = 0;
+          for (let j = 0; j < w; j++) for (let i = 0; i < w; i++) faint += d[(j * w + i) * 4 + 3] / 255;
+          for (let j = 0; j < w; j++) for (let i = 0; i < w; i++) if (d[(j * w + i) * 4 + 3] > 120) {
+            const x = (x0 + i) / k, y = (y0 + j) / k; sx += x; sy += y; n++; if (Math.hypot(x - mx, y - my) < 4) near++; }
+          return { mx, my, cx: n ? sx / n : mx, cy: n ? sy / n : my, n, near, faint, icon: stage.dataset.markerIcon, pulse: stage.dataset.pulse };
+        }""")
+    import math
+    page.locator("#marker-shapes [data-shape=arrow]").click(); page.wait_for_timeout(300)
+    page.click("#preview-button"); page.wait_for_timeout(600)
+    results = []
+    for value in (300, 700):
+        scrub(value - 8); a = page.locator("#stage").get_attribute("data-center").split(",")
+        scrub(value + 8); b = ink(); c = page.locator("#stage").get_attribute("data-center").split(",")
+        lat = math.radians(float(a[0]))
+        travel = math.degrees(math.atan2((float(c[1]) - float(a[1])) * math.cos(lat), float(c[0]) - float(a[0])))
+        heading = int(b["icon"].split(":h")[-1])
+        body = math.degrees(math.atan2(b["cy"] - b["my"], b["cx"] - b["mx"]))  # screen angle, 0 = right, 90 = down
+        diff = lambda x, y: abs((x - y + 180) % 360 - 180)
+        results.append((round(diff(heading, travel)), round(diff(body, heading + 90)), b["near"]))
+    page.locator("#stage").screenshot(path=f"{OUT}/shape-arrow-moving.png")
+    ok("Arrow: it points the way the marker travels, its tip on the point and its body behind", all(h < 25 and body < 25 and near > 0 for h, body, near in results), str(results))
+    # Turning the camera turns the arrow on screen with the route.
+    heads = []
+    for bearing in (0, 90):
+        page.click("#close-player")
+        data = save_project(page, "arrow.json")
+        data["video"]["view3d"].update({"mode": "free", "pitch": 0, "bearing": bearing, "turn": "fixed", "terrain": False})
+        page.set_input_files("#project-file", {"name": "a.json", "mimeType": "application/json", "buffer": json.dumps(data).encode()})
+        page.wait_for_timeout(1500)
+        page.click("#preview-button"); page.wait_for_timeout(600)
+        scrub(300)
+        heads.append(int(ink()["icon"].split(":h")[-1]))
+    ok("Arrow: turning the camera turns the arrow by as much", abs(((heads[0] - heads[1]) % 360) - 90) <= 6, str(heads))
+    page.click("#close-player")
+    # Dot: a ring pulses from it, in time with the video.
+    page.locator("#marker-shapes [data-shape=dot]").click(); page.wait_for_timeout(300)
+    ok("Dot: the pulse switch shows for a Dot, on in a new project", page.locator("#marker-pulse-field").is_visible() and page.locator("#marker-pulse-field input").is_checked())
+    page.click("#preview-button"); page.wait_for_timeout(600)
+    scrub(450); on1 = ink()
+    scrub(460); on2 = ink()
+    page.locator("#stage").screenshot(path=f"{OUT}/shape-dot-pulse.png")
+    page.click("#close-player")
+    page.locator("#marker-pulse-field input").uncheck(); page.wait_for_timeout(300)
+    page.click("#preview-button"); page.wait_for_timeout(600)
+    scrub(450); off1 = ink()
+    page.click("#close-player")
+    ok("Dot: the pulse draws a ring around the dot that moves on with time", on1["pulse"] != "" and on2["pulse"] != "" and on1["pulse"] != on2["pulse"] and off1["pulse"] == "" and on1["faint"] > off1["faint"] + 20, f"{on1['pulse']} {on2['pulse']} {off1['pulse']} ink {on1['faint']} vs {off1['faint']}")
+    page.locator("#marker-pulse-field input").check(); page.wait_for_timeout(200)
+    # Shape per team: the team's own beats the video's, a leg's own beats the team's.
+    page.locator("#marker-shapes [data-shape=round]").click(); page.wait_for_timeout(200)
+    page.click("#tab-route")
+    settings = page.locator("#team-settings")
+    if not settings.evaluate("e => e.open"): settings.locator("summary").first.click()
+    team_shape = settings.locator("select.team-shape")
+    ok("Team shape: the team settings offer a shape, the video's named first", team_shape.count() == 1 and "Video setting (Round)" in (team_shape.locator("option").first.text_content() or ""), str(team_shape.count()))
+    team_shape.select_option("pin"); page.wait_for_timeout(400)
+    page.click("#preview-button"); page.wait_for_timeout(600); scrub(300)
+    team_icon = ink()["icon"]
+    page.click("#close-player")
+    leg = open_leg(page, 0)
+    if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more > summary").click()
+    page.wait_for_timeout(200)
+    leg_shape = leg.locator("select").filter(has=page.locator("option", has_text="Team setting (Pin)"))
+    ok("Team shape: a leg names the team's shape as its default", leg_shape.count() == 1, str(leg_shape.count()))
+    leg_shape.select_option("flag"); page.wait_for_timeout(400)
+    page.click("#preview-button"); page.wait_for_timeout(600); scrub(150)
+    leg_icon = ink()["icon"]; scrub(800); later_icon = ink()["icon"]
+    page.click("#close-player")
+    ok("Team shape: the team's shape beats the video's, a leg's own beats the team's", "|pin:" in team_icon and "|flag:" in leg_icon and "|pin:" in later_icon, f"{team_icon} / {leg_icon} / {later_icon}")
+    leg_shape.select_option("auto"); team_shape = page.locator("#team-settings select.team-shape"); team_shape.select_option("auto"); page.wait_for_timeout(300)
+    # The marker's fine-tuning: every control changes the picture; Reset brings it back.
+    mark = page.locator("#team-settings .mark-input"); mark.fill("🦊"); mark.press("Enter"); page.wait_for_timeout(400)
+    page.click("#tab-video")
+    fine = page.locator("#marker-fine")
+    ok("Fine-tune: folded, it says the marker is standard", not fine.evaluate("e => e.open") and "Standard" in fine.locator("summary").inner_text())
+    fine.locator("summary").click(); page.wait_for_timeout(200)
+    preview = lambda: page.locator("#marker-fine-preview canvas").evaluate("c => c.toDataURL()")
+    base = preview()
+    seen = {}
+    for key, value in [("border", "1.8"), ("icon", "0.7"), ("iconX", "0.6"), ("iconY", "-0.6"), ("badge", "tl"), ("badgeSize", "1.5")]:
+        set_bound(page, f"video.traveler.{key}", value); page.wait_for_timeout(250)
+        seen[key] = preview()
+        set_bound(page, f"video.traveler.{key}", {"border": 1, "icon": 1, "iconX": 0, "iconY": 0, "badge": "auto", "badgeSize": 1}[key]); page.wait_for_timeout(250)
+    ok("Fine-tune: outline, icon size and place, badge corner and size each change the marker", all(v != base for v in seen.values()) and len(set(seen.values())) == 6, str({k: v != base for k, v in seen.items()}))
+    for shape in ["round", "pin", "tile", "flag", "arrow", "float"]:
+        page.locator(f"#marker-shapes [data-shape={shape}]").click(); page.wait_for_timeout(200)
+        for corner in ["auto", "tl"]:
+            set_bound(page, "video.traveler.badge", corner); page.wait_for_timeout(200)
+            page.locator("#marker-fine-preview").screenshot(path=f"{OUT}/shape-fine-{shape}-{corner}.png")
+    set_bound(page, "video.traveler.badge", "auto")
+    page.locator("#marker-shapes [data-shape=round]").click(); page.wait_for_timeout(200)
+    set_bound(page, "video.traveler.border", "1.6"); set_bound(page, "video.traveler.shadowOpacity", "0.5"); page.wait_for_timeout(300)
+    ok("Fine-tune: a changed look says Custom", "Custom" in fine.locator("summary").inner_text())
+    page.click("#marker-fine-reset"); page.wait_for_timeout(400)
+    saved = save_project(page, "fine.json")["video"]["traveler"]
+    ok("Fine-tune: Reset brings the standard look back", preview() == base and saved["border"] == 1 and saved["shadowOpacity"] == 0.26 and "Standard" in fine.locator("summary").inner_text(), str(saved))
+    # Old files: no shape, ring or fine values: the round marker from before, without a style key.
+    old = save_project(page, "old.json")
+    old["video"]["traveler"] = {"show": True, "size": 1}
+    for team in old["teams"]:
+        team.pop("markerShape", None); team.pop("imageCrop", None)
+        for l in team["legs"]: l.pop("markerShape", None)
+    page.set_input_files("#project-file", {"name": "old.json", "mimeType": "application/json", "buffer": json.dumps(old).encode()})
+    page.wait_for_timeout(1500)
+    page.click("#preview-button"); page.wait_for_timeout(600); scrub(300)
+    old_icon = ink()["icon"]
+    page.click("#close-player")
+    again = save_project(page, "old-again.json")
+    t = again["video"]["traveler"]
+    ok("Old files: open with the round marker and classic ring, no pulse, and no style in the icon name", len(old_icon.split("|")) == 4 and t["shape"] == "round" and t["ring"] == "classic" and t["pulse"] is False and t["badge"] == "auto" and again["teams"][0]["markerShape"] == "auto", f"{old_icon} {t}")
     ctx.close()
 
 def suite_screens(browser):

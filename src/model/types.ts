@@ -152,15 +152,32 @@ export interface Team {
   modeBadge: boolean;
   /** Which part of the picture shows in the marker (zoom 1 = all of it, pan as a share of the marker's size). */
   imageCrop: PictureCrop;
+  /** The team's own marker shape; "auto" = the video's. A leg's own shape wins over it. */
+  markerShape: MarkerShape | "auto";
   stopIds: string[];
   legs: Leg[];
 }
 
 /** The shape of the moving marker. "float" hovers above its place and needs a tilted view; flat views draw "round". */
-export type MarkerShape = "round" | "pin" | "tile" | "flag" | "dot" | "float";
+export type MarkerShape = "round" | "pin" | "tile" | "flag" | "arrow" | "dot" | "float";
 /** How a picture marker's outline shows the team colour: as before the shapes ("classic"), a colour ring with a white edge, a colour ring, a white ring with a colour band inside, or a plain white ring. */
 export type MarkerRing = "classic" | "edge" | "team" | "band" | "white";
 export interface PictureCrop { zoom: number; x: number; y: number }
+/** Where a marker's travel-mode badge sits: the shape's usual corner ("auto": bottom right, a flag's top right) or a corner of the body. */
+export type BadgeCorner = "auto" | "br" | "tr" | "bl" | "tl";
+/** Fine-tuning of the marker's painting (Video tab → Fine-tune marker); the defaults paint it as before. */
+export interface MarkerFine {
+  /** Outline width, times the standard (0.5–2). */
+  border: number;
+  /** Size of the emoji or text, times the standard (0.7–1.3). */
+  icon: number;
+  /** Where the emoji or text sits in the body: -1..1, ±1 = a quarter of the body. */
+  iconX: number;
+  iconY: number;
+  badge: BadgeCorner;
+  /** Size of the travel-mode badge, times the standard (0.7–1.5). */
+  badgeSize: number;
+}
 
 /** A picture placed on the map, e.g. to highlight a sight. */
 export interface MapPicture {
@@ -241,7 +258,13 @@ export interface VideoSettings {
   /** How the part of the route that lies ahead is drawn. */
   routeAhead: "show" | "faint" | "hide";
   /** The moving marker: shown, its size, and how far (frame pixels) it rounds off the route's corners. */
-  traveler: { show: boolean; size: number; smooth: number; shape: MarkerShape; ring: MarkerRing; shadow: boolean };
+  traveler: {
+    show: boolean; size: number; smooth: number; shape: MarkerShape; ring: MarkerRing; shadow: boolean;
+    /** A Dot marker sends out a slow ring in its colour. */
+    pulse: boolean;
+    /** How dark the ground shadow is (0.1–0.6). */
+    shadowOpacity: number;
+  } & MarkerFine;
   /** Which team the camera follows at the start, or "all" to keep every team in view. */
   follow: string;
   /** Who the camera follows from a moment on (sorted by time; see `model/follow.ts`). */

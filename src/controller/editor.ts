@@ -8,7 +8,7 @@ import { VIEW3D_EVENT } from "../view/stylePanel";
 import { exampleProject } from "../model/example";
 import { parseGpx, MAX_GPX_BYTES } from "../model/gpx";
 import { changeMode, defaultLeg } from "../model/modes";
-import { createStop, createTeam, joinOptions, joinTeam, legKey, moveStopInTeam, removeStopFromTeam, MAX_PICTURES, MAX_STOP_PHOTOS, MAX_STOPS, newId, pruneStops, stopById, syncSharedLeg, teamStops } from "../model/project";
+import { createStop, createTeam, joinOptions, joinTeam, legKey, moveStopInTeam, removeStopFromTeam, MARKER_FINE, MAX_PICTURES, MAX_STOP_PHOTOS, MAX_STOPS, newId, pruneStops, stopById, syncSharedLeg, teamStops } from "../model/project";
 import { activeTeam, allRoutePoints, notify, onChange, photosEnabled, store, teamsEnabled } from "../model/store";
 import type { Leg, LegMode, Stop, Team } from "../model/types";
 import { lookupPlace, placeNameAt } from "../services/geocoding";
@@ -399,6 +399,8 @@ export function setupEditor() {
     if (path === "video.view") document.dispatchEvent(new Event(VIEW3D_EVENT));
     // Open legs say what the video's camera is ("Video setting: 6").
     if (path.startsWith("video.camera")) drawList();
+    // Team chips and leg previews show the marker as the video draws it.
+    if (path.startsWith("video.traveler.")) { drawList(); drawTeams(); }
     // Switching timing changes what the itinerary shows (seconds or times).
     notify(path === "timing.mode" ? "stops" : "look");
   });
@@ -465,22 +467,41 @@ export function setupEditor() {
         on: { click: () => {
           video.traveler.shape = shape;
           drawShapes();
+          // Team settings and legs name the video's shape ("Video setting (Pin)").
+          drawList();
+          drawTeams();
           notify("look");
           setStatus(needsTilt ? "Float hovers above the ground, so it needs a tilted view; until then the marker is round." : `Marker: ${SHAPE_NAMES[shape]}.`, true);
         } },
       }, markerPreview(markerLook(team, team.legs[0], multi, markerSettings({ ...video, view3d: { ...video.view3d, mode: "tilt" } }, { markerShape: shape })), 40, "marker-preview shape-preview"), h("small", {}, SHAPE_NAMES[shape]));
     }));
+    // The fine-tuning shows the active team's marker in the video's shape (a leg's or the team's own aside).
+    $("#marker-fine-preview").replaceChildren(markerPreview(markerLook(team, team.legs[0], multi, markerSettings({ ...video, view3d: { ...video.view3d, mode: "tilt" } }, undefined, team)), 64, "marker-preview"));
+    // "Classic" (the ring from before the shapes) is offered only while the trip uses it.
+    $<HTMLOptionElement>('#marker-ring-select option[value="classic"]').hidden = video.traveler.ring !== "classic";
+    const dots = video.traveler.shape === "dot" || project().teams.some((other) => other.markerShape === "dot" || other.legs.some((leg) => leg.markerShape === "dot"));
+    $("#marker-pulse-field").hidden = !dots;
     const wanted = video.traveler.shape;
     $("#marker-shape-hint").textContent = `${SHAPE_HINTS[wanted]}.${wanted === "float" && flat ? " Round until the view is tilted (Map style → 3D view)." : ""} A leg can have its own shape (Style, camera & more → Look).`;
     const picture = project().teams.some(hasPicture);
     $("#marker-ring-field").hidden = !picture;
+    $("#marker-ring-select-field").hidden = !picture;
     ringBox.checked = video.traveler.ring !== "white";
   }
   ringBox.addEventListener("change", () => {
     const traveler = project().video.traveler;
     traveler.ring = ringBox.checked ? (traveler.ring === "white" ? "edge" : traveler.ring) : "white";
+    refreshForms();
     notify("look");
     drawShapes();
+  });
+  $("#marker-fine-reset").addEventListener("click", () => {
+    Object.assign(project().video.traveler, MARKER_FINE, { shadowOpacity: 0.26 });
+    refreshForms();
+    drawList();
+    drawTeams();
+    notify("look");
+    setStatus("Marker look reset.", true);
   });
   drawShapes();
   onChange((change) => { if (change === "look" || change === "load" || change === "history" || change === "team" || change === "stops") drawShapes(); });
@@ -639,7 +660,7 @@ export function setupEditor() {
     pointsOn: () => project().video.points && project().teams.length > 1,
     followsAll: () => project().teams.length > 1 && !project().teams.some((team) => team.id === project().video.follow),
     markerTeam: () => ({ team: activeTeam(), multi: project().teams.length > 1 }),
-    markerOf: (leg) => markerSettings(project().video, leg),
+    markerOf: (leg, team = activeTeam()) => markerSettings(project().video, leg, team),
     chooseStopImage: (stop) => choosePicture((image) => { stop.image = image; }),
     setMode(index: number, mode: LegMode) {
       changeMode(activeTeam().legs[index], mode);
@@ -719,7 +740,7 @@ export function setupEditor() {
     },
     changed: (redraw) => notify(redraw ? "stops" : "look"),
     chooseImage: (team) => choosePicture((image) => { team.image = image; team.imageCrop = { zoom: 1, x: 0, y: 0 }; }),
-    markerOf: (leg) => markerSettings(project().video, leg),
+    markerOf: (leg, team = activeTeam()) => markerSettings(project().video, leg, team),
     openTiming() {
       $("#tab-video").click();
       const section = $<HTMLDetailsElement>("#timing-section");

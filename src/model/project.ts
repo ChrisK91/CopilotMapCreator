@@ -8,7 +8,7 @@ import { defaultView3D, EXAGGERATION_RANGE, MAX_ARC, MAX_PITCH, normalizeBearing
 import { validPoint } from "./geo";
 import { MODES, defaultLeg } from "./modes";
 import { LAYERS, LAYER_IDS, PRESETS, defaultTheme, themeFromPreset, type LayerId, LABEL_LANGUAGES } from "./themes";
-import type { Aspect, Award, VideoCamera, CameraKey, CameraShot, Leg, LegAngle, LatLng, LegMode, MapPicture, MapTheme, Project, Stop, Team, TimingSettings, VideoSettings } from "./types";
+import type { Aspect, Award, VideoCamera, CameraKey, CameraShot, Leg, LegAngle, LatLng, LegMode, MapPicture, MapTheme, MarkerFine, MarkerShape, Project, Stop, Team, TimingSettings, VideoSettings } from "./types";
 
 export const FORMAT = "waypoint-slop-project";
 export const VERSION = 3;
@@ -49,7 +49,7 @@ export function teamColor(index: number): string {
 
 export function createTeam(index: number): Team {
   const name = index < COLOR_NAMES.length ? `Team ${COLOR_NAMES[index]}` : `Team ${index + 1}`;
-  return { id: newId(), name, color: teamColor(index), image: null, mark: "", modeBadge: true, imageCrop: { zoom: 1, x: 0, y: 0 }, stopIds: [], legs: [] };
+  return { id: newId(), name, color: teamColor(index), image: null, mark: "", modeBadge: true, imageCrop: { zoom: 1, x: 0, y: 0 }, markerShape: "auto", stopIds: [], legs: [] };
 }
 
 /** Most parts a video can be cut into. */
@@ -73,7 +73,7 @@ export function defaultVideo(): VideoSettings {
     stopNamePlace: "right",
     credits: true,
     routeAhead: "faint",
-    traveler: { show: true, size: 1, smooth: 12, shape: "round", ring: "edge", shadow: true },
+    traveler: { show: true, size: 1, smooth: 12, shape: "round", ring: "edge", shadow: true, pulse: true, shadowOpacity: 0.26, ...MARKER_FINE },
     follow: "all",
     switches: [],
     news: "visit",
@@ -117,6 +117,11 @@ export function serializeProject(project: Project) {
 class InvalidProject extends Error {
   constructor() { super("This is not a valid Waypoint Slop project file."); }
 }
+
+/** Every marker shape, in the pickers' order. */
+export const MARKER_SHAPES: readonly MarkerShape[] = ["round", "pin", "tile", "flag", "arrow", "dot", "float"];
+/** The marker's fine-tuning as standard: paints it exactly as without it. */
+export const MARKER_FINE: Readonly<MarkerFine> = { border: 1, icon: 1, iconX: 0, iconY: 0, badge: "auto", badgeSize: 1 };
 
 const isColor = (value: unknown): value is string => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
 const text = (value: unknown, max: number, fallback = "") => typeof value === "string" ? value.slice(0, max) : fallback;
@@ -170,7 +175,7 @@ function readLeg(raw: any): Leg {
     // Files from before auto pace keep their durations.
     autoDuration: bool(raw.autoDuration, false),
     overlap: oneOf(raw.overlap, ["auto", "group", "side", "combine"] as const, "auto"),
-    markerShape: oneOf(raw.markerShape, ["auto", "round", "pin", "tile", "flag", "dot", "float"] as const, "auto"),
+    markerShape: oneOf(raw.markerShape, ["auto", ...MARKER_SHAPES] as const, "auto"),
     hold: number(raw.hold, 0, 30, 0),
     easing: oneOf(raw.easing, ["ease", "linear", "ease-in", "ease-out"] as const, "ease"),
     // Files from before the video-wide camera kept the camera and zoom on every leg.
@@ -334,9 +339,18 @@ function readVideo(v: any = {}): VideoSettings {
     routeAhead: oneOf(v.routeAhead, ["show", "faint", "hide"] as const, video.routeAhead),
     traveler: { show: bool(v.traveler?.show, true), size: number(v.traveler?.size, 0.5, 2, 1), smooth: number(v.traveler?.smooth, 0, 120, 0),
       // Files from before the marker shapes keep today's round marker and its classic ring, without a shadow.
-      shape: oneOf(v.traveler?.shape, ["round", "pin", "tile", "flag", "dot", "float"] as const, "round"),
+      shape: oneOf(v.traveler?.shape, MARKER_SHAPES, "round"),
       ring: oneOf(v.traveler?.ring, ["classic", "edge", "team", "band", "white"] as const, "classic"),
-      shadow: bool(v.traveler?.shadow, false) },
+      shadow: bool(v.traveler?.shadow, false),
+      // Files from before the pulse keep a still dot.
+      pulse: bool(v.traveler?.pulse, false),
+      shadowOpacity: number(v.traveler?.shadowOpacity, 0.1, 0.6, 0.26),
+      border: number(v.traveler?.border, 0.5, 2, 1),
+      icon: number(v.traveler?.icon, 0.7, 1.3, 1),
+      iconX: number(v.traveler?.iconX, -1, 1, 0),
+      iconY: number(v.traveler?.iconY, -1, 1, 0),
+      badge: oneOf(v.traveler?.badge, ["auto", "br", "tr", "bl", "tl"] as const, "auto"),
+      badgeSize: number(v.traveler?.badgeSize, 0.7, 1.5, 1) },
     follow: text(v.follow, 40, "all") || "all",
     switches: (Array.isArray(v.switches) ? v.switches : []).slice(0, MAX_SWITCHES)
       .filter((item: any) => item && Number.isFinite(item.at) && typeof item.follow === "string")
@@ -435,6 +449,7 @@ function readVersion3(data: any): Project {
       mark: cleanMark(raw?.mark),
       modeBadge: bool(raw?.modeBadge, true),
       imageCrop: { zoom: number(raw?.imageCrop?.zoom, 1, 3, 1), x: number(raw?.imageCrop?.x, -1, 1, 0), y: number(raw?.imageCrop?.y, -1, 1, 0) },
+      markerShape: oneOf(raw?.markerShape, ["auto", ...MARKER_SHAPES] as const, "auto"),
       stopIds,
       legs: stopIds.slice(1).map((_, i) => readLeg(raw.legs?.[i])),
     };

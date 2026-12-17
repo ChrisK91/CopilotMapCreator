@@ -405,6 +405,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .shape-button.needs-tilt { opacity: 0.55; }
 .shape-button:focus-visible { outline: 3px solid var(--focus); }
 .shape-preview { width: 40px; height: 40px; }
+.marker-fine { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; margin-top: 6px; }
+.marker-fine-preview { width: 80px; height: 80px; flex: none; display: grid; place-items: center; border-radius: var(--radius); background: var(--card); border: 1px solid var(--line); }
+.marker-fine-controls { flex: 1 1 220px; min-width: 0; }
 .crop-editor { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
 .crop-preview-box { width: 96px; height: 96px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--line); cursor: grab; touch-action: none; }
 .crop-preview-box:active { cursor: grabbing; }

@@ -1,4 +1,4 @@
-import { decodedImage, fillCentered, iconCanvas } from "./images";
+import { decodedImage, fillCentered, iconCanvas, iconFrame } from "./images";
 interface Chip {
   icon: string;
   text: string;
@@ -83,7 +83,9 @@ export interface ScreenMarker {
   anchor: [number, number];
   fromAnchor?: [number, number];
   /** A shadow on the ground in tilted views: its centre below the point and its half width (shares of the size), and the camera's tilt in degrees. */
-  shadow?: { dy: number; w: number; tilt: number };
+  shadow?: { dy: number; w: number; tilt: number; opacity: number };
+  /** A Dot's pulse: a ring in `color` that grows and fades as `phase` goes from 0 to 1. */
+  pulse?: { phase: number; color: string };
 }
 
 /**
@@ -102,11 +104,23 @@ function drawMarkers(context: CanvasRenderingContext2D, scale: number, markers: 
     if (marker.shadow && marker.shadow.tilt > 1) {
       // The ground shadow, flatter the more the view looks along the ground.
       const rx = marker.shadow.w * size;
-      context.globalAlpha = Math.min(1, marker.opacity) * 0.26;
+      context.globalAlpha = Math.min(1, marker.opacity) * marker.shadow.opacity;
       context.fillStyle = "#000000";
       context.beginPath();
       context.ellipse(marker.x * scale, marker.y * scale + marker.shadow.dy * size, rx, rx * (0.15 + 0.5 * Math.sin((marker.shadow.tilt * Math.PI) / 180)), 0, 0, Math.PI * 2);
       context.fill();
+    }
+    if (marker.pulse) {
+      // A ring leaves the dot, grows and fades (the dot's middle is the icon's middle).
+      const { phase, color } = marker.pulse;
+      const cx = marker.x * scale + (0.5 - marker.anchor[0]) * size;
+      const cy = marker.y * scale + (0.5 - marker.anchor[1]) * size;
+      context.globalAlpha = Math.min(1, marker.opacity) * 0.75 * (1 - phase);
+      context.strokeStyle = color;
+      context.lineWidth = Math.max(1, size * 0.035);
+      context.beginPath();
+      context.arc(cx, cy, size * (0.13 + 0.52 * phase), 0, Math.PI * 2);
+      context.stroke();
     }
     if (marker.from && marker.fade !== undefined) {
       // The old look stays solid underneath, so the map doesn't show through halfway.
@@ -262,7 +276,7 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
       context.fillText(String(row.rank), x + u(22), middle);
       context.textAlign = "left";
       const marker = iconCanvas(row.marker);
-      if (marker) context.drawImage(marker, x + u(26), middle - u(11), u(22), u(22));
+      if (marker) context.drawImage(marker, ...iconFrame(row.marker), x + u(26), middle - u(11), u(22), u(22));
       context.fillStyle = "#ffffff";
       context.font = `700 ${u(13)}px ${FONT}`;
       context.fillText(row.name, x + u(52), middle, nameWidth);
@@ -300,7 +314,7 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
     roundedRect(context, x, y, boxWidth, chip + u(8), (chip + u(8)) / 2);
     const marker = chipInfo.marker ? iconCanvas(chipInfo.marker) : null;
     if (marker) {
-      context.drawImage(marker, x + u(2), y + u(2), chip + u(4), chip + u(4));
+      context.drawImage(marker, ...iconFrame(chipInfo.marker!), x + u(2), y + u(2), chip + u(4), chip + u(4));
     } else {
       context.fillStyle = chipInfo.color;
       context.beginPath();

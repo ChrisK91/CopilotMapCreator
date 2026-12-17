@@ -52,6 +52,9 @@ export class Stage {
       if (!this.last) return;
       const first = this.placeMarkers(this.last)[0];
       this.root.dataset.marker = first ? `${first.x.toFixed(2)},${first.y.toFixed(2)}` : "";
+      // Its icon name (shape and style) and a Dot's pulse, readable for checks.
+      this.root.dataset.markerIcon = String(this.last.data.traveler.features[0]?.properties?.image ?? "");
+      this.root.dataset.pulse = first?.pulse ? first.pulse.phase.toFixed(3) : "";
       // How far above its place on the map the first marker is drawn (a plane in its arc).
       const feature = this.last.data.traveler.features[0] as GeoJSON.Feature<GeoJSON.Point> | undefined;
       const place = feature && this.onGround([feature.geometry.coordinates[1], feature.geometry.coordinates[0]]);
@@ -199,7 +202,8 @@ export class Stage {
         size: iconSize(String(props.image)) * (Number(props.size) || 1), opacity: Number(props.opacity ?? 1), badge: String(props.badge ?? ""),
         anchor: geometry.anchor,
         ...(from ? { fromAnchor: iconGeometry(String(props.imageFrom)).anchor } : {}),
-        ...(props.shadow ? { shadow: { ...geometry.shadow, tilt: frame.camera.pitch } } : {}),
+        ...(props.shadow ? { shadow: { ...geometry.shadow, tilt: frame.camera.pitch, opacity: Number(props.shadow) } } : {}),
+        ...(typeof props.pulse === "number" ? { pulse: { phase: props.pulse, color: String(props.pulseColor) } } : {}),
       }];
     });
   }
