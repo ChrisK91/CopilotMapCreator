@@ -17,7 +17,7 @@ import { followAt, followBlends, withVisits } from "../model/follow";
 import { groundAt } from "../services/elevation";
 import { AWARD_SECONDS, scoresAt, signed, timedAwards } from "../model/points";
 import { timedWaits } from "../model/waits";
-import { playingStops, type TimedStop } from "../model/cameraStops";
+import { playingStops, stopPlaceCamera, type TimedStop } from "../model/cameraStops";
 import type { StopView } from "../model/types";
 
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
@@ -378,10 +378,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     return { states, following, target, route };
   };
   /** A camera stop's fixed view; its tilt and turn go through the video's 3D mode (flat stays flat). */
-  const placeView = (view: StopView): Camera => ({
-    center: view.center ?? [0, 0], zoom: view.zoom ?? 10,
-    ...(video.view3d.mode === "free" ? { pitch: Math.min(MAX_PITCH, view.pitch ?? 0), bearing: view.bearing ?? 0 } : cameraAngle(video)),
-  });
+  const placeView = (view: StopView): Camera => stopPlaceCamera(video, view);
   /**
    * Camera stops on top of the route camera at `time` (whole video), in the order they start
    * (up to `until`): each flies from the camera as it is to its view, stays, and flies back to

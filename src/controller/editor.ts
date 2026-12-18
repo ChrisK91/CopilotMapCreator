@@ -1,4 +1,4 @@
-import { SHORT_SIDE } from "../view/scene";
+import { frameSize, SHORT_SIDE } from "../view/scene";
 import { renderVideoSummaries } from "../view/videoSummary";
 import { onFlagReady } from "../view/flags";
 import { buildTimeline, departuresFrom, teamSchedule, travelMinutes } from "../model/clock";
@@ -17,7 +17,8 @@ import type { Airport } from "../services/flights";
 import { pathKm } from "../model/geo";
 import { applyPace } from "../model/pace";
 import { legRuns, syncRun, tidyRuns } from "../model/runs";
-import { MAX_CAMERA_STOPS, reconcileStops } from "../model/cameraStops";
+import { MAX_CAMERA_STOPS, playingStops, reconcileStops, stopHiddenSeconds, timedStops } from "../model/cameraStops";
+import { followAt } from "../model/follow";
 import { runSeconds } from "../model/waits";
 import { setupSearch } from "./search";
 import { setupGuide } from "./guide";
@@ -427,19 +428,28 @@ export function setupEditor() {
     $<HTMLButtonElement>("#start-view-set").disabled = !(intro > 0) || !guide;
     $("#start-view-note").hidden = intro > 0;
   }
-  $("#start-view-set").addEventListener("click", () => {
+  /**
+   * What the editor map shows inside the video frame, as a camera view (the zoom raised from the
+   * map's size to the frame's). The frame guide is only drawn in the Video tab, so its box is
+   * worked out from the stage and the guide's margins (`guideBox`). Null while it has no size.
+   */
+  function mapFrameView() {
+    const box = guideBox();
+    if (!(box.width > 0 && box.height > 0)) return null;
     const map = editorMap.map;
-    const box = $("#frame-box").getBoundingClientRect();
-    if (!(box.width > 0 && box.height > 0)) return;
     const canvas = map.getContainer().getBoundingClientRect();
     const middle = map.unproject([box.left + box.width / 2 - canvas.left, box.top + box.height / 2 - canvas.top]).wrap();
-    project().video.startView = {
-      name: "Your view",
-      center: [middle.lat, middle.lng],
+    return {
+      center: [middle.lat, middle.lng] as [number, number],
       zoom: Math.max(1, Math.min(18, map.getZoom() + Math.log2(SHORT_SIDE / Math.min(box.width, box.height)))),
       pitch: Math.max(0, Math.min(MAX_PITCH, map.getPitch())),
       bearing: normalizeBearing(map.getBearing()),
     };
+  }
+  $("#start-view-set").addEventListener("click", () => {
+    const view = mapFrameView();
+    if (!view) return;
+    project().video.startView = { name: "Your view", ...view };
     refreshForms();
     notify("look");
   });
@@ -758,6 +768,36 @@ export function setupEditor() {
     mapZoom: () => editorMap.zoom,
     freeView: () => isFree(project().video),
     mapAngle: () => editorMap.angle,
+    mapView: mapFrameView,
+    runStart: (index) => legRuns(project(), activeTeam())[index]?.first ?? index,
+    legPlace(index) {
+      const stop = stopById(project(), activeTeam().stopIds[index + 1]);
+      return { center: stop ? [stop.lat, stop.lng] : [0, 0], name: stop?.name ?? "" };
+    },
+    stopInfo(index) {
+      const p = project();
+      const team = activeTeam();
+      const run = legRuns(p, team)[index];
+      const lead = run ? team.legs[run.first] : null;
+      if (!run || !lead?.cameraStops.length) return [];
+      const timeline = buildTimeline(p, store.routes, store.paths);
+      const timed = timedStops(p, timeline).filter((stop) => stop.team === store.activeTeam && stop.leg === run.first);
+      const playing = new Set(playingStops(p, timeline).map((stop) => stop.id));
+      const frame = frameSize(p);
+      return lead.cameraStops.map((cameraStop, k) => {
+        const stop = timed.find((candidate) => candidate.index === k);
+        if (!stop) return { start: null, away: 0, skipped: "" };
+        let skipped = "";
+        if (!playing.has(stop.id)) {
+          const follow = followAt(p.video, stop.start).to;
+          const target = p.teams.find((other) => other.id === follow);
+          skipped = target && target !== team
+            ? `Doesn't play: the camera follows ${target.name} at ${Math.floor(stop.start / 60)}:${String(Math.floor(stop.start % 60)).padStart(2, "0")} (Video tab → Camera follows).`
+            : "Skipped: zooming on the marker needs the camera on one team.";
+        }
+        return { start: stop.start, away: playing.has(stop.id) ? stopHiddenSeconds(p, timeline, store.routes, stop, frame) : 0, skipped, };
+      });
+    },
     schedule: activeSchedule,
     runSeconds: (index) => runSeconds(project(), activeTeam(), activeSchedule(), index),
     departures: (index) => departuresFrom(project(), schedules() ?? [], activeTeam(), index),
@@ -1012,17 +1052,36 @@ export function setupEditor() {
     }
     return sides;
   }
+  /**
+   * Where the frame guide's box is (viewport pixels), worked out from the map stage and the
+   * guide's margins in CSS, so it needs neither the guide to be shown nor any DOM change.
+   */
+  function guideBox() {
+    const [w, h] = project().video.aspect.split(":").map(Number);
+    const stage = $(".map-stage").getBoundingClientRect();
+    const style = getComputedStyle(frame);
+    const margin = (side: "top" | "right" | "bottom" | "left") => parseFloat(style[side]) || 0;
+    const width = stage.width - margin("left") - margin("right");
+    const height = stage.height - margin("top") - margin("bottom");
+    const scale = Math.min(width / w, height / h);
+    const boxWidth = Math.max(0, Math.floor(w * scale));
+    const boxHeight = Math.max(0, Math.floor(h * scale));
+    return { w, scale, width: boxWidth, height: boxHeight,
+      left: stage.left + margin("left") + (width - boxWidth) / 2, top: stage.top + margin("top") + (height - boxHeight) / 2 };
+  }
+  function sizeFrame() {
+    const box = guideBox();
+    frameBox.style.width = `${box.width}px`;
+    frameBox.style.height = `${box.height}px`;
+    return box;
+  }
   function drawFrame() {
     const sides = drawEdgeWarning();
     const visible = document.body.dataset.tab === "video" && project().teams.some((team) => team.stopIds.length);
     frame.hidden = !visible;
     drawStartView();
     if (!visible) return;
-    const [w, h] = project().video.aspect.split(":").map(Number);
-    const area = frame.getBoundingClientRect();
-    const scale = Math.min(area.width / w, area.height / h);
-    frameBox.style.width = `${Math.floor(w * scale)}px`;
-    frameBox.style.height = `${Math.floor(h * scale)}px`;
+    const { w, scale } = sizeFrame();
     $("#frame-label").textContent = `Video frame · ${project().video.aspect}`;
     // While the camera settings are open: where a following camera keeps the marker, and the
     // circle it may lead it by (look ahead), so the sliders show what they do at once.

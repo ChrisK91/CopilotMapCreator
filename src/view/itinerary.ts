@@ -8,6 +8,7 @@ import { formatClock, type LegTimes } from "../model/clock";
 import { projectDuration, totalDuration } from "../model/timeline";
 import type { CameraKey, Leg, LegMode, MapPicture, Project, Stop, Team, VideoCamera } from "../model/types";
 import { h, stepper } from "./dom";
+import { stopsField } from "./stopsField";
 import { MAX_PITCH } from "../model/view3d";
 import { showMenu } from "./popover";
 import { SHAPES, SHAPE_NAMES } from "./markerShape";
@@ -58,6 +59,14 @@ export interface ItineraryActions {
   freeView(): boolean;
   /** Tilt and turn of the editor map, for "use the map's angle". */
   mapAngle(): { pitch: number; bearing: number };
+  /** What the map shows inside the video frame (zoom as the video's), or null without a frame. */
+  mapView(): { center: [number, number]; zoom: number; pitch: number; bearing: number } | null;
+  /** The first leg of the run (legs joined at bend points) that leg `index` is part of. */
+  runStart(index: number): number;
+  /** The leg's end stop, a starting place for a camera stop's view. */
+  legPlace(index: number): { center: [number, number]; name: string };
+  /** Per camera stop of the leg's run: video time, seconds a place view hides the marker, and why it doesn't play ("" = it does). */
+  stopInfo(index: number): { start: number | null; away: number; skipped: string }[];
   loadExample(kind: "solo" | "race"): void;
   /** Empty trip: start by typing a place, or from a GPX file. */
   focusSearch(): void;
@@ -289,7 +298,7 @@ function dragHandle(stop: Stop, index: number, count: number, actions: Itinerary
 
 // --- Legs ----------------------------------------------------------------------------
 
-function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
+function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: Leg) {
   const look = () => actions.legChanged(index, false);
   const number = (key: "hold" | "width", label: string, min: number, max: number, step = 1, unit?: string) =>
     stepper({ value: leg[key], min, max, step, label, unit, onChange: (value) => { leg[key] = value; look(); } });
@@ -351,6 +360,9 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
     h("div", { class: "detail-group" }, h("h3", {}, title), h("div", { class: "detail-grid" }, ...children));
   const zoomEnd = zoomEndField(leg, index, actions);
   const moves = keysField(leg, index, actions);
+  // Camera stops live on the first leg of a run (legs joined at bend points): edit that one.
+  const leadIndex = actions.runStart(index);
+  const stops = stopsField(lead ?? leg, leadIndex, actions);
   const waits = waitsField(leg, index, actions, () => moves.refresh());
   const endsAtBend = Boolean(actions.runOf(index)?.endsAtBend);
   const holdStepper = number("hold", "Pause at end", 0, 30, 0.5, "s");
@@ -414,6 +426,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
       placeForm,
       zoomField,
       moves,
+      stops,
       actions.runOf(index)?.endsAtBend || leg.hold > 0 ? null : field("Moves on", blend, true),
       actions.runOf(index)?.endsAtBend ? null : shotField(leg, index, actions),
       actions.freeView() ? angleFields(leg, index, actions) : null,
@@ -833,7 +846,7 @@ function legBody(team: Team, leg: Leg, index: number, states: LegStates, actions
   const [note, noteClass] = legNote(leg, index, states);
   const gpxInput = h("input", { type: "file", accept: ".gpx,application/gpx+xml,application/xml,text/xml", class: "sr-only",
     on: { change: () => { const file = gpxInput.files?.[0]; if (file) actions.loadGpx(index, file); } } });
-  const details = remembered(openLegs, `${team.id}:${index}`, "Style, camera & more", legDetails(leg, index, actions));
+  const details = remembered(openLegs, `${team.id}:${index}`, "Style, camera & more", legDetails(leg, index, actions, team.legs[actions.runStart(index)]));
   details.classList.add("leg-more");
   const run = actions.runOf(index);
   return h("div", { class: "leg-open" },

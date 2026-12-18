@@ -6,6 +6,9 @@ import { legRuns } from "./runs";
 import type { CameraStop, Leg, Project, StopView, VideoSettings } from "./types";
 import { runSeconds, waitedProgress } from "./waits";
 import { uneasedProgress } from "./geo";
+import { project as projectPoint, type Camera, type FrameSize } from "./camera";
+import { cameraAngle, isFree, MAX_PITCH } from "./view3d";
+import type { Route } from "./Route";
 
 // Camera stops (`leg.cameraStops`): the camera flies away from the route camera to a view, stays
 // there and always flies back. A stop is anchored to a share of its run's way (like a wait), so it
@@ -193,4 +196,48 @@ export function reconcileStops(project: Pick<Project, "stops">, team: Project["t
     for (const leg of legs) leg.cameraStops = structuredClone(kept);
   });
   return dropped;
+}
+
+/** The nearest free `at` for a stop (5 % steps outwards from `wanted`, 0.01..1), or null when none is left. */
+export function freeStopAt(stops: CameraStop[], wanted: number, except?: CameraStop): number | null {
+  const taken = (at: number) => stops.some((stop) => stop !== except && Math.abs(stop.at - at) < 0.005);
+  for (let step = 0; step <= 20; step += 1) {
+    for (const at of [wanted + step * 0.05, wanted - step * 0.05]) {
+      const clean = Math.round(Math.max(0, Math.min(1, at)) * 1000) / 1000;
+      if (clean >= 0.01 && !taken(clean)) return clean;
+    }
+  }
+  return null;
+}
+
+/** A place view as a camera: its tilt and turn go through the video's 3D mode (flat stays flat). */
+export function stopPlaceCamera(video: Pick<VideoSettings, "view3d">, view: StopView): Camera {
+  return {
+    center: view.center ?? [0, 0], zoom: view.zoom ?? 10,
+    ...(isFree(video) ? { pitch: Math.min(MAX_PITCH, view.pitch ?? 0), bearing: view.bearing ?? 0 } : cameraAngle(video)),
+  };
+}
+
+/** A marker this close to the frame's edge counts as out of the picture (it would be cut in half), in frame pixels. */
+const OUT_MARGIN = 24;
+
+/**
+ * How many seconds of a place stop's hold the followed marker is out of the picture (0 for other
+ * views). Samples the hold every quarter second (at most 48 times), so it is cheap enough for a row.
+ */
+export function stopHiddenSeconds(project: Project, timeline: Timeline, routes: Route[], stop: TimedStop, frame: FrameSize): number {
+  if (stop.view.look !== "place" || stop.hold <= 0) return 0;
+  const route = routes[stop.team];
+  const team = project.teams[stop.team];
+  if (!route || route.isEmpty || !team || team.legs.length !== route.legStarts.length - 1) return 0;
+  const camera = stopPlaceCamera(project.video, stop.view);
+  const samples = Math.max(1, Math.min(48, Math.ceil(stop.hold / 0.25)));
+  let out = 0;
+  for (let i = 0; i < samples; i += 1) {
+    const time = stop.start + stop.flyIn + ((i + 0.5) / samples) * stop.hold;
+    const point = route.pointAt(timeline.team(stop.team, time).moment.progress);
+    const at = projectPoint(camera, point, frame);
+    if (!at || Math.abs(at[0]) > frame.width / 2 - OUT_MARGIN || Math.abs(at[1]) > frame.height / 2 - OUT_MARGIN) out += 1;
+  }
+  return (out / samples) * stop.hold;
 }
