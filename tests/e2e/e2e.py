@@ -2005,6 +2005,71 @@ def suite_camera(browser):
     sf = sample([8.9, 9.4, 9.9], 10)
     page.click("#close-player")
     ok("Parts: a camera step in a part's last pause holds to the end of the part", max(px(sf[0], b) for b in sf[1:]) < 0.5 and abs(sf[0]["lat"] - 47.5) < 0.3, json.dumps(sf))
+    # Circling the stop (orbit): on arrival at stop 2 (6 s; pause 10 s) the camera flies there in 1 s, turns over an 8 s hold
+    # (7-15 s) and flies back in 2 s (15-17 s). The bearing comes from start + turn * ease, never from a blend, so it can't flip.
+    ORBIT_SPEED = 45
+    def orbit_frames(turn_by, hold=8, mode="free", pause=10, at_times=None):
+        o = json.loads(json.dumps(stops))
+        o["video"]["view3d"].update({"mode": mode, "pitch": 50, "bearing": 0, "turn": "fixed"})
+        o["teams"][0]["legs"][0]["hold"] = pause
+        o["teams"][0]["legs"][0]["cameraStops"] = [{"at": 1, "hold": hold, "flyIn": 1, "flyOut": 2, "view": {"look": "stop", "turnBy": turn_by}}]
+        load(page, o)
+        page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+        ts = at_times or [5.5 + 0.1 * i for i in range(121)]
+        fr = sample(ts, stotal + pause)
+        page.click("#close-player")
+        return ts, fr
+    def turned(fr):
+        return [((b["bearing"] - a["bearing"] + 540) % 360) - 180 for a, b in zip(fr, fr[1:])]
+    stop2 = next(st for st in stops["stops"] if st["id"] == stops["teams"][0]["stopIds"][1])
+    results = {}
+    for turn_by in [90, -90, 360, -360, 180, -180]:
+        ts, fr = orbit_frames(turn_by)
+        steps = turned(fr)
+        hold_idx = [i for i, t in enumerate(ts[:-1]) if 7.05 < t < 14.95]
+        out_idx = [i for i, t in enumerate(ts[:-1]) if 15.05 < t < 16.95]
+        results[turn_by] = (ts, fr, steps, hold_idx, out_idx)
+        during = sum(steps[i] for i in hold_idx)
+        same_way = all(steps[i] * turn_by >= -0.05 for i in hold_idx)
+        biggest = max(abs(steps[i]) for i in hold_idx)
+        ok(f"Circling: a {turn_by:+d}° circle turns exactly that far over its hold, one way round, never faster than the cap allows",
+           abs(during - turn_by) < 2 and same_way and biggest <= 1.5 * ORBIT_SPEED * 0.1 + 0.5, f"turned {during:.1f}°, largest step {biggest:.2f}°, same way {same_way}")
+    ts, fr, steps, hold_idx, out_idx = results[90]
+    hold_frames = [fr[i] for i in hold_idx]
+    marks = [f["marker"] for f in hold_frames if f["marker"]]
+    spread = max(math.hypot(m[0] - marks[0][0], m[1] - marks[0][1]) for m in marks) if marks else 999
+    ok("Circling: during the hold the camera is centred on the stop and the waiting marker stays put in the frame",
+       all(abs(f["lat"] - stop2["lat"]) < 1e-4 and abs(f["lng"] - stop2["lng"]) < 1e-4 for f in hold_frames) and len(marks) > 60 and spread < 3, f"spread {spread:.2f} px, {json.dumps(hold_frames[0])}")
+    ok("Circling: flying there and back the camera never jumps (0.1 s steps)", not jumps(fr) and max(abs(x) for x in steps) < 10, f"{jumps(fr)} largest turn {max(abs(x) for x in steps):.1f}°")
+    back = {k: sum(v[2][i] for i in v[4]) for k, v in results.items()}
+    ok("Circling: the way back unwinds 90° the short way, a whole circle needs none, half a circle goes on the way it turned",
+       abs(back[90] + 90) < 3 and abs(back[-90] - 90) < 3 and abs(back[360]) < 3 and abs(back[-360]) < 3 and abs(back[180] - 180) < 3 and abs(back[-180] + 180) < 3, json.dumps({k: round(v, 1) for k, v in back.items()}))
+    # A short stay turns no faster than the cap: 1 s can turn 45° of the 360° asked.
+    ts, fr = orbit_frames(360, hold=1, pause=3, at_times=[5.5 + 0.1 * i for i in range(50)])
+    steps = turned(fr)
+    short = sum(x for t, x in zip(ts, steps) if 7.0 <= t < 8.0)
+    ok("Circling: a short stay turns only as far as the speed cap allows (45° in 1 s)", abs(short - ORBIT_SPEED) < 2, f"turned {short:.1f}°")
+    # A flat video can't circle: the camera pushes in on the stop instead, with no turn.
+    ts, fr = orbit_frames(90, mode="2d")
+    hold_frames = [f for t, f in zip(ts, fr) if 7.0 <= t <= 15.0]
+    ok("Circling: in a flat video the camera pushes in by 0.6 instead of turning",
+       all(abs(f["bearing"]) < 0.01 for f in fr) and abs((hold_frames[-1]["zoom"] - hold_frames[0]["zoom"]) - 0.6) < 0.02 and not jumps(fr), f"zoom {hold_frames[0]['zoom']:.3f} -> {hold_frames[-1]['zoom']:.3f}")
+    # A part that starts in the middle of a circle (cut at stop 2, 4 s pause, 6 s hold) opens into it
+    # (its 1 s opening flies from the part's overview to the turned camera, so turn steps are checked after it).
+    po = json.loads(json.dumps(stops))
+    po["video"]["view3d"].update({"mode": "free", "pitch": 50, "bearing": 0, "turn": "fixed"})
+    po["video"].update({"cuts": [po["teams"][0]["stopIds"][1]], "intro": 1, "partIntro": True})
+    po["teams"][0]["legs"][0]["hold"] = 4
+    po["teams"][0]["legs"][0]["cameraStops"] = [{"at": 1, "hold": 6, "flyIn": 1, "flyOut": 2, "view": {"look": "stop", "turnBy": 180}}]
+    load(page, po)
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    page.select_option("#part-select", "1"); page.wait_for_timeout(300)
+    plen = page.evaluate("() => { const t = document.querySelector('#time').textContent.split('/')[1].trim().split(':'); return Number(t[0]) * 60 + Number(t[1]); }")
+    pf = sample([0.1 * i for i in range(45)], plen)
+    page.click("#close-player")
+    pturn = turned(pf)
+    ok("Circling: a part that starts during a circle opens into it and keeps turning, without a jump",
+       all(abs(f["lat"] - stop2["lat"]) < 1e-4 for f in pf[12:28]) and sum(pturn[12:28]) > 10 and not jumps(pf) and max(abs(x) for x in pturn[10:]) < 10, f"{json.dumps(pf[15])} turned {sum(pturn[12:28]):.1f} jumps {jumps(pf)} largest {max(abs(x) for x in pturn):.1f}° (opening {max(abs(x) for x in pturn[:10]):.1f}°)")
     # Every team in view (race demo): a stop on a place takes the camera over; a zoom on a marker needs a followed team and is skipped.
     ctx.close()
     ctx, page = new_page(browser, **DESKTOP)
@@ -2045,6 +2110,26 @@ def suite_camera(browser):
     frame_cost(none)
     base_cost, stop_cost = frame_cost(none), frame_cost(four)
     ok("Camera stops: four stops keep scrubbing under three times as slow", stop_cost < 3 * base_cost, f"{base_cost:.0f} ms without, {stop_cost:.0f} ms with four stops (40 frames)")
+    # Circling needs a followed team: with every team in view, or following another team (its perspective), it is skipped.
+    orbit_race = json.loads(json.dumps(race_plain))
+    orbit_race["video"]["view3d"].update({"mode": "free", "pitch": 50, "bearing": 0, "turn": "fixed"})
+    plain3d = json.loads(json.dumps(orbit_race))
+    orbit_race["teams"][0]["legs"][0].update({"hold": 4, "cameraStops": [{"at": 1, "hold": 3, "flyIn": 1, "flyOut": 2, "view": {"look": "stop", "turnBy": 90}}]})
+    plain3d["teams"][0]["legs"][0]["hold"] = 4
+    def race_at(project, follow):
+        p = json.loads(json.dumps(project)); p["video"]["follow"] = follow
+        load(page, p)
+        page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+        length = page.evaluate("() => { const t = document.querySelector('#time').textContent.split('/')[1].trim().split(':'); return Number(t[0]) * 60 + Number(t[1]); }")
+        f = sample([seconds0 + 2.5], length)[0]
+        page.click("#close-player")
+        return f
+    other = race["teams"][1]["id"]
+    seen = {k: race_at(orbit_race, k) for k in ["all", other, race["teams"][0]["id"]]}
+    base = {k: race_at(plain3d, k) for k in ["all", other, race["teams"][0]["id"]]}
+    same = lambda a, b: abs(a["lat"] - b["lat"]) < 1e-6 and abs(a["zoom"] - b["zoom"]) < 1e-4 and abs(a["bearing"] - b["bearing"]) < 0.01
+    ok("Circling: skipped with every team in view and in another team's perspective, played when following its team",
+       same(seen["all"], base["all"]) and same(seen[other], base[other]) and not same(seen[race["teams"][0]["id"]], base[race["teams"][0]["id"]]), json.dumps([seen, base]))
     ctx.close()
 
 def suite_creator(browser):
@@ -2422,6 +2507,91 @@ def suite_creator(browser):
     split = save_project(page, "creator-camera-split.json")["teams"][0]["legs"]
     ok("Camera stops: a bend point made a stop again keeps the camera stops on the first part only", len(split[0]["cameraStops"]) == 1 and split[1]["cameraStops"] == [], json.dumps([l["cameraStops"] for l in split[:2]]))
 
+    # Circling the stop (C3) from the preview: only while the marker waits at a stop.
+    co = json.loads(json.dumps(cs))
+    co["video"]["view3d"].update({"mode": "free", "pitch": 50, "bearing": 0, "turn": "fixed"})
+    co["teams"][0]["legs"][0]["hold"] = 4
+    ototal = ctotal + 4
+    load(page, co)
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    scrub(page, 3.0, ototal)
+    if not bar.is_visible(): page.click("#move-button")
+    page.wait_for_timeout(200)
+    travelling = bar.locator(".stop-orbit").count()
+    scrub(page, 7.0, ototal); page.wait_for_timeout(200)
+    ok("Circling: 🔄 Circle this stop shows only while the marker waits at a stop", travelling == 0 and bar.locator(".stop-orbit").is_enabled(), f"{travelling} / {bar.inner_text()}")
+    bar.locator(".stop-orbit").click(); page.wait_for_timeout(300)
+    orbit_text = bar.inner_text()
+    page.screenshot(path=f"{OUT}/creator-orbit-bar.png")
+    page.click("#close-player"); page.wait_for_timeout(700)
+    circle = save_project(page, "creator-orbit.json")["teams"][0]["legs"][0]["cameraStops"]
+    ok("Circling: one click adds a 90° circle on arrival for the pause (3 s after a 1 s flight in 4 s), and the bar edits it",
+       len(circle) == 1 and circle[0]["at"] == 1 and circle[0]["view"] == {"look": "stop", "turnBy": 90} and circle[0]["hold"] == 3 and "circles the stop" in orbit_text and "Turns" in orbit_text and "90° clockwise" in orbit_text, json.dumps(circle) + " / " + orbit_text)
+    omark = page.locator("#timeline .stop-mark")
+    ok("Circling: the timeline shows its band with 🔄", omark.count() == 1 and "🔄" in omark.inner_text(), str(omark.count()))
+    page.click("#undo-button"); page.wait_for_timeout(500)
+    ok("Circling: one Undo takes the circle back", save_project(page, "creator-orbit-undo.json")["teams"][0]["legs"][0]["cameraStops"] == [])
+    # A camera step in the same pause is replaced (with Undo in the status), and the turn is set in the bar.
+    co["teams"][0]["legs"][0]["shot"] = {"kind": "area", "name": "Area", "bounds": [47.0, 12.0, 48.0, 14.0]}
+    load(page, co)
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    scrub(page, 7.0, ototal)
+    if not bar.is_visible(): page.click("#move-button")
+    page.wait_for_timeout(200)
+    bar.locator(".stop-orbit").click(); page.wait_for_timeout(300)
+    status = page.inner_text("#status")
+    bar.locator('button[aria-label="More How far camera stop 1 circles"]').click(); page.wait_for_timeout(300)
+    page.click("#close-player"); page.wait_for_timeout(700)
+    leg0 = save_project(page, "creator-orbit-shot.json")["teams"][0]["legs"][0]
+    ok("Circling: adding a circle replaces the camera step in that pause and says so", leg0["shot"] is None and "replaced the camera step (Area: Area)" in status and len(leg0["cameraStops"]) == 1, status + json.dumps(leg0["shot"]))
+    ok("Circling: the bar's Turns stepper changes how far it circles", leg0["cameraStops"][0]["view"]["turnBy"] == 105, json.dumps(leg0["cameraStops"]))
+    # In a flat video the bar says the camera pushes in instead.
+    flat = json.loads(json.dumps(co)); flat["video"]["view3d"]["mode"] = "2d"; flat["teams"][0]["legs"][0]["shot"] = None
+    load(page, flat)
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    scrub(page, 7.0, ototal)
+    if not bar.is_visible(): page.click("#move-button")
+    page.wait_for_timeout(200)
+    ok("Circling: in a flat video the button says the camera pushes in instead", bar.locator(".stop-orbit").is_enabled() and "pushes in instead of circling" in bar.inner_text(), bar.inner_text())
+    page.click("#close-player"); page.wait_for_timeout(300)
+    # "After arriving → Circle the stop" in the leg row: one choice, a 3 s pause if there was none.
+    load(page, cs); page.click("#tab-route")
+    leg = open_leg(page, 0)
+    if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more > summary").click()
+    leg.locator("select.shot-kind").select_option("orbit"); page.wait_for_timeout(500)
+    after = save_project(page, "creator-orbit-after.json")["teams"][0]["legs"][0]
+    ok("Circling: After arriving → Circle the stop adds a circle on arrival and a 3 s pause",
+       after["hold"] == 3 and len(after["cameraStops"]) == 1 and after["cameraStops"][0]["view"]["look"] == "stop" and after["cameraStops"][0]["at"] == 1 and after["cameraStops"][0]["hold"] == 2, json.dumps(after["cameraStops"]) + str(after["hold"]))
+    leg = open_leg(page, 0)
+    if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more > summary").click()
+    ok("Circling: the leg row shows the choice, and the circle in its camera stops", leg.locator("select.shot-kind").input_value() == "orbit" and leg.locator('select[aria-label="Camera stop 1 looks at"]').input_value() == "stop", leg.locator("select.shot-kind").input_value())
+    leg.locator("select.shot-kind").select_option("none"); page.wait_for_timeout(500)
+    ok("Circling: Stay on the marker takes the circle away", save_project(page, "creator-orbit-none.json")["teams"][0]["legs"][0]["cameraStops"] == [])
+    # "Looks at: The stop (circle it)" in the fold: on arrival, with the turn and the flat-video note.
+    zs = json.loads(json.dumps(cs)); zs["teams"][0]["legs"][0].update({"hold": 4, "cameraStops": [{"at": 0.5, "hold": 2, "flyIn": 1.5, "flyOut": 1.5, "view": {"look": "marker", "zoomBy": 2}}]})
+    load(page, zs); page.click("#tab-route")
+    leg = open_leg(page, 0)
+    if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more > summary").click()
+    ofold = leg.locator("details.camera-stops")
+    if not ofold.evaluate("d => d.open"): ofold.locator(":scope > summary").click()
+    ofold.locator('select[aria-label="Camera stop 1 looks at"]').select_option("stop"); page.wait_for_timeout(300)
+    looked = save_project(page, "creator-orbit-looks.json")["teams"][0]["legs"][0]["cameraStops"]
+    ok("Circling: Looks at → The stop moves it on arrival, as long as the pause, turning 90°",
+       looked == [{"at": 1, "hold": 3, "flyIn": 1, "flyOut": 2, "view": {"look": "stop", "turnBy": 90}}], json.dumps(looked))
+    ok("Circling: in a flat video the fold says it pushes in and how to circle", "pushes in instead of turning" in ofold.inner_text() and ofold.locator('input[aria-label="How far camera stop 1 circles"]').count() == 0, ofold.inner_text()[:300])
+    # Free 3D: the fold shows the turn; a short pause says the circle turns less (screenshots for review).
+    zf = json.loads(json.dumps(zs)); zf["video"]["view3d"].update({"mode": "free", "pitch": 50, "bearing": 0})
+    zf["teams"][0]["legs"][0]["hold"] = 1.5
+    zf["teams"][0]["legs"][0]["cameraStops"] = [{"at": 1, "hold": 1, "flyIn": 1, "flyOut": 2, "view": {"look": "stop", "turnBy": 90}}]
+    load(page, zf); page.click("#tab-route")
+    leg = open_leg(page, 0)
+    if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more > summary").click()
+    ofold = leg.locator("details.camera-stops")
+    if not ofold.evaluate("d => d.open"): ofold.locator(":scope > summary").click()
+    ofold.locator(".camera-stop").scroll_into_view_if_needed()
+    page.screenshot(path=f"{OUT}/creator-orbit-fold-desktop.png")
+    ok("Circling: in Free 3D the fold has the turn stepper and says a short stay turns less", ofold.locator('input[aria-label="How far camera stop 1 circles"]').input_value() == "90" and "turns 45° in 1 s" in ofold.inner_text() and "sets off before the circle ends" in ofold.inner_text(), ofold.inner_text()[:400])
+
     # Camera stops in the leg list (C2): the fold in the leg row.
     def stops_fold(i=0):
         leg = open_leg(page, i)
@@ -2531,6 +2701,19 @@ def suite_creator(browser):
     steppers = pfold.locator(".camera-stop .stepper").evaluate_all("els => els.every(e => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= window.innerWidth; })")
     ok("Phone: the camera stops fold fits the sheet, steppers and all, with no sideways scrolling", inside and steppers and phone.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), f"{inside} {steppers}")
     phone.screenshot(path=f"{OUT}/creator-stoplist-phone.png")
+    phone.set_input_files("#project-file", {"name": "f.json", "mimeType": "application/json", "buffer": json.dumps(zf).encode()}); phone.wait_for_timeout(1500)
+    phone.locator(".leg").first.locator(".leg-summary").tap(); phone.wait_for_timeout(200)
+    if not phone.locator(".leg").first.locator(".leg-details").is_visible(): phone.locator(".leg").first.locator(".leg-more > summary").tap(); phone.wait_for_timeout(200)
+    pfold = phone.locator("details.camera-stops")
+    if not pfold.evaluate("d => d.open"): pfold.locator(":scope > summary").tap()
+    pfold.locator(".camera-stop").scroll_into_view_if_needed(); phone.wait_for_timeout(200)
+    phone.screenshot(path=f"{OUT}/creator-orbit-fold-phone.png")
+    ok("Phone: a circle's row fits the sheet with no sideways scrolling", phone.evaluate("document.documentElement.scrollWidth <= window.innerWidth") and pfold.locator(".camera-stop").evaluate("e => e.getBoundingClientRect().right <= window.innerWidth + 1"))
+    phone.set_input_files("#project-file", {"name": "f.json", "mimeType": "application/json", "buffer": json.dumps(far).encode()}); phone.wait_for_timeout(1500)
+    phone.locator(".leg").first.locator(".leg-summary").tap(); phone.wait_for_timeout(200)
+    if not phone.locator(".leg").first.locator(".leg-details").is_visible(): phone.locator(".leg").first.locator(".leg-more > summary").tap(); phone.wait_for_timeout(200)
+    pfold = phone.locator("details.camera-stops")
+    if not pfold.evaluate("d => d.open"): pfold.locator(":scope > summary").tap()
     pfold.locator('button[aria-label="More How long camera stop 1 stays"]').tap(); phone.wait_for_timeout(200)
     ok("Phone: tapping a stepper in the fold works", pfold.locator('input[aria-label="How long camera stop 1 stays"]').input_value() == "3.5")
     pctx.close()

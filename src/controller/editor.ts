@@ -17,7 +17,7 @@ import type { Airport } from "../services/flights";
 import { pathKm } from "../model/geo";
 import { applyPace } from "../model/pace";
 import { legRuns, syncRun, tidyRuns } from "../model/runs";
-import { MAX_CAMERA_STOPS, playingStops, reconcileStops, stopHiddenSeconds, timedStops } from "../model/cameraStops";
+import { MAX_CAMERA_STOPS, playingStops, reconcileStops, replaceShot, stopHiddenSeconds, timedStops } from "../model/cameraStops";
 import { followAt } from "../model/follow";
 import { runSeconds } from "../model/waits";
 import { setupSearch } from "./search";
@@ -793,10 +793,23 @@ export function setupEditor() {
           const target = p.teams.find((other) => other.id === follow);
           skipped = target && target !== team
             ? `Doesn't play: the camera follows ${target.name} at ${Math.floor(stop.start / 60)}:${String(Math.floor(stop.start % 60)).padStart(2, "0")} (Video tab → Camera follows).`
-            : "Skipped: zooming on the marker needs the camera on one team.";
+            : `Skipped: ${stop.view.look === "stop" ? "circling the stop" : "zooming on the marker"} needs the camera on one team.`;
         }
         return { start: stop.start, away: playing.has(stop.id) ? stopHiddenSeconds(p, timeline, store.routes, stop, frame) : 0, skipped, };
       });
+    },
+    stopPause(index) {
+      const run = legRuns(project(), activeTeam())[index];
+      if (!run) return null;
+      const timeline = buildTimeline(project(), store.routes, store.paths);
+      const arrival = timeline.arrivals.find((candidate) => candidate.team === store.activeTeam && candidate.leg === run.last);
+      return arrival && arrival.hold > 0 ? arrival.hold : null;
+    },
+    viewMode: () => project().video.view3d.mode,
+    replaceShot(index) {
+      const replaced = replaceShot(project(), activeTeam(), index);
+      if (replaced) window.setTimeout(() => setStatus(`The camera now circles the stop: it replaced the camera step (${replaced}).`, true));
+      return replaced;
     },
     schedule: activeSchedule,
     runSeconds: (index) => runSeconds(project(), activeTeam(), activeSchedule(), index),

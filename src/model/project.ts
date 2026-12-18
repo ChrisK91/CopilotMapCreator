@@ -248,6 +248,7 @@ function readCameraStops(raw: unknown): CameraStop[] {
       if (typeof view.zoomBy === "number") read.zoomBy = number(view.zoomBy, -6, 8, 2);
       // Each kind needs its own value: a place its centre, a zoom on the marker how far.
       if (look === "marker" && !read.zoomBy) return null;
+      if (look === "stop" && read.turnBy === undefined) read.turnBy = 90;
       if (look === "place" && read.zoom === undefined) read.zoom = 10;
       return {
         at: Math.round(number(stop.at, 0.01, 1, 0.5) * 1000) / 1000,

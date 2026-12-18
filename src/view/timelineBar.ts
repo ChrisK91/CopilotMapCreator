@@ -5,7 +5,7 @@ import { totalDuration, projectDuration } from "../model/timeline";
 import { legRuns } from "../model/runs";
 import { moveTimes } from "../model/cameraKeys";
 import { runSeconds, waitSpans } from "../model/waits";
-import { stopShare } from "../model/cameraStops";
+import { ORBIT_TURN, stopShare, turnWords } from "../model/cameraStops";
 import { zoomName } from "../model/cameraPresets";
 import type { Project } from "../model/types";
 import { h } from "./dom";
@@ -33,14 +33,14 @@ const waitMark = (seconds: number, left: number, width: number) => h("span", {
 
 /**
  * A camera stop: a band from where the camera leaves the route to where it is back, rising over
- * the flight there and falling over the flight back, with 📌 (a view) or 🔍 (a zoom on the marker).
+ * the flight there and falling over the flight back, with 📌 (a view), 🔍 (a zoom on the marker) or 🔄 (circling the stop).
  */
 const stopMark = (stop: Project["teams"][number]["legs"][number]["cameraStops"][number], index: number, left: number, width: number) => {
   const window = stop.flyIn + stop.hold + stop.flyOut;
   const share = (seconds: number) => `${((seconds / window) * 100).toFixed(1)}%`;
   return h("span", {
     class: "stop-mark", style: `left: ${left}%; width: ${width}%; --in: ${share(stop.flyIn)}; --out: ${share(stop.flyOut)}`, "aria-hidden": "true",
-    title: `Camera stop ${index + 1}: ${stop.view.look === "marker" ? `zooms in by ${stop.view.zoomBy ?? 0}` : stop.view.name ? `looks at ${stop.view.name}` : "holds a view"}, stays ${stop.hold} s, back in ${stop.flyOut} s`,
+    title: `Camera stop ${index + 1}: ${stop.view.look === "marker" ? `zooms in by ${stop.view.zoomBy ?? 0}` : stop.view.look === "stop" ? `circles the stop (${turnWords(stop.view.turnBy ?? ORBIT_TURN)})` : stop.view.name ? `looks at ${stop.view.name}` : "holds a view"}, stays ${stop.hold} s, back in ${stop.flyOut} s`,
   }, h("span", {}, stop.view.look === "marker" ? "🔍" : stop.view.look === "stop" ? "🔄" : "📌"));
 };
 

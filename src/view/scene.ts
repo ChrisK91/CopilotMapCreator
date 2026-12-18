@@ -17,7 +17,7 @@ import { followAt, followBlends, withVisits } from "../model/follow";
 import { groundAt } from "../services/elevation";
 import { AWARD_SECONDS, scoresAt, signed, timedAwards } from "../model/points";
 import { timedWaits } from "../model/waits";
-import { playingStops, stopPlaceCamera, type TimedStop } from "../model/cameraStops";
+import { orbitBearing, orbitEase, orbitMotion, orbitTurnBack, playingStops, stopPlaceCamera, type TimedStop } from "../model/cameraStops";
 import type { StopView } from "../model/types";
 
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
@@ -122,7 +122,7 @@ export function levelFades(zoom: number, zoomAt: (step: number) => number, at: n
  * Grid zooms for the fades, kept while nothing that moves the camera changes (preview and export
  * render frame after frame, so each frame adds about one new zoom instead of a dozen).
  */
-const zoomMemo = { key: "", routes: null as Route[] | null, zooms: new Map<number, number>(), cameras: new Map<number, Camera>(), heights: new Map<number, number | null>(), starts: new Map<string, { start: number; end: number } | null>(), turns: new Map<string, number | undefined>() };
+const zoomMemo = { key: "", routes: null as Route[] | null, zooms: new Map<number, number>(), cameras: new Map<number, Camera>(), heights: new Map<number, number | null>(), starts: new Map<string, { start: number; end: number } | null>(), turns: new Map<string, number | undefined>(), orbits: new Map<string, Camera | undefined>() };
 
 /** Ground heights for a smoothed camera are taken on this grid of video time (seconds). */
 const HEIGHT_GRID = 0.1;
@@ -226,7 +226,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   const { video, theme, teams, timing } = project;
   const frame = frameSize(project);
   const key = cameraKey(project, part);
-  if (zoomMemo.key !== key || zoomMemo.routes !== routes) Object.assign(zoomMemo, { key, routes, zooms: new Map(), cameras: new Map(), heights: new Map(), starts: new Map(), turns: new Map() });
+  if (zoomMemo.key !== key || zoomMemo.routes !== routes) Object.assign(zoomMemo, { key, routes, zooms: new Map(), cameras: new Map(), heights: new Map(), starts: new Map(), turns: new Map(), orbits: new Map() });
   const timeline = buildTimeline(project, routes, paths);
   // News of other teams: with "visit", the camera flies over for it (extra follow switches).
   const awards = timedAwards(project, timeline);
@@ -392,8 +392,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     let away = 0;
     for (const stop of stopList) {
       if (stop === until || stop.start > time) break;
-      // Looking at the stop itself (circling it) comes later; such stops are kept but not played yet.
-      if (time >= stop.end || stop.view.look === "stop") continue;
+      if (time >= stop.end) continue;
       const local = time - stop.start;
       const holdEnd = stop.flyIn + stop.hold;
       const share = local < stop.flyIn ? ease(local / stop.flyIn) : local < holdEnd ? 1 : 1 - ease((local - holdEnd) / stop.flyOut);
@@ -402,13 +401,45 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
         if (point) camera = zoomAbout(camera, point, (stop.view.zoomBy ?? 0) * share, frame);
         continue;
       }
-      const view = placeView(stop.view);
-      camera = local < stop.flyIn ? mix(camera, view, share, frame, stopTurn(stop, "in"))
-        : local < holdEnd ? view
-        : mix(view, camera, 1 - share, frame, stopTurn(stop, "out"));
+      // A place's view, or circling the stop (its bearing worked out over the hold, never blended).
+      const orbit = stop.view.look === "stop" ? orbitAt(stop) : null;
+      if (stop.view.look === "stop" && !orbit) continue;
+      const viewIn = orbit ? orbit(0) : placeView(stop.view);
+      camera = local < stop.flyIn ? mix(camera, viewIn, share, frame, stopTurn(stop, "in"))
+        : local < holdEnd ? (orbit ? orbit(stop.hold > 0 ? (local - stop.flyIn) / stop.hold : 1) : viewIn)
+        : mix(orbit ? orbit(1) : viewIn, camera, 1 - share, frame, stopTurn(stop, "out"));
       away = Math.max(away, share);
     }
     return { camera, away };
+  };
+  /** The camera under a stop when it starts (whole-video time): the route camera with the stops before it. */
+  const beneath = (stop: TimedStop, time: number) => {
+    const here = routeAt(time);
+    return applyStops(here.route, time, here.states, stop).camera;
+  };
+  /**
+   * Circling the stop: centred on where the marker is when the stop starts (the stop it arrived
+   * at, on arrival), at the camera's zoom (plus `zoomBy`), tilt and turn then; over the hold the
+   * bearing runs by the turn from there (a flat video pushes in instead). Worked out once per change.
+   */
+  const orbitAt = (stop: TimedStop): ((s: number) => Camera) | null => {
+    const key = stop.id;
+    if (!zoomMemo.orbits.has(key)) {
+      zoomMemo.orbits.set(key, undefined);
+      const route = routes[stop.team];
+      const team = teams[stop.team];
+      let start: Camera | undefined;
+      if (route && !route.isEmpty && team && team.legs.length === route.legStarts.length - 1) {
+        const before = beneath(stop, stop.start);
+        const point = route.pointAt(timeline.team(stop.team, stop.start).moment.progress);
+        start = { center: [point[0], point[1]], zoom: Math.min(18, before.zoom + (stop.view.zoomBy ?? 0)), pitch: before.pitch, bearing: before.bearing, shot: true };
+      }
+      zoomMemo.orbits.set(key, start);
+    }
+    const start = zoomMemo.orbits.get(key);
+    if (!start) return null;
+    const { turn, push } = orbitMotion(video.view3d.mode, stop.view, stop.hold);
+    return (s: number) => ({ ...start, zoom: Math.min(18, start.zoom + push * orbitEase(s)), bearing: orbitBearing(start.bearing, turn, s) });
   };
   /**
    * A camera stop's flight keeps turning the way it began: the turn is taken once, in whole-video
@@ -419,10 +450,12 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     if (!zoomMemo.turns.has(key)) {
       zoomMemo.turns.set(key, undefined);
       const start = which === "in" ? stop.start : stop.start + stop.flyIn + stop.hold;
-      const here = routeAt(start);
-      const before = applyStops(here.route, start, here.states, stop).camera;
-      const view = placeView(stop.view);
-      zoomMemo.turns.set(key, which === "in" ? turnBetween(before.bearing, view.bearing) : turnBetween(view.bearing, before.bearing));
+      const before = beneath(stop, start);
+      const orbit = stop.view.look === "stop" ? orbitAt(stop) : null;
+      const view = orbit ? orbit(which === "in" ? 0 : 1) : placeView(stop.view);
+      zoomMemo.turns.set(key, which === "in" ? turnBetween(before.bearing, view.bearing)
+        : orbit ? orbitTurnBack(view.bearing, before.bearing, orbitMotion(video.view3d.mode, stop.view, stop.hold).turn)
+        : turnBetween(view.bearing, before.bearing));
     }
     return zoomMemo.turns.get(key);
   };

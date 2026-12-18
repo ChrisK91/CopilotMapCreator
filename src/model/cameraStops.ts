@@ -23,6 +23,71 @@ export const STOP_FLY = 1.5;
 /** "Zoom in for a moment": this many zoom levels closer, for this many seconds. */
 export const ZOOM_STOP = { by: 2, hold: 2 };
 
+/** "Circle this stop": how far the camera turns round the stop by default (degrees, + = clockwise seen from above). */
+export const ORBIT_TURN = 90;
+/**
+ * The fastest a circle turns, on average over its hold (degrees per second); a short hold turns
+ * less. Its smooth curve peaks at 1.5 times this (about 67°/s), still calm at a close zoom.
+ */
+export const ORBIT_SPEED = 45;
+/** In a flat video the camera can't circle: it pushes in by this many zoom levels instead. */
+export const ORBIT_PUSH = 0.6;
+/** A circle's flights: there (the centre barely moves) and back (it unwinds the turn the short way). */
+export const ORBIT_FLY_IN = 1;
+export const ORBIT_FLY_OUT = 2;
+
+/** How a circle moves over its hold: the turn it really makes (capped by `ORBIT_SPEED`) and a flat video's push-in. */
+export function orbitMotion(mode: VideoSettings["view3d"]["mode"], view: Pick<StopView, "turnBy">, hold: number): { turn: number; capped: boolean; push: number; flat: boolean } {
+  if (mode === "2d") return { turn: 0, capped: false, push: ORBIT_PUSH, flat: true };
+  const wanted = view.turnBy ?? ORBIT_TURN;
+  const most = ORBIT_SPEED * Math.max(0, hold);
+  const turn = Math.sign(wanted) * Math.min(Math.abs(wanted), most);
+  return { turn: Math.round(turn * 10) / 10, capped: Math.abs(turn) < Math.abs(wanted) - 1e-9, push: 0, flat: false };
+}
+
+/** "turns 54° in 0.9 s": the turn a short hold really makes. */
+export const orbitTurnText = (turn: number, hold: number) => `turns ${Math.round(Math.abs(turn))}° in ${Math.round(hold * 10) / 10} s (the most for this stay)`;
+
+/** A turn in words: + is clockwise seen from above. */
+export const turnWords = (value: number) => (value ? `${Math.abs(value)}° ${value > 0 ? "clockwise" : "anticlockwise"}` : "0°");
+
+/**
+ * A circle on arrival and a camera step (`leg.shot`) in the same pause would both play (the step
+ * under the circle), so adding a circle replaces the step at the end of `leadIndex`'s run. Returns
+ * what was replaced ("Area: Mallorca"), or "" when there was none.
+ */
+export function replaceShot(project: Pick<Project, "stops">, team: Project["teams"][number], leadIndex: number): string {
+  const run = legRuns(project, team)[leadIndex];
+  const leg = team.legs[run?.last ?? leadIndex];
+  if (!leg?.shot) return "";
+  const what = leg.shot.kind === "trip" ? "the whole trip" : `Area: ${leg.shot.name}`;
+  leg.shot = null;
+  return what;
+}
+
+/** Smooth step, 0..1. */
+export const orbitEase = (s: number) => { const x = Math.max(0, Math.min(1, s)); return x * x * (3 - 2 * x); };
+
+/**
+ * The bearing of a circle `s` (0..1) through its hold: worked out from where it starts, never by
+ * blending two bearings, so a half or whole circle can't take the short way round and flip.
+ */
+export const orbitBearing = (start: number, turn: number, s: number) => start + turn * orbitEase(s);
+
+/**
+ * The way back from a circle's last bearing to the route camera's: the short way, but a tie (about
+ * half a circle) goes on in the circle's own direction, so +180° finishes the circle instead of
+ * swinging back.
+ */
+export function orbitTurnBack(end: number, route: number, turn: number): number {
+  let back = ((((route - end) % 360) + 540) % 360) - 180;
+  if (turn && Math.abs(back) > 170 && Math.sign(back) !== Math.sign(turn)) back += 360 * Math.sign(turn);
+  return back;
+}
+
+/** A new circle's hold: the pause after the flight there (at least 2 s, at most 30 s), in half seconds; 4 s without a pause. */
+export const orbitHold = (pause: number | null) => (pause && pause > 0 ? Math.max(2, Math.min(30, Math.round((pause - ORBIT_FLY_IN) * 2) / 2)) : 4);
+
 /** A camera stop placed in video time (whole video, with the opening). */
 export interface TimedStop {
   /** Stable within a project version: team, run's first leg, index. */
@@ -101,13 +166,14 @@ export function playingStops(project: Project, timeline: Timeline, video: Pick<V
   return list.filter((stop) => {
     const follow = followAt(video, stop.start).to;
     if (follow === project.teams[stop.team]?.id) return true;
-    return follow === "all" || !project.teams.some((team) => team.id === follow) ? stop.view.look !== "marker" : false;
+    // Zooming on the marker and circling the stop need a followed team.
+    return follow === "all" || !project.teams.some((team) => team.id === follow) ? stop.view.look === "place" : false;
   });
 }
 
 /** Where a preview moment falls for camera stops: a new stop's run and place, the stop that is on, or why not. */
 export type StopSpot =
-  | { ok: true; team: number; leg: number; at: number; inStop: TimedStop | null; time: number }
+  | { ok: true; team: number; leg: number; at: number; inStop: TimedStop | null; time: number; pause: number | null }
   | { ok: false; reason: string };
 
 /**
@@ -124,7 +190,7 @@ export function stopSpot(project: Project, timeline: Timeline, at: number, part:
     phase = { intro: part.intro && at < part.intro ? 1 : null, outro: part.outro && at > part.intro + length ? 1 : null };
   }
   const on = playingStops(project, timeline).filter((stop) => stop.start <= time + 1e-6 && time < stop.end).at(-1);
-  if (on) return { ok: true, team: on.team, leg: on.leg, at: project.teams[on.team].legs[on.leg].cameraStops[on.index]?.at ?? 1, inStop: on, time };
+  if (on) return { ok: true, team: on.team, leg: on.leg, at: project.teams[on.team].legs[on.leg].cameraStops[on.index]?.at ?? 1, inStop: on, time, pause: null };
   if (phase.intro !== null || phase.outro !== null) return { ok: false, reason: "Camera stops start while the marker travels or waits at a stop, not during the opening or ending." };
   const owner = project.teams[team];
   if (!owner?.legs.length) return { ok: false, reason: "This team has no legs yet." };
@@ -140,7 +206,9 @@ export function stopSpot(project: Project, timeline: Timeline, at: number, part:
   if (lead.cameraStops.length >= MAX_CAMERA_STOPS) return { ok: false, reason: `Leg ${run.first + 1} already has ${MAX_CAMERA_STOPS} camera stops.` };
   const same = lead.cameraStops.findIndex((stop) => Math.abs(stop.at - share) < 0.005);
   if (same >= 0) return { ok: false, reason: `Camera stop ${same + 1} already starts here: move on a little.` };
-  return { ok: true, team, leg: run.first, at: share, inStop: null, time };
+  // A pause (or the trip clock's wait) at the run's end: how long it is, for "Circle this stop".
+  const pause = atStop ? timeline.arrivals.find((arrival) => arrival.team === team && arrival.leg === run.last)?.hold ?? null : null;
+  return { ok: true, team, leg: run.first, at: share, inStop: null, time, pause };
 }
 
 /** Adds a stop to a leg's list, in order; null when the leg already has the most. */

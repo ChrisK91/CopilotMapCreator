@@ -1,9 +1,10 @@
 import { notify, onChange, store } from "../model/store";
 import { buildTimeline } from "../model/clock";
-import { $, download, h, isPhone, stepper } from "../view/dom";
+import { $, download, h, isPhone, setStatus, stepper } from "../view/dom";
 import { cameraTeam, insertKey, moveSpot, waitSpot } from "../model/cameraKeys";
 import { editWaits, WAIT_NOTE, waitTimes } from "../model/waits";
-import { insertStop, STOP_FLY, STOP_HOLD, stopSpot, timedStops, ZOOM_STOP, type TimedStop } from "../model/cameraStops";
+import { insertStop, ORBIT_FLY_IN, ORBIT_FLY_OUT, ORBIT_TURN, orbitHold, orbitMotion, orbitTurnText, replaceShot, STOP_FLY, STOP_HOLD, stopSpot, timedStops, turnWords, ZOOM_STOP, type TimedStop } from "../model/cameraStops";
+import type { CameraStop } from "../model/types";
 import type { Camera } from "../model/camera";
 import { zoomName } from "../model/cameraPresets";
 import { syncRun } from "../model/runs";
@@ -335,13 +336,23 @@ export function setupPlayer() {
         h("button", { type: "button", class: "button button-light button-small stop-zoom", disabled: !followsOne,
           title: followsOne ? "" : "Zooming in needs the camera on one team: switch Follow to a team first.",
           on: { click: () => add({ at: spot.at, hold: ZOOM_STOP.hold, flyIn: STOP_FLY, flyOut: STOP_FLY, view: { look: "marker", zoomBy: ZOOM_STOP.by } }) } }, "🔍 Zoom in for a moment"),
-        ...(followsOne ? [] : [h("span", { class: "range-text" }, "Zooming in needs the camera on one team.")])];
+        // Only while the marker waits at a stop: the camera circles it, starting on arrival.
+        ...(spot.pause !== null ? [h("button", { type: "button", class: "button button-light button-small stop-orbit", disabled: !followsOne,
+          title: followsOne ? "The camera circles the stop while the marker waits, then flies back" : "Circling the stop needs the camera on one team: switch Follow to a team first.",
+          on: { click: () => {
+            // A camera step in the same pause would play under the circle: the circle replaces it.
+            const replaced = replaceShot(project, team, spot.leg);
+            add({ at: 1, hold: orbitHold(spot.pause), flyIn: ORBIT_FLY_IN, flyOut: ORBIT_FLY_OUT, view: { look: "stop", turnBy: ORBIT_TURN } });
+            if (replaced) setStatus(`The camera now circles the stop: it replaced the camera step (${replaced}).`, true);
+          } } }, "🔄 Circle this stop"),
+          ...(followsOne && project.video.view3d.mode === "2d" ? [h("span", { class: "range-text" }, "Flat video: the camera pushes in instead of circling.")] : [])] : []),
+        ...(followsOne ? [] : [h("span", { class: "range-text" }, spot.pause !== null ? "Zooming in and circling need the camera on one team." : "Zooming in needs the camera on one team.")])];
     }
     const on = spot.inStop;
     const stop = leg.cameraStops[on.index];
     if (!stop) return head;
     const several = project.teams.length > 1;
-    const what = stop.view.look === "marker" ? `zooms in by ${stop.view.zoomBy ?? 0}` : stop.view.name ? `looks at ${stop.view.name}` : "holds this view";
+    const what = stop.view.look === "marker" ? `zooms in by ${stop.view.zoomBy ?? 0}` : stop.view.look === "stop" ? "circles the stop" : stop.view.name ? `looks at ${stop.view.name}` : "holds this view";
     /** Changes the stop; the moment on screen stays in it (back to where it holds, if it moved out). */
     const edit = (mutate: () => void) => {
       mutate();
@@ -359,11 +370,23 @@ export function setupPlayer() {
       ...(stop.view.look === "marker" ? [h("span", { class: "mini-label" }, "Zoom"),
         stepper({ value: stop.view.zoomBy ?? ZOOM_STOP.by, min: -4, max: 6, step: 0.5, label: `How much closer camera stop ${on.index + 1} zooms`, describe: (value) => `${value > 0 ? "+" : ""}${value}`,
           onChange: (value) => edit(() => { stop.view.zoomBy = value || 0.5; }) })] : []),
+      ...(stop.view.look === "stop" ? orbitControls(stop, on.index, edit) : []),
       h("button", { type: "button", class: "link-button", on: { click: () => {
         leg.cameraStops.splice(on.index, 1);
         changed();
         drawMove();
       } } }, "Remove camera stop")];
+  }
+
+  /** A circle's turn (or, in a flat video, that it pushes in instead), with the note when a short stay turns less. */
+  function orbitControls(stop: CameraStop, index: number, edit: (mutate: () => void) => void): HTMLElement[] {
+    const motion = orbitMotion(store.project.video.view3d.mode, stop.view, stop.hold);
+    if (motion.flat) return [h("span", { class: "range-text" }, "pushes in (flat video)")];
+    return [h("span", { class: "mini-label" }, "Turns"),
+      stepper({ value: stop.view.turnBy ?? ORBIT_TURN, min: -360, max: 360, step: 15, label: `How far camera stop ${index + 1} circles`, describe: turnWords,
+        // Turning by nothing does nothing: step over zero.
+        onChange: (value) => edit(() => { stop.view.turnBy = value || ((stop.view.turnBy ?? 0) > 0 ? -15 : 15); }) }),
+      ...(motion.capped ? [h("span", { class: "range-text orbit-note", role: "status" }, orbitTurnText(motion.turn, stop.hold))] : [])];
   }
 
   /** Follow switches changed in the preview: redraw the frame, the bar and the editor. */

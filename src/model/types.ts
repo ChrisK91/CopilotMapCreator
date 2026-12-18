@@ -91,7 +91,8 @@ export interface Leg {
 /**
  * What a camera stop looks at: a fixed view ("place": centre, zoom, tilt and turn), the marker
  * `zoomBy` levels closer than the route camera ("marker", needs a followed team), or the stop the
- * leg ends at ("stop", circling it by `turnBy`; kept in files, not played yet).
+ * marker is at when the stop starts ("stop": the camera circles it by `turnBy` degrees, + = clockwise
+ * seen from above, optionally `zoomBy` closer; a flat video pushes in instead).
  */
 export interface StopView {
   look: "marker" | "place" | "stop";

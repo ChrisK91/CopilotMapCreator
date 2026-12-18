@@ -1,4 +1,4 @@
-import { freeStopAt, MAX_CAMERA_STOPS, STOP_FLY, STOP_HOLD, ZOOM_STOP } from "../model/cameraStops";
+import { freeStopAt, MAX_CAMERA_STOPS, ORBIT_FLY_IN, ORBIT_FLY_OUT, ORBIT_TURN, orbitHold, orbitMotion, orbitTurnText, STOP_FLY, STOP_HOLD, turnWords, ZOOM_STOP } from "../model/cameraStops";
 import { zoomName } from "../model/cameraPresets";
 import { MAX_PITCH } from "../model/view3d";
 import type { CameraStop, Leg } from "../model/types";
@@ -13,9 +13,9 @@ const round = (value: number, digits: number) => Math.round(value * 10 ** digits
  * back. `lead` is the first leg of the run (legs joined at bend points), where the stops live;
  * `leadIndex` is its index. Folded away like the camera moves; its summary says how many.
  */
-export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActions) {
+export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActions, afterChange: () => void = () => {}) {
   const stops = lead.cameraStops;
-  const changed = () => actions.legChanged(leadIndex, false);
+  const changed = () => { actions.legChanged(leadIndex, false); afterChange(); };
   const bends = actions.runOf(leadIndex) !== null;
   const count = h("span", { class: "more-value" });
   const list = h("div", { class: "camera-keys stop-list" });
@@ -53,11 +53,19 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
     const holdStepper = stepper({ value: stop.hold, min: 0, max: 30, step: 0.5, unit: "s", label: `How long camera stop ${number} stays`, onChange: (value) => { stop.hold = value; changed(); refreshNotes(); } });
     const backStepper = stepper({ value: stop.flyOut, min: 0.5, max: 5, step: 0.5, unit: "s", label: `How long camera stop ${number} takes back to the route`, onChange: (value) => { stop.flyOut = value; changed(); refreshNotes(); } });
     const look = h("select", { "aria-label": `Camera stop ${number} looks at` },
-      h("option", { value: "place", selected: stop.view.look !== "marker" }, "This view"),
-      h("option", { value: "marker", selected: stop.view.look === "marker" }, "The marker, zoomed"));
+      h("option", { value: "place", selected: stop.view.look === "place" }, "This view"),
+      h("option", { value: "marker", selected: stop.view.look === "marker" }, "The marker, zoomed"),
+      h("option", { value: "stop", selected: stop.view.look === "stop" }, "The stop (circle it)"));
     look.addEventListener("change", () => {
       if (look.value === "marker") stop.view = { look: "marker", zoomBy: ZOOM_STOP.by };
-      else {
+      else if (look.value === "stop") {
+        // A circle goes round the stop while the marker waits there: on arrival, as long as the pause.
+        stop.view = { look: "stop", turnBy: ORBIT_TURN };
+        stop.at = freeStopAt(stops, 1, stop) ?? stop.at;
+        stops.sort((a, b) => a.at - b.at);
+        Object.assign(stop, { hold: orbitHold(actions.stopPause(leadIndex)), flyIn: ORBIT_FLY_IN, flyOut: ORBIT_FLY_OUT });
+        if (stop.at >= 1) actions.replaceShot(leadIndex);
+      } else {
         const view = actions.mapView();
         const place = actions.legPlace(leadIndex);
         stop.view = view ? { look: "place", name: "Your view", ...view } : { look: "place", name: place.name, center: place.center, zoom: 10, pitch: 0, bearing: 0 };
@@ -80,6 +88,30 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
           changed();
         } });
       target = h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "Zoom by"), zoomBy);
+    } else if (stop.view.look === "stop") {
+      const view = stop.view;
+      const mode = actions.viewMode();
+      const note = h("span", { class: "hint orbit-note", role: "status" });
+      const drawNote = () => {
+        const motion = orbitMotion(mode, view, stop.hold);
+        note.textContent = motion.flat
+          ? "In a flat video the camera pushes in instead of turning; switch on Tilted or Free 3D under Map style → 3D view to circle."
+          : [motion.capped ? `It ${orbitTurnText(motion.turn, stop.hold)}.` : "", mode === "tilt" ? "In the Tilted view the camera turns back to north afterwards." : ""].filter(Boolean).join(" ");
+        note.hidden = !note.textContent;
+      };
+      notes.push(drawNote);
+      drawNote();
+      target = h("div", { class: "key-line" },
+        mode === "2d" ? "" : h("span", { class: "mini-label" }, "Turns"),
+        mode === "2d" ? "" : stepper({ value: view.turnBy ?? ORBIT_TURN, min: -360, max: 360, step: 15, label: `How far camera stop ${number} circles`, describe: turnWords,
+          onChange: (value) => {
+            // Turning by nothing does nothing: step over zero (the other way round is a minus).
+            const next = value || ((view.turnBy ?? 0) > 0 ? -15 : 15);
+            view.turnBy = next;
+            changed();
+            if (next !== value) draw(); else drawNote();
+          } }),
+        note);
     } else {
       const view = stop.view;
       const text = h("span", { class: "hint" });
@@ -104,7 +136,11 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
     const flyIn = stepper({ value: stop.flyIn, min: 0.5, max: 5, step: 0.5, unit: "s", label: `How long camera stop ${number} takes to fly there`,
       onChange: (value) => { stop.flyIn = value; (more.querySelector(".more-value") as HTMLElement).textContent = `flies in ${value} s`; changed(); refreshNotes(); } });
     more.append(h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "Flies there in"), flyIn));
-    if (stop.view.look !== "marker") {
+    if (stop.view.look === "stop") {
+      const view = stop.view;
+      more.append(h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "Zoom in by"),
+        stepper({ value: view.zoomBy ?? 0, min: -4, max: 6, step: 0.5, label: `How much closer camera stop ${number} circles`, describe: (value) => `${value > 0 ? "+" : ""}${value}`, onChange: (value) => { view.zoomBy = value; changed(); } })));
+    } else if (stop.view.look === "place") {
       const view = stop.view;
       more.append(h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "Zoom"),
         stepper({ value: view.zoom ?? 10, min: 1, max: 18, step: 0.5, label: `Zoom of camera stop ${number}`, describe: zoomName, onChange: (value) => { view.zoom = value; changed(); } })));
@@ -121,7 +157,7 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
     const drawWarn = () => {
       const item = info[k];
       const hidden = item && !item.skipped && stop.view.look !== "marker" && stop.hold > 0 && item.away > stop.hold / 2 ? item.away : 0;
-      warn.textContent = item?.skipped || (hidden ? `The marker is out of the picture for ${round(hidden, 1)} s of the ${stop.hold} s hold.` : "");
+      warn.textContent = item?.skipped || (hidden ? `The marker is out of the picture for ${round(hidden, 1)} s of the ${stop.hold} s hold.` : "") || orbitWarning(stop);
       warn.hidden = !warn.textContent;
     };
     notes.push(drawWhen, drawWarn);
@@ -137,6 +173,13 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
       h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "Looks at"), look),
       target, warn, more);
   };
+  /** A circle needs the marker to wait there: say when it travels on or sets off before the circle ends. */
+  function orbitWarning(stop: CameraStop): string {
+    if (stop.view.look !== "stop") return "";
+    if (stop.at < 1) return lead.waits.some((wait) => Math.abs(wait.at - stop.at) < 0.01) ? "" : "The marker travels on while the camera circles here: start it on arrival (100 %) or add a wait at this point (Timing).";
+    const pause = actions.stopPause(leadIndex) ?? 0;
+    return stop.flyIn + stop.hold > pause + 0.05 ? `The marker sets off before the circle ends: make the pause at least ${round(stop.flyIn + stop.hold, 1)} s, or the stay shorter.` : "";
+  }
   /** Keeps stored numbers tidy (a view from the map has long decimals). */
   function round2(stop: CameraStop) {
     const view = stop.view;
@@ -176,5 +219,5 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
     h("p", { class: "hint" }, "Moves change how the camera follows; stops take it away and bring it back. A stop flies to a view, stays, and flies back to the route. In the preview, 📌 adds one at the moment you are watching."),
     list, add, addNote);
   draw();
-  return h("div", { class: "field field-wide" }, details);
+  return Object.assign(h("div", { class: "field field-wide" }, details), { refresh: () => { draw(); details.open = stops.length > 0 || details.open; } });
 }

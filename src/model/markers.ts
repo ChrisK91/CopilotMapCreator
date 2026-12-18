@@ -1,3 +1,4 @@
+import { legRuns } from "./runs";
 import type { Timeline } from "./clock";
 import type { Part } from "./parts";
 import type { Project } from "./types";
@@ -27,6 +28,13 @@ export function videoMarkers(project: Project, timeline: Timeline, clip: Clip): 
   // Whole-video time → the file's time.
   const local = (time: number) => (clip.part ? time - clip.part.start + clip.part.intro : time) - clip.from;
   const markers: VideoMarker[] = [];
+  /** The stop a circle goes round: the run's end on arrival, else "the way". */
+  const orbitPlace = (t: number, first: number, index: number) => {
+    const team = teams[t];
+    const run = legRuns(project, team)[first];
+    if (!run || (team.legs[first]?.cameraStops[index]?.at ?? 1) < 1) return "a place on the way";
+    return project.stops.find((candidate) => candidate.id === team.stopIds[run.last + 1])?.name ?? "the stop";
+  };
   const add = (time: number, name: string, kind: VideoMarker["kind"]) => {
     const at = local(time);
     if (at >= -0.001 && at <= clip.to - clip.from + 0.001) markers.push({ at: Math.max(0, at), name, kind });
@@ -51,7 +59,9 @@ export function videoMarkers(project: Project, timeline: Timeline, clip: Clip): 
   for (const wait of timedWaits(project, timeline)) add(wait.start, several ? `${teams[wait.team].name}: ${wait.note}` : wait.note, "wait");
   // Camera stops that play with this file's camera (a perspective of another team has none).
   for (const stop of playingStops(project, timeline)) {
-    const what = stop.view.look === "marker" ? "Camera zooms in" : `Camera stop${stop.view.name ? `: ${stop.view.name}` : ""}`;
+    const what = stop.view.look === "marker" ? "Camera zooms in"
+      : stop.view.look === "stop" ? `Camera circles ${orbitPlace(stop.team, stop.leg, stop.index)}`
+      : `Camera stop${stop.view.name ? `: ${stop.view.name}` : ""}`;
     add(stop.start, several ? `${teams[stop.team].name} · ${what}` : what, "stop");
   }
   for (const item of video.switches) {

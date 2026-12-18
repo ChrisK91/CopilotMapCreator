@@ -6,7 +6,7 @@ Feature ideas and open work, roughly by area. Nothing here is promised; the owne
 
 ## Camera
 
-- **Circling the stop while the marker waits** (orbit). Camera stops (🎥 bar: "📌 Hold the camera here", "🔍 Zoom in for a moment") already hold a view or zoom in for a moment, also during a stop's wait; still open: turning around the stop (`look: "stop"`, `turnBy`, kept in files but not played) and an "After arriving" chooser that writes it.
+- **Tilting while circling a stop.** A circle (🔄) turns at the tilt the camera has; changing the tilt during it is still open (a place stop in Free 3D can have its own tilt).
 - **Pick a place by name for the start.** The opening can start on the map's view (Opening & ending → Starts on); searching a place for it, with a name, is still open.
 - **Numbered camera-stop frames on the editor map** (desktop, expert). Camera stops are edited in a leg's Camera group ("Camera stops" fold, "Use the map's view", a hint when the marker leaves the picture) and in the preview's 🎥 bar. Still open: a numbered rectangle on the editor map per place stop while the leg is open, to drag its centre and zoom, and a place search for a stop's view.
 - **Camera handles on the timeline** (desktop only, expert). Drag camera moves, camera stops and follow switches on the timeline under the map (or a camera strip of their own) instead of editing numbers. The timeline already shows each camera stop as a band.
