@@ -1,3 +1,4 @@
+import { frameSize, SHORT_SIDE } from "../view/scene";
 import { renderVideoSummaries } from "../view/videoSummary";
 import { onFlagReady } from "../view/flags";
 import { buildTimeline, departuresFrom, teamSchedule, travelMinutes } from "../model/clock";
@@ -16,6 +17,8 @@ import type { Airport } from "../services/flights";
 import { pathKm } from "../model/geo";
 import { applyPace } from "../model/pace";
 import { legRuns, syncRun, tidyRuns } from "../model/runs";
+import { MAX_CAMERA_STOPS, pauseEndsVideo, playingStops, reconcileStops, replaceShot, stopHiddenSeconds, timedStops } from "../model/cameraStops";
+import { followAt } from "../model/follow";
 import { runSeconds } from "../model/waits";
 import { setupSearch } from "./search";
 import { setupGuide } from "./guide";
@@ -83,6 +86,9 @@ function placeStop(team: Team, stop: Stop, mode?: LegMode) {
     // A GPX track no longer fits once a stop is put in the middle of it.
     if (before.mode === "gpx") changeMode(before, "line");
     team.legs.splice(at, 0, { ...structuredClone(before), depart: null, arrive: null, autoDuration: true });
+    // Camera stops stay with the leg's first part: the run from the new stop on starts without them.
+    const run = legRuns(project(), team)[at];
+    for (let k = at; k <= (run?.last ?? at); k += 1) team.legs[k].cameraStops = [];
   }
   if (mode && at > 0) changeMode(team.legs[at - 1], mode);
   // Several stops in a row (a list, a flight) go in one after another.
@@ -412,6 +418,46 @@ export function setupEditor() {
     drawList();
     notify("look");
   });
+  // The video's opening can start on the map's view. The map isn't the size of the video frame:
+  // what the frame guide covers is what the video shows, so the zoom is raised by the size ratio.
+  function drawStartView() {
+    const { startView, intro } = project().video;
+    const guide = !$("#frame-guide").hidden;
+    $("#start-view-name").textContent = startView?.name ?? "Whole trip";
+    $("#start-view-clear").hidden = !startView;
+    $<HTMLButtonElement>("#start-view-set").disabled = !(intro > 0) || !guide;
+    $("#start-view-note").hidden = intro > 0;
+  }
+  /**
+   * What the editor map shows inside the video frame, as a camera view (the zoom raised from the
+   * map's size to the frame's). The frame guide is only drawn in the Video tab, so its box is
+   * worked out from the stage and the guide's margins (`guideBox`). Null while it has no size.
+   */
+  function mapFrameView() {
+    const box = guideBox();
+    if (!(box.width > 0 && box.height > 0)) return null;
+    const map = editorMap.map;
+    const canvas = map.getContainer().getBoundingClientRect();
+    const middle = map.unproject([box.left + box.width / 2 - canvas.left, box.top + box.height / 2 - canvas.top]).wrap();
+    return {
+      center: [middle.lat, middle.lng] as [number, number],
+      zoom: Math.max(1, Math.min(18, map.getZoom() + Math.log2(SHORT_SIDE / Math.min(box.width, box.height)))),
+      pitch: Math.max(0, Math.min(MAX_PITCH, map.getPitch())),
+      bearing: normalizeBearing(map.getBearing()),
+    };
+  }
+  $("#start-view-set").addEventListener("click", () => {
+    const view = mapFrameView();
+    if (!view) return;
+    project().video.startView = { name: "Your view", ...view };
+    refreshForms();
+    notify("look");
+  });
+  $("#start-view-clear").addEventListener("click", () => {
+    project().video.startView = null;
+    refreshForms();
+    notify("look");
+  });
   $("#camera-center").addEventListener("click", () => {
     Object.assign(project().video.camera, { offsetX: 0, offsetY: 0, lookAhead: 0 });
     refreshForms();
@@ -627,10 +673,14 @@ export function setupEditor() {
       setInsertAfter(null);
       const team = activeTeam();
       const name = stopById(project(), team.stopIds[index])?.name ?? "Stop";
+      // The leg to the stop goes with it, and so do its camera stops (a bend point's run keeps its copies).
+      const gone = team.legs.length ? team.legs[Math.max(0, index - 1)].cameraStops.length : 0;
+      const visible = stopById(project(), team.stopIds[index])?.showMarker !== false;
       const dropped = removeStopFromTeam(team, index);
       pruneStops(project());
       notify("route");
-      setStatus(`Removed ${name}.${dropped ? " The GPX track after it no longer fitted and is now a straight line." : ""}`, true);
+      const stopsNote = gone && visible ? ` Its camera stop${gone === 1 ? "" : "s"} went with the leg.` : "";
+      setStatus(`Removed ${name}.${dropped ? " The GPX track after it no longer fitted and is now a straight line." : ""}${stopsNote}`, true);
     },
     findAgain: (stop) => search.replaceStop(stop),
     addAfter: (index) => setInsertAfter(index),
@@ -718,6 +768,55 @@ export function setupEditor() {
     mapZoom: () => editorMap.zoom,
     freeView: () => isFree(project().video),
     mapAngle: () => editorMap.angle,
+    mapView: mapFrameView,
+    runStart: (index) => legRuns(project(), activeTeam())[index]?.first ?? index,
+    legPlace(index) {
+      const stop = stopById(project(), activeTeam().stopIds[index + 1]);
+      return { center: stop ? [stop.lat, stop.lng] : [0, 0], name: stop?.name ?? "" };
+    },
+    stopInfo(index) {
+      const p = project();
+      const team = activeTeam();
+      const run = legRuns(p, team)[index];
+      const lead = run ? team.legs[run.first] : null;
+      if (!run || !lead?.cameraStops.length) return [];
+      const timeline = buildTimeline(p, store.routes, store.paths);
+      const timed = timedStops(p, timeline).filter((stop) => stop.team === store.activeTeam && stop.leg === run.first);
+      const playing = new Set(playingStops(p, timeline).map((stop) => stop.id));
+      const frame = frameSize(p);
+      return lead.cameraStops.map((cameraStop, k) => {
+        const stop = timed.find((candidate) => candidate.index === k);
+        if (!stop) return { start: null, away: 0, skipped: "", room: null };
+        let skipped = "";
+        if (!playing.has(stop.id)) {
+          const follow = followAt(p.video, stop.start).to;
+          const target = p.teams.find((other) => other.id === follow);
+          skipped = target && target !== team
+            ? `Doesn't play: the camera follows ${target.name} at ${Math.floor(stop.start / 60)}:${String(Math.floor(stop.start % 60)).padStart(2, "0")} (Video tab → Camera follows).`
+            : `Skipped: ${stop.view.look === "stop" ? "circling the stop" : "zooming on the marker"} needs the camera on one team.`;
+        }
+        // Without an ending the video stops at its last frame: how long this stop has until then.
+        const room = timeline.phase(timeline.duration).outro === null ? timeline.duration - stop.start : null;
+        return { start: stop.start, away: playing.has(stop.id) ? stopHiddenSeconds(p, timeline, store.routes, stop, frame) : 0, skipped, room };
+      });
+    },
+    stopPause(index) {
+      const run = legRuns(project(), activeTeam())[index];
+      if (!run) return null;
+      const timeline = buildTimeline(project(), store.routes, store.paths);
+      const arrival = timeline.arrivals.find((candidate) => candidate.team === store.activeTeam && candidate.leg === run.last);
+      return arrival && arrival.hold > 0 ? arrival.hold : null;
+    },
+    stopEndsVideo(index) {
+      const run = legRuns(project(), activeTeam())[index];
+      return !!run && pauseEndsVideo(buildTimeline(project(), store.routes, store.paths), store.activeTeam, run.last);
+    },
+    viewMode: () => project().video.view3d.mode,
+    replaceShot(index) {
+      const replaced = replaceShot(project(), activeTeam(), index);
+      if (replaced) window.setTimeout(() => setStatus(`The camera now circles the stop: it replaced the camera step (${replaced}).`, true));
+      return replaced;
+    },
     schedule: activeSchedule,
     runSeconds: (index) => runSeconds(project(), activeTeam(), activeSchedule(), index),
     departures: (index) => departuresFrom(project(), schedules() ?? [], activeTeam(), index),
@@ -972,16 +1071,36 @@ export function setupEditor() {
     }
     return sides;
   }
+  /**
+   * Where the frame guide's box is (viewport pixels), worked out from the map stage and the
+   * guide's margins in CSS, so it needs neither the guide to be shown nor any DOM change.
+   */
+  function guideBox() {
+    const [w, h] = project().video.aspect.split(":").map(Number);
+    const stage = $(".map-stage").getBoundingClientRect();
+    const style = getComputedStyle(frame);
+    const margin = (side: "top" | "right" | "bottom" | "left") => parseFloat(style[side]) || 0;
+    const width = stage.width - margin("left") - margin("right");
+    const height = stage.height - margin("top") - margin("bottom");
+    const scale = Math.min(width / w, height / h);
+    const boxWidth = Math.max(0, Math.floor(w * scale));
+    const boxHeight = Math.max(0, Math.floor(h * scale));
+    return { w, scale, width: boxWidth, height: boxHeight,
+      left: stage.left + margin("left") + (width - boxWidth) / 2, top: stage.top + margin("top") + (height - boxHeight) / 2 };
+  }
+  function sizeFrame() {
+    const box = guideBox();
+    frameBox.style.width = `${box.width}px`;
+    frameBox.style.height = `${box.height}px`;
+    return box;
+  }
   function drawFrame() {
     const sides = drawEdgeWarning();
     const visible = document.body.dataset.tab === "video" && project().teams.some((team) => team.stopIds.length);
     frame.hidden = !visible;
+    drawStartView();
     if (!visible) return;
-    const [w, h] = project().video.aspect.split(":").map(Number);
-    const area = frame.getBoundingClientRect();
-    const scale = Math.min(area.width / w, area.height / h);
-    frameBox.style.width = `${Math.floor(w * scale)}px`;
-    frameBox.style.height = `${Math.floor(h * scale)}px`;
+    const { w, scale } = sizeFrame();
     $("#frame-label").textContent = `Video frame · ${project().video.aspect}`;
     // While the camera settings are open: where a following camera keeps the marker, and the
     // circle it may lead it by (look ahead), so the sliders show what they do at once.
@@ -1037,10 +1156,17 @@ export function setupEditor() {
 
   // A flag marker's picture arrives a moment after it is typed: show it everywhere.
   onFlagReady(() => notify("team"));
+  // Each team's runs as last seen: camera stops follow their run when a bend point is shown or hidden.
+  const runsSeen = new Map<string, { first: number; last: number }[]>();
   onChange((change) => {
     // A leg into a bend point has no pause or camera step of its own (they belong to the end of the leg).
     if (change === "route" || change === "stops" || change === "load") tidyRuns(project());
-    if (change !== "geometry" && change !== "notes") renderVideoSummaries(project(), photosEnabled());
+    if (change === "stops" || change === "route") {
+      const dropped = project().teams.reduce((sum, team) => sum + reconcileStops(project(), team, runsSeen.get(team.id) ?? []), 0);
+      if (dropped) window.setTimeout(() => setStatus(`The joined leg had more than ${MAX_CAMERA_STOPS} camera stops: ${dropped} ${dropped === 1 ? "was" : "were"} removed.`, true));
+    }
+    if (change !== "geometry" && change !== "notes") for (const team of project().teams) runsSeen.set(team.id, legRuns(project(), team).map((run) => ({ ...run })));
+    if (change !== "geometry" && change !== "notes") { renderVideoSummaries(project(), photosEnabled()); drawStartView(); }
     switch (change) {
       case "load":
         fitNext = true;

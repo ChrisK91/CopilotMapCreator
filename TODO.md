@@ -6,11 +6,10 @@ Feature ideas and open work, roughly by area. Nothing here is promised; the owne
 
 ## Camera
 
-- **Zooming, tilting or turning around the stop while the marker waits.** Camera moves like those along a leg, but during a stop's wait: zoom in on the stop, tilt down, circle around it. Already possible: a leg's "Pause at end" (up to 30 s) makes the marker wait, and "After arriving" shows an area or the whole trip during it.
-- **Selectable camera and place for the start.** Today the opening always starts on the whole trip. Let the user pick where the video starts (a place, a zoom, an angle) before it flies to the first leg.
-- **Free camera, independent of the marker** (expert). Position the camera anywhere for a stretch of the video (a place, zoom, tilt and turn) without tying it to a leg. Camera moves that look at a place do part of this today, but only inside a following leg.
-- **Camera handles on the timeline** (desktop only, expert). Drag camera moves and follow switches on the timeline under the map instead of editing numbers.
-- **Precise scrubbing.** The preview's scrubber has 1,000 steps, which on a 74 s video is 0.07 s and not frame-exact. Frame steps (arrow keys) would help with in/out points and camera moves.
+- **Tilting while circling a stop.** A circle (🔄) turns at the tilt the camera has; changing the tilt during it is still open (a place stop in Free 3D can have its own tilt).
+- **Pick a place by name for the start.** The opening can start on the map's view (Opening & ending → Starts on); searching a place for it, with a name, is still open.
+- **Numbered camera-stop frames on the editor map** (desktop, expert). Camera stops are edited in a leg's Camera group ("Camera stops" fold, "Use the map's view", a hint when the marker leaves the picture) and in the preview's 🎥 bar. Still open: a numbered rectangle on the editor map per place stop while the leg is open, to drag its centre and zoom, and a place search for a stop's view.
+- **Camera handles on the timeline** (desktop only, expert). Drag camera moves, camera stops and follow switches on the timeline under the map (or a camera strip of their own) instead of editing numbers. The timeline already shows each camera stop as a band.
 
 ## Editor and timeline
 

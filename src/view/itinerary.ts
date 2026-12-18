@@ -8,6 +8,8 @@ import { formatClock, type LegTimes } from "../model/clock";
 import { projectDuration, totalDuration } from "../model/timeline";
 import type { CameraKey, Leg, LegMode, MapPicture, Project, Stop, Team, VideoCamera } from "../model/types";
 import { h, stepper } from "./dom";
+import { stopsField } from "./stopsField";
+import { MAX_CAMERA_STOPS, newOrbit } from "../model/cameraStops";
 import { MAX_PITCH } from "../model/view3d";
 import { showMenu } from "./popover";
 import { SHAPES, SHAPE_NAMES } from "./markerShape";
@@ -58,6 +60,22 @@ export interface ItineraryActions {
   freeView(): boolean;
   /** Tilt and turn of the editor map, for "use the map's angle". */
   mapAngle(): { pitch: number; bearing: number };
+  /** What the map shows inside the video frame (zoom as the video's), or null without a frame. */
+  mapView(): { center: [number, number]; zoom: number; pitch: number; bearing: number } | null;
+  /** The first leg of the run (legs joined at bend points) that leg `index` is part of. */
+  runStart(index: number): number;
+  /** The leg's end stop, a starting place for a camera stop's view. */
+  legPlace(index: number): { center: [number, number]; name: string };
+  /** Per camera stop of the leg's run: video time, seconds a place view hides the marker, and why it doesn't play ("" = it does). */
+  stopInfo(index: number): { start: number | null; away: number; skipped: string; room: number | null }[];
+  /** The pause (or the trip clock's wait) at the end of leg `index`'s run, in video seconds; null without one. */
+  stopPause(index: number): number | null;
+  /** Whether the pause at the end of leg `index`'s run is the end of the video (no ending after it). */
+  stopEndsVideo(index: number): boolean;
+  /** The video's 3D mode (circling a stop needs a tilted view). */
+  viewMode(): "2d" | "tilt" | "free";
+  /** A circle on arrival replaces a camera step at the end of the run: clears it, says so with Undo; "" when there was none. */
+  replaceShot(index: number): string;
   loadExample(kind: "solo" | "race"): void;
   /** Empty trip: start by typing a place, or from a GPX file. */
   focusSearch(): void;
@@ -289,7 +307,7 @@ function dragHandle(stop: Stop, index: number, count: number, actions: Itinerary
 
 // --- Legs ----------------------------------------------------------------------------
 
-function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
+function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: Leg) {
   const look = () => actions.legChanged(index, false);
   const number = (key: "hold" | "width", label: string, min: number, max: number, step = 1, unit?: string) =>
     stepper({ value: leg[key], min, max, step, label, unit, onChange: (value) => { leg[key] = value; look(); } });
@@ -351,6 +369,11 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
     h("div", { class: "detail-group" }, h("h3", {}, title), h("div", { class: "detail-grid" }, ...children));
   const zoomEnd = zoomEndField(leg, index, actions);
   const moves = keysField(leg, index, actions);
+  // Camera stops live on the first leg of a run (legs joined at bend points): edit that one.
+  const leadIndex = actions.runStart(index);
+  // "After arriving" can be a circle round the stop, which is a camera stop: each refreshes the other.
+  let shot: (HTMLElement & { refresh: () => void }) | null = null;
+  const stops = stopsField(lead ?? leg, leadIndex, actions, () => shot?.refresh());
   const waits = waitsField(leg, index, actions, () => moves.refresh());
   const endsAtBend = Boolean(actions.runOf(index)?.endsAtBend);
   const holdStepper = number("hold", "Pause at end", 0, 30, 0.5, "s");
@@ -414,8 +437,9 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions) {
       placeForm,
       zoomField,
       moves,
+      stops,
       actions.runOf(index)?.endsAtBend || leg.hold > 0 ? null : field("Moves on", blend, true),
-      actions.runOf(index)?.endsAtBend ? null : shotField(leg, index, actions),
+      actions.runOf(index)?.endsAtBend ? null : (shot = shotField(leg, index, lead ?? leg, leadIndex, actions, () => stops.refresh())),
       actions.freeView() ? angleFields(leg, index, actions) : null,
       // With every team in view, one leg can't steer the camera alone: say what still counts.
       actions.followsAll() ? h("p", { class: "hint field-wide" }, "The camera keeps every team in view: this leg's view, fixed place, camera step and the places its camera moves look at widen the frame, and its zoom is the closest it goes. Its own tilt and turn apply when the camera follows this team (Video tab).") : null),
@@ -709,12 +733,17 @@ function waitsField(leg: Leg, index: number, actions: ItineraryActions, movesCha
  * "After arriving": a camera-only step during the pause at the end of the leg (or the wait,
  * with the trip clock). The marker waits; the camera shows an area or the whole trip, then moves on.
  */
-function shotField(leg: Leg, index: number, actions: ItineraryActions) {
+function shotField(leg: Leg, index: number, lead: Leg, leadIndex: number, actions: ItineraryActions, stopsChanged: () => void) {
   const clock = Boolean(actions.schedule());
+  /** A circle on arrival (a camera stop at 100 % that looks at the stop). */
+  const orbit = () => lead.cameraStops.find((stop) => stop.at >= 1 && stop.view.look === "stop");
+  const current = () => (leg.shot ? leg.shot.kind : orbit() ? "orbit" : "none");
   const kind = h("select", { "aria-label": "Camera after arriving", class: "shot-kind" },
-    h("option", { value: "none", selected: !leg.shot }, "Stay on the marker"),
-    h("option", { value: "area", selected: leg.shot?.kind === "area" }, "Show an area…"),
-    h("option", { value: "trip", selected: leg.shot?.kind === "trip" }, "Show the whole trip"));
+    h("option", { value: "none" }, "Stay on the marker"),
+    h("option", { value: "orbit" }, "Circle the stop"),
+    h("option", { value: "area" }, "Show an area…"),
+    h("option", { value: "trip" }, "Show the whole trip")) as HTMLSelectElement;
+  kind.value = current();
   const input = h("input", { type: "search", placeholder: "e.g. Mallorca, Lake Garda, Vienna airport", value: leg.shot?.kind === "area" ? leg.shot.name : "", maxLength: 100, "aria-label": "Area to show" });
   const status = h("span", { class: "hint", role: "status" }, leg.shot?.kind === "area" ? "" : "Search a place: its whole area is shown (an island, a city, an airport).");
   const form = h("form", {
@@ -726,6 +755,7 @@ function shotField(leg: Leg, index: number, actions: ItineraryActions) {
       status.textContent = "Searching…";
       try {
         const area = await actions.findArea(query);
+        dropOrbit();
         leg.shot = { kind: "area", name: area.name, bounds: area.bounds };
         input.value = area.name;
         status.textContent = `Shows ${area.name}.`;
@@ -735,29 +765,80 @@ function shotField(leg: Leg, index: number, actions: ItineraryActions) {
       }
     } },
   }, input, h("button", { type: "submit", class: "button button-small" }, "Set"), status);
-  /** A shot needs time: without a pause, one of 3 s is added (seconds mode). */
+  /** A shot or a circle needs time: without a pause, one of 3 s is added (seconds mode). */
   const ensurePause = () => {
+    // The run is kept in step from this leg, so it must carry the stops the run's first leg has now.
+    if (leg !== lead) leg.cameraStops = structuredClone(lead.cameraStops);
     if (!clock && leg.hold < 1) {
       leg.hold = 3;
       actions.legChanged(index, true);
     } else actions.legChanged(index, false);
   };
-  // The explanation only matters once a camera step is chosen.
-  const explain = h("span", { class: "hint", hidden: !leg.shot }, clock
-    ? "The camera shows it while the marker waits here, then moves on."
-    : "The camera shows it during the pause at the end (3 s if there was none), then moves on.");
+  /** One choice at a time: a camera step and a circle in the same pause would both play. */
+  const dropOrbit = () => {
+    const circle = orbit();
+    if (!circle) return false;
+    lead.cameraStops.splice(lead.cameraStops.indexOf(circle), 1);
+    return true;
+  };
+  // The explanation only matters once a camera step or a circle is chosen.
+  const explain = h("span", { class: "hint" });
+  // Only a warning while it shows (checks count warnings on the page).
+  const note = h("span", { class: "hint", role: "status", hidden: true });
+  const drawExplain = () => {
+    const value = kind.value;
+    explain.hidden = value === "none";
+    explain.textContent = value === "orbit"
+      ? (actions.viewMode() === "2d" ? "In a flat video the camera pushes in on the stop while the marker waits, then flies back." : `The camera circles the stop while the marker waits${clock ? "" : " (3 s if there was no pause)"}, then flies back. Camera stops (above) has how far it turns.`)
+      : clock ? "The camera shows it while the marker waits here, then moves on."
+      : "The camera shows it during the pause at the end (3 s if there was none), then moves on.";
+  };
+  drawExplain();
   kind.addEventListener("change", () => {
     form.hidden = kind.value !== "area";
-    explain.hidden = kind.value === "none";
-    if (kind.value === "none") { leg.shot = null; actions.legChanged(index, false); return; }
-    if (kind.value === "trip") { leg.shot = { kind: "trip", name: "", bounds: null }; ensurePause(); return; }
+    note.hidden = true;
+    note.classList.remove("hint-warn");
+    drawExplain();
+    if (kind.value === "none") {
+      leg.shot = null;
+      const had = dropOrbit();
+      if (leg !== lead) leg.cameraStops = structuredClone(lead.cameraStops);
+      actions.legChanged(index, false);
+      if (had) stopsChanged();
+      return;
+    }
+    if (kind.value === "trip") { const had = dropOrbit(); leg.shot = { kind: "trip", name: "", bounds: null }; ensurePause(); if (had) stopsChanged(); return; }
+    if (kind.value === "orbit") {
+      // On arrival: an existing stop there becomes the circle, else a new one (a leg has at most four).
+      const pauseBefore = clock || leg.hold >= 1;
+      const pause = pauseBefore ? actions.stopPause(leadIndex) : 3;
+      const there = lead.cameraStops.find((stop) => stop.at >= 1);
+      const circle = newOrbit(actions.viewMode(), pause, actions.stopEndsVideo(leadIndex));
+      if (there) Object.assign(there, circle);
+      else if (lead.cameraStops.length >= MAX_CAMERA_STOPS) {
+        note.textContent = `This leg already has ${MAX_CAMERA_STOPS} camera stops: remove one under Camera stops first.`;
+        note.hidden = false;
+        note.classList.add("hint-warn");
+        kind.value = current();
+        drawExplain();
+        return;
+      } else lead.cameraStops.push(circle);
+      lead.cameraStops.sort((a, b) => a.at - b.at);
+      leg.shot = null;
+      ensurePause();
+      stopsChanged();
+      return;
+    }
     input.focus();
   });
-  return h("div", { class: "field field-wide shot-field", "data-shot": index },
+  const field = h("div", { class: "field field-wide shot-field", "data-shot": index },
     h("span", { class: "field-label" }, "After arriving"),
     kind,
     form,
-    explain);
+    explain,
+    note);
+  // Camera stops changed (e.g. the circle removed there): show what plays now.
+  return Object.assign(field, { refresh: () => { if (kind.value !== "area" || leg.shot) { kind.value = current(); form.hidden = kind.value !== "area"; drawExplain(); } } });
 }
 
 /**
@@ -833,7 +914,7 @@ function legBody(team: Team, leg: Leg, index: number, states: LegStates, actions
   const [note, noteClass] = legNote(leg, index, states);
   const gpxInput = h("input", { type: "file", accept: ".gpx,application/gpx+xml,application/xml,text/xml", class: "sr-only",
     on: { change: () => { const file = gpxInput.files?.[0]; if (file) actions.loadGpx(index, file); } } });
-  const details = remembered(openLegs, `${team.id}:${index}`, "Style, camera & more", legDetails(leg, index, actions));
+  const details = remembered(openLegs, `${team.id}:${index}`, "Style, camera & more", legDetails(leg, index, actions, team.legs[actions.runStart(index)]));
   details.classList.add("leg-more");
   const run = actions.runOf(index);
   return h("div", { class: "leg-open" },

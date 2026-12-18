@@ -276,6 +276,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .field { display: grid; gap: 5px; margin-bottom: 10px; }
 .field-row { grid-template-columns: 110px 1fr; align-items: center; }
 .field-row select { width: 100%; }
+.inline-actions { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
 /* A row whose controls wrap: the label stays level with the first line. */
 .field-row.field-top { align-items: start; }
 .field-row.field-top > .field-label { padding-top: 9px; }
@@ -417,6 +418,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .crop-controls { display: grid; gap: 6px; flex: 1; min-width: 180px; }
 .stepper-with-words { display: inline-flex; align-items: center; gap: 8px; }
 .stepper-words { font-size: var(--text-sm); color: var(--muted); white-space: nowrap; }
+/* A circle's turn in words is long ("90° clockwise (the map turns anticlockwise)"): it wraps on a narrow screen. */
+.camera-stop .stepper-with-words, .move-bar .stepper-with-words { min-width: 0; }
+.camera-stop .stepper-words, .move-bar .stepper-words { white-space: normal; }
 .formats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
 .formats label { position: relative; display: grid; justify-items: center; align-content: start; gap: 3px; padding: 10px 4px; border: 2px solid var(--line); border-radius: var(--radius); background: var(--card); cursor: pointer; text-align: center; }
 .formats input { position: absolute; opacity: 0; }
@@ -617,6 +621,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .timeline-clock .move-tick { pointer-events: none; }
 .timeline-clock .wait-mark { z-index: 1; }
 .wait-mark { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ink) 30%, transparent) 0 3px, transparent 3px 6px); pointer-events: none; }
+/* A camera stop: ramps while the camera flies there and back, solid while it stays. */
+.stop-mark { --band: color-mix(in srgb, var(--ink) 55%, transparent); position: absolute; bottom: 0; height: 5px; z-index: 1; pointer-events: none; border-radius: var(--radius-sm);
+  background: linear-gradient(90deg, transparent 0, var(--band) var(--in), var(--band) calc(100% - var(--out)), transparent 100%); }
+.stop-mark > span { position: absolute; bottom: 4px; left: var(--in); font-size: var(--text-xs); line-height: 1; padding: 1px; border-radius: var(--radius-sm); background: var(--paper); box-shadow: 0 0 0 1px var(--ink); }
 .switch-mark { position: absolute; top: 50%; transform: translate(-50%, -50%); z-index: 2; font-size: var(--text-xs); line-height: 1; padding: 1px; border-radius: var(--radius-sm); background: var(--paper); box-shadow: 0 0 0 1px var(--ink); pointer-events: none; }
 .segment-hold { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--leg-color) 35%, var(--card)) 0 4px, var(--card) 4px 8px); }
 .segment:hover .segment-travel { background: var(--leg-color); }

@@ -9,7 +9,7 @@ import { defaultView3D, EXAGGERATION_RANGE, MAX_ARC, MAX_PITCH, normalizeBearing
 import { validPoint } from "./geo";
 import { MODES, defaultLeg } from "./modes";
 import { LAYERS, LAYER_IDS, PRESETS, defaultTheme, themeFromPreset, type LayerId, LABEL_LANGUAGES } from "./themes";
-import type { Aspect, Award, VideoCamera, CameraKey, CameraShot, Leg, LegAngle, LegWait, LatLng, LegMode, MapPicture, MapTheme, MarkerFine, MarkerShape, Project, Stop, Team, TimingSettings, VideoSettings } from "./types";
+import type { Aspect, Award, VideoCamera, CameraKey, CameraStop, StopView, CameraShot, Leg, LegAngle, LegWait, LatLng, LegMode, MapPicture, MapTheme, MarkerFine, MarkerShape, Project, StartView, Stop, Team, TimingSettings, VideoSettings } from "./types";
 
 export const FORMAT = "waypoint-slop-project";
 export const VERSION = 3;
@@ -81,6 +81,7 @@ export function defaultVideo(): VideoSettings {
     overlap: "side",
     intro: 2,
     outro: 3,
+    startView: null,
     introHold: 0.35,
     outroMove: 0.6,
     endHold: 1,
@@ -195,8 +196,12 @@ function readLeg(raw: any): Leg {
     keys: readKeys(raw.keys),
     waits: readWaits(raw.waits),
     points: readAwards(raw.points),
+    cameraStops: readCameraStops(raw.cameraStops),
   };
 }
+
+/** Most camera stops on one leg (or run of legs joined at bend points). */
+export const MAX_CAMERA_STOPS = 4;
 
 /** Most camera moves along one leg. */
 export const MAX_CAMERA_KEYS = 8;
@@ -217,6 +222,45 @@ function readKeys(raw: unknown): CameraKey[] {
     .sort((a, b) => a.at - b.at)
     // Two moves at the same point would be a hard cut: the later one moves on a little.
     .map((key, i, keys) => (i > 0 && key.at - keys[i - 1].at < 0.01 ? Object.assign(key, { at: Math.min(0.99, keys[i - 1].at + 0.01) }) : key));
+}
+
+/**
+ * Camera stops of a leg: valid ones only, at most `MAX_CAMERA_STOPS`, sorted; two at (almost) the
+ * same point keep the first. Times are clamped (hold 0–30 s, flights 0.5–5 s). Whether two stops'
+ * flights overlap depends on the pace, so that isn't decided here: overlapping stops play one
+ * after the other without a jump.
+ */
+function readCameraStops(raw: unknown): CameraStop[] {
+  if (!Array.isArray(raw)) return [];
+  const stops = raw.filter((stop) => stop && typeof stop === "object" && typeof stop.at === "number" && Number.isFinite(stop.at) && stop.view && typeof stop.view === "object")
+    .map((stop): CameraStop | null => {
+      const view = stop.view;
+      const look = oneOf(view.look, ["marker", "place", "stop"] as const, "place");
+      const center: LatLng | null = Array.isArray(view.center) && validPoint(view.center[0], view.center[1]) ? [view.center[0], view.center[1]] : null;
+      if (look === "place" && !center) return null;
+      const read: StopView = { look };
+      if (center && look !== "marker") read.center = center;
+      if (typeof view.zoom === "number") read.zoom = number(view.zoom, 1, 18, 10);
+      if (typeof view.pitch === "number") read.pitch = number(view.pitch, 0, MAX_PITCH, 0);
+      if (typeof view.bearing === "number") read.bearing = normalizeBearing(number(view.bearing, -360, 360, 0));
+      if (typeof view.name === "string" && view.name.trim()) read.name = text(view.name, 60).trim();
+      if (typeof view.turnBy === "number") read.turnBy = number(view.turnBy, -360, 360, 0);
+      if (typeof view.zoomBy === "number") read.zoomBy = number(view.zoomBy, -6, 8, 2);
+      // Each kind needs its own value: a place its centre, a zoom on the marker how far.
+      if (look === "marker" && !read.zoomBy) return null;
+      if (look === "stop" && read.turnBy === undefined) read.turnBy = 90;
+      if (look === "place" && read.zoom === undefined) read.zoom = 10;
+      return {
+        at: Math.round(number(stop.at, 0.01, 1, 0.5) * 1000) / 1000,
+        hold: number(stop.hold, 0, 30, 3),
+        flyIn: number(stop.flyIn, 0.5, 5, 1.5),
+        flyOut: number(stop.flyOut, 0.5, 5, 1.5),
+        view: read,
+      };
+    })
+    .filter((stop): stop is CameraStop => stop !== null)
+    .sort((a, b) => a.at - b.at);
+  return stops.filter((stop, i) => i === 0 || stop.at - stops[i - 1].at >= 0.005).slice(0, MAX_CAMERA_STOPS);
 }
 
 /** Waits along a leg: valid ones only, at most `MAX_WAITS`, sorted, at least 5 % apart. */
@@ -375,6 +419,7 @@ function readVideo(v: any = {}): VideoSettings {
     // Older files had no opening or ending; keep them that way.
     intro: number(v.intro, 0, 10, 0),
     outro: number(v.outro, 0, 10, 0),
+    startView: readStartView(v.startView),
     introHold: number(v.introHold, 0, 0.8, video.introHold),
     outroMove: number(v.outroMove, 0.2, 1, video.outroMove),
     endHold: number(v.endHold, 0, 5, video.endHold),
@@ -686,4 +731,18 @@ export function removeStopFromTeam(team: Team, index: number): number {
   // In the middle, the next leg now starts at the stop before.
   const next = index > 0 ? team.legs[index - 1] : undefined;
   return next && index < team.stopIds.length && newStart(next) ? 1 : 0;
+}
+
+/** A start view from a file; anything that isn't a clear view means "the whole trip". */
+function readStartView(raw: any): StartView | null {
+  if (!raw || typeof raw !== "object" || !Array.isArray(raw.center)) return null;
+  const [lat, lng] = raw.center;
+  if (typeof lat !== "number" || typeof lng !== "number" || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  return {
+    name: text(raw.name, 60, "Your view") || "Your view",
+    center: [lat, lng],
+    zoom: number(raw.zoom, 1, 18, 8),
+    pitch: number(raw.pitch, 0, MAX_PITCH, 0),
+    bearing: normalizeBearing(number(raw.bearing, -360, 360, 0)),
+  };
 }

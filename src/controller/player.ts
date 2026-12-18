@@ -1,8 +1,11 @@
 import { notify, onChange, store } from "../model/store";
 import { buildTimeline } from "../model/clock";
-import { $, download, h, isPhone, stepper } from "../view/dom";
+import { $, download, h, isPhone, setStatus, stepper } from "../view/dom";
 import { cameraTeam, insertKey, moveSpot, waitSpot } from "../model/cameraKeys";
 import { editWaits, WAIT_NOTE, waitTimes } from "../model/waits";
+import { fitOrbitBack, insertStop, newOrbit, ORBIT_TURN, orbitBackText, orbitMotion, orbitTurnText, replaceShot, STOP_FLY, STOP_HOLD, stopSpot, timedStops, turnWords, ZOOM_STOP, type TimedStop } from "../model/cameraStops";
+import type { CameraStop } from "../model/types";
+import type { Camera } from "../model/camera";
 import { zoomName } from "../model/cameraPresets";
 import { syncRun } from "../model/runs";
 import { formatTime } from "../view/itinerary";
@@ -87,6 +90,8 @@ export function setupPlayer() {
       ? `Exports ${exact(range.from)} – ${exact(range.to)} (${(range.to - range.from).toFixed(1)} s)`
       : "Move to where the clip starts and press Set in (I), then where it ends: Set out (O).";
     $("#clear-range").hidden = !range;
+    if (range) { rangeBar.dataset.from = range.from.toFixed(4); rangeBar.dataset.to = range.to.toFixed(4); }
+    else { delete rangeBar.dataset.from; delete rangeBar.dataset.to; }
     rangeButton.setAttribute("aria-pressed", String(Boolean(range)));
     scrubber.classList.toggle("has-range", Boolean(range));
     if (range && length) {
@@ -100,8 +105,10 @@ export function setupPlayer() {
     rangeBar.hidden = false;
     rangeButton.setAttribute("aria-expanded", "true");
     const length = duration();
-    if (which === "in") range = { from: time, to: range && range.to > time ? range.to : length };
-    else range = { from: range && range.from < time ? range.from : 0, to: time };
+    // A range starts and ends on a frame.
+    const at = Math.min(length, onFrame(time));
+    if (which === "in") range = { from: at, to: range && range.to > at ? range.to : length };
+    else range = { from: range && range.from < at ? range.from : 0, to: at };
     drawRange();
     status.textContent = estimate();
   }
@@ -139,10 +146,10 @@ export function setupPlayer() {
   function drawMove() {
     if (moveBar.hidden) return;
     if (playing) {
-      moveBar.replaceChildren(h("span", { class: "range-text" }, "Pause where the camera should change or the marker should stop, then add a move, a wait or a switch there."));
+      moveBar.replaceChildren(h("span", { class: "range-text" }, "Pause where the camera should change or the marker should stop, then add a move, a wait, a camera stop or a switch there."));
       return;
     }
-    moveBar.replaceChildren(...moveControls(), ...waitControls(), ...followControls(), ...pointsControls());
+    moveBar.replaceChildren(...moveControls(), ...waitControls(), ...stopControls(), ...followControls(), ...pointsControls());
   }
 
   /**
@@ -283,6 +290,112 @@ export function setupPlayer() {
       ...note];
   }
 
+  /**
+   * Camera stops at the moment on screen: "📌 Hold the camera here" (this view, 3 s) and "🔍 Zoom in
+   * for a moment" (+2, 2 s); inside a stop, how long it stays, how fast it flies back, and Remove.
+   * With several teams the stop goes on the leg of the team the camera shows.
+   */
+  let shownCamera: Camera | null = null;
+  function stopControls(): HTMLElement[] {
+    const { project } = store;
+    const timeline = buildTimeline(project, store.routes, store.paths);
+    const now = videoTime();
+    const spot = stopSpot(project, timeline, time, part, cameraTeam(project, store.activeTeam, now));
+    const head = [h("span", { class: "bar-break", "aria-hidden": "true" }), h("span", { class: "mini-label" }, "Camera stop")];
+    if (!spot.ok) return [...head, h("span", { class: "range-text", role: "status" }, spot.reason)];
+    const team = project.teams[spot.team];
+    const leg = team.legs[spot.leg];
+    /** Shows the moment (whole-video time) in the preview's own time. */
+    const seek = (at: number) => show((part ? at - part.start + part.intro : at) + 0.02);
+    /** One change of the run's stops: the run in step, the frame and editor redrawn, one undo step. */
+    const changed = () => {
+      syncRun(project, team, spot.leg);
+      notify("look");
+      document.dispatchEvent(new Event(MOVES_EVENT));
+    };
+    const timedAgain = (index: number): TimedStop | undefined => timedStops(project, buildTimeline(project, store.routes, store.paths)).find((stop) => stop.team === spot.team && stop.leg === spot.leg && stop.index === index);
+    if (!spot.inStop) {
+      const camera = shownCamera;
+      const followsOne = project.teams.length < 2 || project.teams.some((other) => other.id === followAt(project.video, now).to);
+      const add = (stop: Parameters<typeof insertStop>[1]) => {
+        const added = insertStop(leg, stop);
+        if (!added) return;
+        changed();
+        // Show it holding: the bar then edits it, and the view is on screen.
+        const timed = timedAgain(leg.cameraStops.indexOf(added));
+        if (timed) seek(timed.start + timed.flyIn);
+        drawMove();
+      };
+      return [...head,
+        h("button", { type: "button", class: "button button-light button-small stop-hold", disabled: !camera, on: { click: () => {
+          if (!camera) return;
+          const round = (value: number, digits: number) => Math.round(value * 10 ** digits) / 10 ** digits;
+          add({ at: spot.at, hold: STOP_HOLD, flyIn: STOP_FLY, flyOut: STOP_FLY,
+            view: { look: "place", center: [round(camera.center[0], 6), round(camera.center[1], 6)], zoom: round(camera.zoom, 2), pitch: round(camera.pitch, 1), bearing: round(camera.bearing, 1) } });
+        } } }, "📌 Hold the camera here"),
+        h("button", { type: "button", class: "button button-light button-small stop-zoom", disabled: !followsOne,
+          title: followsOne ? "" : "Zooming in needs the camera on one team: switch Follow to a team first.",
+          on: { click: () => add({ at: spot.at, hold: ZOOM_STOP.hold, flyIn: STOP_FLY, flyOut: STOP_FLY, view: { look: "marker", zoomBy: ZOOM_STOP.by } }) } }, "🔍 Zoom in for a moment"),
+        // Only while the marker waits at a stop: the camera circles it, starting on arrival.
+        ...(spot.pause !== null ? [h("button", { type: "button", class: "button button-light button-small stop-orbit", disabled: !followsOne,
+          title: followsOne ? "The camera circles the stop while the marker waits, then flies back" : "Circling the stop needs the camera on one team: switch Follow to a team first.",
+          on: { click: () => {
+            // A camera step in the same pause would play under the circle: the circle replaces it.
+            const replaced = replaceShot(project, team, spot.leg);
+            add(newOrbit(project.video.view3d.mode, spot.pause, spot.endsVideo));
+            if (replaced) setStatus(`The camera now circles the stop: it replaced the camera step (${replaced}).`, true);
+          } } }, "🔄 Circle this stop"),
+          ...(followsOne && project.video.view3d.mode === "2d" ? [h("span", { class: "range-text" }, "Flat video: the camera pushes in instead of circling.")] : [])] : []),
+        ...(followsOne ? [] : [h("span", { class: "range-text" }, spot.pause !== null ? "Zooming in and circling need the camera on one team." : "Zooming in needs the camera on one team.")])];
+    }
+    const on = spot.inStop;
+    const stop = leg.cameraStops[on.index];
+    if (!stop) return head;
+    const several = project.teams.length > 1;
+    const what = stop.view.look === "marker" ? `zooms in by ${stop.view.zoomBy ?? 0}` : stop.view.look === "stop" ? "circles the stop" : stop.view.name ? `looks at ${stop.view.name}` : "holds this view";
+    /** Changes the stop; the moment on screen stays in it (back to where it holds, if it moved out). */
+    const backStepper = stepper({ value: stop.flyOut, min: 0.5, max: 5, step: 0.5, unit: "s", label: `How long camera stop ${on.index + 1} takes back to the route`, onChange: (value) => edit(() => { stop.flyOut = value; }) });
+    /** A circle's way back as it plays, when it is longer than the stepper says. */
+    const backNote = h("span", { class: "range-text orbit-back", role: "status" });
+    const edit = (mutate: () => void) => {
+      mutate();
+      changed();
+      // A circle's stored way back follows its turn and stay (`fitOrbitBack`): keep the bar in step without rebuilding it.
+      (backStepper.querySelector("input") as HTMLInputElement).value = String(stop.flyOut);
+      backNote.textContent = orbitBackText(project.video.view3d.mode, stop);
+      backNote.hidden = !backNote.textContent;
+      const timed = timedAgain(on.index);
+      if (timed && (videoTime() < timed.start || videoTime() >= timed.end)) seek(timed.start + timed.flyIn);
+      else show(time);
+    };
+    return [head[0],
+      h("span", { class: "range-text", role: "status" }, `Camera stop ${on.index + 1} · ${several ? `${team.name} · ` : ""}leg ${on.leg + 1} · ${what}`),
+      h("span", { class: "mini-label" }, "Stays"),
+      stepper({ value: stop.hold, min: 0, max: 30, step: 0.5, unit: "s", label: `How long camera stop ${on.index + 1} stays`, onChange: (value) => edit(() => { stop.hold = value; fitOrbitBack(project.video.view3d.mode, stop); }) }),
+      h("span", { class: "mini-label" }, "Back to the route in"),
+      backStepper,
+      ...(stop.view.look === "marker" ? [h("span", { class: "mini-label" }, "Zoom"),
+        stepper({ value: stop.view.zoomBy ?? ZOOM_STOP.by, min: -4, max: 6, step: 0.5, label: `How much closer camera stop ${on.index + 1} zooms`, describe: (value) => `${value > 0 ? "+" : ""}${value}`,
+          onChange: (value) => edit(() => { stop.view.zoomBy = value || 0.5; }) })] : []),
+      ...(stop.view.look === "stop" ? [...orbitControls(stop, on.index, edit), Object.assign(backNote, { textContent: orbitBackText(project.video.view3d.mode, stop), hidden: !orbitBackText(project.video.view3d.mode, stop) })] : []),
+      h("button", { type: "button", class: "link-button", on: { click: () => {
+        leg.cameraStops.splice(on.index, 1);
+        changed();
+        drawMove();
+      } } }, "Remove camera stop")];
+  }
+
+  /** A circle's turn (or, in a flat video, that it pushes in instead), with the note when a short stay turns less. */
+  function orbitControls(stop: CameraStop, index: number, edit: (mutate: () => void) => void): HTMLElement[] {
+    const motion = orbitMotion(store.project.video.view3d.mode, stop.view, stop.hold);
+    if (motion.flat) return [h("span", { class: "range-text" }, "pushes in (flat video)")];
+    return [h("span", { class: "mini-label" }, "Turns"),
+      stepper({ value: stop.view.turnBy ?? ORBIT_TURN, min: -360, max: 360, step: 15, label: `How far camera stop ${index + 1} circles`, describe: turnWords,
+        // Turning by nothing does nothing: step over zero.
+        onChange: (value) => edit(() => { stop.view.turnBy = value || ((stop.view.turnBy ?? 0) > 0 ? -15 : 15); fitOrbitBack(store.project.video.view3d.mode, stop); }) }),
+      ...(motion.capped ? [h("span", { class: "range-text orbit-note", role: "status" }, orbitTurnText(motion.turn, stop.hold))] : [])];
+  }
+
   /** Follow switches changed in the preview: redraw the frame, the bar and the editor. */
   function followChanged() {
     notify("look");
@@ -338,6 +451,7 @@ export function setupPlayer() {
   function show(at: number) {
     time = Math.max(0, Math.min(duration(), at));
     const frame = describeFrame(store.project, store.routes, store.paths, time, part);
+    shownCamera = frame.camera;
     stage.render(frame);
     // On terrain, ground heights for the camera may still be loading: draw again once they are.
     if (frame.heightsMissing) {
@@ -345,8 +459,29 @@ export function setupPlayer() {
       heightsLoading()?.then(() => { if (!playing && time === shown) show(shown); });
     }
     scrubber.value = String(duration() ? Math.round((time / duration()) * 1000) : 0);
+    // The exact moment (the slider itself has 1000 steps), and what a screen reader says;
+    // while playing, not on every frame.
+    const now = performance.now();
+    if (!playing || now - spokenAt > 250) {
+      spokenAt = now;
+      scrubber.dataset.time = time.toFixed(4);
+      scrubber.setAttribute("aria-valuetext", `${exact(time)}, frame ${Math.round(time * fps()) + 1} of ${lastFrame() + 1}`);
+    }
     $("#time").textContent = `${formatTime(time)} / ${formatTime(duration())}`;
     $("#camera-zoom").textContent = cameraLabel(frame.camera.zoom, frame.camera.pitch, frame.camera.bearing);
+  }
+
+  let spokenAt = 0;
+  /** The last frame index of the (part's) video: the end stays on the frame grid. */
+  const lastFrame = () => Math.floor(duration() * fps() + 1e-9);
+  /** Frames of the video: steps of one frame stay on the grid the export renders (k / fps). */
+  const fps = () => store.project.video.fps;
+  const onFrame = (seconds: number) => Math.round(seconds * fps()) / fps();
+  /** One frame (or more) back or forward; from between two frames, the first step lands on the next one. */
+  function stepFrames(frames: number) {
+    pause();
+    show(Math.max(0, Math.min(lastFrame(), Math.round(time * fps()) + frames)) / fps());
+    drawMove();
   }
 
   function pause() {
@@ -654,6 +789,16 @@ export function setupPlayer() {
       if (event.key === "i" || event.key === "I") mark("in");
       if (event.key === "o" || event.key === "O") mark("out");
       if (event.key === "m" || event.key === "M") toggleMoves();
+      // One frame back or forward with , and . (Shift: a second); on the position slider also ← →.
+      // (Shift changes the typed character, and AZERTY or German keyboards put the keys elsewhere: with Shift the key's place counts.)
+      const back = event.key === "," || (event.shiftKey && event.code === "Comma");
+      const forward = event.key === "." || (event.shiftKey && event.code === "Period");
+      const arrow = event.target === scrubber && (event.key === "ArrowLeft" || event.key === "ArrowRight");
+      if (back || forward || arrow) {
+        event.preventDefault();
+        const direction = back || event.key === "ArrowLeft" ? -1 : 1;
+        stepFrames(direction * (event.shiftKey ? fps() : 1));
+      }
     }
     if (event.key === " " && event.target === player) {
       event.preventDefault();

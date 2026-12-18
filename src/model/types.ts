@@ -1,6 +1,9 @@
 import type { Detail, LayerId, LayerSetting } from "./themes";
 export type LatLng = [lat: number, lng: number];
 
+/** A view the video's opening starts on (zoom as in the video frame, tilt and turn as in MapLibre). */
+export interface StartView { name: string; center: LatLng; zoom: number; pitch: number; bearing: number }
+
 /** How a leg's path is made. See `MODES` in modes.ts. */
 export type LegMode = "road" | "bike" | "walk" | "rail" | "flight" | "boat" | "line" | "gpx";
 export type LineStyle = "solid" | "dashed" | "dotted";
@@ -77,6 +80,42 @@ export interface Leg {
   waits: LegWait[];
   /** Points scoring (when switched on): score changes along this leg, sorted by `at`. */
   points: Award[];
+  /**
+   * Camera stops (sorted by `at`, at most 4): the camera flies away from the route camera to a
+   * view, stays there, and always flies back. Kept on every part of a run (legs joined at bend
+   * points). Empty = none.
+   */
+  cameraStops: CameraStop[];
+}
+
+/**
+ * What a camera stop looks at: a fixed view ("place": centre, zoom, tilt and turn), the marker
+ * `zoomBy` levels closer than the route camera ("marker", needs a followed team), or the stop the
+ * marker is at when the stop starts ("stop": the camera circles it by `turnBy` degrees, + = clockwise
+ * seen from above, optionally `zoomBy` closer; a flat video pushes in instead).
+ */
+export interface StopView {
+  look: "marker" | "place" | "stop";
+  center?: LatLng;
+  zoom?: number;
+  zoomBy?: number;
+  pitch?: number;
+  bearing?: number;
+  name?: string;
+  turnBy?: number;
+}
+
+/**
+ * A camera stop: when the marker reaches `at` (a share of the run's way, 1 = on arrival) the
+ * camera flies to `view` in `flyIn` seconds, stays `hold` seconds and flies back to the route in
+ * `flyOut` seconds (video seconds).
+ */
+export interface CameraStop {
+  at: number;
+  hold: number;
+  flyIn: number;
+  flyOut: number;
+  view: StopView;
 }
 
 /** A wait along a leg: where (a share of the way, 0.05..0.95) and how long (video seconds). */
@@ -298,6 +337,8 @@ export interface VideoSettings {
   intro: number;
   /** Seconds of overview at the end (0 = none). */
   outro: number;
+  /** Where the opening starts instead of on the whole trip (null = the whole trip); needs an opening. */
+  startView: StartView | null;
   /** Share of the opening the camera stays on the overview before it flies to the first leg (0..0.8). */
   introHold: number;
   /** Share of the ending the camera takes to fly out to the overview, then it holds (0.2..1). */

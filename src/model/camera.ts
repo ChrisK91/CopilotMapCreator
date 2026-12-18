@@ -547,7 +547,7 @@ const smoothStep = (t: number) => {
 };
 
 /** Share of a pause used to move to a camera shot, and again to move on from it. */
-const SHOT_MOVE = 0.3;
+export const SHOT_MOVE = 0.3;
 
 /** The view of a camera shot: the area (no closer than street level) or the whole trip. */
 function shotCamera(shot: CameraShot, route: Route, frame: FrameSize): Camera {
@@ -602,6 +602,52 @@ export function cameraAt(moment: Moment, legs: Leg[], route: Route, frame: Frame
   // From a camera move that looks at a place, the whole move on stays free of the marker pull,
   // or it snapped out to the marker as the move began.
   return current.shot ? { ...mix(current, next, moment.blend, frame, turn), shot: true } : mix(current, next, moment.blend, frame, turn);
+}
+
+/**
+ * The camera zoomed by `by` levels about `point`: the point stays where it is on screen (the
+ * centre moves as the offset code moves it). Exact for any camera, so a zoom stop never jumps at
+ * its ends.
+ */
+export function zoomAbout(camera: Camera, point: LatLng, by: number, frame: FrameSize): Camera {
+  if (!by) return camera;
+  const target = project(camera, point, frame);
+  const zoomed: Camera = { ...camera, zoom: Math.min(18, camera.zoom + by) };
+  if (!target) return zoomed;
+  for (let round = 0; round < 4; round += 1) {
+    const at = project(zoomed, point, frame);
+    if (!at) break;
+    const miss: [number, number] = [at[0] - target[0], at[1] - target[1]];
+    if (Math.hypot(miss[0], miss[1]) < 0.05) break;
+    zoomed.center = unproject(zoomed, miss, frame);
+  }
+  return zoomed;
+}
+
+/**
+ * The camera turned by `by` degrees (+ = clockwise seen from above) about `point`: the camera
+ * circles the point, so the point stays where it is on screen, wherever the marker offset put it.
+ * The centre goes round the point on the (locally conformal) Mercator plane; a few rounds of the
+ * offset correction take care of the rest, as in `zoomAbout`.
+ */
+export function turnAbout(camera: Camera, point: LatLng, by: number, frame: FrameSize): Camera {
+  if (!by) return camera;
+  const target = project(camera, point, frame);
+  const [px, py] = toWorld(point);
+  const [cx, cy] = toWorld(camera.center);
+  // World y grows southwards: a heading (sin b, −cos b) turned by `by` is this rotation.
+  const angle = (by * Math.PI) / 180;
+  const [dx, dy] = [cx - px, cy - py];
+  const turned: Camera = { ...camera, bearing: camera.bearing + by, center: fromWorld([px + dx * Math.cos(angle) - dy * Math.sin(angle), py + dx * Math.sin(angle) + dy * Math.cos(angle)]) };
+  if (!target) return turned;
+  for (let round = 0; round < 4; round += 1) {
+    const at = project(turned, point, frame);
+    if (!at) break;
+    const miss: [number, number] = [at[0] - target[0], at[1] - target[1]];
+    if (Math.hypot(miss[0], miss[1]) < 0.05) break;
+    turned.center = unproject(turned, miss, frame);
+  }
+  return turned;
 }
 
 /** Space kept free around the frame edge, and above the leg caption at the bottom (CSS pixels). */

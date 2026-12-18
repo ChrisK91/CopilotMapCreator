@@ -86,10 +86,11 @@ export interface NewsItem {
 /**
  * The follow switches with visits added: for news of a team the camera isn't following, the
  * camera flies over so it arrives as the news shows, stays while it shows and flies back. Visits
- * that run into each other go straight on to the next team. Without visits ("note", "all") or
+ * that run into each other go straight on to the next team. A visit that would meet one of the
+ * `busy` stretches (camera stops) is left out, and its news shows as a note. Without visits ("note", "all") or
  * when the camera keeps every team in view, the video's own switches.
  */
-export function withVisits(video: Pick<Video, "follow" | "switches" | "news">, news: NewsItem[]): Pick<Video, "follow" | "switches"> {
+export function withVisits(video: Pick<Video, "follow" | "switches" | "news">, news: NewsItem[], busy: { start: number; end: number }[] = []): Pick<Video, "follow" | "switches"> {
   if (video.news !== "visit" || !news.length) return video;
   const visits: { start: number; end: number; team: string }[] = [];
   for (const item of [...news].sort((a, b) => a.at - b.at)) {
@@ -97,6 +98,8 @@ export function withVisits(video: Pick<Video, "follow" | "switches" | "news">, n
     if (target === "all" || target === item.team) continue;
     const start = Math.max(0, item.at - FOLLOW_BLEND);
     const end = item.at + Math.min(VISIT_LONGEST, Math.max(VISIT_SECONDS, item.length));
+    // The camera is away at a camera stop then: the news shows as a note.
+    if (busy.some((other) => start < other.end && other.start < end)) continue;
     const last = visits[visits.length - 1];
     // Already there for news just before: stay a little longer.
     if (last && last.team === item.team && start <= last.end) { last.end = Math.max(last.end, end); continue; }
