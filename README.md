@@ -26,7 +26,7 @@ Almost all of the code was written by AI coding assistants (first GitHub Copilot
 
 [![The Alpine Race](docs/readme/alpine-race.webp)](docs/readme/alpine-race.mp4)
 
-Click a preview to watch the full video.
+The Alpine Race preview above plays at 5× speed. Watch the [full 75-second version](docs/readme/alpine-race.mp4) (MP4), or click any preview to open its video.
 
 ## Make your first video
 
