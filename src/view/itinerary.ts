@@ -781,7 +781,8 @@ function shotField(leg: Leg, index: number, lead: Leg, leadIndex: number, action
   };
   // The explanation only matters once a camera step or a circle is chosen.
   const explain = h("span", { class: "hint" });
-  const note = h("span", { class: "hint hint-warn", role: "status", hidden: true });
+  // Only a warning while it shows (checks count warnings on the page).
+  const note = h("span", { class: "hint", role: "status", hidden: true });
   const drawExplain = () => {
     const value = kind.value;
     explain.hidden = value === "none";
@@ -794,6 +795,7 @@ function shotField(leg: Leg, index: number, lead: Leg, leadIndex: number, action
   kind.addEventListener("change", () => {
     form.hidden = kind.value !== "area";
     note.hidden = true;
+    note.classList.remove("hint-warn");
     drawExplain();
     if (kind.value === "none") {
       leg.shot = null;
@@ -814,6 +816,7 @@ function shotField(leg: Leg, index: number, lead: Leg, leadIndex: number, action
       else if (lead.cameraStops.length >= MAX_CAMERA_STOPS) {
         note.textContent = `This leg already has ${MAX_CAMERA_STOPS} camera stops: remove one under Camera stops first.`;
         note.hidden = false;
+        note.classList.add("hint-warn");
         kind.value = current();
         drawExplain();
         return;
