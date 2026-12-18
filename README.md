@@ -22,7 +22,7 @@ Almost all of the code was written by AI coding assistants (first GitHub Copilot
 
 [![Road trip through Portugal](docs/readme/road-trip.webp)](docs/readme/road-trip.mp4)
 
-**Everything turned up.** *The Alpine Race, episode 1*: three teams race from Munich to Venice by car, bike and plane. A gate changes, a tyre goes flat, the water taxis strike, and the team that arrives first doesn't win. 3D terrain, a camera that glides over the mountains, takes the flight with the plane and flies over to whoever has news, camera moves, points and arrival photos.
+**Everything turned up.** *The Alpine Race, episode 1*: three teams race from Munich to Venice by car, bike and plane. A gate changes, a tyre goes flat, the water taxis strike, and Fox, who arrives last, still wins on points. 3D terrain, a camera that glides over the mountains, rides along on the flight with the plane, leaves it for a close look at the peaks, circles San Marco at the end and flies over to whoever has news. There are also camera moves, a coffee stop with a caption, points and arrival photos.
 
 [![The Alpine Race](docs/readme/alpine-race.webp)](docs/readme/alpine-race.mp4)
 
