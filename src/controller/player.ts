@@ -3,7 +3,7 @@ import { buildTimeline } from "../model/clock";
 import { $, download, h, isPhone, setStatus, stepper } from "../view/dom";
 import { cameraTeam, insertKey, moveSpot, waitSpot } from "../model/cameraKeys";
 import { editWaits, WAIT_NOTE, waitTimes } from "../model/waits";
-import { insertStop, ORBIT_FLY_IN, ORBIT_FLY_OUT, ORBIT_TURN, orbitHold, orbitMotion, orbitTurnText, replaceShot, STOP_FLY, STOP_HOLD, stopSpot, timedStops, turnWords, ZOOM_STOP, type TimedStop } from "../model/cameraStops";
+import { fitOrbitBack, insertStop, newOrbit, ORBIT_TURN, orbitBackText, orbitMotion, orbitTurnText, replaceShot, STOP_FLY, STOP_HOLD, stopSpot, timedStops, turnWords, ZOOM_STOP, type TimedStop } from "../model/cameraStops";
 import type { CameraStop } from "../model/types";
 import type { Camera } from "../model/camera";
 import { zoomName } from "../model/cameraPresets";
@@ -342,7 +342,7 @@ export function setupPlayer() {
           on: { click: () => {
             // A camera step in the same pause would play under the circle: the circle replaces it.
             const replaced = replaceShot(project, team, spot.leg);
-            add({ at: 1, hold: orbitHold(spot.pause), flyIn: ORBIT_FLY_IN, flyOut: ORBIT_FLY_OUT, view: { look: "stop", turnBy: ORBIT_TURN } });
+            add(newOrbit(project.video.view3d.mode, spot.pause, spot.endsVideo));
             if (replaced) setStatus(`The camera now circles the stop: it replaced the camera step (${replaced}).`, true);
           } } }, "🔄 Circle this stop"),
           ...(followsOne && project.video.view3d.mode === "2d" ? [h("span", { class: "range-text" }, "Flat video: the camera pushes in instead of circling.")] : [])] : []),
@@ -354,9 +354,16 @@ export function setupPlayer() {
     const several = project.teams.length > 1;
     const what = stop.view.look === "marker" ? `zooms in by ${stop.view.zoomBy ?? 0}` : stop.view.look === "stop" ? "circles the stop" : stop.view.name ? `looks at ${stop.view.name}` : "holds this view";
     /** Changes the stop; the moment on screen stays in it (back to where it holds, if it moved out). */
+    const backStepper = stepper({ value: stop.flyOut, min: 0.5, max: 5, step: 0.5, unit: "s", label: `How long camera stop ${on.index + 1} takes back to the route`, onChange: (value) => edit(() => { stop.flyOut = value; }) });
+    /** A circle's way back as it plays, when it is longer than the stepper says. */
+    const backNote = h("span", { class: "range-text orbit-back", role: "status" });
     const edit = (mutate: () => void) => {
       mutate();
       changed();
+      // A circle's stored way back follows its turn and stay (`fitOrbitBack`): keep the bar in step without rebuilding it.
+      (backStepper.querySelector("input") as HTMLInputElement).value = String(stop.flyOut);
+      backNote.textContent = orbitBackText(project.video.view3d.mode, stop);
+      backNote.hidden = !backNote.textContent;
       const timed = timedAgain(on.index);
       if (timed && (videoTime() < timed.start || videoTime() >= timed.end)) seek(timed.start + timed.flyIn);
       else show(time);
@@ -364,13 +371,13 @@ export function setupPlayer() {
     return [head[0],
       h("span", { class: "range-text", role: "status" }, `Camera stop ${on.index + 1} · ${several ? `${team.name} · ` : ""}leg ${on.leg + 1} · ${what}`),
       h("span", { class: "mini-label" }, "Stays"),
-      stepper({ value: stop.hold, min: 0, max: 30, step: 0.5, unit: "s", label: `How long camera stop ${on.index + 1} stays`, onChange: (value) => edit(() => { stop.hold = value; }) }),
+      stepper({ value: stop.hold, min: 0, max: 30, step: 0.5, unit: "s", label: `How long camera stop ${on.index + 1} stays`, onChange: (value) => edit(() => { stop.hold = value; fitOrbitBack(project.video.view3d.mode, stop); }) }),
       h("span", { class: "mini-label" }, "Back to the route in"),
-      stepper({ value: stop.flyOut, min: 0.5, max: 5, step: 0.5, unit: "s", label: `How long camera stop ${on.index + 1} takes back to the route`, onChange: (value) => edit(() => { stop.flyOut = value; }) }),
+      backStepper,
       ...(stop.view.look === "marker" ? [h("span", { class: "mini-label" }, "Zoom"),
         stepper({ value: stop.view.zoomBy ?? ZOOM_STOP.by, min: -4, max: 6, step: 0.5, label: `How much closer camera stop ${on.index + 1} zooms`, describe: (value) => `${value > 0 ? "+" : ""}${value}`,
           onChange: (value) => edit(() => { stop.view.zoomBy = value || 0.5; }) })] : []),
-      ...(stop.view.look === "stop" ? orbitControls(stop, on.index, edit) : []),
+      ...(stop.view.look === "stop" ? [...orbitControls(stop, on.index, edit), Object.assign(backNote, { textContent: orbitBackText(project.video.view3d.mode, stop), hidden: !orbitBackText(project.video.view3d.mode, stop) })] : []),
       h("button", { type: "button", class: "link-button", on: { click: () => {
         leg.cameraStops.splice(on.index, 1);
         changed();
@@ -385,7 +392,7 @@ export function setupPlayer() {
     return [h("span", { class: "mini-label" }, "Turns"),
       stepper({ value: stop.view.turnBy ?? ORBIT_TURN, min: -360, max: 360, step: 15, label: `How far camera stop ${index + 1} circles`, describe: turnWords,
         // Turning by nothing does nothing: step over zero.
-        onChange: (value) => edit(() => { stop.view.turnBy = value || ((stop.view.turnBy ?? 0) > 0 ? -15 : 15); }) }),
+        onChange: (value) => edit(() => { stop.view.turnBy = value || ((stop.view.turnBy ?? 0) > 0 ? -15 : 15); fitOrbitBack(store.project.video.view3d.mode, stop); }) }),
       ...(motion.capped ? [h("span", { class: "range-text orbit-note", role: "status" }, orbitTurnText(motion.turn, stop.hold))] : [])];
   }
 

@@ -418,6 +418,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .crop-controls { display: grid; gap: 6px; flex: 1; min-width: 180px; }
 .stepper-with-words { display: inline-flex; align-items: center; gap: 8px; }
 .stepper-words { font-size: var(--text-sm); color: var(--muted); white-space: nowrap; }
+/* A circle's turn in words is long ("90° clockwise (the map turns anticlockwise)"): it wraps on a narrow screen. */
+.camera-stop .stepper-with-words, .move-bar .stepper-with-words { min-width: 0; }
+.camera-stop .stepper-words, .move-bar .stepper-words { white-space: normal; }
 .formats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
 .formats label { position: relative; display: grid; justify-items: center; align-content: start; gap: 3px; padding: 10px 4px; border: 2px solid var(--line); border-radius: var(--radius); background: var(--card); cursor: pointer; text-align: center; }
 .formats input { position: absolute; opacity: 0; }

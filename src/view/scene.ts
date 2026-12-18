@@ -1,4 +1,4 @@
-import { fitPoints, mix, overviewFrame, pixelsPerMeter, project as project2d, sceneCamera, SHOT_MOVE, sightLine, teamsZoomLimit, turnBetween, wholeZoom, zoomAbout, type Camera, type FrameSize, type TeamState } from "../model/camera";
+import { fitPoints, mix, overviewFrame, pixelsPerMeter, project as project2d, sceneCamera, SHOT_MOVE, sightLine, teamsZoomLimit, turnAbout, turnBetween, wholeZoom, zoomAbout, type Camera, type FrameSize, type TeamState } from "../model/camera";
 import { cameraAngle, isFree, MAX_PITCH, terrainOn } from "../model/view3d";
 import { pathKm } from "../model/geo";
 import { MODES } from "../model/modes";
@@ -122,7 +122,7 @@ export function levelFades(zoom: number, zoomAt: (step: number) => number, at: n
  * Grid zooms for the fades, kept while nothing that moves the camera changes (preview and export
  * render frame after frame, so each frame adds about one new zoom instead of a dozen).
  */
-const zoomMemo = { key: "", routes: null as Route[] | null, zooms: new Map<number, number>(), cameras: new Map<number, Camera>(), heights: new Map<number, number | null>(), starts: new Map<string, { start: number; end: number } | null>(), turns: new Map<string, number | undefined>(), orbits: new Map<string, Camera | undefined>() };
+const zoomMemo = { key: "", routes: null as Route[] | null, zooms: new Map<number, number>(), cameras: new Map<number, Camera>(), heights: new Map<number, number | null>(), starts: new Map<string, { start: number; end: number } | null>(), turns: new Map<string, number | undefined>(), orbits: new Map<string, { camera: Camera; point: LatLng } | undefined>() };
 
 /** Ground heights for a smoothed camera are taken on this grid of video time (seconds). */
 const HEIGHT_GRID = 0.1;
@@ -418,9 +418,11 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     return applyStops(here.route, time, here.states, stop).camera;
   };
   /**
-   * Circling the stop: centred on where the marker is when the stop starts (the stop it arrived
-   * at, on arrival), at the camera's zoom (plus `zoomBy`), tilt and turn then; over the hold the
-   * bearing runs by the turn from there (a flat video pushes in instead). Worked out once per change.
+   * Circling the stop: the camera as it is when the stop starts, turned about where the marker is
+   * then (the stop it arrived at, on arrival), so the marker keeps its place on screen (the marker
+   * offset too) and the flight there barely moves; over the hold the bearing runs by the turn from
+   * there (`orbitBearing`; a flat video pushes in instead), zoomed by `zoomBy` about the same point.
+   * Worked out once per change.
    */
   const orbitAt = (stop: TimedStop): ((s: number) => Camera) | null => {
     const key = stop.id;
@@ -428,18 +430,22 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       zoomMemo.orbits.set(key, undefined);
       const route = routes[stop.team];
       const team = teams[stop.team];
-      let start: Camera | undefined;
+      let start: { camera: Camera; point: LatLng } | undefined;
       if (route && !route.isEmpty && team && team.legs.length === route.legStarts.length - 1) {
         const before = beneath(stop, stop.start);
         const point = route.pointAt(timeline.team(stop.team, stop.start).moment.progress);
-        start = { center: [point[0], point[1]], zoom: Math.min(18, before.zoom + (stop.view.zoomBy ?? 0)), pitch: before.pitch, bearing: before.bearing, shot: true };
+        start = { camera: { center: before.center, zoom: before.zoom, pitch: before.pitch, bearing: before.bearing, shot: true }, point: [point[0], point[1]] };
       }
       zoomMemo.orbits.set(key, start);
     }
     const start = zoomMemo.orbits.get(key);
     if (!start) return null;
     const { turn, push } = orbitMotion(video.view3d.mode, stop.view, stop.hold);
-    return (s: number) => ({ ...start, zoom: Math.min(18, start.zoom + push * orbitEase(s)), bearing: orbitBearing(start.bearing, turn, s) });
+    const { camera, point } = start;
+    return (s: number) => {
+      const turned = turnAbout(camera, point, orbitBearing(0, turn, s), frame);
+      return { ...zoomAbout(turned, point, Math.min(18, camera.zoom + (stop.view.zoomBy ?? 0) + push * orbitEase(s)) - camera.zoom, frame), shot: true };
+    };
   };
   /**
    * A camera stop's flight keeps turning the way it began: the turn is taken once, in whole-video

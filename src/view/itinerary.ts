@@ -9,7 +9,7 @@ import { projectDuration, totalDuration } from "../model/timeline";
 import type { CameraKey, Leg, LegMode, MapPicture, Project, Stop, Team, VideoCamera } from "../model/types";
 import { h, stepper } from "./dom";
 import { stopsField } from "./stopsField";
-import { MAX_CAMERA_STOPS, ORBIT_FLY_IN, ORBIT_FLY_OUT, ORBIT_TURN, orbitHold } from "../model/cameraStops";
+import { MAX_CAMERA_STOPS, newOrbit } from "../model/cameraStops";
 import { MAX_PITCH } from "../model/view3d";
 import { showMenu } from "./popover";
 import { SHAPES, SHAPE_NAMES } from "./markerShape";
@@ -67,9 +67,11 @@ export interface ItineraryActions {
   /** The leg's end stop, a starting place for a camera stop's view. */
   legPlace(index: number): { center: [number, number]; name: string };
   /** Per camera stop of the leg's run: video time, seconds a place view hides the marker, and why it doesn't play ("" = it does). */
-  stopInfo(index: number): { start: number | null; away: number; skipped: string }[];
+  stopInfo(index: number): { start: number | null; away: number; skipped: string; room: number | null }[];
   /** The pause (or the trip clock's wait) at the end of leg `index`'s run, in video seconds; null without one. */
   stopPause(index: number): number | null;
+  /** Whether the pause at the end of leg `index`'s run is the end of the video (no ending after it). */
+  stopEndsVideo(index: number): boolean;
   /** The video's 3D mode (circling a stop needs a tilted view). */
   viewMode(): "2d" | "tilt" | "free";
   /** A circle on arrival replaces a camera step at the end of the run: clears it, says so with Undo; "" when there was none. */
@@ -811,7 +813,7 @@ function shotField(leg: Leg, index: number, lead: Leg, leadIndex: number, action
       const pauseBefore = clock || leg.hold >= 1;
       const pause = pauseBefore ? actions.stopPause(leadIndex) : 3;
       const there = lead.cameraStops.find((stop) => stop.at >= 1);
-      const circle = { at: 1, hold: orbitHold(pause), flyIn: ORBIT_FLY_IN, flyOut: ORBIT_FLY_OUT, view: { look: "stop" as const, turnBy: ORBIT_TURN } };
+      const circle = newOrbit(actions.viewMode(), pause, actions.stopEndsVideo(leadIndex));
       if (there) Object.assign(there, circle);
       else if (lead.cameraStops.length >= MAX_CAMERA_STOPS) {
         note.textContent = `This leg already has ${MAX_CAMERA_STOPS} camera stops: remove one under Camera stops first.`;

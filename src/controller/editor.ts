@@ -17,7 +17,7 @@ import type { Airport } from "../services/flights";
 import { pathKm } from "../model/geo";
 import { applyPace } from "../model/pace";
 import { legRuns, syncRun, tidyRuns } from "../model/runs";
-import { MAX_CAMERA_STOPS, playingStops, reconcileStops, replaceShot, stopHiddenSeconds, timedStops } from "../model/cameraStops";
+import { MAX_CAMERA_STOPS, pauseEndsVideo, playingStops, reconcileStops, replaceShot, stopHiddenSeconds, timedStops } from "../model/cameraStops";
 import { followAt } from "../model/follow";
 import { runSeconds } from "../model/waits";
 import { setupSearch } from "./search";
@@ -786,7 +786,7 @@ export function setupEditor() {
       const frame = frameSize(p);
       return lead.cameraStops.map((cameraStop, k) => {
         const stop = timed.find((candidate) => candidate.index === k);
-        if (!stop) return { start: null, away: 0, skipped: "" };
+        if (!stop) return { start: null, away: 0, skipped: "", room: null };
         let skipped = "";
         if (!playing.has(stop.id)) {
           const follow = followAt(p.video, stop.start).to;
@@ -795,7 +795,9 @@ export function setupEditor() {
             ? `Doesn't play: the camera follows ${target.name} at ${Math.floor(stop.start / 60)}:${String(Math.floor(stop.start % 60)).padStart(2, "0")} (Video tab → Camera follows).`
             : `Skipped: ${stop.view.look === "stop" ? "circling the stop" : "zooming on the marker"} needs the camera on one team.`;
         }
-        return { start: stop.start, away: playing.has(stop.id) ? stopHiddenSeconds(p, timeline, store.routes, stop, frame) : 0, skipped, };
+        // Without an ending the video stops at its last frame: how long this stop has until then.
+        const room = timeline.phase(timeline.duration).outro === null ? timeline.duration - stop.start : null;
+        return { start: stop.start, away: playing.has(stop.id) ? stopHiddenSeconds(p, timeline, store.routes, stop, frame) : 0, skipped, room };
       });
     },
     stopPause(index) {
@@ -804,6 +806,10 @@ export function setupEditor() {
       const timeline = buildTimeline(project(), store.routes, store.paths);
       const arrival = timeline.arrivals.find((candidate) => candidate.team === store.activeTeam && candidate.leg === run.last);
       return arrival && arrival.hold > 0 ? arrival.hold : null;
+    },
+    stopEndsVideo(index) {
+      const run = legRuns(project(), activeTeam())[index];
+      return !!run && pauseEndsVideo(buildTimeline(project(), store.routes, store.paths), store.activeTeam, run.last);
     },
     viewMode: () => project().video.view3d.mode,
     replaceShot(index) {

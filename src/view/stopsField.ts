@@ -1,4 +1,4 @@
-import { freeStopAt, MAX_CAMERA_STOPS, ORBIT_FLY_IN, ORBIT_FLY_OUT, ORBIT_TURN, orbitHold, orbitMotion, orbitTurnText, STOP_FLY, STOP_HOLD, turnWords, ZOOM_STOP } from "../model/cameraStops";
+import { fitOrbitBack, freeStopAt, MAX_CAMERA_STOPS, newOrbit, orbitBackText, orbitMotion, orbitTurnText, STOP_FLY, STOP_HOLD, stopFlyOut, turnWords, ZOOM_STOP } from "../model/cameraStops";
 import { zoomName } from "../model/cameraPresets";
 import { MAX_PITCH } from "../model/view3d";
 import type { CameraStop, Leg } from "../model/types";
@@ -50,8 +50,14 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
         changed();
         if (stops.indexOf(stop) !== before) draw(); else { refreshNotes(); }
       } });
-    const holdStepper = stepper({ value: stop.hold, min: 0, max: 30, step: 0.5, unit: "s", label: `How long camera stop ${number} stays`, onChange: (value) => { stop.hold = value; changed(); refreshNotes(); } });
+    const holdStepper = stepper({ value: stop.hold, min: 0, max: 30, step: 0.5, unit: "s", label: `How long camera stop ${number} stays`, onChange: (value) => { stop.hold = value; fitBack(); changed(); refreshNotes(); } });
     const backStepper = stepper({ value: stop.flyOut, min: 0.5, max: 5, step: 0.5, unit: "s", label: `How long camera stop ${number} takes back to the route`, onChange: (value) => { stop.flyOut = value; changed(); refreshNotes(); } });
+    /** A circle's stored way back follows its turn (the stepper shows what plays). */
+    const fitBack = () => {
+      const before = stop.flyOut;
+      fitOrbitBack(actions.viewMode(), stop);
+      if (stop.flyOut !== before) (backStepper.querySelector("input") as HTMLInputElement).value = String(stop.flyOut);
+    };
     const look = h("select", { "aria-label": `Camera stop ${number} looks at` },
       h("option", { value: "place", selected: stop.view.look === "place" }, "This view"),
       h("option", { value: "marker", selected: stop.view.look === "marker" }, "The marker, zoomed"),
@@ -60,10 +66,11 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
       if (look.value === "marker") stop.view = { look: "marker", zoomBy: ZOOM_STOP.by };
       else if (look.value === "stop") {
         // A circle goes round the stop while the marker waits there: on arrival, as long as the pause.
-        stop.view = { look: "stop", turnBy: ORBIT_TURN };
+        const circle = newOrbit(actions.viewMode(), actions.stopPause(leadIndex), actions.stopEndsVideo(leadIndex));
+        stop.view = circle.view;
         stop.at = freeStopAt(stops, 1, stop) ?? stop.at;
         stops.sort((a, b) => a.at - b.at);
-        Object.assign(stop, { hold: orbitHold(actions.stopPause(leadIndex)), flyIn: ORBIT_FLY_IN, flyOut: ORBIT_FLY_OUT });
+        Object.assign(stop, { hold: circle.hold, flyIn: circle.flyIn, flyOut: circle.flyOut });
         if (stop.at >= 1) actions.replaceShot(leadIndex);
       } else {
         const view = actions.mapView();
@@ -96,18 +103,19 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
         const motion = orbitMotion(mode, view, stop.hold);
         note.textContent = motion.flat
           ? "In a flat video the camera pushes in instead of turning; switch on Tilted or Free 3D under Map style → 3D view to circle."
-          : [motion.capped ? `It ${orbitTurnText(motion.turn, stop.hold)}.` : "", mode === "tilt" ? "In the Tilted view the camera turns back to north afterwards." : ""].filter(Boolean).join(" ");
+          : [motion.capped ? `It ${orbitTurnText(motion.turn, stop.hold)}.` : "", orbitBackText(mode, stop), mode === "tilt" ? "In the Tilted view the camera turns back to north afterwards." : ""].filter(Boolean).join(" ");
         note.hidden = !note.textContent;
       };
       notes.push(drawNote);
       drawNote();
       target = h("div", { class: "key-line" },
         mode === "2d" ? "" : h("span", { class: "mini-label" }, "Turns"),
-        mode === "2d" ? "" : stepper({ value: view.turnBy ?? ORBIT_TURN, min: -360, max: 360, step: 15, label: `How far camera stop ${number} circles`, describe: turnWords,
+        mode === "2d" ? "" : stepper({ value: view.turnBy ?? 90, min: -360, max: 360, step: 15, label: `How far camera stop ${number} circles`, describe: turnWords,
           onChange: (value) => {
             // Turning by nothing does nothing: step over zero (the other way round is a minus).
             const next = value || ((view.turnBy ?? 0) > 0 ? -15 : 15);
             view.turnBy = next;
+            fitBack();
             changed();
             if (next !== value) draw(); else drawNote();
           } }),
@@ -157,7 +165,7 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
     const drawWarn = () => {
       const item = info[k];
       const hidden = item && !item.skipped && stop.view.look !== "marker" && stop.hold > 0 && item.away > stop.hold / 2 ? item.away : 0;
-      warn.textContent = item?.skipped || (hidden ? `The marker is out of the picture for ${round(hidden, 1)} s of the ${stop.hold} s hold.` : "") || orbitWarning(stop);
+      warn.textContent = item?.skipped || (hidden ? `The marker is out of the picture for ${round(hidden, 1)} s of the ${stop.hold} s hold.` : "") || orbitWarning(stop, k);
       warn.hidden = !warn.textContent;
     };
     notes.push(drawWhen, drawWarn);
@@ -173,8 +181,22 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
       h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "Looks at"), look),
       target, warn, more);
   };
-  /** A circle needs the marker to wait there: say when it travels on or sets off before the circle ends. */
-  function orbitWarning(stop: CameraStop): string {
+  /** A stop that the video's end cuts short, or a circle whose marker travels on or sets off before it ends. */
+  function orbitWarning(stop: CameraStop, k: number): string {
+    return endWarning(stop, k) || orbitWait(stop);
+  }
+  /** Without an ending the video stops at its last frame: say when a stop isn't back on the route by then. */
+  function endWarning(stop: CameraStop, k: number): string {
+    const room = info[k]?.room;
+    if (room == null || info[k]?.skipped) return "";
+    const back = stopFlyOut(actions.viewMode(), stop);
+    const over = stop.flyIn + stop.hold + back - room;
+    if (over <= 0.05) return "";
+    const most = Math.floor((room - stop.flyIn - back) * 2) / 2;
+    const flight = stop.view.look === "stop" ? "the circle" : "this camera stop";
+    return `The video ends ${round(over, 1)} s before ${flight} is back on the route (the last frame keeps its view): add an ending (Video → Opening & ending)${most >= 0.5 ? ` or make the stay at most ${most} s` : ""}.`;
+  }
+  function orbitWait(stop: CameraStop): string {
     if (stop.view.look !== "stop") return "";
     if (stop.at < 1) return lead.waits.some((wait) => Math.abs(wait.at - stop.at) < 0.01) ? "" : "The marker travels on while the camera circles here: start it on arrival (100 %) or add a wait at this point (Timing).";
     const pause = actions.stopPause(leadIndex) ?? 0;

@@ -5,7 +5,7 @@ import { totalDuration, projectDuration } from "../model/timeline";
 import { legRuns } from "../model/runs";
 import { moveTimes } from "../model/cameraKeys";
 import { runSeconds, waitSpans } from "../model/waits";
-import { ORBIT_TURN, stopShare, turnWords } from "../model/cameraStops";
+import { ORBIT_TURN, stopFlyOut, stopShare, turnWords } from "../model/cameraStops";
 import { zoomName } from "../model/cameraPresets";
 import type { Project } from "../model/types";
 import { h } from "./dom";
@@ -35,12 +35,12 @@ const waitMark = (seconds: number, left: number, width: number) => h("span", {
  * A camera stop: a band from where the camera leaves the route to where it is back, rising over
  * the flight there and falling over the flight back, with 📌 (a view), 🔍 (a zoom on the marker) or 🔄 (circling the stop).
  */
-const stopMark = (stop: Project["teams"][number]["legs"][number]["cameraStops"][number], index: number, left: number, width: number) => {
-  const window = stop.flyIn + stop.hold + stop.flyOut;
+const stopMark = (stop: Project["teams"][number]["legs"][number]["cameraStops"][number], index: number, left: number, width: number, back: number) => {
+  const window = stop.flyIn + stop.hold + back;
   const share = (seconds: number) => `${((seconds / window) * 100).toFixed(1)}%`;
   return h("span", {
-    class: "stop-mark", style: `left: ${left}%; width: ${width}%; --in: ${share(stop.flyIn)}; --out: ${share(stop.flyOut)}`, "aria-hidden": "true",
-    title: `Camera stop ${index + 1}: ${stop.view.look === "marker" ? `zooms in by ${stop.view.zoomBy ?? 0}` : stop.view.look === "stop" ? `circles the stop (${turnWords(stop.view.turnBy ?? ORBIT_TURN)})` : stop.view.name ? `looks at ${stop.view.name}` : "holds a view"}, stays ${stop.hold} s, back in ${stop.flyOut} s`,
+    class: "stop-mark", style: `left: ${left}%; width: ${width}%; --in: ${share(stop.flyIn)}; --out: ${share(back)}`, "aria-hidden": "true",
+    title: `Camera stop ${index + 1}: ${stop.view.look === "marker" ? `zooms in by ${stop.view.zoomBy ?? 0}` : stop.view.look === "stop" ? `circles the stop ${turnWords(stop.view.turnBy ?? ORBIT_TURN)}` : stop.view.name ? `looks at ${stop.view.name}` : "holds a view"}, stays ${stop.hold} s, back in ${back} s`,
   }, h("span", {}, stop.view.look === "marker" ? "🔍" : stop.view.look === "stop" ? "🔄" : "📌"));
 };
 
@@ -194,7 +194,9 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
         lead.cameraStops.forEach((stop, index) => {
           const left = ((begin + stopShare(lead, stop.at, travel) * travel) / longest) * 100;
           if (left > 100) return;
-          track.append(stopMark(stop, index, left, Math.min(100 - left, ((stop.flyIn + stop.hold + stop.flyOut) / longest) * 100)));
+          // The way back as it plays (a circle's may be longer than its setting).
+          const back = stopFlyOut(project.video.view3d.mode, stop);
+          track.append(stopMark(stop, index, left, Math.min(100 - left, ((stop.flyIn + stop.hold + back) / longest) * 100), back));
         });
       }
       begin += team.legs[i].duration + team.legs[i].hold;
@@ -280,8 +282,9 @@ function renderClockTimeline(root: HTMLElement, project: Project, active: number
       const seconds = runSeconds(project, team, schedules[t], i);
       lead.cameraStops.forEach((stop, index) => {
         const left = ((from.depart + stopShare(lead, stop.at, seconds) * (to.arrive - from.depart) - start) / span) * 100;
-        const minutes = ((stop.flyIn + stop.hold + stop.flyOut) / Math.max(1e-6, project.timing.scale)) * 60;
-        track.append(stopMark(stop, index, left, Math.min(100 - left, (minutes / span) * 100)));
+        const back = stopFlyOut(project.video.view3d.mode, stop);
+        const minutes = ((stop.flyIn + stop.hold + back) / Math.max(1e-6, project.timing.scale)) * 60;
+        track.append(stopMark(stop, index, left, Math.min(100 - left, (minutes / span) * 100), back));
       });
     });
     const first = schedules[t][0];

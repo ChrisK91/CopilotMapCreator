@@ -23,7 +23,10 @@ export const STOP_FLY = 1.5;
 /** "Zoom in for a moment": this many zoom levels closer, for this many seconds. */
 export const ZOOM_STOP = { by: 2, hold: 2 };
 
-/** "Circle this stop": how far the camera turns round the stop by default (degrees, + = clockwise seen from above). */
+/**
+ * "Circle this stop": how far the camera turns round the stop by default (degrees). + circles the
+ * camera clockwise seen from above, so the map turns anticlockwise on screen.
+ */
 export const ORBIT_TURN = 90;
 /**
  * The fastest a circle turns, on average over its hold (degrees per second); a short hold turns
@@ -32,8 +35,11 @@ export const ORBIT_TURN = 90;
 export const ORBIT_SPEED = 45;
 /** In a flat video the camera can't circle: it pushes in by this many zoom levels instead. */
 export const ORBIT_PUSH = 0.6;
-/** A circle's flights: there (the centre barely moves) and back (it unwinds the turn the short way). */
-export const ORBIT_FLY_IN = 1;
+/**
+ * A circle's flights: there (the camera is usually centred on the stop already, so a short one) and
+ * back (the stored minimum; the way back is longer when it has more to unwind, see `stopFlyOut`).
+ */
+export const ORBIT_FLY_IN = 0.5;
 export const ORBIT_FLY_OUT = 2;
 
 /** How a circle moves over its hold: the turn it really makes (capped by `ORBIT_SPEED`) and a flat video's push-in. */
@@ -48,8 +54,8 @@ export function orbitMotion(mode: VideoSettings["view3d"]["mode"], view: Pick<St
 /** "turns 54° in 0.9 s": the turn a short hold really makes. */
 export const orbitTurnText = (turn: number, hold: number) => `turns ${Math.round(Math.abs(turn))}° in ${Math.round(hold * 10) / 10} s (the most for this stay)`;
 
-/** A turn in words: + is clockwise seen from above. */
-export const turnWords = (value: number) => (value ? `${Math.abs(value)}° ${value > 0 ? "clockwise" : "anticlockwise"}` : "0°");
+/** A turn in words: + circles the camera clockwise seen from above, so the map turns the other way on screen. */
+export const turnWords = (value: number) => (value ? `${Math.abs(value)}° ${value > 0 ? "clockwise (the map turns anticlockwise)" : "anticlockwise (the map turns clockwise)"}` : "0°");
 
 /**
  * A circle on arrival and a camera step (`leg.shot`) in the same pause would both play (the step
@@ -85,8 +91,49 @@ export function orbitTurnBack(end: number, route: number, turn: number): number 
   return back;
 }
 
-/** A new circle's hold: the pause after the flight there (at least 2 s, at most 30 s), in half seconds; 4 s without a pause. */
-export const orbitHold = (pause: number | null) => (pause && pause > 0 ? Math.max(2, Math.min(30, Math.round((pause - ORBIT_FLY_IN) * 2) / 2)) : 4);
+/**
+ * The turn a circle's way back unwinds (degrees), if the route camera keeps the bearing it had when
+ * the circle began (exact for a fixed turn and the Tilted view; a chase heading holds still while
+ * the marker waits). 180° → 180 (it goes on round), ±90° → 90, 270° → 90, 360° → 0; a flat video: 0.
+ */
+export function orbitUnwind(mode: VideoSettings["view3d"]["mode"], view: Pick<StopView, "turnBy">, hold: number): number {
+  const { turn } = orbitMotion(mode, view, hold);
+  return turn ? Math.abs(orbitTurnBack(turn, 0, turn)) : 0;
+}
+
+/**
+ * How long a stop really takes back to the route (video seconds): its own `flyOut`, but a circle's
+ * way back never turns faster than the circle (`ORBIT_SPEED` on average), so 180° back takes 4 s.
+ * Rounded up to half seconds. The one value for the engine, the timeline, the preview and the rows.
+ */
+export function stopFlyOut(mode: VideoSettings["view3d"]["mode"], stop: Pick<CameraStop, "flyOut" | "hold" | "view">): number {
+  if (stop.view.look !== "stop") return stop.flyOut;
+  return Math.max(stop.flyOut, Math.ceil((orbitUnwind(mode, stop.view, stop.hold) / ORBIT_SPEED) * 2 - 1e-9) / 2);
+}
+
+/** "The way back takes 4 s …", when a circle's way back is longer than its own setting; "" otherwise. */
+export function orbitBackText(mode: VideoSettings["view3d"]["mode"], stop: Pick<CameraStop, "flyOut" | "hold" | "view">): string {
+  const back = stopFlyOut(mode, stop);
+  return back > stop.flyOut ? `The way back takes ${back} s: the camera turns at most ${ORBIT_SPEED}°/s, like the circle.` : "";
+}
+
+/**
+ * A new circle on arrival (90°, flying there in 0.5 s): it stays for the pause after the flight
+ * there (at least 2 s, at most 30 s, in half seconds; 4 s without a pause). When the pause ends the
+ * video (no ending), its way back must fit into it too, so the clip ends on the route camera. Its
+ * stored way back is what the turn needs (`stopFlyOut`), so the stepper shows the truth.
+ */
+export function newOrbit(mode: VideoSettings["view3d"]["mode"], pause: number | null, endsVideo = false): CameraStop {
+  const view: StopView = { look: "stop", turnBy: ORBIT_TURN };
+  const back = stopFlyOut(mode, { flyOut: ORBIT_FLY_OUT, hold: 30, view });
+  const hold = pause && pause > 0 ? Math.max(2, Math.min(30, Math.round((pause - ORBIT_FLY_IN - (endsVideo ? back : 0)) * 2) / 2)) : 4;
+  return { at: 1, hold, flyIn: ORBIT_FLY_IN, flyOut: stopFlyOut(mode, { flyOut: ORBIT_FLY_OUT, hold, view }), view };
+}
+
+/** After a circle's turn or stay changed: its stored way back is at least what the turn needs. */
+export function fitOrbitBack(mode: VideoSettings["view3d"]["mode"], stop: CameraStop) {
+  if (stop.view.look === "stop") stop.flyOut = Math.min(5, stopFlyOut(mode, stop));
+}
 
 /** A camera stop placed in video time (whole video, with the opening). */
 export interface TimedStop {
@@ -99,6 +146,7 @@ export interface TimedStop {
   start: number;
   hold: number;
   flyIn: number;
+  /** The way back as it plays (`stopFlyOut`: a circle's may be longer than its setting). */
   flyOut: number;
   /** When the camera is back on the route. */
   end: number;
@@ -132,7 +180,8 @@ let memo: { key: string; list: TimedStop[] } | null = null;
 export function timedStops(project: Project, timeline: Timeline): TimedStop[] {
   const used = project.teams.map((team) => team.legs.map((leg) => (leg.cameraStops.length ? [leg.cameraStops, leg.waits, leg.easing, leg.duration, leg.depart, leg.arrive] : null)));
   if (!used.some((legs) => legs.some(Boolean))) return [];
-  const key = JSON.stringify([used, project.timing, project.stops.filter((stop) => !stop.showMarker).map((stop) => stop.id),
+  const mode = project.video.view3d.mode;
+  const key = JSON.stringify([used, mode, project.timing, project.stops.filter((stop) => !stop.showMarker).map((stop) => stop.id),
     timeline.arrivals.map((arrival) => [arrival.team, arrival.leg, arrival.at.toFixed(4)])]);
   if (memo?.key === key) return memo.list;
   const list: TimedStop[] = [];
@@ -146,7 +195,8 @@ export function timedStops(project: Project, timeline: Timeline): TimedStop[] {
       const begin = arrival.at - seconds;
       lead.cameraStops.forEach((stop, index) => {
         const start = begin + stopShare(lead, stop.at, seconds) * seconds;
-        list.push({ id: `${t}|${run.first}|${index}`, team: t, leg: run.first, index, start, hold: stop.hold, flyIn: stop.flyIn, flyOut: stop.flyOut, end: start + stop.flyIn + stop.hold + stop.flyOut, view: stop.view });
+        const flyOut = stopFlyOut(mode, stop);
+        list.push({ id: `${t}|${run.first}|${index}`, team: t, leg: run.first, index, start, hold: stop.hold, flyIn: stop.flyIn, flyOut, end: start + stop.flyIn + stop.hold + flyOut, view: stop.view });
       });
     });
   });
@@ -173,7 +223,7 @@ export function playingStops(project: Project, timeline: Timeline, video: Pick<V
 
 /** Where a preview moment falls for camera stops: a new stop's run and place, the stop that is on, or why not. */
 export type StopSpot =
-  | { ok: true; team: number; leg: number; at: number; inStop: TimedStop | null; time: number; pause: number | null }
+  | { ok: true; team: number; leg: number; at: number; inStop: TimedStop | null; time: number; pause: number | null; endsVideo: boolean }
   | { ok: false; reason: string };
 
 /**
@@ -190,7 +240,7 @@ export function stopSpot(project: Project, timeline: Timeline, at: number, part:
     phase = { intro: part.intro && at < part.intro ? 1 : null, outro: part.outro && at > part.intro + length ? 1 : null };
   }
   const on = playingStops(project, timeline).filter((stop) => stop.start <= time + 1e-6 && time < stop.end).at(-1);
-  if (on) return { ok: true, team: on.team, leg: on.leg, at: project.teams[on.team].legs[on.leg].cameraStops[on.index]?.at ?? 1, inStop: on, time, pause: null };
+  if (on) return { ok: true, team: on.team, leg: on.leg, at: project.teams[on.team].legs[on.leg].cameraStops[on.index]?.at ?? 1, inStop: on, time, pause: null, endsVideo: false };
   if (phase.intro !== null || phase.outro !== null) return { ok: false, reason: "Camera stops start while the marker travels or waits at a stop, not during the opening or ending." };
   const owner = project.teams[team];
   if (!owner?.legs.length) return { ok: false, reason: "This team has no legs yet." };
@@ -208,7 +258,13 @@ export function stopSpot(project: Project, timeline: Timeline, at: number, part:
   if (same >= 0) return { ok: false, reason: `Camera stop ${same + 1} already starts here: move on a little.` };
   // A pause (or the trip clock's wait) at the run's end: how long it is, for "Circle this stop".
   const pause = atStop ? timeline.arrivals.find((arrival) => arrival.team === team && arrival.leg === run.last)?.hold ?? null : null;
-  return { ok: true, team, leg: run.first, at: share, inStop: null, time, pause };
+  return { ok: true, team, leg: run.first, at: share, inStop: null, time, pause, endsVideo: atStop && pauseEndsVideo(timeline, team, run.last) };
+}
+
+/** Whether the pause after `leg` of `team` is the end of the video (no ending after it; the slowest team decides). */
+export function pauseEndsVideo(timeline: Timeline, team: number, leg: number): boolean {
+  const arrival = timeline.arrivals.find((candidate) => candidate.team === team && candidate.leg === leg);
+  return !!arrival && arrival.at + arrival.hold >= timeline.duration - 1e-3;
 }
 
 /** Adds a stop to a leg's list, in order; null when the leg already has the most. */
