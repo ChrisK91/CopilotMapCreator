@@ -2583,7 +2583,7 @@ def suite_creator_camera(browser):
     page.locator("#player").press("m"); page.wait_for_timeout(200)
     bar = page.locator("#move-bar")
     add_here = bar.get_by_role("button", name="＋ Add a camera move here")
-    ok_step("Preview moves: M opens the move bar at this moment", bar.is_visible() and add_here.is_visible() and "leg 1 at" in bar.inner_text().lower(), bar.inner_text())
+    ok_step("Preview moves: M opens the move bar at this moment", bar.is_visible() and add_here.is_visible() and "leg 1 ·" in bar.locator(".moment-head").inner_text().lower(), bar.inner_text())
     # The tool is "Moment" (it does more than camera moves), outlined while its bar is open.
     mb = page.locator("#move-button")
     ok("Preview: the bar's tool is called Moment and is outlined while its bar is open",
@@ -2809,6 +2809,11 @@ def suite_creator_detours(browser):
     if not bar.is_visible(): page.click("#move-button")
     page.wait_for_timeout(200)
     ok_step("Camera detours: not during the opening, and the bar says why", "not during the opening or ending" in bar.inner_text() and bar.locator(".stop-hold").count() == 0, bar.inner_text())
+    # The bar's heading says when and where; what can't be here is said once, on one reason line.
+    head = bar.locator(".moment-head").inner_text() if bar.locator(".moment-head").count() else ""
+    whys = bar.locator(".moment-why").count()
+    ok("Moment bar: the heading names the time and the opening; one reason line, not one per kind",
+       head.startswith("At 0:00.") and "Opening" in head and whys == 1 and bar.inner_text().count("opening") == 1, f"{head!r} / {whys} reason lines / {bar.inner_text()!r}")
     scrub(page, 3.0, ctotal); page.wait_for_timeout(200)
     ok_step("Camera detours: the bar offers to hold the camera or zoom in", bar.locator(".stop-hold").is_visible() and bar.locator(".stop-zoom").is_enabled(), bar.inner_text())
     ok_all("Camera detours: the bar offers hold and zoom, not during the opening")

@@ -536,6 +536,12 @@ svg.icon { flex: none; }
 .stop-pairs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; min-width: 0; }
 .stop-pair { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .move-bar .bar-note { min-width: 0; flex: 1 1 10rem; max-width: 18rem; background: var(--stage-control); border-color: var(--stage-control); color: var(--stage-ink); }
+/* The Moment bar: a heading with the live time and where it is, the controls, and one line of reasons for what can't be here. */
+.moment-head { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; padding-top: 2px; }
+.moment-time { font: 700 var(--text-base) var(--mono); color: var(--stage-ink); }
+.moment-where { font: 500 var(--text-sm) var(--mono); color: var(--stage-muted); min-width: 0; }
+.moment-why { flex-basis: 100%; display: flex; align-items: flex-start; gap: 6px; margin: 0; min-width: 0; font: 500 var(--text-sm) var(--font); color: var(--stage-muted); }
+.moment-why .icon { flex: none; margin-top: 1px; }
 .award-list { display: grid; gap: 6px; }
 .award-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .award-row input[type=text] { min-width: 0; }
