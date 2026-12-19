@@ -245,6 +245,19 @@ def add(page, name, expect):
 
 DESKTOP = dict(viewport={"width": 1440, "height": 900}, device_scale_factor=2, accept_downloads=True, permissions=["clipboard-read", "clipboard-write"])
 
+def ink_offset(locator, inset=3, name=""):
+    """How far (CSS px, + = lower) the ink inside an element sits from its vertical middle (screenshot rows that differ from the background)."""
+    import io
+    from PIL import Image as _I
+    png = locator.screenshot()
+    if name: open(f"{OUT}/{name}.png", "wb").write(png)
+    im = _I.open(io.BytesIO(png)).convert("L"); w, h = im.size; px = im.load()
+    back = px[inset, inset]
+    rows = [y for y in range(inset, h - inset) if any(abs(px[x, y] - back) > 60 for x in range(inset, w - inset))]
+    scale = h / locator.bounding_box()["height"]
+    return ((rows[0] + rows[-1]) / 2 - (h - 1) / 2) / scale if rows else 99
+
+
 def new_page(browser, **options):
     """A fresh browser context with the fake servers, and the app opened in it."""
     ctx = browser.new_context(**{"viewport": {"width": 1440, "height": 900}, "accept_downloads": True, **options})
@@ -424,7 +437,8 @@ def suite_routing(browser):
     set_mode(page, 1, "Walk")
     page.wait_for_selector(".hint-warn", timeout=30000)
     ok("Failed routing falls back to a straight line with a note", "straight line" in page.inner_text(".hint-warn") and "Trying again" in page.inner_text("#status"), page.inner_text("#status"))
-    ok("The leg row and the trip check flag it", "straight" in page.locator(".leg").nth(1).locator(".leg-flag").inner_text() and page.locator("#trip-check.is-warn").is_visible())
+    ok("The leg row and the trip check flag it", "straight" in page.locator(".leg").nth(1).locator(".leg-flag").inner_text() and page.locator("#trip-check.is-warn").is_visible()
+       and page.locator(".leg").nth(1).locator(".leg-flag svg.icon").count() == 1 and "⚠" not in page.locator(".leg").nth(1).locator(".leg-flag").inner_text())
     page.click("#trip-check")
     ok("The trip check names the leg", "Prague → Vienna is a straight line" in page.inner_text(".popover"), page.inner_text(".popover"))
     page.keyboard.press("Escape")
@@ -1107,7 +1121,7 @@ def suite_fixes(browser):
     page.locator('.leg.is-open input[aria-label="Area to show"]').fill("mallorca")
     page.locator('.leg.is-open .shot-field button', has_text="Set").click()
     page.wait_for_function("document.querySelector('.leg [data-leg-flag=\"0\"]')?.textContent.includes('Mallorca')", timeout=8000)
-    ok("Fixes: a camera shot after arriving shows in the leg row, with a pause added", "📷 Mallorca" in page.locator(".leg").nth(0).locator(".leg-flag").inner_text() and "pause 3 s" in (page.locator("#timeline .segment").first.get_attribute("title") or "").replace("\u00a0", " "))
+    ok("Fixes: a camera shot after arriving shows in the leg row, with a pause added", "Mallorca" in page.locator(".leg").nth(0).locator(".leg-flag").inner_text() and page.locator(".leg").nth(0).locator(".leg-flag svg.icon").count() == 1 and "📷" not in page.locator(".leg").nth(0).locator(".leg-flag").inner_text() and "pause 3 s" in (page.locator("#timeline .segment").first.get_attribute("title") or "").replace("\u00a0", " "))
     open_leg(page, 1)
     more = page.locator(".leg").nth(1).locator(".leg-more")
     if not more.evaluate("d => d.open"): more.locator(":scope > summary").click()
@@ -1944,9 +1958,9 @@ def suite_camera(browser):
     frames = sample(times, stotal)
     page.click("#close-player")
     hold = [f for t, f in zip(times, frames) if 5.25 < t < 9.95]
-    ok("Camera stops: during the hold the camera stands still on its view, across the start of the next leg",
+    ok("Camera detours: during the hold the camera stands still on its view, across the start of the next leg",
        len(hold) > 40 and all(abs(f["lat"] - 48.5) < 1e-5 and abs(f["lng"] - 15.5) < 1e-5 and abs(f["zoom"] - 8) < 1e-3 for f in hold), json.dumps(hold[:2]))
-    ok("Camera stops: flying there and back the camera never jumps (0.1 s steps)", not jumps(frames) and px(frames[0], frames[5]) > 0, str(jumps(frames)))
+    ok("Camera detours: flying there and back the camera never jumps (0.1 s steps)", not jumps(frames) and px(frames[0], frames[5]) > 0, str(jumps(frames)))
     after = frames[-1]
     bare = json.loads(json.dumps(stops)); [l.pop("cameraStops") for l in bare["teams"][0]["legs"]]
     load(page, bare)
@@ -1954,7 +1968,7 @@ def suite_camera(browser):
     plain = sample([times[0], times[5], times[-1], 20.0], stotal)
     page.click("#close-player")
     withstop = [frames[0], frames[5], frames[-1]]
-    ok("Camera stops: before and after the stop the camera is the route camera, as in a file without stops",
+    ok("Camera detours: before and after the stop the camera is the route camera, as in a file without stops",
        all(abs(a["lat"] - b["lat"]) < 1e-6 and abs(a["lng"] - b["lng"]) < 1e-6 and abs(a["zoom"] - b["zoom"]) < 1e-4 for a, b in zip(withstop, plain)), json.dumps([withstop, plain]))
     # Chase cam: the camera turns to the view's bearing and back without flipping round or jerking.
     chase_stops = json.loads(json.dumps(stops))
@@ -1967,7 +1981,7 @@ def suite_camera(browser):
     turns = [((b["bearing"] - a["bearing"] + 540) % 360) - 180 for a, b in zip(cframes, cframes[1:])]
     # Flights: 3.6–5.1 s and 10.1–11.6 s (steps from 3.0 s); a degree of the route's own wobble at their ends is allowed.
     fly_in = turns[7:21]; fly_out = turns[72:86]
-    ok("Camera stops: with Chase cam the turn stays gentle and each flight turns one way round",
+    ok("Camera detours: with Chase cam the turn stays gentle and each flight turns one way round",
        max(abs(x) for x in turns) <= 10 and (min(fly_in) >= -1.5 or max(fly_in) <= 1.5) and (min(fly_out) >= -1.5 or max(fly_out) <= 1.5) and not jumps(cframes),
        f"largest {max(abs(x) for x in turns):.1f}°, in {[round(x) for x in fly_in]}, out {[round(x) for x in fly_out]}, jumps {jumps(cframes)}")
     # "Zoom in for a moment": the camera zooms in about the marker, so the marker stays where the route camera has it.
@@ -1984,7 +1998,7 @@ def suite_camera(browser):
     page.click("#close-player")
     miss = max(math.hypot(a["marker"][0] - b["marker"][0], a["marker"][1] - b["marker"][1]) for a, b in zip(zf, zb) if a["marker"] and b["marker"])
     rise = max(a["zoom"] - b["zoom"] for a, b in zip(zf, zb))
-    ok("Camera stops: zooming in for a moment goes 2 closer and keeps the marker where it was on screen", abs(rise - 2) < 0.01 and miss < 1.5, f"zoom +{rise:.2f}, marker off by {miss:.2f} px")
+    ok("Camera detours: zooming in for a moment goes 2 closer and keeps the marker where it was on screen", abs(rise - 2) < 0.01 and miss < 1.5, f"zoom +{rise:.2f}, marker off by {miss:.2f} px")
     # A part that starts in the middle of a stop opens into the stop's view.
     parted = json.loads(json.dumps(stops))
     parted["video"]["cuts"] = [parted["teams"][0]["stopIds"][1]]
@@ -1998,7 +2012,7 @@ def suite_camera(browser):
     pf = sample([0.1 * i for i in range(40)], plen)
     page.click("#close-player")
     holding = [f for f in pf[20:39]]
-    ok("Camera stops: a part that starts during a stop opens into the stop's view, without a jump",
+    ok("Camera detours: a part that starts during a stop opens into the stop's view, without a jump",
        all(abs(f["lat"] - 48.5) < 1e-4 and abs(f["lng"] - 15.5) < 1e-4 for f in holding) and not jumps(pf), json.dumps(pf[18]) + str(jumps(pf)))
     # A camera step in a part's last pause holds to the end instead of moving on to the next part's leg.
     stepped = json.loads(json.dumps(stops))
@@ -2130,7 +2144,7 @@ def suite_camera(browser):
     page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
     plain_skip = sample([seconds0 + 0.5 * race["teams"][0]["legs"][1]["duration"] + 1.5], rtotal)[0]
     page.click("#close-player")
-    ok("Camera stops: with every team in view a stop on a place takes the camera over; a zoom on a marker is skipped",
+    ok("Camera detours: with every team in view a stop on a place takes the camera over; a zoom on a marker is skipped",
        abs(took["lat"] - 48.5) < 1e-4 and abs(took["zoom"] - 8) < 1e-3 and abs(skipped["zoom"] - plain_skip["zoom"]) < 1e-4 and abs(skipped["lat"] - plain_skip["lat"]) < 1e-6, json.dumps([took, skipped, plain_skip]))
     # Cost: four stops on the race demo keep frames well under three times as slow.
     def frame_cost(project):
@@ -2145,7 +2159,7 @@ def suite_camera(browser):
     none = json.loads(json.dumps(four)); none["teams"][0]["legs"][0]["cameraStops"] = []
     frame_cost(none)
     base_cost, stop_cost = frame_cost(none), frame_cost(four)
-    ok("Camera stops: four stops keep scrubbing under three times as slow", stop_cost < 3 * base_cost, f"{base_cost:.0f} ms without, {stop_cost:.0f} ms with four stops (40 frames)")
+    ok("Camera detours: four stops keep scrubbing under three times as slow", stop_cost < 3 * base_cost, f"{base_cost:.0f} ms without, {stop_cost:.0f} ms with four stops (40 frames)")
     # Circling needs a followed team: with every team in view, or following another team (its perspective), it is skipped.
     orbit_race = json.loads(json.dumps(race_plain))
     orbit_race["video"]["view3d"].update({"mode": "free", "pitch": 50, "bearing": 0, "turn": "fixed"})
@@ -2251,7 +2265,7 @@ def suite_creator(browser):
     keys = save_project(page, "creator-moves2.json")["teams"][0]["legs"][0]["keys"]
     ok("Camera moves: a second move doesn't land on the first one", len(keys) == 2 and keys[0]["at"] != keys[1]["at"], json.dumps(keys))
     flag = leg.locator(".leg-flag").inner_text()
-    ok("Camera moves: the leg row says it has moves", "🎥 2 moves" in flag, flag)
+    ok("Camera moves: the leg row says it has moves", "2 moves" in flag and "🎥" not in flag, flag)
     ticks = page.locator("#timeline .move-tick")
     ok("Camera moves: the timeline marks where each move is", ticks.count() == 2 and (ticks.first.get_attribute("aria-label") or "").startswith("Camera move 1"), str(ticks.count()))
     leg.locator("select:has(option[value=overview])").select_option("overview"); page.wait_for_timeout(200)
@@ -2336,7 +2350,7 @@ def suite_creator(browser):
     scrub(page, 2.0, total)
     if not bar.is_visible(): page.click("#move-button")
     page.wait_for_timeout(200)
-    bar.get_by_role("button", name="Remove").click(); page.wait_for_timeout(200)
+    bar.get_by_role("button", name="Remove move 1").click(); page.wait_for_timeout(200)
     ok("Preview moves: Remove takes it away again", add_here.is_visible(), bar.inner_text())
     page.click("#close-player"); page.wait_for_timeout(300)
     _m = _I.new("RGB", (64, 64), (255, 0, 255)); _b = _io.BytesIO(); _m.save(_b, "PNG")
@@ -2445,7 +2459,7 @@ def suite_creator(browser):
     ok("Preview waits: the bar offers to stop the marker here", adder.is_visible() and adder.inner_text() == "＋ Stop the marker here for", bar.inner_text())
     adder.click(); page.wait_for_timeout(300)
     ok("Preview waits: after adding, the preview stands in the new wait, which can be removed",
-       "Wait 1 · leg 1 at" in bar.inner_text() and "Remove wait" in bar.inner_text() and "stayed where the marker is" in bar.inner_text(), bar.inner_text())
+       "Wait 1 · leg 1 at" in bar.inner_text() and bar.get_by_role("button", name="Remove wait 1").count() == 1 and "stayed where the marker is" in bar.inner_text(), bar.inner_text())
     def marker_now(seconds):
         before = page.locator("#stage").get_attribute("data-idle") or "0"
         scrub(page, seconds, total)
@@ -2478,7 +2492,7 @@ def suite_creator(browser):
     page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
     scrub(page, 1.0, total); page.click("#move-button") if not bar.is_visible() else None; page.wait_for_timeout(200)
     bar.get_by_role("button", name="Remove wait").click(); page.wait_for_timeout(300)
-    ok("Preview waits: Remove wait takes it away again", "Remove wait" not in bar.inner_text() and "Wait 1 ·" not in bar.inner_text(), bar.inner_text())
+    ok("Preview waits: Remove wait takes it away again", bar.get_by_role("button", name="Remove wait 1").count() == 0 and "Wait 1 ·" not in bar.inner_text(), bar.inner_text())
     page.click("#close-player"); page.wait_for_timeout(300)
     ok("Preview waits: removed, the leg has none", save_project(page, "creator-preview-wait-gone.json")["teams"][0]["legs"][0]["waits"] == [])
 
@@ -2492,41 +2506,48 @@ def suite_creator(browser):
     scrub(page, 0.5, ctotal)
     if not bar.is_visible(): page.click("#move-button")
     page.wait_for_timeout(200)
-    ok("Camera stops: not during the opening, and the bar says why", "not during the opening or ending" in bar.inner_text() and bar.locator(".stop-hold").count() == 0, bar.inner_text())
+    ok("Camera detours: not during the opening, and the bar says why", "not during the opening or ending" in bar.inner_text() and bar.locator(".stop-hold").count() == 0, bar.inner_text())
     scrub(page, 3.0, ctotal); page.wait_for_timeout(200)
-    ok("Camera stops: the bar offers to hold the camera or zoom in", bar.locator(".stop-hold").is_visible() and bar.locator(".stop-zoom").is_enabled(), bar.inner_text())
+    ok("Camera detours: the bar offers to hold the camera or zoom in", bar.locator(".stop-hold").is_visible() and bar.locator(".stop-zoom").is_enabled(), bar.inner_text())
+    glyphs = "🎥🎬📌🔍🔄📹📷⌖×✕"
+    ok("Icons: the preview's bars use icons, not emoji (Hold, Zoom in, Move, Close, Play)",
+       not [g for g in glyphs if g in bar.inner_text() + page.inner_text(".player-bar")] and bar.locator(".stop-hold svg.icon").count() == 1 and bar.locator(".stop-zoom svg.icon").count() == 1
+       and page.locator("#move-button svg.icon").count() == 1 and page.locator("#close-player svg.icon").count() == 1 and page.locator("#play-button svg.icon").count() == 1,
+       bar.inner_text() + " | " + page.inner_text(".player-bar"))
     bar.locator(".stop-hold").click(); page.wait_for_timeout(300)
     page.screenshot(path=f"{OUT}/creator-stop-bar.png")
-    ok("Camera stops: after adding, the preview stands in the stop, which says how long it stays", "Camera stop 1 · leg 1" in bar.inner_text() and "Stays" in bar.inner_text() and "Back to the route in" in bar.inner_text(), bar.inner_text())
+    ok("Icons: inside a detour the bar removes it with a trash button saying which", bar.locator('button[aria-label="Remove camera detour 1"] svg.icon').count() == 1 and "Remove camera" not in bar.inner_text(), bar.inner_text())
+    ok("Steppers: in the dark bar too, the unit sits inside the number's box", bar.locator('input[aria-label="How long camera detour 1 stays"]').evaluate("i => i.parentElement.matches('.sfield') && i.parentElement.querySelector('.stepper-unit')?.textContent === 's'"))
+    ok("Camera detours: after adding, the preview stands in the stop, which says how long it stays", "Camera detour 1 · leg 1" in bar.inner_text() and "Stays" in bar.inner_text() and "Back to the route in" in bar.inner_text(), bar.inner_text())
     page.click("#close-player"); page.wait_for_timeout(700)
     added = save_project(page, "creator-camera-stop.json")["teams"][0]["legs"][0]["cameraStops"]
-    ok("Camera stops: a 3 s stop on the view that was on screen, where the marker was", len(added) == 1 and added[0]["view"]["look"] == "place" and added[0]["hold"] == 3 and abs(added[0]["at"] - 0.5) < 0.03 and "center" in added[0]["view"], json.dumps(added))
+    ok("Camera detours: a 3 s stop on the view that was on screen, where the marker was", len(added) == 1 and added[0]["view"]["look"] == "place" and added[0]["hold"] == 3 and abs(added[0]["at"] - 0.5) < 0.03 and "center" in added[0]["view"], json.dumps(added))
     mark = page.locator("#timeline .stop-mark")
-    ok("Camera stops: the timeline shows a detour holding a view", mark.count() == 1 and mark.get_attribute("data-kind") == "hold", str(mark.count()))
+    ok("Camera detours: the timeline shows a detour holding a view", mark.count() == 1 and mark.get_attribute("data-kind") == "hold", str(mark.count()))
     page.click("#undo-button"); page.wait_for_timeout(500)
-    ok("Camera stops: one Undo takes the stop back", save_project(page, "creator-camera-stop-undo.json")["teams"][0]["legs"][0]["cameraStops"] == [])
+    ok("Camera detours: one Undo takes the stop back", save_project(page, "creator-camera-stop-undo.json")["teams"][0]["legs"][0]["cameraStops"] == [])
     page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
     scrub(page, 3.0, ctotal)
     if not bar.is_visible(): page.click("#move-button")
     page.wait_for_timeout(200)
     bar.locator(".stop-hold").click(); page.wait_for_timeout(300)
-    bar.locator('button[aria-label="More How long camera stop 1 stays"]').click(); page.wait_for_timeout(200)
-    bar.locator('button[aria-label="More How long camera stop 1 takes back to the route"]').click(); page.wait_for_timeout(200)
-    still_in = "Camera stop 1 ·" in bar.inner_text()
+    bar.locator('button[aria-label="More How long camera detour 1 stays"]').click(); page.wait_for_timeout(200)
+    bar.locator('button[aria-label="More How long camera detour 1 takes back to the route"]').click(); page.wait_for_timeout(200)
+    still_in = "Camera detour 1 ·" in bar.inner_text()
     page.click("#close-player"); page.wait_for_timeout(700)
     edited = save_project(page, "creator-camera-stop-edit.json")["teams"][0]["legs"][0]["cameraStops"]
-    ok("Camera stops: the bar changes how long it stays and flies back, in place", len(edited) == 1 and edited[0]["hold"] == 3.5 and edited[0]["flyOut"] == 2 and still_in, json.dumps(edited))
+    ok("Camera detours: the bar changes how long it stays and flies back, in place", len(edited) == 1 and edited[0]["hold"] == 3.5 and edited[0]["flyOut"] == 2 and still_in, json.dumps(edited))
     page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
     scrub(page, 10.6, ctotal)
     if not bar.is_visible(): page.click("#move-button")
     page.wait_for_timeout(200)
     bar.locator(".stop-zoom").click(); page.wait_for_timeout(300)
     zoom_text = bar.inner_text()
-    bar.get_by_role("button", name="Remove camera stop").click(); page.wait_for_timeout(300)
+    bar.get_by_role("button", name="Remove camera detour 1").click(); page.wait_for_timeout(300)
     gone_text = bar.inner_text()
     page.click("#close-player"); page.wait_for_timeout(700)
     legs_now = save_project(page, "creator-camera-zoom.json")["teams"][0]["legs"]
-    ok("Camera stops: Zoom in for a moment adds +2 for 2 s, and Remove takes a stop away", "zooms in by 2" in zoom_text and "Camera stop" in gone_text and "zooms in by 2" not in gone_text
+    ok("Camera detours: Zoom in for a moment adds +2 for 2 s, and Remove takes a stop away", "zooms in by 2" in zoom_text and "Camera detour" in gone_text and "zooms in by 2" not in gone_text
        and len(legs_now[0]["cameraStops"]) == 1 and legs_now[2]["cameraStops"] == [], zoom_text + " / " + gone_text + json.dumps([l["cameraStops"] for l in legs_now[:3]]))
     # The trip clock's timeline shows stops too.
     cclock = json.loads(json.dumps(cs)); cclock["timing"].update({"mode": "clock", "scale": 10, "skipQuiet": False})
@@ -2535,12 +2556,12 @@ def suite_creator(browser):
     load(page, cclock)
     page.wait_for_selector("#timeline .timeline-clock", state="attached", timeout=5000)
     cmark = page.locator("#timeline .stop-mark")
-    ok("Camera stops: the trip-clock timeline shows a zoom detour where it starts", cmark.count() == 1 and cmark.get_attribute("data-kind") == "zoom" and abs(cmark.evaluate("e => parseFloat(e.style.left)") - 50 / len(cclock["teams"][0]["legs"])) < 0.5,
+    ok("Camera detours: the trip-clock timeline shows a zoom detour where it starts", cmark.count() == 1 and cmark.get_attribute("data-kind") == "zoom" and abs(cmark.evaluate("e => parseFloat(e.style.left)") - 50 / len(cclock["teams"][0]["legs"])) < 0.5,
        str(cmark.evaluate("e => e.style.cssText")) if cmark.count() else "none")
     # Removing a stop removes the leg to it with its camera stops, and says so.
     load(page, cs | {"teams": [dict(cs["teams"][0], legs=[dict(cs["teams"][0]["legs"][0], cameraStops=[{"at": 0.5, "hold": 3, "flyIn": 1.5, "flyOut": 1.5, "view": {"look": "marker", "zoomBy": 2}}])] + cs["teams"][0]["legs"][1:])]})
     stop_menu(page, 1, "Remove stop"); page.wait_for_timeout(300)
-    ok("Camera stops: removing a stop says its leg's camera stops went too", "camera stop went with the leg" in page.inner_text("#status"), page.inner_text("#status"))
+    ok("Camera detours: removing a stop says its leg's camera stops went too", "camera detour went with the leg" in page.inner_text("#status"), page.inner_text("#status"))
     # A bend point shown again splits the leg: the camera stops stay with the first part only.
     bent = json.loads(json.dumps(cs))
     hidden = bent["teams"][0]["stopIds"][1]
@@ -2551,7 +2572,7 @@ def suite_creator(browser):
     load(page, bent)
     stop_menu(page, 1, "Show marker"); page.wait_for_timeout(500)
     split = save_project(page, "creator-camera-split.json")["teams"][0]["legs"]
-    ok("Camera stops: a bend point made a stop again keeps the camera stops on the first part only", len(split[0]["cameraStops"]) == 1 and split[1]["cameraStops"] == [], json.dumps([l["cameraStops"] for l in split[:2]]))
+    ok("Camera detours: a bend point made a stop again keeps the camera stops on the first part only", len(split[0]["cameraStops"]) == 1 and split[1]["cameraStops"] == [], json.dumps([l["cameraStops"] for l in split[:2]]))
 
     # Circling the stop (C3) from the preview: only while the marker waits at a stop.
     co = json.loads(json.dumps(cs))
@@ -2587,7 +2608,7 @@ def suite_creator(browser):
     page.wait_for_timeout(200)
     bar.locator(".stop-orbit").click(); page.wait_for_timeout(300)
     status = page.inner_text("#status")
-    bar.locator('button[aria-label="More How far camera stop 1 circles"]').click(); page.wait_for_timeout(300)
+    bar.locator('button[aria-label="More How far camera detour 1 circles"]').click(); page.wait_for_timeout(300)
     page.click("#close-player"); page.wait_for_timeout(700)
     leg0 = save_project(page, "creator-orbit-shot.json")["teams"][0]["legs"][0]
     ok("Circling: adding a circle replaces the camera step in that pause and says so", leg0["shot"] is None and "replaced the camera step (Area: Area)" in status and len(leg0["cameraStops"]) == 1, status + json.dumps(leg0["shot"]))
@@ -2611,7 +2632,7 @@ def suite_creator(browser):
        after["hold"] == 3 and len(after["cameraStops"]) == 1 and after["cameraStops"][0]["view"]["look"] == "stop" and after["cameraStops"][0]["at"] == 1 and after["cameraStops"][0]["hold"] == 2.5 and after["cameraStops"][0]["flyIn"] == 0.5, json.dumps(after["cameraStops"]) + str(after["hold"]))
     leg = open_leg(page, 0)
     if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more > summary").click()
-    ok("Circling: the leg row shows the choice, and the circle in its camera stops", leg.locator("select.shot-kind").input_value() == "orbit" and leg.locator('select[aria-label="Camera stop 1 looks at"]').input_value() == "stop", leg.locator("select.shot-kind").input_value())
+    ok("Circling: the leg row shows the choice, and the circle in its camera stops", leg.locator("select.shot-kind").input_value() == "orbit" and leg.locator('select[aria-label="Camera detour 1 looks at"]').input_value() == "stop", leg.locator("select.shot-kind").input_value())
     leg.locator("select.shot-kind").select_option("none"); page.wait_for_timeout(500)
     ok("Circling: Stay on the marker takes the circle away", save_project(page, "creator-orbit-none.json")["teams"][0]["legs"][0]["cameraStops"] == [])
     # "Looks at: The stop (circle it)" in the fold: on arrival, with the turn and the flat-video note.
@@ -2621,11 +2642,11 @@ def suite_creator(browser):
     if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more > summary").click()
     ofold = leg.locator("details.camera-stops")
     if not ofold.evaluate("d => d.open"): ofold.locator(":scope > summary").click()
-    ofold.locator('select[aria-label="Camera stop 1 looks at"]').select_option("stop"); page.wait_for_timeout(300)
+    ofold.locator('select[aria-label="Camera detour 1 looks at"]').select_option("stop"); page.wait_for_timeout(300)
     looked = save_project(page, "creator-orbit-looks.json")["teams"][0]["legs"][0]["cameraStops"]
     ok("Circling: Looks at → The stop moves it on arrival, as long as the pause, turning 90°",
        looked == [{"at": 1, "hold": 3.5, "flyIn": 0.5, "flyOut": 2, "view": {"look": "stop", "turnBy": 90}}], json.dumps(looked))
-    ok("Circling: in a flat video the fold says it pushes in and how to circle", "pushes in instead of turning" in ofold.inner_text() and ofold.locator('input[aria-label="How far camera stop 1 circles"]').count() == 0, ofold.inner_text()[:300])
+    ok("Circling: in a flat video the fold says it pushes in and how to circle", "pushes in instead of turning" in ofold.inner_text() and ofold.locator('input[aria-label="How far camera detour 1 circles"]').count() == 0, ofold.inner_text()[:300])
     # Free 3D: the fold shows the turn; a short pause says the circle turns less (screenshots for review).
     zf = json.loads(json.dumps(zs)); zf["video"]["view3d"].update({"mode": "free", "pitch": 50, "bearing": 0})
     zf["teams"][0]["legs"][0]["hold"] = 1.5
@@ -2637,7 +2658,7 @@ def suite_creator(browser):
     if not ofold.evaluate("d => d.open"): ofold.locator(":scope > summary").click()
     ofold.locator(".camera-stop").scroll_into_view_if_needed()
     page.screenshot(path=f"{OUT}/creator-orbit-fold-desktop.png")
-    ok("Circling: in Free 3D the fold has the turn stepper and says a short stay turns less", ofold.locator('input[aria-label="How far camera stop 1 circles"]').input_value() == "90" and "Turns 45° in 1 s: at most 45°/s. Stay 2 s for the full 90°." in ofold.inner_text() and "sets off before the circle ends" in ofold.inner_text(), ofold.inner_text()[:400])
+    ok("Circling: in Free 3D the fold has the turn stepper and says a short stay turns less", ofold.locator('input[aria-label="How far camera detour 1 circles"]').input_value() == "90" and "Turns 45° in 1 s: at most 45°/s. Stay 2 s for the full 90°." in ofold.inner_text() and "sets off before the circle ends" in ofold.inner_text(), ofold.inner_text()[:400])
 
     # A half circle whose way back is set shorter than it needs: the row says how long it really takes.
     hf = json.loads(json.dumps(zf)); hf["teams"][0]["legs"][0]["hold"] = 10
@@ -2649,7 +2670,7 @@ def suite_creator(browser):
     if not ofold.evaluate("d => d.open"): ofold.locator(":scope > summary").click()
     ok("Circling: a half circle's row says the way back takes 4 s at 45°/s, and the turn reads clockwise with the map anticlockwise",
        "The way back takes 4 s: the camera turns at most 45°/s" in ofold.inner_text() and "180° clockwise (the map turns anticlockwise)" in ofold.inner_text(), ofold.inner_text()[:500])
-    ofold.locator('button[aria-label="Less How far camera stop 1 circles"]').click(); page.wait_for_timeout(300)
+    ofold.locator('button[aria-label="Less How far camera detour 1 circles"]').click(); page.wait_for_timeout(300)
     ok("Circling: turning it less keeps the stored way back at least what the turn needs", save_project(page, "creator-orbit-165.json")["teams"][0]["legs"][0]["cameraStops"][0]["flyOut"] == 4, "")
     # The last stop of a video without an ending: the clip would end before the camera is back, and the row says so.
     last_leg = len(zf["teams"][0]["legs"]) - 1
@@ -2683,9 +2704,9 @@ def suite_creator(browser):
     def orbit_note():
         if not bar.locator(".orbit-note").count(): return ""
         return bar.locator(".orbit-note").evaluate("e => e.hidden ? '' : e.textContent")
-    stays = lambda: bar.locator('input[aria-label="How long camera stop 1 stays"]')
-    turns = lambda: bar.locator('input[aria-label="How far camera stop 1 circles"]')
-    back = lambda: bar.locator('input[aria-label="How long camera stop 1 takes back to the route"]')
+    stays = lambda: bar.locator('input[aria-label="How long camera detour 1 stays"]')
+    turns = lambda: bar.locator('input[aria-label="How far camera detour 1 circles"]')
+    back = lambda: bar.locator('input[aria-label="How long camera detour 1 takes back to the route"]')
     def set_in(box, value):
         box.fill(str(value)); box.dispatch_event("change")
     load(page, co)
@@ -2712,8 +2733,8 @@ def suite_creator(browser):
     if not bar.is_visible(): page.click("#move-button")
     page.wait_for_timeout(200)
     bar.locator(".stop-zoom").click(); page.wait_for_timeout(300)
-    zoom_in = bar.locator('input[aria-label="How much closer camera stop 1 zooms"]')
-    less = bar.locator('button[aria-label="Less How much closer camera stop 1 zooms"]')
+    zoom_in = bar.locator('input[aria-label="How much closer camera detour 1 zooms"]')
+    less = bar.locator('button[aria-label="Less How much closer camera detour 1 zooms"]')
     for _ in range(3): less.click()
     at_half = zoom_in.input_value()
     less.click()
@@ -2733,13 +2754,13 @@ def suite_creator(browser):
     fo["teams"][0]["legs"][0]["cameraStops"] = [{"at": 1, "hold": 4, "flyIn": 0.5, "flyOut": 4, "view": {"look": "stop", "turnBy": 180}}]
     load(page, fo); page.click("#tab-route")
     leg, fold = open_fold()
-    back_in = fold.locator('input[aria-label="How long camera stop 1 takes back to the route"]')
+    back_in = fold.locator('input[aria-label="How long camera detour 1 takes back to the route"]')
     ok("Circle way back (list): a half circle's back stepper cannot go below the 4 s it needs", back_in.get_attribute("min") == "4", back_in.get_attribute("min"))
-    set_in(fold.locator('input[aria-label="How far camera stop 1 circles"]'), 90)
+    set_in(fold.locator('input[aria-label="How far camera detour 1 circles"]'), 90)
     stored = save_project(page, "creator-orbit-down.json")["teams"][0]["legs"][0]["cameraStops"][0]
     ok("Circle way back (list): turning it down to 90° takes the stored way back down to 2 s", stored["flyOut"] == 2 and back_in.input_value() == "2" and back_in.get_attribute("min") == "2", f"{json.dumps(stored)} {back_in.input_value()}")
     set_in(back_in, 3)
-    set_in(fold.locator('input[aria-label="How far camera stop 1 circles"]'), 75)
+    set_in(fold.locator('input[aria-label="How far camera detour 1 circles"]'), 75)
     ok("Circle way back (list): a value set by hand is kept when the turn changes", save_project(page, "creator-orbit-kept.json")["teams"][0]["legs"][0]["cameraStops"][0]["flyOut"] == 3)
 
     # Notes of an open leg follow Pause and Duration (they used to stay as they were built).
@@ -2770,17 +2791,17 @@ def suite_creator(browser):
     # The 3D mode decides what an open leg offers: Turns, and the flat-video advice.
     load(page, zf); page.click("#tab-route")
     leg, fold = open_fold()
-    ok("3D mode: in Free 3D the fold has a Turns stepper", fold.locator('input[aria-label="How far camera stop 1 circles"]').count() == 1)
+    ok("3D mode: in Free 3D the fold has a Turns stepper", fold.locator('input[aria-label="How far camera detour 1 circles"]').count() == 1)
     page.click("#tab-style")
     page.locator('input[name="view3d"][value="2d"]').check(force=True); page.wait_for_timeout(300)
     page.click("#tab-route")
     leg, fold = open_fold()
-    ok("3D mode: switched to flat, the open leg says the camera pushes in and has no Turns stepper", fold.locator('input[aria-label="How far camera stop 1 circles"]').count() == 0 and "pushes in instead of turning" in fold.inner_text(), fold.inner_text()[:300])
+    ok("3D mode: switched to flat, the open leg says the camera pushes in and has no Turns stepper", fold.locator('input[aria-label="How far camera detour 1 circles"]').count() == 0 and "pushes in instead of turning" in fold.inner_text(), fold.inner_text()[:300])
     page.click("#tab-style")
     page.locator('input[name="view3d"][value="free"]').check(force=True); page.wait_for_timeout(300)
     page.click("#tab-route")
     leg, fold = open_fold()
-    ok("3D mode: back in Free 3D the Turns stepper is there again", fold.locator('input[aria-label="How far camera stop 1 circles"]').count() == 1)
+    ok("3D mode: back in Free 3D the Turns stepper is there again", fold.locator('input[aria-label="How far camera detour 1 circles"]').count() == 1)
 
     # The wait spacing check in the preview accepts a gap of exactly 5 % (0.30 after 0.25 used to read "too close").
     ws = json.loads(json.dumps(cs)); ws["teams"][0]["legs"][0]["waits"] = [{"at": 0.25, "seconds": 0.5, "note": ""}]
@@ -2827,33 +2848,51 @@ def suite_creator(browser):
     leg = open_leg(page, 0)
     if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more > summary").click()
     fold = leg.locator("details.camera-stops")
-    ok("Camera stops list: folded on a leg without stops, saying so", fold.is_visible() and not fold.evaluate("d => d.open") and "none" in fold.locator(":scope > summary").inner_text(), fold.locator(":scope > summary").inner_text())
+    ok("Camera detours list: folded on a leg without stops, saying so", fold.is_visible() and not fold.evaluate("d => d.open") and "none" in fold.locator(":scope > summary").inner_text(), fold.locator(":scope > summary").inner_text())
     fold.locator(":scope > summary").click()
-    ok("Camera stops list: one sentence says how stops differ from moves", "stops take it away and bring it back" in fold.inner_text(), fold.inner_text()[:200])
+    ok("Camera detours list: one sentence says how stops differ from moves", "detours take it away and bring it back" in fold.inner_text(), fold.inner_text()[:200])
     fold.locator(".stop-add").click(); page.wait_for_timeout(200)
     added = stops_of("creator-stoplist-add.json")
-    ok("Camera stops list: adding gives a zoom on the marker halfway, shown on the folded row",
-       len(added) == 1 and added[0]["view"] == {"look": "marker", "zoomBy": 2} and added[0]["hold"] == 2 and added[0]["at"] == 0.5 and "1 stop" in fold.locator(":scope > summary").inner_text(), json.dumps(added))
+    ok("Camera detours list: adding gives a zoom on the marker halfway, shown on the folded row",
+       len(added) == 1 and added[0]["view"] == {"look": "marker", "zoomBy": 2} and added[0]["hold"] == 2 and added[0]["at"] == 0.5 and "1 detour" in fold.locator(":scope > summary").inner_text(), json.dumps(added))
     page.screenshot(path=f"{OUT}/creator-stoplist-desktop.png")
-    ok("Camera stops list: the row says when it starts, in the video", "in the video" in fold.locator(".stop-when").inner_text() and "of the way" in fold.locator(".stop-when").inner_text(), fold.locator(".stop-when").inner_text())
-    page.wait_for_timeout(800)
-    for _ in range(3): fold.locator('button[aria-label="More How long camera stop 1 stays"]').click()
-    page.wait_for_timeout(300)
-    ok("Camera stops list: Stays changes in place and keeps the fold open", stops_of("creator-stoplist-stays.json")[0]["hold"] == 3.5 and fold.evaluate("d => d.open"))
+    ok("Camera detours list: the row says when it starts, in the video", "in the video" in fold.locator(".stop-when").inner_text() and "of the way" in fold.locator(".stop-when").inner_text(), fold.locator(".stop-when").inner_text())
+    # Icons, not emoji (batch 0): the fold's buttons are Material icons beside words or with an aria-label saying what.
+    glyphs = "🎥🎬📌🔍🔄📹📷⌖×✕"
+    leg_text = leg.inner_text()
+    ok("Icons: no control emoji left in the open leg; removing a detour is a trash icon saying what it removes",
+       not [g for g in glyphs if g in leg_text] and fold.locator('button[aria-label="Remove camera detour 1"] svg.icon').count() == 1,
+       str([g for g in glyphs if g in leg_text]))
+    ok("Camera detours: the fold says detours, and camera stop is gone from the leg's words",
+       fold.locator(":scope > summary").inner_text().startswith("Camera detours") and "camera stop" not in leg_text.lower() and "Detour 1 at" in fold.inner_text(), fold.locator(":scope > summary").inner_text())
+    # Steppers: the unit sits inside the number's box, and the digits and the − / + sit in the middle.
+    stays_in = fold.locator('input[aria-label="How long camera detour 1 stays"]')
+    ok("Steppers: the unit is inside the number's box", stays_in.evaluate("i => i.parentElement.classList.contains('sfield') && i.parentElement.querySelector('.stepper-unit')?.textContent === 's'"))
+    digits, plus = ink_offset(stays_in.locator("xpath=.."), 3, "creator-stepper-digits"), ink_offset(fold.locator('button[aria-label="More How long camera detour 1 stays"]'), 3, "creator-stepper-plus")
+    ok("Steppers: digits and the + sit in the middle of their boxes (within 1.5 px)", abs(digits) <= 1.5 and abs(plus) <= 1.5, f"digits {digits:+.1f} px, plus {plus:+.1f} px")
+    fold.locator('button[aria-label="Remove camera detour 1"]').click(); page.wait_for_timeout(300)
+    gone = stops_of("creator-stoplist-trash.json")
     page.click("#undo-button"); page.wait_for_timeout(500)
-    ok("Camera stops list: three quick clicks on Stays are one undo step", stops_of("creator-stoplist-undo.json")[0]["hold"] == 2)
+    ok("Icons: the trash button removes the detour, and one Undo brings it back", gone == [] and len(stops_of("creator-stoplist-trash-undo.json")) == 1, json.dumps(gone))
     leg, fold = stops_fold()
-    fold.locator('button[aria-label="More How long camera stop 1 takes back to the route"]').click(); page.wait_for_timeout(200)
-    fold.locator('button[aria-label="More How much closer camera stop 1 zooms"]').click(); page.wait_for_timeout(200)
+    page.wait_for_timeout(800)
+    for _ in range(3): fold.locator('button[aria-label="More How long camera detour 1 stays"]').click()
+    page.wait_for_timeout(300)
+    ok("Camera detours list: Stays changes in place and keeps the fold open", stops_of("creator-stoplist-stays.json")[0]["hold"] == 3.5 and fold.evaluate("d => d.open"))
+    page.click("#undo-button"); page.wait_for_timeout(500)
+    ok("Camera detours list: three quick clicks on Stays are one undo step", stops_of("creator-stoplist-undo.json")[0]["hold"] == 2)
+    leg, fold = stops_fold()
+    fold.locator('button[aria-label="More How long camera detour 1 takes back to the route"]').click(); page.wait_for_timeout(200)
+    fold.locator('button[aria-label="More How much closer camera detour 1 zooms"]').click(); page.wait_for_timeout(200)
     edited = stops_of("creator-stoplist-edit.json")[0]
-    ok("Camera stops list: back-to-the-route time and the zoom change", edited["flyOut"] == 2 and edited["view"]["zoomBy"] == 2.5, json.dumps(edited))
-    for _ in range(5): fold.locator('button[aria-label="Less How much closer camera stop 1 zooms"]').click()
+    ok("Camera detours list: back-to-the-route time and the zoom change", edited["flyOut"] == 2 and edited["view"]["zoomBy"] == 2.5, json.dumps(edited))
+    for _ in range(5): fold.locator('button[aria-label="Less How much closer camera detour 1 zooms"]').click()
     page.wait_for_timeout(200)
-    ok("Camera stops list: zooming by nothing is skipped", stops_of("creator-stoplist-zero.json")[0]["view"]["zoomBy"] == -0.5, json.dumps(stops_of("creator-stoplist-zero.json")[0]["view"]))
+    ok("Camera detours list: zooming by nothing is skipped", stops_of("creator-stoplist-zero.json")[0]["view"]["zoomBy"] == -0.5, json.dumps(stops_of("creator-stoplist-zero.json")[0]["view"]))
     # "Looks at: This view" and "Use the map's view": the zoom is the video frame's, as for the start view.
-    fold.locator('select[aria-label="Camera stop 1 looks at"]').select_option("place"); page.wait_for_timeout(300)
+    fold.locator('select[aria-label="Camera detour 1 looks at"]').select_option("place"); page.wait_for_timeout(300)
     placed = stops_of("creator-stoplist-place.json")[0]
-    ok("Camera stops list: This view makes a place view the camera flies to", placed["view"]["look"] == "place" and "center" in placed["view"] and "zoom" in placed["view"] and "Your view" in fold.inner_text(), json.dumps(placed["view"]))
+    ok("Camera detours list: This view makes a place view the camera flies to", placed["view"]["look"] == "place" and "center" in placed["view"] and "zoom" in placed["view"] and "Your view" in fold.inner_text(), json.dumps(placed["view"]))
     page.click("#tab-video")
     ending = page.locator("#ending-section")
     if not ending.evaluate("d => d.open"): ending.locator(":scope > summary").click()
@@ -2864,39 +2903,39 @@ def suite_creator(browser):
     leg, fold = stops_fold()
     fold.get_by_role("button", name="Use the map's view").click(); page.wait_for_timeout(300)
     taken = stops_of("creator-stoplist-use.json")[0]["view"]
-    ok("Camera stops list: the map's view from the leg list matches the start view's (the guide's size, not the hidden tab)", abs(taken["zoom"] - start_zoom) < 0.02, f"{taken['zoom']} vs {start_zoom}, box {box_side}")
+    ok("Camera detours list: the map's view from the leg list matches the start view's (the guide's size, not the hidden tab)", abs(taken["zoom"] - start_zoom) < 0.02, f"{taken['zoom']} vs {start_zoom}, box {box_side}")
     shown = float(page.inner_text("#zoom-readout").split("Zoom ")[1].split(" ")[0])
-    ok("Camera stops list: that zoom is the map's raised to the video frame's size", abs(taken["zoom"] - (shown + math.log2(540 / box_side))) < 0.15, f"{taken['zoom']} readout {shown} box {box_side}")
+    ok("Camera detours list: that zoom is the map's raised to the video frame's size", abs(taken["zoom"] - (shown + math.log2(540 / box_side))) < 0.15, f"{taken['zoom']} readout {shown} box {box_side}")
     fold.locator("details.stop-more > summary").click()
-    ok("Camera stops list: in a flat video there is no tilt and turn to set", fold.locator('input[aria-label="Tilt of camera stop 1"]').count() == 0 and "follow the video's 3D setting" in fold.inner_text())
+    ok("Camera detours list: in a flat video there is no tilt and turn to set", fold.locator('input[aria-label="Tilt of camera detour 1"]').count() == 0 and "follow the video's 3D setting" in fold.inner_text())
     # The marker out of the picture.
     far = json.loads(json.dumps(cs))
     far["teams"][0]["legs"][0]["cameraStops"] = [{"at": 0.4, "hold": 3, "flyIn": 1.5, "flyOut": 1.5, "view": {"look": "place", "center": [10.0, -40.0], "zoom": 9, "pitch": 0, "bearing": 0, "name": "Mid-Atlantic"}}]
     load(page, far); page.click("#tab-route")
     leg, fold = stops_fold()
     warn = fold.locator(".camera-stop .hint-warn")
-    ok("Camera stops list: a place view far from the marker says the marker is out of the picture", warn.is_visible() and "out of the picture for 3 s of the 3 s hold" in warn.inner_text(), warn.inner_text())
+    ok("Camera detours list: a place view far from the marker says the marker is out of the picture", warn.is_visible() and "out of the picture for 3 s of the 3 s hold" in warn.inner_text(), warn.inner_text())
     near = json.loads(json.dumps(far))
     start_stop = [st for st in near["stops"] if st["id"] == near["teams"][0]["stopIds"][0]][0]
     near["teams"][0]["legs"][0]["cameraStops"][0]["view"].update({"center": [start_stop["lat"], start_stop["lng"]], "zoom": 3})
     load(page, near); page.click("#tab-route")
     leg, fold = stops_fold()
-    ok("Camera stops list: a wide view that keeps the marker in shows no warning", not fold.locator(".camera-stop .hint-warn").is_visible(), fold.locator(".camera-stop .hint-warn").inner_text())
+    ok("Camera detours list: a wide view that keeps the marker in shows no warning", not fold.locator(".camera-stop .hint-warn").is_visible(), fold.locator(".camera-stop .hint-warn").inner_text())
     # Free 3D: tilt and turn.
     free = json.loads(json.dumps(far)); free["video"]["view3d"].update({"mode": "free", "pitch": 50, "bearing": 0})
     load(page, free); page.click("#tab-route")
     leg, fold = stops_fold()
     if not fold.locator("details.stop-more").evaluate("d => d.open"): fold.locator("details.stop-more > summary").click()
-    fold.locator('button[aria-label="More Tilt of camera stop 1"]').click(); page.wait_for_timeout(200)
-    ok("Camera stops list: in Free 3D a stop has its own tilt and turn", stops_of("creator-stoplist-tilt.json")[0]["view"]["pitch"] == 5 and fold.locator('input[aria-label="Turn of camera stop 1"]').count() == 1)
+    fold.locator('button[aria-label="More Tilt of camera detour 1"]').click(); page.wait_for_timeout(200)
+    ok("Camera detours list: in Free 3D a stop has its own tilt and turn", stops_of("creator-stoplist-tilt.json")[0]["view"]["pitch"] == 5 and fold.locator('input[aria-label="Turn of camera detour 1"]').count() == 1)
     # Full: four stops, add is off and says why. Remove goes back to none.
     full = json.loads(json.dumps(cs))
     full["teams"][0]["legs"][0]["cameraStops"] = [{"at": 0.2 * (i + 1), "hold": 2, "flyIn": 1.5, "flyOut": 1.5, "view": {"look": "marker", "zoomBy": 2}} for i in range(4)]
     load(page, full); page.click("#tab-route")
     leg, fold = stops_fold()
-    ok("Camera stops list: with four stops adding is off and says why", fold.locator(".stop-add").is_disabled() and "up to 4" in fold.inner_text() and "4 stops" in fold.locator(":scope > summary").inner_text(), fold.locator(":scope > summary").inner_text())
+    ok("Camera detours list: with four stops adding is off and says why", fold.locator(".stop-add").is_disabled() and "up to 4" in fold.inner_text() and "4 detours" in fold.locator(":scope > summary").inner_text(), fold.locator(":scope > summary").inner_text())
     for _ in range(4): fold.locator('.camera-stop button.key-remove').first.click(); page.wait_for_timeout(150)
-    ok("Camera stops list: removing them all folds back to none", stops_of("creator-stoplist-gone.json") == [] and "none" in fold.locator(":scope > summary").inner_text())
+    ok("Camera detours list: removing them all folds back to none", stops_of("creator-stoplist-gone.json") == [] and "none" in fold.locator(":scope > summary").inner_text())
     # Legs joined at a bend point: stops are kept on every part, edited from either.
     bend = json.loads(json.dumps(cs)); hid = bend["teams"][0]["stopIds"][1]
     for st in bend["stops"]:
@@ -2905,7 +2944,7 @@ def suite_creator(browser):
     leg, fold = stops_fold(1)
     fold.locator(".stop-add").click(); page.wait_for_timeout(200)
     parts = save_project(page, "creator-stoplist-bend.json")["teams"][0]["legs"]
-    ok("Camera stops list: from the second part of a run the stop is kept on every part", len(parts[0]["cameraStops"]) == 1 and parts[0]["cameraStops"] == parts[1]["cameraStops"] and "through its bend points" in fold.locator(".stop-when").inner_text(), json.dumps([p["cameraStops"] for p in parts[:2]]))
+    ok("Camera detours list: from the second part of a run the stop is kept on every part", len(parts[0]["cameraStops"]) == 1 and parts[0]["cameraStops"] == parts[1]["cameraStops"] and "through its bend points" in fold.locator(".stop-when").inner_text(), json.dumps([p["cameraStops"] for p in parts[:2]]))
     # Phone: the fold fits the narrow sheet.
     pctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True, accept_downloads=True)
     pctx.route("**/*", route)
@@ -2935,8 +2974,8 @@ def suite_creator(browser):
     if not phone.locator(".leg").first.locator(".leg-details").is_visible(): phone.locator(".leg").first.locator(".leg-more > summary").tap(); phone.wait_for_timeout(200)
     pfold = phone.locator("details.camera-stops")
     if not pfold.evaluate("d => d.open"): pfold.locator(":scope > summary").tap()
-    pfold.locator('button[aria-label="More How long camera stop 1 stays"]').tap(); phone.wait_for_timeout(200)
-    ok("Phone: tapping a stepper in the fold works", pfold.locator('input[aria-label="How long camera stop 1 stays"]').input_value() == "3.5")
+    pfold.locator('button[aria-label="More How long camera detour 1 stays"]').tap(); phone.wait_for_timeout(200)
+    ok("Phone: tapping a stepper in the fold works", pfold.locator('input[aria-label="How long camera detour 1 stays"]').input_value() == "3.5")
     pctx.close()
 
     # Export options: 25 fps, high quality, route and markers on green, no text.
@@ -3042,7 +3081,7 @@ def suite_editing(browser):
     bar = page.locator("#move-bar")
     ok("Follow switches: the camera bar offers to follow another team from here", "Follow from here" in bar.inner_text(), bar.inner_text())
     bar.locator('select[aria-label="The camera follows from here"]').select_option(label="Team B"); page.wait_for_timeout(300)
-    ok("Follow switches: the bar then shows the switch with Remove", "Switch at" in bar.inner_text() and "Remove switch" in bar.inner_text(), bar.inner_text())
+    ok("Follow switches: the bar then shows the switch with Remove", "Switch at" in bar.inner_text() and bar.get_by_role("button", name="Remove switch").count() == 1, bar.inner_text())
     scrub(page, 4.5); following_b = center_lng(page)
     ok("Follow switches: after the switch the camera follows the other team", following_a > 13.8 and following_b < 12.5, f"lng following A {following_a:.2f}, after the switch {following_b:.2f}")
     page.click("#move-button")
@@ -3115,13 +3154,13 @@ def suite_editing(browser):
     page.locator("#player-follow").select_option(stopped["teams"][1]["id"]); page.wait_for_timeout(300)
     scrub(page, 4.0); other = page.locator("#stage").get_attribute("data-center")
     page.locator("#player-follow").select_option(stopped["teams"][0]["id"]); page.wait_for_timeout(300)
-    ok("Camera stops: the stop plays while its team is followed, not in another team's perspective", at_stop.startswith("40.000000,0.000000") and not other.startswith("40.000000"), f"{at_stop} / {other}")
+    ok("Camera detours: the stop plays while its team is followed, not in another team's perspective", at_stop.startswith("40.000000,0.000000") and not other.startswith("40.000000"), f"{at_stop} / {other}")
     page.click("#more-exports"); page.wait_for_timeout(300)
     with page.expect_download() as dl:
         panel.locator("button", has_text="Markers (CSV)").click()
     dl.value.save_as(f"{OUT}/editing-stop-markers.csv")
     stop_rows = [r for r in _csv.DictReader(open(f"{OUT}/editing-stop-markers.csv", encoding="utf-8")) if r["Kind"] == "stop"]
-    ok("Markers: a camera stop is a row of its own (at 2.5 s)", len(stop_rows) == 1 and "Camera stop: Somewhere" in stop_rows[0]["Name"] and abs(float(stop_rows[0]["Seconds"]) - 2.5) < 0.05, json.dumps(stop_rows))
+    ok("Markers: a camera stop is a row of its own (at 2.5 s)", len(stop_rows) == 1 and "Camera detour: Somewhere" in stop_rows[0]["Name"] and abs(float(stop_rows[0]["Seconds"]) - 2.5) < 0.05, json.dumps(stop_rows))
     page.keyboard.press("Escape"); page.click("#close-player")
 
     # Chapters on a longer trip: the first at 0:00, then the followed team's arrivals.
@@ -3204,7 +3243,7 @@ def suite_editing(browser):
     step.fill("7"); step.dispatch_event("change")
     bar.locator("button", has_text="Give points here").click(); page.wait_for_timeout(300)
     page.screenshot(path=f"{OUT}/editing-bar.png")
-    ok("Points: an award at this moment can be removed again", "Remove +7" in bar.inner_text(), bar.inner_text())
+    ok("Points: an award at this moment can be removed again", bar.get_by_role("button", name="Remove +7").count() == 1, bar.inner_text())
     scrub(page, 6.5)
     board = page.locator("#stage").get_attribute("data-board")
     ok("Points: points given in the preview count from that moment", board.startswith("Team A:") and ":7" in board.split("|")[0], board)

@@ -331,6 +331,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .icon-button:hover:not(:disabled) { background: var(--paper); color: var(--ink); }
 .icon-button:disabled { opacity: 0.25; cursor: default; }
 .icon-button[aria-pressed="true"] { color: var(--ink); }
+/* Icons (view/icons.ts) are decoration beside words or inside an icon-only button with aria-label; never squashed. */
+svg.icon { flex: none; }
+.remove-button:hover:not(:disabled) { color: var(--accent-dark); }
+.leg-flag .icon { vertical-align: -2px; margin-right: 3px; }
 
 .leg { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 8px; padding: 4px 0; }
 .leg-line { justify-self: center; width: 6px; border-radius: 3px; background: var(--leg-color); }
@@ -496,8 +500,11 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .range-bar .button-light { background: var(--stage-control); border-color: var(--stage-control); color: var(--stage-ink); }
 .range-bar .link-button { color: var(--stage-ink); }
 .range-text { font-family: var(--mono); color: var(--stage-muted); }
-.move-bar .stepper-button, .move-bar .stepper .stepper-input { background: var(--stage-control); border-color: var(--stage-control); color: var(--stage-ink); }
-.move-bar .stepper-words, .move-bar .mini-label { color: var(--stage-muted); }
+.move-bar .stepper-button, .move-bar .sfield { background: var(--stage-control); border-color: var(--stage-control); color: var(--stage-ink); }
+.move-bar .sfield:hover, .move-bar .sfield:focus-within { border-color: var(--stage-ink); }
+.move-bar .stepper-words, .move-bar .mini-label, .move-bar .stepper-unit { color: var(--stage-muted); }
+.move-bar .remove-button { color: var(--stage-muted); }
+.move-bar .remove-button:hover:not(:disabled) { background: var(--stage-control); color: var(--stage-ink); }
 .range-divider { width: 1px; align-self: stretch; background: var(--stage-control); }
 .bar-break { flex-basis: 100%; height: 0; }
 .move-bar .bar-note { min-width: 0; flex: 1 1 10rem; max-width: 18rem; background: var(--stage-control); border-color: var(--stage-control); color: var(--stage-ink); }
@@ -552,13 +559,21 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 /* ---- Steppers ----------------------------------------------------------- */
 
 .stepper { display: inline-flex; align-items: center; gap: 2px; }
-.stepper-button { width: 32px; height: 34px; padding: 0; border: 1.5px solid var(--field-line); border-radius: var(--radius-md); background: var(--card); font-size: var(--text-2xl); font-weight: 700; line-height: 1; cursor: pointer; }
+.stepper-button { display: inline-grid; place-items: center; width: 32px; height: 34px; padding: 0; border: 1.5px solid var(--field-line); border-radius: var(--radius-md); background: var(--card); font-size: var(--text-2xl); font-weight: 700; line-height: 1; cursor: pointer; }
 .stepper-button:hover { border-color: var(--ink); }
 .stepper-button:active { transform: translateY(1px); }
-.stepper .stepper-input { width: 52px; min-height: 34px; padding: 0 4px; text-align: center; font: 500 var(--text-md) var(--mono); -moz-appearance: textfield; }
+/* The number and its unit in one box ("80 s"): the box is the field, the input inside has no frame of its own. */
+.sfield { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 52px; height: 34px; padding: 0 8px 0 0; border: 1.5px solid var(--field-line); border-radius: var(--radius-md); background: var(--card); cursor: text; }
+.sfield:not(:has(.stepper-unit)) { padding: 0; }
+.sfield:hover, .sfield:focus-within { border-color: var(--ink); }
+.sfield:has(.stepper-input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+.stepper .stepper-input { width: 52px; height: auto; align-self: stretch; min-height: 0; padding: 0 4px; border: 0; border-radius: var(--radius-md); background: none; text-align: center; font: 500 var(--text-md)/1 var(--mono); -moz-appearance: textfield; }
+.sfield .stepper-input:focus-visible { outline: none; }
+.sfield:has(.stepper-unit) .stepper-input { width: 4ch; padding: 0 2px 0 6px; box-sizing: content-box; }
 .stepper-input::-webkit-inner-spin-button, .stepper-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-.stepper-unit { font: 500 var(--text-sm) var(--mono); color: var(--muted); padding: 0 2px; }
+.stepper-unit { font: 500 var(--text-sm)/1 var(--mono); color: var(--muted); white-space: nowrap; }
 .leg-duration { flex-shrink: 0; }
+.leg-auto { margin-left: 6px; }
 
 /* ---- Teams, stops, pictures --------------------------------------------- */
 

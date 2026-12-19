@@ -143,7 +143,7 @@
             <label class="switch" id="leaderboard-field" hidden><input type="checkbox" data-bind="video.leaderboard"><span>Leaderboard</span></label>
             <label class="switch" id="points-field" hidden title="Advanced: rank teams by points you give along their legs"><input type="checkbox" id="points-switch" data-bind="video.points"><span>Points scoring</span></label>
           </div>
-          <p class="hint" id="points-hint" hidden>The leaderboard ranks teams by points. Give points in a leg's settings (Style, camera &amp; more → Teams), or at an exact moment with 🎥 in the preview.</p>
+          <p class="hint" id="points-hint" hidden>The leaderboard ranks teams by points. Give points in a leg's settings (Style, camera &amp; more → Teams), or at an exact moment with Move in the preview.</p>
           <label class="field field-row range-row"><span class="field-label">Marker size</span><input type="range" min="0.5" max="2" step="0.1" data-bind="video.traveler.size" data-readout="times" aria-label="Marker size"><output class="range-value" aria-hidden="true"></output></label>
           <div class="switches"><label class="switch" id="marker-perspective-field" title="Tilted and 3D views: the marker looks smaller far away and larger close up. Off: it keeps its size on screen"><input type="checkbox" data-bind="video.traveler.perspective"><span>Marker size follows perspective (tilted views)</span></label></div>
           <div class="field field-wide" id="marker-style-field">
@@ -203,10 +203,9 @@
             </div>
             <label class="field field-row pace-factor"><span class="field-label">Leg length</span>
               <span class="stepper">
-                <button class="stepper-button" type="button" data-step="-0.25" aria-label="Shorter legs">−</button>
-                <input class="stepper-input" type="number" inputmode="decimal" min="0.25" max="4" step="0.25" data-bind="timing.paceFactor" aria-label="Leg length factor">
-                <button class="stepper-button" type="button" data-step="0.25" aria-label="Longer legs">+</button>
-                <span class="stepper-unit">×</span>
+                <button class="stepper-button" type="button" data-step="-0.25" aria-label="Shorter legs" data-icon="remove" data-icon-size="20"></button>
+                <span class="sfield"><input class="stepper-input" type="number" inputmode="decimal" min="0.25" max="4" step="0.25" data-bind="timing.paceFactor" aria-label="Leg length factor"><span class="stepper-unit">×</span></span>
+                <button class="stepper-button" type="button" data-step="0.25" aria-label="Longer legs" data-icon="add" data-icon-size="20"></button>
               </span>
             </label>
             <p class="hint">Applies to automatic legs. Legs whose seconds you set yourself (marked ✎) keep them; ↺ in the leg makes it automatic again.</p>
@@ -223,12 +222,12 @@
             <div class="field field-row field-top"><span class="field-label">Zoom</span>
               <span class="inline-form">
                 <span class="stepper">
-                  <button class="stepper-button" type="button" data-step="-0.5" aria-label="Zoom out">−</button>
-                  <input class="stepper-input" type="number" inputmode="decimal" min="1" max="18" step="0.5" data-bind="video.camera.zoom" data-readout="zoom" aria-label="Camera zoom">
-                  <button class="stepper-button" type="button" data-step="0.5" aria-label="Zoom in">+</button>
+                  <button class="stepper-button" type="button" data-step="-0.5" aria-label="Zoom out" data-icon="remove" data-icon-size="20"></button>
+                  <span class="sfield"><input class="stepper-input" type="number" inputmode="decimal" min="1" max="18" step="0.5" data-bind="video.camera.zoom" data-readout="zoom" aria-label="Camera zoom"></span>
+                  <button class="stepper-button" type="button" data-step="0.5" aria-label="Zoom in" data-icon="add" data-icon-size="20"></button>
                 </span>
                 <output class="stepper-words" aria-hidden="true"></output>
-                <button class="button button-small button-ghost" id="camera-map-zoom" type="button" title="Use the zoom that the video frame shows on the map right now">⌖ Use map zoom</button>
+                <button class="button button-small button-ghost" id="camera-map-zoom" type="button" title="Use the zoom that the video frame shows on the map right now" data-icon="my_location" data-icon-size="16">Use map zoom</button>
               </span>
             </div>
             <span class="field-label">Marker position (following camera)</span>
@@ -278,18 +277,16 @@
           <div class="pair-fields">
             <label class="mini-field">Overview at start
               <span class="stepper">
-                <button class="stepper-button" type="button" data-step="-0.5" aria-label="Shorter opening">−</button>
-                <input class="stepper-input" type="number" inputmode="decimal" min="0" max="10" step="0.5" data-bind="video.intro" aria-label="Seconds of overview at the start">
-                <button class="stepper-button" type="button" data-step="0.5" aria-label="Longer opening">+</button>
-                <span class="stepper-unit">s</span>
+                <button class="stepper-button" type="button" data-step="-0.5" aria-label="Shorter opening" data-icon="remove" data-icon-size="20"></button>
+                <span class="sfield"><input class="stepper-input" type="number" inputmode="decimal" min="0" max="10" step="0.5" data-bind="video.intro" aria-label="Seconds of overview at the start"><span class="stepper-unit">s</span></span>
+                <button class="stepper-button" type="button" data-step="0.5" aria-label="Longer opening" data-icon="add" data-icon-size="20"></button>
               </span>
             </label>
             <label class="mini-field">Overview at end
               <span class="stepper">
-                <button class="stepper-button" type="button" data-step="-0.5" aria-label="Shorter ending">−</button>
-                <input class="stepper-input" type="number" inputmode="decimal" min="0" max="10" step="0.5" data-bind="video.outro" aria-label="Seconds of overview at the end">
-                <button class="stepper-button" type="button" data-step="0.5" aria-label="Longer ending">+</button>
-                <span class="stepper-unit">s</span>
+                <button class="stepper-button" type="button" data-step="-0.5" aria-label="Shorter ending" data-icon="remove" data-icon-size="20"></button>
+                <span class="sfield"><input class="stepper-input" type="number" inputmode="decimal" min="0" max="10" step="0.5" data-bind="video.outro" aria-label="Seconds of overview at the end"><span class="stepper-unit">s</span></span>
+                <button class="stepper-button" type="button" data-step="0.5" aria-label="Longer ending" data-icon="add" data-icon-size="20"></button>
               </span>
             </label>
           </div>
@@ -297,7 +294,7 @@
           <div class="field field-row" id="start-view-row"><span class="field-label">Starts on</span>
             <span class="inline-actions"><b id="start-view-name">Whole trip</b>
               <button class="button button-light" id="start-view-set" type="button" title="Start the video on what the map shows inside the video frame">Use the map's view</button>
-              <button class="icon-button" id="start-view-clear" type="button" aria-label="Start on the whole trip" hidden>×</button></span>
+              <button class="icon-button" id="start-view-clear" type="button" aria-label="Start on the whole trip" data-icon="close" hidden></button></span>
           </div>
           <p class="hint" id="start-view-note" hidden>Needs an opening: set its seconds above.</p>
           <p class="hint">The video starts on the whole trip (or the map's view above) and flies to the first leg, and ends on the whole trip again. 0 turns either off.</p>
@@ -321,11 +318,11 @@
             </label>
             <label class="field field-row"><span class="field-label">Last frame</span>
               <span class="stepper">
-                <button class="stepper-button" type="button" data-step="-0.5" aria-label="Shorter">−</button>
-                <input class="stepper-input" type="number" inputmode="decimal" min="0" max="5" step="0.5" data-bind="video.endHold" aria-label="Seconds the last frame stays at the end of the video">
-                <button class="stepper-button" type="button" data-step="0.5" aria-label="Longer">+</button>
-                <span class="stepper-unit">s still</span>
+                <button class="stepper-button" type="button" data-step="-0.5" aria-label="Shorter" data-icon="remove" data-icon-size="20"></button>
+                <span class="sfield"><input class="stepper-input" type="number" inputmode="decimal" min="0" max="5" step="0.5" data-bind="video.endHold" aria-label="Seconds the last frame stays at the end of the video"><span class="stepper-unit">s</span></span>
+                <button class="stepper-button" type="button" data-step="0.5" aria-label="Longer" data-icon="add" data-icon-size="20"></button>
               </span>
+              <span class="stepper-words">still</span>
             </label>
             <p class="hint">The last frame stays on screen a moment, so the video doesn't stop abruptly. Parts use the same timing.</p>
           </details>
@@ -359,11 +356,11 @@
           <p class="hint">Names keep clear of the moving marker when it arrives. Whether the route lies over the map's own place names: Style tab → Fine-tune every layer → Route.</p>
           <label class="field field-row" id="photo-seconds-field" hidden><span class="field-label">Arrival photos</span>
             <span class="stepper">
-              <button class="stepper-button" type="button" data-step="-0.5" aria-label="Shorter">−</button>
-              <input class="stepper-input" type="number" inputmode="decimal" min="1" max="10" step="0.5" data-bind="video.photoSeconds" aria-label="Seconds an arrival photo stays">
-              <button class="stepper-button" type="button" data-step="0.5" aria-label="Longer">+</button>
-              <span class="stepper-unit">s on screen</span>
+              <button class="stepper-button" type="button" data-step="-0.5" aria-label="Shorter" data-icon="remove" data-icon-size="20"></button>
+              <span class="sfield"><input class="stepper-input" type="number" inputmode="decimal" min="1" max="10" step="0.5" data-bind="video.photoSeconds" aria-label="Seconds an arrival photo stays"><span class="stepper-unit">s</span></span>
+              <button class="stepper-button" type="button" data-step="0.5" aria-label="Longer" data-icon="add" data-icon-size="20"></button>
             </span>
+            <span class="stepper-words">on screen</span>
           </label>
           </details>
           <details class="more more-section video-more" id="timing-section">
@@ -376,11 +373,11 @@
             <div id="clock-settings" hidden>
               <label class="field field-row"><span class="field-label">Video speed</span>
                 <span class="stepper">
-                  <button class="stepper-button" type="button" data-step="-1" aria-label="Slower">−</button>
-                  <input class="stepper-input" type="number" inputmode="decimal" min="1" max="120" step="1" data-bind="timing.scale" aria-label="Seconds of video per hour of trip">
-                  <button class="stepper-button" type="button" data-step="1" aria-label="Faster">+</button>
-                  <span class="stepper-unit">s per trip hour</span>
+                  <button class="stepper-button" type="button" data-step="-1" aria-label="Slower" data-icon="remove" data-icon-size="20"></button>
+                  <span class="sfield"><input class="stepper-input" type="number" inputmode="decimal" min="1" max="120" step="1" data-bind="timing.scale" aria-label="Seconds of video per hour of trip"><span class="stepper-unit">s</span></span>
+                  <button class="stepper-button" type="button" data-step="1" aria-label="Faster" data-icon="add" data-icon-size="20"></button>
                 </span>
+                <span class="stepper-words">per trip hour</span>
               </label>
               <div class="switches">
                 <label class="switch"><input type="checkbox" data-bind="timing.skipQuiet"><span>Skip quiet parts</span></label>
@@ -450,7 +447,7 @@
             <button class="button button-light desktop-only" id="mini-button" type="button" aria-pressed="false" title="A small video that plays while you edit"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6.5" width="17" height="11" rx="1.5"/><path class="filled" d="M10.5 9.5v5l4-2.5z"/></svg><span class="tool-label">Mini</span></button>
             <button class="button button-primary preview-button" id="preview-button" type="button" disabled title="Preview & export (P)"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path class="filled" d="M8.6 5.2v13.6L19.6 12z"/></svg><span class="tool-label">Preview &amp; export</span></button>
           </div>
-          <div class="mini-preview" id="mini-preview" hidden title="Open the preview"><div class="stage" id="mini-stage"></div><button class="icon-button mini-close" id="mini-close" type="button" aria-label="Close the small video">×</button></div>
+          <div class="mini-preview" id="mini-preview" hidden title="Open the preview"><div class="stage" id="mini-stage"></div><button class="icon-button mini-close" id="mini-close" type="button" aria-label="Close the small video" data-icon="close"></button></div>
           <p class="zoom-readout" id="zoom-readout" aria-live="off">Zoom 2.5</p>
           <p class="map-hint" id="map-hint" hidden>Edit mode: tap the map to add a stop, tap the route to bend it through that point, drag pins and pictures to move them, tap another team's dot to send this team there too.</p>
         </div>
@@ -459,7 +456,7 @@
         <div class="player" id="player" hidden role="dialog" aria-modal="true" aria-label="Preview and export">
           <div class="player-screen" id="player-screen"><div class="stage" id="stage"></div></div>
           <div class="player-bar">
-            <button class="button button-round" id="play-button" type="button" aria-label="Play">▶︎</button>
+            <button class="button button-round" id="play-button" type="button" aria-label="Play" data-icon="play_arrow" data-icon-size="24"></button>
             <input class="scrubber" id="scrubber" type="range" min="0" max="1000" value="0" aria-label="Position" title="Position. Keys: , and . step one frame, with Shift one second">
             <span class="time" id="time">0:00 / 0:00</span>
             <span class="time camera-zoom" id="camera-zoom" title="Camera zoom at this moment"></span>
@@ -467,11 +464,11 @@
             <select class="player-follow" id="part-select" aria-label="Which part to preview and export" hidden></select>
             <button class="button button-light" id="parts-button" type="button" title="Cut the video into short parts" aria-haspopup="dialog">✂ Parts</button>
             <button class="button button-light" id="range-button" type="button" title="Export only a stretch: set where it starts and ends (I and O)" aria-expanded="false" aria-controls="range-bar">In/out</button>
-            <button class="button button-light" id="move-button" type="button" title="Camera at this moment: add a camera move, or switch which team it follows (M)" aria-expanded="false" aria-controls="move-bar" aria-label="Camera move">🎥<span class="wide-only"> Move</span></button>
+            <button class="button button-light" id="move-button" type="button" title="Camera at this moment: add a camera move, or switch which team it follows (M)" aria-expanded="false" aria-controls="move-bar" aria-label="Camera move" data-icon="movie_creation"><span class="wide-only"> Move</span></button>
             <button class="button button-light" id="still-button" type="button" title="Save the frame on screen as a picture" aria-label="Save image">🖼<span class="wide-only"> Save image</span></button>
             <button class="button button-light" id="more-exports" type="button" title="More exports: perspectives, markers and chapters, pictures at every arrival" aria-haspopup="dialog" aria-label="More exports">⋯<span class="wide-only"> More</span></button>
             <button class="button button-primary" id="export-button" type="button">Export MP4</button>
-            <button class="button button-round button-close" id="close-player" type="button" aria-label="Close preview">×</button>
+            <button class="button button-round button-close" id="close-player" type="button" aria-label="Close preview" data-icon="close" data-icon-size="22"></button>
           </div>
           <div class="range-bar" id="range-bar" hidden>
             <button class="button button-light button-small" id="mark-in" type="button" title="The clip starts here (I)">⇤ Set in</button>
@@ -492,7 +489,7 @@
     <dialog class="shortcuts photo-panel" id="photos-panel" aria-labelledby="photos-title"></dialog>
 
     <dialog class="shortcuts" id="shortcuts" aria-labelledby="shortcuts-title">
-      <div class="dialog-head"><h2 id="shortcuts-title">Keyboard shortcuts</h2><button class="icon-button" type="button" data-close aria-label="Close">×</button></div>
+      <div class="dialog-head"><h2 id="shortcuts-title">Keyboard shortcuts</h2><button class="icon-button" type="button" data-close aria-label="Close" data-icon="close"></button></div>
       <ul class="shortcut-list"></ul>
       <p class="hint">They work when you're not typing in a field. In the preview: Space plays and pauses, <kbd>,</kbd> and <kbd>.</kbd> step one frame back or forward (with Shift a second; ← and → on the position slider too), I and O mark where an export starts and ends, M adds a camera move, Esc closes.</p>
     </dialog>

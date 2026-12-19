@@ -83,17 +83,22 @@ A 2 px rhythm with 4 px steps for most gaps: 4–8 px inside a control group, 10
 | A tool that toggles | `.button.button-light` with `aria-pressed` | A checkbox |
 | A quiet action in a bar | `.button-ghost` | A link |
 | An action inside a sentence | `.link-button` (e.g. Undo) | A button |
-| An icon-only action | `.icon-button` with `aria-label` and `title` | A bare glyph |
+| An icon-only action | `.icon-button` with `aria-label` and `title`, a Material icon from `view/icons.ts` | A bare glyph or an emoji |
+| Delete something (a row, a detour, a photo) | The trash icon (`removeButton`), its `aria-label` saying what ("Remove camera detour 1") | × (that is for close and dismiss) |
 | On/off that applies at once | `.switch` (checkbox), labelled with what is on | A two-option segmented control |
 | 2–4 short options, all worth seeing | `.segmented` (`.segmented-small` in menus) | A select |
 | More options, or long names | `select` | A long segmented control |
 | A choice best shown as a picture | Choice cards (`.formats`, `.style-card`) | Text-only options |
 | A one-click preset that sets several values | `.preset-button` cards (name and a short line) with `aria-pressed` on the one that matches | A select that hides what it sets |
-| A number | `stepper()` (− value +, with unit) | A bare number field |
+| A number | `stepper()`: − [value unit] +, the unit inside the number's box (`.sfield`); words about the value ("auto", "per trip hour") sit after it | A bare number field, a unit outside the box |
 | A travel mode | `.mode` buttons, coloured with the leg | A select |
 | Extras | `details.more-section` with `summary-value` | A new tab |
 
 Heights line up: small controls are 34 px (`.button-small`, steppers), normal controls 40 px, main actions 44 px. On phones every main tap target is at least 44 px.
+
+## Icons
+
+One icon, one meaning, from Material Icons (outlined) in `view/icons.ts`, in the text colour. A control icon sits beside its words, or alone in an `.icon-button` with an `aria-label`. Emoji are content: travel modes, markers, flags and what people type, never a control. × closes or dismisses; the trash can deletes.
 
 ## Feedback
 

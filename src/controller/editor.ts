@@ -26,7 +26,8 @@ import { setupPhotos, type PhotoPlan } from "./photos";
 import { ensureSheet, setupSheet } from "./sheet";
 import { setupShortcuts } from "./shortcuts";
 import { setupStyle } from "./style";
-import { $, bindForms, h, isPhone, setStatus, stepper } from "../view/dom";
+import { $, bindForms, h, isPhone, removeButton, setStatus, stepper } from "../view/dom";
+import { icon } from "../view/icons";
 import { EditorMap, type MapTarget } from "../view/EditorMap";
 import { pickImage, pickImages } from "../view/images";
 import { MOVES_EVENT, WATCH_EVENT } from "./player";
@@ -294,7 +295,7 @@ function setupTabs() {
 
 /**
  * Who the camera follows later in the video: one row per switch (when, whom, remove). They are
- * added in the preview (🎥), where you see the moment; here they can be checked and adjusted.
+ * added in the preview (Move), where you see the moment; here they can be checked and adjusted.
  */
 function renderSwitches() {
   const { teams, video } = project();
@@ -319,10 +320,10 @@ function renderSwitches() {
       h("span", { class: "keep-together" },
         h("span", { class: "mini-label" }, "follow"),
         target(item.follow, (value) => { item.follow = value; changed(); }, `Who the camera follows from switch ${i + 1}`),
-        h("button", { type: "button", class: "icon-button", "aria-label": `Remove switch ${i + 1}`, on: { click: () => { video.switches.splice(i, 1); changed(); } } }, "×")))),
+        removeButton(`Remove switch ${i + 1}`, () => { video.switches.splice(i, 1); changed(); })))),
     h("p", { class: "hint" }, video.switches.length
       ? "The camera flies over to the new team in 1.5 s. Times are seconds into the video, opening included."
-      : "To switch teams during the video, pause the preview where it should happen and press 🎥."));
+      : "To switch teams during the video, pause the preview where it should happen and press Move."));
 }
 
 /** "Camera follows" in the video tab; only useful with several teams. */
@@ -686,7 +687,7 @@ export function setupEditor() {
       const dropped = removeStopFromTeam(team, index);
       pruneStops(project());
       notify("route");
-      const stopsNote = gone && visible ? ` Its camera stop${gone === 1 ? "" : "s"} went with the leg.` : "";
+      const stopsNote = gone && visible ? ` Its camera detour${gone === 1 ? "" : "s"} went with the leg.` : "";
       setStatus(`Removed ${name}.${dropped ? " The GPX track after it no longer fitted and is now a straight line." : ""}${stopsNote}`, true);
     },
     findAgain: (stop) => search.replaceStop(stop),
@@ -1041,7 +1042,7 @@ export function setupEditor() {
       const name = stopById(project(), near.stopId)?.name ?? "Stop";
       if (index >= 0) {
         items.push({ icon: "✎", label: `Open ${name}`, action: () => openInList(store.activeTeam, { kind: "stop", index }) });
-        items.push({ icon: "×", label: `Remove ${name}`, danger: true, action: () => actions.removeStop(index) });
+        items.push({ icon: icon("delete", 18), label: `Remove ${name}`, danger: true, action: () => actions.removeStop(index) });
       } else if (owner !== store.activeTeam) {
         items.push({ icon: "⇄", label: `Send ${team.name} here too`, detail: `${name} becomes ${team.name}'s next stop`, action: () => joinStop(near.stopId) });
       }
@@ -1196,7 +1197,7 @@ export function setupEditor() {
     if (change === "route" || change === "stops" || change === "load") tidyRuns(project());
     if (change === "stops" || change === "route") {
       const dropped = project().teams.reduce((sum, team) => sum + reconcileStops(project(), team, runsSeen.get(team.id) ?? []), 0);
-      if (dropped) window.setTimeout(() => setStatus(`The joined leg had more than ${MAX_CAMERA_STOPS} camera stops: ${dropped} ${dropped === 1 ? "was" : "were"} removed.`, true));
+      if (dropped) window.setTimeout(() => setStatus(`The joined leg had more than ${MAX_CAMERA_STOPS} camera detours: ${dropped} ${dropped === 1 ? "was" : "were"} removed.`, true));
     }
     if (change !== "geometry" && change !== "notes") for (const team of project().teams) runsSeen.set(team.id, legRuns(project(), team).map((run) => ({ ...run })));
     if (change !== "geometry" && change !== "notes") { renderVideoSummaries(project(), photosEnabled()); drawStartView(); }

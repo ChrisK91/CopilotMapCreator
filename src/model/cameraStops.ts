@@ -257,21 +257,21 @@ export function stopSpot(project: Project, timeline: Timeline, at: number, part:
   }
   const on = playingStops(project, timeline).filter((stop) => stop.start <= time + 1e-6 && time < stop.end).at(-1);
   if (on) return { ok: true, team: on.team, leg: on.leg, at: project.teams[on.team].legs[on.leg].cameraStops[on.index]?.at ?? 1, inStop: on, time, pause: null, endsVideo: false };
-  if (phase.intro !== null || phase.outro !== null) return { ok: false, reason: "Camera stops start while the marker travels or waits at a stop, not during the opening or ending." };
+  if (phase.intro !== null || phase.outro !== null) return { ok: false, reason: "Camera detours start while the marker travels or waits at a stop, not during the opening or ending." };
   const owner = project.teams[team];
   if (!owner?.legs.length) return { ok: false, reason: "This team has no legs yet." };
   const { moment } = timeline.team(team, time);
   const who = project.teams.length > 1 ? owner.name : "The marker";
-  if (!moment.run) return { ok: false, reason: `${who} hasn't set off yet: camera stops start once it travels.` };
+  if (!moment.run) return { ok: false, reason: `${who} hasn't set off yet: camera detours start once it travels.` };
   const run = moment.run;
   const lead = owner.legs[run.first];
   // Waiting at a stop: the camera stop starts on arrival.
   const atStop = moment.pause !== undefined;
   const seconds = runSeconds(project, owner, timeline.schedules?.[team] ?? null, run.first);
   const share = atStop ? 1 : Math.max(0.01, Math.min(1, Math.round((lead.waits.length ? waitedProgress(run.t, lead.easing, lead.waits, seconds) : run.t) * 1000) / 1000));
-  if (lead.cameraStops.length >= MAX_CAMERA_STOPS) return { ok: false, reason: `Leg ${run.first + 1} already has ${MAX_CAMERA_STOPS} camera stops.` };
+  if (lead.cameraStops.length >= MAX_CAMERA_STOPS) return { ok: false, reason: `Leg ${run.first + 1} already has ${MAX_CAMERA_STOPS} camera detours.` };
   const same = lead.cameraStops.findIndex((stop) => Math.abs(stop.at - share) < 0.005);
-  if (same >= 0) return { ok: false, reason: `Camera stop ${same + 1} already starts here: move on a little.` };
+  if (same >= 0) return { ok: false, reason: `Camera detour ${same + 1} already starts here: move on a little.` };
   // A pause (or the trip clock's wait) at the run's end: how long it is, for "Circle this stop".
   const pause = atStop ? timeline.arrivals.find((arrival) => arrival.team === team && arrival.leg === run.last)?.hold ?? null : null;
   return { ok: true, team, leg: run.first, at: share, inStop: null, time, pause, endsVideo: atStop && pauseEndsVideo(timeline, team, run.last) };

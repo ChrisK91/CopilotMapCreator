@@ -61,7 +61,7 @@ export function videoMarkers(project: Project, timeline: Timeline, clip: Clip): 
   for (const stop of playingStops(project, timeline)) {
     const what = stop.view.look === "marker" ? "Camera zooms in"
       : stop.view.look === "stop" ? `Camera circles ${orbitPlace(stop.team, stop.leg, stop.index)}`
-      : `Camera stop${stop.view.name ? `: ${stop.view.name}` : ""}`;
+      : `Camera detour${stop.view.name ? `: ${stop.view.name}` : ""}`;
     add(stop.start, several ? `${teams[stop.team].name} · ${what}` : what, "stop");
   }
   for (const item of video.switches) {

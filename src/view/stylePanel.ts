@@ -2,6 +2,7 @@ import { LABEL_LANGUAGES, LAYERS, LAYER_IDS, PRESETS, languageName, swatchOf, th
 import type { MapTheme, VideoSettings } from "../model/types";
 import { EXAGGERATION_RANGE, HEIGHT_SMOOTHING, MAX_ARC, MAX_PITCH, TILT_PITCH, type View3DMode } from "../model/view3d";
 import { h } from "./dom";
+import { icon } from "./icons";
 
 // The Map style tab. Up top: a gallery of styles, a detail level and the label language, enough
 // for most people. Below, folded away: every layer with its switch, color, strength and a zoom
@@ -72,7 +73,7 @@ function gallery(theme: MapTheme, saved: SavedStyle[], actions: StylePanelAction
         thumbnail(look),
         h("span", { class: "style-name" }, name),
         h("span", { class: "style-use" }, use)),
-      onDelete ? h("button", { type: "button", class: "icon-button style-delete", title: `Delete ${name}`, "aria-label": `Delete saved style ${name}`, on: { click: onDelete } }, "×") : null,
+      onDelete ? h("button", { type: "button", class: "icon-button style-delete", title: `Delete ${name}`, "aria-label": `Delete saved style ${name}`, on: { click: onDelete } }, icon("delete", 18)) : null,
       onExport ? h("button", { type: "button", class: "icon-button style-export", title: `Export ${name} as a file`, "aria-label": `Export saved style ${name}`, on: { click: onExport } }, "↓") : null);
   const presets = Object.entries(PRESETS).map(([id, preset]) =>
     card(id, themeFromPreset(id), preset.label, preset.use, theme.preset === id, () => actions.choosePreset(id)));
@@ -128,7 +129,7 @@ function layerRow(theme: MapTheme, id: LayerId, actions: StylePanelActions) {
     h("div", { class: "layer-more-body", id: `more-${id}`, hidden: !openRows.has(id) },
         h("label", { class: "mini-field" }, "Strength",
           h("input", { type: "range", min: 0.1, max: 1, step: 0.05, value: setting.opacity, "data-bind": bind("opacity") })),
-        h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => actions.showLayer(id) } }, "⌖ Zoom map here"),
+        h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => actions.showLayer(id) } }, icon("my_location", 16), "Zoom map here"),
         info.hint ? h("span", { class: "hint" }, info.hint) : null));
 }
 /** Rows whose extra settings are open (kept across redraws). */

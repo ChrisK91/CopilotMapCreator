@@ -1,6 +1,7 @@
 import { readProject, serializeProject } from "../model/project";
 import { notify, store } from "../model/store";
 import { $, h, setStatus } from "../view/dom";
+import { icon } from "../view/icons";
 import { historySteps, undoSteps } from "./history";
 
 // "History & versions" (⋯ menu): the undo steps as a list to jump back through, and named
@@ -68,7 +69,7 @@ export function setupVersions() {
     };
     const parts: (Node | null)[] = [
       h("div", { class: "dialog-head" }, h("h2", { id: "history-title" }, "History & versions"),
-        h("button", { type: "button", class: "icon-button", "data-close": "", "aria-label": "Close" }, "×")),
+        h("button", { type: "button", class: "icon-button", "data-close": "", "aria-label": "Close" }, icon("close", 18))),
       h("h3", {}, "Undo history"),
       h("ol", { class: "history-list" },
         h("li", { class: "history-now" }, h("b", {}, "Now"), ` · ${now.label}`, future ? h("span", { class: "hint" }, ` (${future} step${future === 1 ? "" : "s"} to redo)`) : null),

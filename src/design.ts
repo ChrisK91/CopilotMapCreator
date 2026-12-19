@@ -1,6 +1,6 @@
 // The design toolkit page (design.html): shows the tokens of styles.css live, with their
 // contrast, in light and dark. It reads the tokens from the stylesheet, so it never goes stale.
-import { h } from "./view/dom";
+import { fillIcons, h } from "./view/dom";
 
 /** Text pairs the app uses, with the WCAG contrast each needs (4.5 body text, 3 bold labels on filled buttons). */
 const PAIRS: [text: string, background: string, need: number, example: string][] = [
@@ -15,6 +15,9 @@ const PAIRS: [text: string, background: string, need: number, example: string][]
   ["--stage-muted", "--stage-bar", 4.5, "Player time and status"],
   ["--on-map", "--scrim-strong", 4.5, "Labels on the map"],
 ];
+
+// Icons of the sample buttons (data-icon), as in the app.
+fillIcons();
 
 const root = document.documentElement;
 const token = (name: string) => getComputedStyle(root).getPropertyValue(name).trim();
