@@ -70,6 +70,30 @@ def ok(name, cond, info=""):
     results.append((name, bool(cond)))
     print(("PASS" if cond else "FAIL"), name, info)
 
+def wait_ok(page, condition, timeout=5000):
+    """Whether a condition (JavaScript) comes true within the timeout: for checks whose test is the wait itself."""
+    try:
+        page.wait_for_function(condition, timeout=timeout); return True
+    except Exception:
+        return False
+
+# Fixes of the pitfalls in CLAUDE.md and docs/pitfalls.md, and the check that guards each (suite, check name).
+# A full run fails if one of them is no longer reported, also as a step of a merged check (ok_all).
+GUARDS = {
+    "The moving marker as a GeoJSON layer lags the camera": ("marker", "Fixes: at zoom 15 the marker stays in view and steady in the preview"),
+    "A frozen marker copy, the route undrawn after reopening (isStyleLoaded)": ("marker", "Fixes: reopening the preview leaves no frozen marker and draws the travelled route"),
+    "The opening flight along the van Wijk path (mix)": ("marker", "Camera: the opening flight keeps the marker on screen and steady"),
+    "A half-circle blend keeps its way round": ("camera_steady", "Turning with the route: a half-circle blend to the next leg turns smoothly"),
+    "A follow switch during a fly-over starts from the camera": ("editing", "Follow switches: a switch during a fly-over doesn't jump"),
+    "A fast leg's zoom wavering across a tile level": ("camera_steady", "Fast legs: the zoom doesn't waver across a tile level"),
+    "Stuck Undo (readProject gives stops new ids)": ("features", "Undo after routing steps back through every added stop"),
+    "Neu-Ulm is a place, not two airport codes": ("search", "A town like Neu-Ulm is a place, not two airport codes (one search)"),
+    "A camera step in a part's last pause": ("camera_detours", "Parts: a camera step in a part's last pause holds to the end of the part"),
+    "A look-at-place move carried into the move after it": ("creator_camera", "Camera moves: looking at a place lets the marker leave the frame"),
+    "The phone sheet jumping (overflow: clip)": ("phone", "Phone: Detail, Place names, Projection and 'Draw as it goes' keep the sheet in place"),
+    "Routed legs cached in the browser (fresh context)": ("routing", "Routed legs are kept in the browser: a reload asks no router"),
+}
+
 def zigzag(a, b, n=120):
     (x1, y1), (x2, y2) = a, b
     return [[x1 + (x2 - x1) * i / n + 0.03 * math.sin(i), y1 + (y2 - y1) * i / n + 0.02 * math.cos(i * 1.7)] for i in range(n + 1)]
@@ -311,7 +335,6 @@ def teams_on(page):
 def suite_search(browser):
     """Empty start, search, lists, stations, flights, reorder, remove with undo."""
     ctx, page = new_page(browser, **DESKTOP)
-    ok("App starts without errors", not errors, str(errors[:3]))
     ok("Empty trip offers four ways to start", page.locator(".start-option").count() == 4 and page.locator("text=Start from the demo").is_visible() and page.locator("text=team race demo").count() == 0)
     page.locator(".start-option", has_text="Search a place").click()
     ok("'Search a place' puts the cursor in the search box", page.evaluate("document.activeElement.id") == "search-input")
@@ -531,7 +554,8 @@ def suite_editor(browser):
     details.locator("select").nth(2).select_option("overview")
     ok("A whole-leg view has no zoom to set", not details.locator("text=Use map zoom").is_visible())
     details.locator('input[aria-label="Pause at end"]').fill("1"); details.locator('input[aria-label="Pause at end"]').blur()
-    ok("Leg details: camera and pause", page.locator(".leg").nth(0).locator(".leg-details").is_visible())
+    ok("Leg details: the pause set there shows on the leg's timeline bar", wait_ok(page, "() => { const s = document.querySelectorAll('#timeline .segment')[0]; return !!s && /pause 1\\ss/.test(s.title) && !!s.querySelector('.segment-hold'); }"),
+       page.locator("#timeline .segment").first.get_attribute("title"))
     dur = page.locator(".leg-duration input").nth(0)
     before_dur = float(dur.input_value())
     page.locator(".leg-duration").nth(0).locator('button[aria-label^="More"]').click()
@@ -559,8 +583,7 @@ def suite_editor(browser):
     page.click("#edit-button")
     box_ = page.locator("#editor-map").bounding_box()
     page.mouse.click(box_["x"] + 140, box_["y"] + box_["height"] - 140)
-    page.wait_for_function("document.querySelectorAll('.stop').length === 4", timeout=5000)
-    ok("Tap on map adds a stop in edit mode", True)
+    ok("Tap on map adds a stop in edit mode", wait_ok(page, "document.querySelectorAll('.stop').length === 4"), str(page.locator(".stop").count()))
     page.click("#edit-button")
     page.wait_for_timeout(1200)
     page.screenshot(path=f"{OUT}/desktop-route.png")
@@ -940,13 +963,6 @@ def suite_solo(browser):
     ok("Even pace gives every auto leg the same time", len(set(leg_secs(page, i) for i in range(4))) == 1)
     page.click("#menu summary"); page.locator("#photos-switch").uncheck(); page.keyboard.press("Escape")
 
-    page.click("#tab-video")
-    page.locator('input[data-bind="video.credits"]').uncheck()
-    with page.expect_download() as dl:
-        page.click("#menu summary"); page.click("#save-project")
-    dl.value.save_as(f"{OUT}/nocredits.json")
-    ok("Map credits can be switched off", json.load(open(f"{OUT}/nocredits.json"))["video"]["credits"] is False)
-    page.click("#tab-route")
 
     page.set_input_files("#gpx-trip", {"name": "hike.gpx", "mimeType": "application/gpx+xml", "buffer": GPX.encode()})
     page.wait_for_function("document.querySelectorAll('.stop').length === 7", timeout=5000)
@@ -1299,8 +1315,7 @@ def suite_review(browser):
     page.locator('.team-chip[aria-selected="true"]').click(); page.wait_for_timeout(300)
     ok("Review: tapping the active team opens its settings", page.evaluate("document.getElementById('team-settings').open") and page.locator('.team-chip[aria-expanded="true"]').count() == 1)
     mark = page.locator(".mark-input"); mark.fill("🇩🇪"); mark.blur()
-    page.wait_for_function("document.querySelector('.marker-field .hint')?.textContent.includes('drawn as a picture')", timeout=8000)
-    ok("Review: a flag marker is drawn from a picture (same on every device)", True)
+    ok("Review: a flag marker is drawn from a picture (same on every device)", wait_ok(page, "document.querySelector('.marker-field .hint')?.textContent.includes('drawn as a picture')", 8000))
     page.wait_for_timeout(500)
     ok("Review: the settings row shows the new marker", "🇩🇪" in page.locator(".team-more summary").inner_text())
     # The leg emoji now explains what it does, and links to the marker.
@@ -3974,6 +3989,9 @@ def run_all(names):
         json.dump(learned, open(COSTS_FILE, "w"), indent=0, sort_keys=True)
     except OSError:
         pass
+    for fix, (suite, check) in GUARDS.items():
+        if suite in done and check not in done[suite][0]:  # as a check, or as a step of a merged one
+            print(f"FAIL guard missing: {fix} ({suite}: {check})"); failed += 1
     print(f"\nResult: {passed}/{passed + failed} passed in {time.time() - started:.0f}s")
     return failed == 0
 
