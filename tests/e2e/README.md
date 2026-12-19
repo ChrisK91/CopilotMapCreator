@@ -13,7 +13,7 @@ python3 -I tests/e2e/e2e.py dist <path to chrome> /tmp/e2e-shots --list         
 
 ## Suites
 
-Each suite starts from a fresh page and runs in its own browser process, so suites never depend on each other. While working, run only the suites for the area you change; run everything before a commit.
+Each suite starts from a fresh page and runs in its own browser process, so suites never depend on each other. The long areas are split into parts that run in parallel; a group name runs all its parts (`--only creator` runs `creator_camera`, `creator_waits`, `creator_detours`, `creator_circle` and `creator_export`; likewise `camera` and `shapes`). While working, run only the suites for the area you change; run everything before a commit.
 
 | Suite | Covers | Time alone |
 |---|---|---|
@@ -26,16 +26,26 @@ Each suite starts from a fresh page and runs in its own browser process, so suit
 | `view3d` | 3D: tilted and free views, angles in the video, turning with the route, per-leg angles, smoothed camera heights on terrain, flight arcs | ~65 s |
 | `fixes` | Auto pace marks, label languages, camera steps, parts without overviews | ~10 s |
 | `marker` | The moving marker stays steady with the camera at high zoom, through the opening flight and leg changes | ~30 s |
-| `camera` | Video camera extras: slider readouts, speed limit on fast legs, every team in view with camera steps, opening and ending timing, the still end, stop names clear of the marker, layer order, tile levels fading in as the camera zooms, no wavering across a tile level on fast legs | ~65 s |
-| `creator` | For amateurs and creators: camera presets, zoom names, the marker dot in the frame guide, camera moves along a leg, their timeline ticks, adding a move from the preview, the out-of-frame warning, 25 fps, high quality, green-screen video without text, in and out points | ~35 s |
+| `camera_view` | Video camera: slider readouts, speed limit on fast legs, the opening's hold, start view, the still end, stop names clear of the marker, layer order | ~75 s |
+| `camera_steady` | Every team in view with camera steps, tile levels fading in as the camera zooms, no wavering across a tile level on fast legs, damping, marker path, turning with the route | ~85 s |
+| `camera_detours` | Camera detours frame by frame (fly to a view, zoom on the marker, Chase cam, parts) and circling a stop (turn, cap, way back, flat push-in, every team in view, cost) | ~130 s |
+| `creator_camera` | For amateurs and creators: camera presets, zoom names, the marker dot and look-ahead in the frame guide, the out-of-frame warning, camera moves along a leg and from the preview, the waits fold | ~45 s |
+| `creator_waits` | Waits along a leg: the marker stands still, captions, markers CSV, the trip clock, adding, editing and removing a wait from the preview | ~55 s |
+| `creator_detours` | Camera detours from the preview's bar and in the leg list, control icons, steppers (unit inside, digits centred), the fold and bar on a phone | ~60 s |
+| `creator_circle` | Circling a stop from the preview and the leg row, its notes and one-tap fix, the way back, notes of an open leg, the 3D mode | ~125 s |
+| `creator_export` | Folded summaries, the trip check's length, 25 fps, high quality, green-screen video without text, in and out points, frame steps | ~30 s |
 | `editing` | For video editors: follow switches (preview bar, Video tab, timeline), perspectives, timecode tracks, markers CSV, YouTube chapters, pictures at every arrival, text-only video on a key colour, points scoring, news from other teams (camera visits, notes, banner length) | ~55 s |
+| `shapes_picker` | Marker shapes: the picker, where each shape stands on the map, a leg's own shape, the ring switch, the picture section | ~90 s |
+| `shapes_tuning` | Arrow heading, pulsing Dot, shape per team, the marker's fine-tuning, perspective size, old files, "From this leg on" | ~60 s |
+| `features` | Guided start, mini preview, history and versions, bend-point legs, the video camera, team extras | ~50 s |
+| `timeline` | The timeline's marks: camera lane, strip, key, Edit and Watch, keyboard, phone detail line, clusters | ~20 s |
 | `review` | One marker identity, team settings, timeline labels, folded video sections | ~10 s |
 | `photos` | Trip from photos, in another time zone, and photos without location (Android) | ~10 s |
 | `phone` | Phone layout: sheet, tabs, menu above the sheet, full-screen preview | ~15 s |
 | `design` | The stylesheet keeps to its tokens, text contrast in light and dark, `design.html` renders | ~5 s |
 | `screens` | Screenshots for UX reviews: desktop and phone, light and dark, from the empty start to the team race | ~40 s |
 
-Rough guide: map, camera or export changes → `editor`, `solo`, `view3d`, `marker`, `camera`, `creator`, `editing`; itinerary and search → `search`, `routing`, `editor`; teams → `teams`, `review`, `clock`; layout and CSS → `design`, `screens`, `phone`, `review`.
+Rough guide: map, camera or export changes → `editor`, `solo`, `view3d`, `marker`, `camera`, `creator`, `editing`, `shapes`; itinerary and search → `search`, `routing`, `editor`; teams → `teams`, `review`, `clock`; layout and CSS → `design`, `screens`, `phone`, `review`.
 
 ## Notes
 
