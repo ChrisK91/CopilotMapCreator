@@ -1,47 +1,36 @@
-import { formatClock, type LegTimes } from "../model/clock";
+import { formatClock, type LegTimes, type Timeline } from "../model/clock";
 import { legKey, stopById } from "../model/project";
 import { markerLook, markerPreview, markerSettings } from "./marker";
 import { totalDuration, projectDuration } from "../model/timeline";
 import { legRuns } from "../model/runs";
-import { moveTimes } from "../model/cameraKeys";
-import { runSeconds, waitSpans } from "../model/waits";
-import { ORBIT_TURN, stopFlyOut, stopShare, turnWords } from "../model/cameraStops";
-import { zoomName } from "../model/cameraPresets";
 import type { Project } from "../model/types";
 import { h } from "./dom";
+import { icon, type IconName } from "./icons";
+import { showMenu, type MenuItem } from "./popover";
+import { clockToVideo, clusterMarks, DETOUR_KINDS, secs, timelineMarks, videoClock, type MarkKind, type TimelineMark } from "./timelineMarks";
 
 export interface TimelineActions {
-  /** Tap on a segment: show that leg in the itinerary. */
+  /** Tap on a leg: show that leg in the itinerary. */
   select(teamIndex: number, legIndex: number): void;
   /** A drag or arrow key finished changing a leg's duration. */
   changed(): void;
+  /** Edit what a mark shows: the leg and the right fold (or the Video tab for a follow switch). */
+  edit(teamIndex: number, legIndex: number, kind: MarkKind | null): void;
+  /** Open the preview at this video second. */
+  watch(time: number): void;
+  /** The video's timeline (null until the routes are known): points and the trip clock need it. */
+  timeline(): Timeline | null;
 }
 
 const STEP = 0.5;
+/** Marks closer than this (px) become one "+n" pill. */
+const CLUSTER_GAP = 22;
+/** A tap this close (px) to a mark picks it. */
+const REACH = 22;
 
-/** A camera move's tick on the timeline, with what it does in its tooltip. */
-const moveTick = (key: Project["teams"][number]["legs"][number]["keys"][number], index: number, left: string) => h("span", {
-  class: "move-tick", style: `left: ${left}`, "aria-hidden": "true",
-  title: `Camera move ${index + 1} at ${Math.round(key.at * 100)} %${key.zoom !== null ? `: zoom ${key.zoom} (${zoomName(key.zoom)})` : ""}${key.angle ? `, ${key.angle.pitch}° tilt` : ""}${key.look ? `, looks at ${key.look.name}` : ""}`,
-});
-
-/** A wait along a leg: a hatched stretch where the marker stands still. */
-const waitMark = (seconds: number, left: number, width: number) => h("span", {
-  class: "wait-mark", style: `left: ${left}%; width: ${width}%`, "aria-hidden": "true",
-  title: `The marker waits ${seconds} s here`,
-});
-
-/**
- * A camera stop: a band from where the camera leaves the route to where it is back, rising over
- * the flight there and falling over the flight back, with 📌 (a view), 🔍 (a zoom on the marker) or 🔄 (circling the stop).
- */
-const stopMark = (stop: Project["teams"][number]["legs"][number]["cameraStops"][number], index: number, left: number, width: number, back: number) => {
-  const window = stop.flyIn + stop.hold + back;
-  const share = (seconds: number) => `${((seconds / window) * 100).toFixed(1)}%`;
-  return h("span", {
-    class: "stop-mark", style: `left: ${left}%; width: ${width}%; --in: ${share(stop.flyIn)}; --out: ${share(back)}`, "aria-hidden": "true",
-    title: `Camera stop ${index + 1}: ${stop.view.look === "marker" ? `zooms in by ${stop.view.zoomBy ?? 0}` : stop.view.look === "stop" ? `circles the stop ${turnWords(stop.view.turnBy ?? ORBIT_TURN)}` : stop.view.name ? `looks at ${stop.view.name}` : "holds a view"}, stays ${stop.hold} s, back in ${back} s`,
-  }, h("span", {}, stop.view.look === "marker" ? "🔍" : stop.view.look === "stop" ? "🔄" : "📌"));
+export const MARK_ICONS: Record<MarkKind, IconName> = {
+  move: "videocam", hold: "alt_route", zoom: "zoom_in", circle: "360", follow: "visibility",
+  wait: "hourglass_empty", pause: "pause", clockwait: "schedule", points: "emoji_events", event: "campaign",
 };
 
 /** Where a leg goes, short ("Salzburg Hbf"), so a bar can be told apart without tapping it. */
@@ -52,247 +41,469 @@ const teamLabel = (team: Project["teams"][number], multi: boolean, video: Projec
   h("span", { class: "timeline-team", title: team.name }, markerPreview(markerLook(team, team.legs[0], multi, markerSettings(video, team.legs[0], team)), 18, "marker-preview timeline-marker"), h("span", { class: "timeline-team-name" }, team.name));
 
 /** Emoji, destination (its stop number, as on the map pins, when the bar is narrow) and the value. */
-const segmentLabel = (icon: string, name: string, value: string, stop: number) => {
-  const label = h("span", { class: "segment-label" }, h("span", { class: "segment-icon" }, icon),
-    h("span", { class: "segment-num", title: name }, String(stop)), h("span", { class: "segment-name" }, name), h("span", { class: "segment-value" }, value));
-  return { label, setValue: (text: string) => { (label.lastElementChild as HTMLElement).textContent = text; } };
+const segmentLabel = (emoji: string, together: boolean, name: string, stop: number) => {
+  const value = h("span", { class: "segment-value" });
+  const label = h("span", { class: "segment-label" },
+    together ? h("span", { class: "segment-together", "data-kind": "together" }, icon("group", 14)) : null,
+    h("span", { class: "segment-icon" }, emoji),
+    h("span", { class: "segment-num", title: name }, String(stop)), h("span", { class: "segment-name" }, name), value);
+  /** The seconds with their unit, and the edit icon when they were set by hand (they stay when the pace changes). */
+  const setValue = (text: string, byHand: boolean) => value.replaceChildren(text, byHand ? h("span", { class: "segment-hand", "data-kind": "edit" }, icon("edit", 11)) : "");
+  return { label, setValue };
 };
 const clamp = (value: number) => Math.max(1, Math.min(60, Math.round(value / STEP) * STEP));
+const total = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}`;
+const isPhone = () => window.matchMedia("(max-width: 760px)").matches;
+
+/** What is open in the phone's detail line: a mark (by kind, leg and its place among them) or a leg. Kept across redraws. */
+let picked: { team: number; id: string } | null = null;
+const markId = (marks: TimelineMark[], mark: TimelineMark) => `${mark.kind}:${mark.leg}:${marks.filter((other) => other.kind === mark.kind && other.leg === mark.leg).indexOf(mark)}`;
 
 /**
  * One bar per team with a segment per leg, sized by its time. The right edge of each
  * segment can be dragged (or moved with the arrow keys) to change how long the leg takes.
+ * The active team also gets a camera lane above its bar (moves, detours, follow switches) and a
+ * strip under it (waits, points, events); every mark can be tapped for what it is, Edit and Watch.
  */
 export function renderTimeline(root: HTMLElement, project: Project, active: number, schedules: LegTimes[][] | null, actions: TimelineActions) {
-  if (schedules) {
-    renderClockTimeline(root, project, active, schedules, actions);
-    return;
-  }
-  const longest = projectDuration(project);
-  if (!longest) {
+  const longest = schedules ? 0 : projectDuration(project);
+  if (schedules ? !schedules.flat().length : !longest) {
     root.hidden = true;
     return;
   }
   root.hidden = false;
+  let line: Timeline | null | undefined;
+  const timeline = () => (line === undefined ? (line = actions.timeline()) : line);
+  const allMarks = project.teams.map((_, t) => timelineMarks(project, t, schedules, timeline));
   const several = project.teams.length > 1;
-  // Stretches and stops more than one team uses: shown as "together" and "meet" marks.
+  const rows = project.teams.map((team, t) => (schedules ? clockRow(project, t, active, schedules, actions) : secondsRow(project, t, active, longest, actions)));
+  // The active team's marks: tappable in the lane and the strip.
+  const marks = allMarks[active] ?? [];
+  const row = rows[active];
+  const lane = band("lane", marks.filter((mark) => mark.band === "lane"), "Camera marks");
+  const strip = band("strip", marks.filter((mark) => mark.band === "strip"), "Waits, points and events");
+  if (row) {
+    row.element.prepend(lane.element);
+    row.element.append(strip.element);
+    // Pauses, waits and the trip clock's waiting are drawn on the bar itself (stripes: the marker stands still).
+    for (const mark of marks.filter((item) => item.kind === "wait")) row.track.append(waitStripe(mark));
+  }
+  rows.forEach((other, t) => {
+    if (t === active) return;
+    for (const mark of allMarks[t].filter((item) => item.kind === "wait")) other.track.append(waitStripe(mark));
+  });
+
+  // The header: a title and the total on phones, and the key ("What the marks mean").
+  const rowsKinds = keyRows(project, allMarks, schedules);
+  const keyButton = rowsKinds.length ? h("button", {
+    type: "button", class: "icon-button timeline-key", "aria-label": "What the marks mean", title: "What the marks mean", "aria-haspopup": "menu",
+    style: `grid-row: 1 / span ${rows.length}`,
+    on: { click: () => showMenu(keyButton!, [...rowsKinds, { label: "Tap a mark to see it or change it.", icon: "" }], "What the marks mean · only those in this trip", { className: "popover-key" }) },
+  }, icon("info", 20)) : null;
+  const headTotal = schedules
+    ? (() => { const all = schedules.flat(); return `${formatClock(Math.min(...all.map((x) => x.depart)))}–${formatClock(Math.max(...all.map((x) => x.arrive)))}`; })()
+    : total(longest);
+  const head = h("div", { class: "timeline-head" }, h("span", { class: "timeline-head-title" }, "Timeline"), h("span", { class: "timeline-head-total" }, headTotal), keyButton);
+  const hover = h("span", { class: "timeline-hover", "aria-hidden": "true", hidden: true });
+  const detail = h("div", { class: "timeline-detail", hidden: true });
+  root.replaceChildren(head, ...rows.map((item) => item.element), hover, detail);
+  root.setAttribute("aria-label", "Timeline: drag the end of a leg to change its seconds");
+
+  /** Everything the phone's ‹ › go through: the active team's marks and legs, in time order. */
+  const steps = () => {
+    const legs = (row?.legStarts ?? []).map((at, leg) => ({ at, leg }));
+    const list: { at: number; mark?: TimelineMark; leg?: number }[] = [...marks.filter((mark) => mark.band !== "bar").map((mark) => ({ at: mark.at, mark })), ...legs];
+    return list.sort((a, b) => a.at - b.at || (a.mark ? 1 : -1));
+  };
+  const clusterOf = (mark: TimelineMark) => [...lane.clusters, ...strip.clusters].find((group) => group.includes(mark) && group.length > 1) ?? null;
+  const showLeg = (leg: number) => {
+    picked = { team: active, id: `leg:${leg}` };
+    redrawDetail();
+  };
+  const openMark = (mark: TimelineMark, anchor: HTMLElement) => {
+    if (isPhone()) {
+      const id = markId(marks, mark);
+      picked = picked?.id === id && picked.team === active ? null : { team: active, id };
+      drawDetail();
+      return;
+    }
+    const items: MenuItem[] = [
+      { label: mark.title, detail: mark.detail, icon: icon(MARK_ICONS[mark.kind], 18) },
+      editItem(mark.leg, mark.kind),
+    ];
+    if (mark.time !== null) items.push(watchItem(mark.time));
+    showMenu(anchor, items, undefined, { className: "popover-mark" });
+  };
+  const leadTo = (leg: number) => destination(project, project.teams[active].stopIds[(legRuns(project, project.teams[active])[leg]?.last ?? leg) + 1]);
+  const editItem = (leg: number, kind: MarkKind | null): MenuItem => ({
+    label: "Edit", icon: icon("edit", 16), row: true,
+    aria: kind === "follow" ? "Edit who the camera follows (Video tab)" : `Edit in the leg${leadTo(leg) ? ` to ${leadTo(leg)}` : ""}`,
+    action: () => actions.edit(active, leg, kind),
+  });
+  const watchItem = (time: number): MenuItem => ({ label: "Watch", icon: icon("play_arrow", 16), row: true, aria: `Watch from ${videoClock(time)} in the preview`, action: () => actions.watch(time) });
+
+  /** Phones: one line under the bar says what is picked, with ‹ ›, Edit and Watch. */
+  function drawDetail() {
+    root.querySelectorAll(".is-picked").forEach((element) => element.classList.remove("is-picked"));
+    root.querySelectorAll(".timeline-guide").forEach((element) => element.remove());
+    const team = project.teams[active];
+    if (!picked || picked.team !== active || !team || !row) {
+      detail.hidden = true;
+      return;
+    }
+    const list = steps();
+    const index = list.findIndex((item) => (item.mark ? markId(marks, item.mark) : `leg:${item.leg}`) === picked!.id);
+    if (index < 0) {
+      picked = null;
+      detail.hidden = true;
+      return;
+    }
+    const item = list[index];
+    const go = (step: number) => {
+      const next = list[(index + step + list.length) % list.length];
+      picked = { team: active, id: next.mark ? markId(marks, next.mark) : `leg:${next.leg}` };
+      drawDetail();
+      (detail.querySelector(step < 0 ? "[data-step='-1']" : "[data-step='1']") as HTMLElement | null)?.focus();
+    };
+    let heading: Node[];
+    let line: string;
+    let leg: number;
+    let kind: MarkKind | null = null;
+    let time: number | null;
+    if (item.mark) {
+      const mark = item.mark;
+      const group = clusterOf(mark);
+      heading = [icon(MARK_ICONS[mark.kind], 20), h("strong", {}, `${mark.title}${group ? ` · ${group.indexOf(mark) + 1} of ${group.length}` : ""}`)];
+      line = mark.detail;
+      leg = mark.leg;
+      kind = mark.kind;
+      time = mark.time;
+      const element = [...lane.elements, ...strip.elements].find((entry) => entry.mark === mark)?.element;
+      element?.classList.add("is-picked");
+      row.element.append(h("span", { class: "timeline-guide", style: `--at: ${(mark.at * 100).toFixed(2)}%` }));
+    } else {
+      leg = item.leg!;
+      const runs = legRuns(project, team);
+      const data = team.legs[leg];
+      const from = destination(project, team.stopIds[runs[leg]?.first ?? leg]);
+      const to = destination(project, team.stopIds[(runs[leg]?.last ?? leg) + 1]);
+      heading = [h("span", { class: "timeline-detail-emoji", "aria-hidden": "true" }, data.icon), h("strong", {}, `Leg ${leg + 1}${from || to ? ` · ${from || "Start"} → ${to || "End"}` : ""}`)];
+      const events = marks.filter((mark) => mark.leg === leg && mark.band === "strip").length;
+      line = schedules
+        ? `${formatClock(schedules[active][leg]?.depart ?? 0)} → ${formatClock(schedules[active][leg]?.arrive ?? 0)}`
+        : [`${secs(data.duration)} ${data.autoDuration ? "auto" : "set by you"}`, data.hold ? `pause ${secs(data.hold)}` : "", events ? `${events} mark${events === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
+      time = row.legTimes[leg] ?? null;
+    }
+    root.querySelectorAll<HTMLElement>(".timeline-row.is-active .segment").forEach((segment, i) => segment.classList.toggle("is-marked", i === leg));
+    const button = (label: string, name: IconName, attrs: Record<string, unknown>, text = "") =>
+      h("button", { type: "button", "aria-label": label, title: label, ...attrs }, icon(name, 20), text);
+    detail.replaceChildren(
+      h("div", { class: "timeline-detail-head" }, ...heading,
+        button("Close", "close", { class: "icon-button timeline-detail-close", on: { click: () => { picked = null; drawDetail(); } } })),
+      h("p", { class: "timeline-detail-line" }, line),
+      h("div", { class: "timeline-detail-actions" },
+        button("Previous mark", "chevron_left", { class: "timeline-step", "data-step": "-1", on: { click: () => go(-1) } }),
+        button("Next mark", "chevron_right", { class: "timeline-step", "data-step": "1", on: { click: () => go(1) } }),
+        button(kind === "follow" ? "Edit who the camera follows (Video tab)" : `Edit in the leg${leadTo(leg) ? ` to ${leadTo(leg)}` : ""}`, "edit",
+          { class: "button button-small timeline-edit", on: { click: () => actions.edit(active, leg, kind) } }, "Edit"),
+        time === null ? null : button(`Watch from ${videoClock(time)} in the preview`, "play_arrow",
+          { class: "button button-small button-light timeline-watch", on: { click: () => actions.watch(time!) } }, "Watch")));
+    detail.hidden = false;
+  }
+
+  /** A band of marks (the camera lane or the strip): one tab stop, ← → between marks, Enter opens. */
+  function band(kind: "lane" | "strip", list: TimelineMark[], label: string) {
+    const element = h("div", { class: `timeline-${kind}`, role: "toolbar", "aria-label": label, hidden: !list.length });
+    const elements: { mark: TimelineMark; element: HTMLElement }[] = list.map((mark, i) => ({ mark, element: markElement(mark, i === 0) }));
+    element.append(...elements.map((entry) => entry.element));
+    const result = { element, elements, clusters: [] as TimelineMark[][] };
+    element.addEventListener("keydown", (event) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1, Home: -Infinity, End: Infinity }[event.key];
+      if (step === undefined) return;
+      const buttons = elements.map((entry) => entry.element);
+      const at = buttons.indexOf(document.activeElement as HTMLElement);
+      if (at < 0) return;
+      event.preventDefault();
+      const next = buttons[Math.max(0, Math.min(buttons.length - 1, Number.isFinite(step) ? at + step : step < 0 ? 0 : buttons.length - 1))];
+      buttons.forEach((button) => button.setAttribute("tabindex", button === next ? "0" : "-1"));
+      next.focus();
+    });
+    // A tap near a mark picks it (marks are small); on the strip, elsewhere picks the leg there (phones).
+    element.addEventListener("click", (event) => {
+      if (event.target !== element) return;
+      const box = element.getBoundingClientRect();
+      const x = event.clientX - box.left;
+      let best: { mark: TimelineMark; element: HTMLElement; distance: number } | null = null;
+      for (const entry of elements) {
+        const distance = Math.abs(entry.mark.at * box.width - x);
+        if (distance <= REACH && (!best || distance < best.distance)) best = { ...entry, distance };
+      }
+      if (best) openMark(best.mark, best.element);
+      else if (kind === "strip" && isPhone() && row) {
+        const share = x / box.width;
+        let leg = 0;
+        row.legStarts.forEach((start, i) => { if (start <= share) leg = i; });
+        showLeg(leg);
+      }
+    });
+    return result;
+  }
+
+  function markElement(mark: TimelineMark, first: boolean) {
+    const point = !mark.span || !DETOUR_KINDS.includes(mark.kind);
+    const classes = { move: "move-tick", hold: "stop-mark", zoom: "stop-mark", circle: "stop-mark", follow: "switch-mark", wait: "wait-icon", points: "points-mark", event: "event-mark", pause: "", clockwait: "" }[mark.kind];
+    const style = point
+      ? `left: ${(mark.at * 100).toFixed(2)}%`
+      : `left: ${(mark.at * 100).toFixed(2)}%; width: ${(mark.span * 100).toFixed(2)}%; --in: ${((mark.flyIn ?? 0) * 100).toFixed(1)}%; --out: ${((mark.flyOut ?? 0) * 100).toFixed(1)}%`;
+    const element = h("button", {
+      type: "button", class: `tl-mark ${classes}${point ? " is-point" : " is-band"}`, style, "data-kind": mark.kind, "data-leg": mark.leg,
+      "data-time": mark.time === null ? undefined : mark.time.toFixed(2), "aria-label": mark.label, tabindex: first ? "0" : "-1", "aria-haspopup": isPhone() ? undefined : "menu",
+      on: {
+        click: (event: Event) => { event.stopPropagation(); openMark(mark, element); },
+        pointerenter: (event: PointerEvent) => { if (event.pointerType === "mouse") showHover(mark, element); },
+        pointerleave: () => { hover.hidden = true; },
+        focus: () => showHover(mark, element),
+        blur: () => { hover.hidden = true; },
+      },
+    }, h("span", { class: "tl-chip" }, icon(MARK_ICONS[mark.kind], 16)),
+    mark.value ? h("span", { class: "tl-value" }, mark.value) : null);
+    return element;
+  }
+  function showHover(mark: TimelineMark, element: HTMLElement) {
+    if (isPhone()) return;
+    hover.textContent = mark.label;
+    hover.hidden = false;
+    const base = root.getBoundingClientRect();
+    const box = (element.querySelector(".tl-chip") ?? element).getBoundingClientRect();
+    const width = hover.offsetWidth;
+    const centre = box.left + box.width / 2 - base.left;
+    hover.style.left = `${Math.max(4, Math.min(base.width - width - 4, centre - width / 2))}px`;
+    hover.style.top = `${box.top - base.top - hover.offsetHeight - 4}px`;
+  }
+
+  // Marks closer than 22 px become one pill with their count; worked out again when the width changes.
+  const layout = () => {
+    for (const item of [lane, strip]) {
+      item.element.querySelectorAll(".tl-cluster").forEach((pill) => pill.remove());
+      const width = item.element.clientWidth;
+      if (!width) continue;
+      item.clusters = clusterMarks(item.elements.map((entry) => entry.mark), width, CLUSTER_GAP);
+      for (const entry of item.elements) entry.element.classList.toggle("is-clustered", item.clusters.some((group) => group.length > 1 && group.includes(entry.mark)));
+      for (const group of item.clusters) {
+        if (group.length < 2) continue;
+        const at = group.reduce((sum, mark) => sum + mark.at, 0) / group.length;
+        const pill = h("button", {
+          type: "button", class: "tl-cluster", style: `left: ${(at * 100).toFixed(2)}%`, "data-kind": "cluster", tabindex: "-1",
+          "aria-label": `${group.length} marks: ${group.map((mark) => mark.title).join("; ")}`,
+          on: {
+            click: (event: Event) => {
+              event.stopPropagation();
+              if (isPhone()) { openMark(group[0], pill); return; }
+              showMenu(pill, group.map((mark) => ({ label: mark.title, detail: mark.detail, icon: icon(MARK_ICONS[mark.kind], 18), action: () => openMark(mark, pill) })), `${group.length} marks here`);
+            },
+          },
+        }, String(group.length));
+        item.element.append(pill);
+      }
+    }
+    drawDetail();
+  };
+  redrawDetail = drawDetail;
+  observer?.disconnect();
+  observer = new ResizeObserver(() => layout());
+  observer.observe(root);
+  layout();
+
+  // Phones: a tap on a leg also says what it is in the detail line.
+  if (row) {
+    row.element.querySelectorAll<HTMLElement>(".segment").forEach((segment, leg) => segment.addEventListener("click", () => { if (isPhone()) showLeg(leg); }));
+  }
+  root.onkeydown = (event) => {
+    if (event.key === "Escape" && !detail.hidden) { picked = null; drawDetail(); }
+  };
+}
+let observer: ResizeObserver | null = null;
+/** The latest drawing's detail line (a tap on a leg can redraw the timeline before it is shown). */
+let redrawDetail = () => {};
+
+/** A wait on the way: a low striped band on the bar (stripes: the marker stands still). */
+const waitStripe = (mark: TimelineMark) => h("span", {
+  class: "wait-mark", style: `left: ${(mark.at * 100).toFixed(3)}%; width: ${(mark.span * 100).toFixed(3)}%`, "aria-hidden": "true", title: mark.title,
+});
+
+/** The rows of the key: only marks this trip has. */
+function keyRows(project: Project, allMarks: TimelineMark[][], schedules: LegTimes[][] | null): MenuItem[] {
+  const kinds = new Set(allMarks.flat().map((mark) => mark.kind));
+  const legs = project.teams.flatMap((team) => team.legs);
+  const several = project.teams.length > 1;
   const keyCount = new Map<string, number>();
   const stopCount = new Map<string, number>();
   for (const team of project.teams) {
     team.legs.forEach((_, i) => keyCount.set(legKey(team, i), (keyCount.get(legKey(team, i)) ?? 0) + 1));
     new Set(team.stopIds).forEach((id) => stopCount.set(id, (stopCount.get(id) ?? 0) + 1));
   }
-  const rows = project.teams.map((team, t) => {
-    const track = h("div", { class: "timeline-track" });
-    // A leg into a bend point is labelled with where the whole leg goes, numbered like the map pins.
-    const runs = legRuns(project, team);
-    let visible = 0;
-    const pinNumber = team.stopIds.map((id) => (stopById(project, id)?.showMarker === false ? visible : (visible += 1)));
-    const travels: HTMLElement[] = [];
-    team.legs.forEach((leg, i) => {
-      const width = () => `${((leg.duration + leg.hold) / longest) * 100}%`;
-      const together = several && (keyCount.get(legKey(team, i)) ?? 0) > 1;
-      const meets = several && (stopCount.get(team.stopIds[i + 1]) ?? 0) > 1;
-      // ✎: seconds set by hand. They stay when the pace changes; only "auto" legs follow it
-      // (bars are drawn relative to the total, so a kept leg's bar still gets shorter or longer).
-      const text = (value: number) => `${value}s${leg.autoDuration ? "" : " ✎"}`;
-      const end = runs[i]?.last ?? i;
-      const to = destination(project, team.stopIds[end + 1]);
-      const { label, setValue } = segmentLabel(`${together ? "👥" : ""}${leg.icon}`, to, text(leg.duration), pinNumber[end + 1]);
-      const segment = h("div", {
-        class: `segment${together ? " is-together" : ""}${meets ? " meets" : ""}`, style: `--leg-color: ${leg.color}; width: ${width()}`,
-        title: `Leg ${i + 1}${to ? ` to ${to}` : ""}: ${leg.duration}s${leg.autoDuration ? " (auto)" : " (set by hand: keeps its seconds when the pace changes)"}${leg.hold ? ` + ${leg.hold}s pause` : ""}${together ? " · travelling together" : ""}${meets ? " · meets another team at the end" : ""}`,
-        on: { click: () => actions.select(t, i) },
-      },
-      h("span", { class: "segment-travel", style: `flex: ${leg.duration}` }, label),
-      leg.hold ? h("span", { class: "segment-hold", style: `flex: ${leg.hold}` }) : null);
-      travels[i] = segment.firstElementChild as HTMLElement;
-      const update = (value: number) => {
-        leg.duration = value;
-        leg.autoDuration = false;
-        segment.style.width = width();
-        (segment.firstElementChild as HTMLElement).style.flex = String(value);
-        setValue(text(value));
-        handle.setAttribute("aria-valuenow", String(value));
-      };
-      const handle = h("button", {
-        type: "button", class: "segment-handle", role: "slider",
-        "aria-label": `${several ? `${team.name}, ` : ""}leg ${i + 1} duration in seconds`,
-        "aria-valuemin": 1, "aria-valuemax": 60, "aria-valuenow": leg.duration,
-        on: {
-          click: (event: Event) => event.stopPropagation(),
-          keydown: (event: KeyboardEvent) => {
-            const delta = { ArrowRight: STEP, ArrowUp: STEP, ArrowLeft: -STEP, ArrowDown: -STEP }[event.key];
-            if (!delta) return;
-            event.preventDefault();
-            update(clamp(leg.duration + delta));
-            actions.changed();
-          },
-          pointerdown: (event: PointerEvent) => {
-            event.preventDefault();
-            handle.setPointerCapture(event.pointerId);
-            // The scale stays fixed during the drag, so the bar doesn't jump around under the finger.
-            const perSecond = track.clientWidth / longest;
-            const startX = event.clientX;
-            const start = leg.duration;
-            root.classList.add("is-dragging");
-            const move = (moveEvent: PointerEvent) => update(clamp(start + (moveEvent.clientX - startX) / perSecond));
-            const end = () => {
-              handle.removeEventListener("pointermove", move);
-              root.classList.remove("is-dragging");
-              actions.changed();
-            };
-            handle.addEventListener("pointermove", move);
-            handle.addEventListener("pointerup", end, { once: true });
-            handle.addEventListener("pointercancel", end, { once: true });
-          },
+  const together = several && [...keyCount.values()].some((count) => count > 1);
+  const meets = several && project.teams.some((team) => team.stopIds.slice(1).some((id) => (stopCount.get(id) ?? 0) > 1));
+  const swatch = (name: string, child?: Node) => h("span", { class: `key-swatch key-${name}` }, child ?? "");
+  const rows: MenuItem[] = [];
+  const add = (show: boolean, iconNode: Node, label: string, detail?: string) => { if (show) rows.push({ icon: iconNode, label, detail }); };
+  add(kinds.has("pause") || kinds.has("wait") || kinds.has("clockwait"), swatch("stripes"), "Stripes: the marker stands still", "A pause at a stop, or a wait on the way");
+  add(kinds.has("wait"), icon("hourglass_empty", 18), "Wait on the way", "The marker stops for a moment; the video goes on");
+  add(kinds.has("pause"), icon("pause", 18), "Pause at the stop", "The marker stands still at the stop");
+  add(kinds.has("clockwait"), icon("schedule", 18), "Waiting at the stop", "On the trip clock, until the team leaves");
+  add(kinds.has("move"), icon("videocam", 18), "Camera move", "From here the camera changes its zoom, angle or what it looks at");
+  add(kinds.has("hold"), swatch("band", icon("alt_route", 14)), "Camera detour", "The camera flies off, stays, and flies back to the route");
+  add(kinds.has("zoom"), icon("zoom_in", 18), "Detour: zoom in for a moment");
+  add(kinds.has("circle"), icon("360", 18), "Detour: circle the stop");
+  add(kinds.has("follow"), icon("visibility", 18), "Camera follows another team from here");
+  add(together, icon("group", 18), "Travelling together", "with another team");
+  add(meets, swatch("ring"), "Meets another team here");
+  add(kinds.has("points"), icon("emoji_events", 18), "Points given here");
+  add(kinds.has("event"), icon("campaign", 18), "Event shown here");
+  add(!schedules && legs.some((leg) => !leg.autoDuration), icon("edit", 18), "Seconds set by you", "They stay when the pace changes");
+  return rows;
+}
+
+interface Row {
+  element: HTMLElement;
+  track: HTMLElement;
+  /** Where each leg starts, as a share of the track, and its video second (null when unknown). */
+  legStarts: number[];
+  legTimes: (number | null)[];
+}
+
+/** Seconds mode: a segment per leg, with its pause, and a handle to drag its length. */
+function secondsRow(project: Project, t: number, active: number, longest: number, actions: TimelineActions): Row {
+  const team = project.teams[t];
+  const several = project.teams.length > 1;
+  // Stretches and stops more than one team uses: shown as "together" and "meet" marks.
+  const keyCount = new Map<string, number>();
+  const stopCount = new Map<string, number>();
+  for (const other of project.teams) {
+    other.legs.forEach((_, i) => keyCount.set(legKey(other, i), (keyCount.get(legKey(other, i)) ?? 0) + 1));
+    new Set(other.stopIds).forEach((id) => stopCount.set(id, (stopCount.get(id) ?? 0) + 1));
+  }
+  const track = h("div", { class: "timeline-track" });
+  // A leg into a bend point is labelled with where the whole leg goes, numbered like the map pins.
+  const runs = legRuns(project, team);
+  let visible = 0;
+  const pinNumber = team.stopIds.map((id) => (stopById(project, id)?.showMarker === false ? visible : (visible += 1)));
+  const legStarts: number[] = [];
+  const legTimes: number[] = [];
+  let begin = 0;
+  team.legs.forEach((leg, i) => {
+    legStarts.push(begin / longest);
+    legTimes.push(project.video.intro + begin);
+    begin += leg.duration + leg.hold;
+    const width = () => `${((leg.duration + leg.hold) / longest) * 100}%`;
+    const together = several && (keyCount.get(legKey(team, i)) ?? 0) > 1;
+    const meets = several && (stopCount.get(team.stopIds[i + 1]) ?? 0) > 1;
+    const end = runs[i]?.last ?? i;
+    const to = destination(project, team.stopIds[end + 1]);
+    const { label, setValue } = segmentLabel(leg.icon, together, to, pinNumber[end + 1]);
+    // Seconds set by hand stay when the pace changes; only "auto" legs follow it
+    // (bars are drawn relative to the total, so a kept leg's bar still gets shorter or longer).
+    setValue(secs(leg.duration), !leg.autoDuration);
+    const title = () => `${to ? `To ${to}` : `Leg ${i + 1}`} · ${secs(leg.duration)}, ${leg.autoDuration ? "set automatically" : "set by you (stays when the pace changes)"}${leg.hold ? ` · pause ${secs(leg.hold)}` : ""}${together ? " · together with another team" : ""}${meets ? ` · meets another team${to ? ` at ${to}` : ""}` : ""}`;
+    const segment = h("div", {
+      class: `segment${together ? " is-together" : ""}${meets ? " meets" : ""}`, style: `--leg-color: ${leg.color}; width: ${width()}`,
+      title: title(),
+      on: { click: () => actions.select(t, i) },
+    },
+    h("span", { class: "segment-travel", style: `flex: ${leg.duration}` }, label),
+    leg.hold ? h("span", { class: "segment-hold", style: `flex: ${leg.hold}`, "data-kind": "pause" }, h("span", { class: "segment-hold-icon" }, icon("pause", 14))) : null);
+    const update = (value: number) => {
+      leg.duration = value;
+      leg.autoDuration = false;
+      segment.style.width = width();
+      (segment.firstElementChild as HTMLElement).style.flex = String(value);
+      setValue(secs(value), true);
+      segment.title = title();
+      handle.setAttribute("aria-valuenow", String(value));
+    };
+    const handle = h("button", {
+      type: "button", class: "segment-handle", role: "slider",
+      "aria-label": `${several ? `${team.name}: ` : ""}Seconds of the leg${to ? ` to ${to}` : ` ${i + 1}`}`,
+      "aria-valuemin": 1, "aria-valuemax": 60, "aria-valuenow": leg.duration,
+      on: {
+        click: (event: Event) => event.stopPropagation(),
+        keydown: (event: KeyboardEvent) => {
+          const delta = { ArrowRight: STEP, ArrowUp: STEP, ArrowLeft: -STEP, ArrowDown: -STEP }[event.key];
+          if (!delta) return;
+          event.preventDefault();
+          update(clamp(leg.duration + delta));
+          actions.changed();
         },
-      });
-      segment.append(handle);
-      track.append(segment);
+        pointerdown: (event: PointerEvent) => {
+          event.preventDefault();
+          handle.setPointerCapture(event.pointerId);
+          // The scale stays fixed during the drag, so the bar doesn't jump around under the finger.
+          const perSecond = track.clientWidth / longest;
+          const startX = event.clientX;
+          const start = leg.duration;
+          const root = track.closest(".timeline");
+          root?.classList.add("is-dragging");
+          const move = (moveEvent: PointerEvent) => update(clamp(start + (moveEvent.clientX - startX) / perSecond));
+          const finish = () => {
+            handle.removeEventListener("pointermove", move);
+            root?.classList.remove("is-dragging");
+            actions.changed();
+          };
+          handle.addEventListener("pointermove", move);
+          handle.addEventListener("pointerup", finish, { once: true });
+          handle.addEventListener("pointercancel", finish, { once: true });
+        },
+      },
     });
-    // Camera moves: a tick where each happens, in the leg of its run it falls in.
-    for (const run of moveTimes(project, team)) {
-      let travel = 0;
-      for (let k = run.first; k <= run.last; k += 1) travel += team.legs[k].duration;
-      for (const { key, index, time } of run.moves) {
-        let within = time * travel;
-        let k = run.first;
-        while (k < run.last && within >= team.legs[k].duration) {
-          within -= team.legs[k].duration;
-          k += 1;
-        }
-        travels[k]?.append(moveTick(key, index, `${Math.min(100, (within / team.legs[k].duration) * 100)}%`));
-      }
-    }
-    // Waits along a run: where in its legs the marker stands still.
-    runs.forEach((run, i) => {
-      const lead = team.legs[run.first];
-      if (i !== run.first || !lead.waits.length) return;
-      let travel = 0;
-      for (let k = run.first; k <= run.last; k += 1) travel += team.legs[k].duration;
-      waitSpans(lead.waits, lead.easing, travel).forEach((span, w) => {
-        // Drawn in the leg it starts in (a wait across a bend point is cut at the bend).
-        let within = span.start * travel;
-        let k = run.first;
-        while (k < run.last && within >= team.legs[k].duration) {
-          within -= team.legs[k].duration;
-          k += 1;
-        }
-        const left = (within / team.legs[k].duration) * 100;
-        const width = Math.min(100 - left, ((span.end - span.start) * travel / team.legs[k].duration) * 100);
-        travels[k]?.append(waitMark(lead.waits[w].seconds, left, width));
-      });
-    });
-    // Camera stops: in the track's own seconds, from where the run starts (its legs and pauses before it).
-    let begin = 0;
-    runs.forEach((run, i) => {
-      const lead = team.legs[run.first];
-      if (i === run.first && lead.cameraStops.length) {
-        let travel = 0;
-        for (let k = run.first; k <= run.last; k += 1) travel += team.legs[k].duration;
-        lead.cameraStops.forEach((stop, index) => {
-          const left = ((begin + stopShare(lead, stop.at, travel) * travel) / longest) * 100;
-          if (left > 100) return;
-          // The way back as it plays (a circle's may be longer than its setting).
-          const back = stopFlyOut(project.video.view3d.mode, stop);
-          track.append(stopMark(stop, index, left, Math.min(100 - left, ((stop.flyIn + stop.hold + back) / longest) * 100), back));
-        });
-      }
-      begin += team.legs[i].duration + team.legs[i].hold;
-    });
-    // Follow switches: a camera mark where the video's camera starts following this team (or everyone).
-    for (const item of project.video.switches) {
-      if (item.follow !== team.id && item.follow !== "all") continue;
-      const share = (item.at - project.video.intro) / longest;
-      if (share < 0 || share > 1) continue;
-      track.append(h("span", {
-        class: "switch-mark", style: `left: ${share * 100}%`, "aria-hidden": "true",
-        title: `From ${item.at.toFixed(1)} s the camera follows ${item.follow === "all" ? "everyone" : team.name}`,
-      }, "📹"));
-    }
-    const total = totalDuration(team.legs);
-    return h("div", { class: t === active ? "timeline-row is-active" : "timeline-row", style: `--team-color: ${team.color}` },
-      several ? teamLabel(team, several, project.video) : null,
-      track,
-      h("span", { class: "timeline-total" }, `${Math.floor(total / 60)}:${String(Math.round(total % 60)).padStart(2, "0")}`));
+    segment.append(handle);
+    track.append(segment);
   });
-  root.replaceChildren(...rows);
+  const element = h("div", { class: t === active ? "timeline-row is-active" : "timeline-row", style: `--team-color: ${team.color}` },
+    several ? teamLabel(team, several, project.video) : null,
+    track,
+    h("span", { class: "timeline-total" }, total(totalDuration(team.legs))));
+  return { element, track, legStarts, legTimes };
 }
 
 /**
  * Trip clock: every team on one time axis, so waits (gaps), late starts and meet-ups line up.
  * Times are edited in the itinerary; here a tap jumps to the leg.
  */
-function renderClockTimeline(root: HTMLElement, project: Project, active: number, schedules: LegTimes[][], actions: TimelineActions) {
+function clockRow(project: Project, t: number, active: number, schedules: LegTimes[][], actions: TimelineActions): Row {
   const all = schedules.flat();
-  if (!all.length) {
-    root.hidden = true;
-    return;
-  }
-  root.hidden = false;
   const start = Math.min(...all.map((times) => times.depart));
   const end = Math.max(...all.map((times) => times.arrive));
   const span = Math.max(1, end - start);
   const at = (minutes: number) => `${((minutes - start) / span) * 100}%`;
   const several = project.teams.length > 1;
-  const rows = project.teams.map((team, t) => {
-    const track = h("div", { class: "timeline-track timeline-clock" });
-    schedules[t].forEach((times, i) => {
-      const leg = team.legs[i];
-      const next = schedules[t][i + 1];
-      const to = destination(project, team.stopIds[i + 1]);
+  const team = project.teams[t];
+  const track = h("div", { class: "timeline-track timeline-clock" });
+  const line = actions.timeline();
+  const legStarts: number[] = [];
+  const legTimes: (number | null)[] = [];
+  schedules[t].forEach((times, i) => {
+    legStarts.push((times.depart - start) / span);
+    legTimes.push(line ? clockToVideo(line, times.depart) : null);
+    const leg = team.legs[i];
+    const next = schedules[t][i + 1];
+    const to = destination(project, team.stopIds[i + 1]);
+    track.append(h("div", {
+      class: "segment segment-at", style: `--leg-color: ${leg.color}; left: ${at(times.depart)}; width: calc(${at(times.arrive)} - ${at(times.depart)})`,
+      title: `${to ? `To ${to}` : `Leg ${i + 1}`} · ${formatClock(times.depart)} → ${formatClock(times.arrive)}`,
+      on: { click: () => actions.select(t, i) },
+    }, h("span", { class: "segment-travel" }, segmentLabel(leg.icon, false, to, i + 2).label)));
+    if (next && next.depart > times.arrive) {
       track.append(h("div", {
-        class: "segment segment-at", style: `--leg-color: ${leg.color}; left: ${at(times.depart)}; width: calc(${at(times.arrive)} - ${at(times.depart)})`,
-        title: `Leg ${i + 1}${to ? ` to ${to}` : ""}: ${formatClock(times.depart)} → ${formatClock(times.arrive)}`,
-        on: { click: () => actions.select(t, i) },
-      }, h("span", { class: "segment-travel" }, segmentLabel(leg.icon, to, "", i + 2).label)));
-      if (next && next.depart > times.arrive) {
-        track.append(h("div", {
-          class: "segment-wait", style: `left: ${at(times.arrive)}; width: calc(${at(next.depart)} - ${at(times.arrive)})`,
-          title: `Waits ${Math.round(next.depart - times.arrive)} min`,
-        }));
-      }
-    });
-    for (const run of moveTimes(project, team)) {
-      const from = schedules[t][run.first];
-      const to = schedules[t][run.last];
-      if (!from || !to) continue;
-      for (const { key, index, time } of run.moves) track.append(moveTick(key, index, at(from.depart + time * (to.arrive - from.depart))));
+        class: "segment-wait", "data-kind": "clockwait", style: `left: ${at(times.arrive)}; width: calc(${at(next.depart)} - ${at(times.arrive)})`,
+        title: `Waits${to ? ` at ${to}` : ""} · ${Math.round(next.depart - times.arrive)} min`,
+      }));
     }
-    // Waits along a run: hatched where the marker stands still, in trip minutes.
-    const runs = legRuns(project, team);
-    runs.forEach((run, i) => {
-      const lead = team.legs[run.first];
-      const from = schedules[t][run.first];
-      const to = schedules[t][run.last];
-      if (i !== run.first || !lead.waits.length || !from || !to) return;
-      const minutes = to.arrive - from.depart;
-      waitSpans(lead.waits, lead.easing, runSeconds(project, team, schedules[t], i)).forEach((wait, w) => {
-        const left = ((from.depart + wait.start * minutes - start) / span) * 100;
-        track.append(waitMark(lead.waits[w].seconds, left, ((wait.end - wait.start) * minutes / span) * 100));
-      });
-    });
-    // Camera stops, in trip minutes (their seconds are video seconds at the clock's scale).
-    runs.forEach((run, i) => {
-      const lead = team.legs[run.first];
-      const from = schedules[t][run.first];
-      const to = schedules[t][run.last];
-      if (i !== run.first || !lead.cameraStops.length || !from || !to) return;
-      const seconds = runSeconds(project, team, schedules[t], i);
-      lead.cameraStops.forEach((stop, index) => {
-        const left = ((from.depart + stopShare(lead, stop.at, seconds) * (to.arrive - from.depart) - start) / span) * 100;
-        const back = stopFlyOut(project.video.view3d.mode, stop);
-        const minutes = ((stop.flyIn + stop.hold + back) / Math.max(1e-6, project.timing.scale)) * 60;
-        track.append(stopMark(stop, index, left, Math.min(100 - left, (minutes / span) * 100), back));
-      });
-    });
-    const first = schedules[t][0];
-    const last = schedules[t].at(-1);
-    return h("div", { class: t === active ? "timeline-row is-active" : "timeline-row", style: `--team-color: ${team.color}` },
-      several ? teamLabel(team, several, project.video) : null,
-      track,
-      h("span", { class: "timeline-total" }, first && last ? `${formatClock(first.depart)}–${formatClock(last.arrive)}` : ""));
   });
-  root.replaceChildren(...rows);
+  const first = schedules[t][0];
+  const last = schedules[t].at(-1);
+  const element = h("div", { class: t === active ? "timeline-row is-active" : "timeline-row", style: `--team-color: ${team.color}` },
+    several ? teamLabel(team, several, project.video) : null,
+    track,
+    h("span", { class: "timeline-total" }, first && last ? `${formatClock(first.depart)}–${formatClock(last.arrive)}` : ""));
+  return { element, track, legStarts, legTimes };
 }

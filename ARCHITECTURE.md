@@ -76,11 +76,13 @@ routing.ts: new leg paths ──► notify("geometry")  editor.ts / player.ts re
 | `view/videoSummary.ts` | The values shown on the folded Video-tab sections |
 | `model/view3d.ts` | 3D view settings and the angle in use |
 | `view/EditorMap.ts` | Interactive map: selecting pins and legs, the right-click / long-press menu, draggable pins and pictures, zoom readout |
-| `view/timelineBar.ts` | Timeline under the map: a bar per team (with its marker), each leg labelled with where it goes (its stop number when narrow, via container queries); drag a segment's edge to change its duration |
+| `view/timelineBar.ts` | Timeline under the map: a bar per team (with its marker), each leg labelled with where it goes (its stop number when narrow, via container queries); drag a leg's end to change its duration. The active team gets a camera lane above its bar and a strip under it; marks open a popover (desktop) or a detail line (phones) with Edit and Watch; the ⓘ key lists the marks the trip has |
+| `view/timelineMarks.ts` | The timeline's marks as data (kind, band, place on the track, video time, words), shared by desktop and phone; clustering of close marks |
+| `view/icons.ts` | Material Icons (outlined, Apache-2.0) as inline SVG for the timeline's marks and buttons |
 | `view/Stage.ts`, `view/scene.ts`, `view/overlay.ts` | Video frame: map, what to show at time t, title/caption/progress/attribution |
 | `view/itinerary.ts` | Team chips and settings, stop cards, leg rows, "join another team", pictures list |
 | `view/dom.ts` | Element helper, − / + steppers, form binding, busy chip |
-| `view/popover.ts` | The one popup menu (stop ⋯ menu, map menu, trip check) |
+| `view/popover.ts` | The one popup menu (stop ⋯ menu, map menu, trip check, the timeline's key and marks) |
 | `view/tips.ts` | Once-only hints |
 | `model/check.ts` | Trip check before export |
 | `controller/sheet.ts` | Phone layout: map above a resizable editor sheet |

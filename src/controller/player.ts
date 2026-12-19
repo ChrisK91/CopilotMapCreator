@@ -24,6 +24,8 @@ import { renderExportsPanel } from "../view/exportsPanel";
 
 /** Camera moves changed in the preview: the editor redraws its list. */
 export const MOVES_EVENT = "camera-moves-changed";
+/** The timeline's Watch: open the preview at a moment (whole-video seconds in `detail`). */
+export const WATCH_EVENT = "timeline-watch";
 import { heavy3d } from "../model/view3d";
 import { autoCuts, partDuration, videoParts, type Part } from "../model/parts";
 import { renderPartsPanel } from "../view/partsPanel";
@@ -595,7 +597,11 @@ export function setupPlayer() {
     if (event.target === panel || (event.target as HTMLElement).closest("[data-close]")) panel.close();
   });
 
-  function open() {
+  /** Opens the preview; with `at` (whole-video seconds, from the timeline's Watch) it plays from there. */
+  function open(at?: unknown) {
+    const from = typeof at === "number" ? at : null;
+    // A moment outside the previewed part shows in the whole video.
+    if (from !== null && part && (from < part.start || from > part.end)) { part = null; range = null; }
     player.hidden = false;
     updateParts();
     rangeBar.hidden = !range;
@@ -603,7 +609,7 @@ export function setupPlayer() {
     renderFollow();
     stage.setLook(store.project.theme, store.project.video);
     layout();
-    show(0);
+    show(from === null ? 0 : part ? from - part.start + part.intro : from);
     play();
     playButton.focus();
     // Phones often run out of graphics memory at high resolutions and record a gray video.
@@ -711,6 +717,10 @@ export function setupPlayer() {
   }
 
   $("#preview-button").addEventListener("click", open);
+  document.addEventListener(WATCH_EVENT, (event) => {
+    if ($<HTMLButtonElement>("#preview-button").disabled || !player.hidden) return;
+    open((event as CustomEvent<number>).detail);
+  });
   $("#close-player").addEventListener("click", close);
   playButton.addEventListener("click", () => (playing ? pause() : play()));
   scrubber.addEventListener("input", () => {

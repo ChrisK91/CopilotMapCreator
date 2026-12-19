@@ -120,6 +120,9 @@ const formatTime = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Ma
 const field = (label: string, control: HTMLElement, wide = false) =>
   h("label", { class: wide ? "field field-wide" : "field" }, h("span", { class: "field-label" }, label), control);
 
+/** Marks a field the timeline's Edit can jump to. */
+const editTarget = (name: string, element: HTMLElement) => { element.dataset.edit = name; return element; };
+
 /** A <details> whose open state survives re-rendering. */
 function remembered(set: Set<string>, key: string, summary: string | Node, ...content: HTMLElement[]) {
   const details = h("details", { class: "more", open: set.has(key) }, h("summary", {}, summary), ...content);
@@ -447,8 +450,8 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
       // With every team in view, one leg can't steer the camera alone: say what still counts.
       actions.followsAll() ? h("p", { class: "hint field-wide" }, "The camera keeps every team in view: this leg's view, fixed place, camera step and the places its camera moves look at widen the frame, and its zoom is the closest it goes. Its own tilt and turn apply when the camera follows this team (Video tab).") : null),
     group("Timing",
-      actions.schedule() || endsAtBend ? null : field("Pause at end", holdStepper),
-      endsAtBend ? null : field("Event at the end", eventInput, true),
+      actions.schedule() || endsAtBend ? null : editTarget("pause", field("Pause at end", holdStepper)),
+      endsAtBend ? null : editTarget("event", field("Event at the end", eventInput, true)),
       field("Motion", select("easing", [["ease", "Smooth"], ["linear", "Steady"], ["ease-in", "Speed up"], ["ease-out", "Slow down"]])),
       waits),
     actions.teamsEnabled() ? group("Teams",
@@ -519,7 +522,7 @@ function pointsField(leg: Leg, index: number, actions: ItineraryActions) {
     list.querySelector<HTMLInputElement>(".award-row:last-child input[type=text]")?.focus();
   });
   draw();
-  return h("div", { class: "field field-wide" }, h("span", { class: "field-label" }, "Points"), list, add,
+  return h("div", { class: "field field-wide", "data-edit": "points" }, h("span", { class: "field-label" }, "Points"), list, add,
     h("p", { class: "hint" }, "Points this team wins or loses on this leg, shown in the leaderboard; a note shows as a banner. 100 % = on arrival. To place them at an exact moment, use 🎥 in the preview."));
 }
 

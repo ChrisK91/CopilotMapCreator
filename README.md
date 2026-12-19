@@ -103,5 +103,5 @@ Want to dig into the code? Start with [ARCHITECTURE.md](ARCHITECTURE.md). The de
 ## Credits
 
 - Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), tiles by [OpenFreeMap](https://openfreemap.org) and [OpenMapTiles](https://openmaptiles.org)
-- Rendering by [MapLibre GL JS](https://maplibre.org), video encoding by [Mediabunny](https://mediabunny.dev), photo locations by [exifr](https://github.com/MikeKovarik/exifr), flags by [country-flag-icons](https://www.npmjs.com/package/country-flag-icons)
+- Rendering by [MapLibre GL JS](https://maplibre.org), video encoding by [Mediabunny](https://mediabunny.dev), photo locations by [exifr](https://github.com/MikeKovarik/exifr), flags by [country-flag-icons](https://www.npmjs.com/package/country-flag-icons), timeline icons from [Material Icons](https://fonts.google.com/icons) (Apache License 2.0)
 - The photos in the example videos are from [Unsplash](https://unsplash.com) and used under the [Unsplash License](https://unsplash.com/license)

@@ -1090,7 +1090,8 @@ def suite_fixes(browser):
     page.click("#tab-video")
     f = page.locator('input[data-bind="timing.paceFactor"]'); f.fill("2"); f.blur(); page.wait_for_timeout(500)
     labels = page.locator("#timeline .segment-label").all_inner_texts()
-    ok("Fixes: the timeline marks legs that keep their seconds (✎)", labels[0].endswith("✎") and not labels[1].endswith("✎"), str(labels))
+    hand = [page.locator("#timeline .segment-label").nth(i).locator("[data-kind=edit]").count() for i in range(2)]
+    ok("Fixes: the timeline marks legs that keep their seconds (edit icon)", hand == [1, 0], str(labels) + str(hand))
     f.fill("1"); f.blur(); page.wait_for_timeout(300)
     page.click("#tab-route")
     # Map labels in another language.
@@ -1106,7 +1107,7 @@ def suite_fixes(browser):
     page.locator('.leg.is-open input[aria-label="Area to show"]').fill("mallorca")
     page.locator('.leg.is-open .shot-field button', has_text="Set").click()
     page.wait_for_function("document.querySelector('.leg [data-leg-flag=\"0\"]')?.textContent.includes('Mallorca')", timeout=8000)
-    ok("Fixes: a camera shot after arriving shows in the leg row, with a pause added", "📷 Mallorca" in page.locator(".leg").nth(0).locator(".leg-flag").inner_text() and "+ 3s pause" in (page.locator("#timeline .segment").first.get_attribute("title") or ""))
+    ok("Fixes: a camera shot after arriving shows in the leg row, with a pause added", "📷 Mallorca" in page.locator(".leg").nth(0).locator(".leg-flag").inner_text() and "pause 3 s" in (page.locator("#timeline .segment").first.get_attribute("title") or "").replace("\u00a0", " "))
     open_leg(page, 1)
     more = page.locator(".leg").nth(1).locator(".leg-more")
     if not more.evaluate("d => d.open"): more.locator(":scope > summary").click()
@@ -2063,8 +2064,8 @@ def suite_camera(browser):
     o180["teams"][0]["legs"][0].update({"hold": 10, "cameraStops": [{"at": 1, "hold": 8, "flyIn": 0.5, "flyOut": 2, "view": {"look": "stop", "turnBy": 180}}]})
     load(page, o180)
     band = page.locator("#timeline .stop-mark").first
-    band_style, band_title = band.get_attribute("style") or "", band.get_attribute("title") or ""
-    ok("Circling: the timeline band of a half circle ends after its 4 s way back", "--out: 32.0%" in band_style and "back in 4 s" in band_title and "(the map turns anticlockwise)" in band_title, band_style + " / " + band_title)
+    band_style, band_title = band.get_attribute("style") or "", (band.get_attribute("aria-label") or "").replace("\u00a0", " ")
+    ok("Circling: the timeline band of a half circle ends after its 4 s way back", "--out: 32.0%" in band_style and "back in 4 s" in band_title and "circles the stop 180°" in band_title, band_style + " / " + band_title)
     # Chase cam, the marker low in the frame: the camera circles about the marker's place on screen, so the short flight
     # there doesn't pull the marker to the middle (0.05 s steps).
     def chase(o):
@@ -2252,7 +2253,7 @@ def suite_creator(browser):
     flag = leg.locator(".leg-flag").inner_text()
     ok("Camera moves: the leg row says it has moves", "🎥 2 moves" in flag, flag)
     ticks = page.locator("#timeline .move-tick")
-    ok("Camera moves: the timeline marks where each move is", ticks.count() == 2 and "Camera move 1" in (ticks.first.get_attribute("title") or ""), str(ticks.count()))
+    ok("Camera moves: the timeline marks where each move is", ticks.count() == 2 and (ticks.first.get_attribute("aria-label") or "").startswith("Camera move 1"), str(ticks.count()))
     leg.locator("select:has(option[value=overview])").select_option("overview"); page.wait_for_timeout(200)
     note = leg.locator("p.hint", has_text="camera moves")
     ok("Camera moves: kept with a note when the leg stops following", note.is_visible() and not moves.is_visible() and "follows the marker" in note.inner_text(), note.inner_text() if note.count() else "no note")
@@ -2501,7 +2502,7 @@ def suite_creator(browser):
     added = save_project(page, "creator-camera-stop.json")["teams"][0]["legs"][0]["cameraStops"]
     ok("Camera stops: a 3 s stop on the view that was on screen, where the marker was", len(added) == 1 and added[0]["view"]["look"] == "place" and added[0]["hold"] == 3 and abs(added[0]["at"] - 0.5) < 0.03 and "center" in added[0]["view"], json.dumps(added))
     mark = page.locator("#timeline .stop-mark")
-    ok("Camera stops: the timeline shows a bar with 📌", mark.count() == 1 and "📌" in mark.inner_text(), str(mark.count()))
+    ok("Camera stops: the timeline shows a detour holding a view", mark.count() == 1 and mark.get_attribute("data-kind") == "hold", str(mark.count()))
     page.click("#undo-button"); page.wait_for_timeout(500)
     ok("Camera stops: one Undo takes the stop back", save_project(page, "creator-camera-stop-undo.json")["teams"][0]["legs"][0]["cameraStops"] == [])
     page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
@@ -2532,8 +2533,9 @@ def suite_creator(browser):
     for i, l in enumerate(cclock["teams"][0]["legs"]): l.update({"depart": 540 + 60 * i, "arrive": 600 + 60 * i})
     cclock["teams"][0]["legs"][0]["cameraStops"] = [{"at": 0.5, "hold": 3, "flyIn": 1.5, "flyOut": 1.5, "view": {"look": "marker", "zoomBy": 2}}]
     load(page, cclock)
-    cmark = page.locator("#timeline .timeline-clock .stop-mark")
-    ok("Camera stops: the trip-clock timeline shows a bar with 🔍 where it starts", cmark.count() == 1 and "🔍" in cmark.inner_text() and abs(cmark.evaluate("e => parseFloat(e.style.left)") - 50 / len(cclock["teams"][0]["legs"])) < 0.5,
+    page.wait_for_selector("#timeline .timeline-clock", state="attached", timeout=5000)
+    cmark = page.locator("#timeline .stop-mark")
+    ok("Camera stops: the trip-clock timeline shows a zoom detour where it starts", cmark.count() == 1 and cmark.get_attribute("data-kind") == "zoom" and abs(cmark.evaluate("e => parseFloat(e.style.left)") - 50 / len(cclock["teams"][0]["legs"])) < 0.5,
        str(cmark.evaluate("e => e.style.cssText")) if cmark.count() else "none")
     # Removing a stop removes the leg to it with its camera stops, and says so.
     load(page, cs | {"teams": [dict(cs["teams"][0], legs=[dict(cs["teams"][0]["legs"][0], cameraStops=[{"at": 0.5, "hold": 3, "flyIn": 1.5, "flyOut": 1.5, "view": {"look": "marker", "zoomBy": 2}}])] + cs["teams"][0]["legs"][1:])]})
@@ -2573,7 +2575,7 @@ def suite_creator(browser):
        len(circle) == 1 and circle[0]["at"] == 1 and circle[0]["view"] == {"look": "stop", "turnBy": 90} and circle[0]["hold"] == 3.5 and circle[0]["flyIn"] == 0.5 and circle[0]["flyOut"] == 2
        and "circles the stop" in orbit_text and "Turns" in orbit_text and "90° clockwise (the map turns anticlockwise)" in orbit_text, json.dumps(circle) + " / " + orbit_text)
     omark = page.locator("#timeline .stop-mark")
-    ok("Circling: the timeline shows its band with 🔄", omark.count() == 1 and "🔄" in omark.inner_text(), str(omark.count()))
+    ok("Circling: the timeline shows its band as a circle", omark.count() == 1 and omark.get_attribute("data-kind") == "circle", str(omark.count()))
     page.click("#undo-button"); page.wait_for_timeout(500)
     ok("Circling: one Undo takes the circle back", save_project(page, "creator-orbit-undo.json")["teams"][0]["legs"][0]["cameraStops"] == [])
     # A camera step in the same pause is replaced (with Undo in the status), and the turn is set in the bar.
@@ -3574,6 +3576,97 @@ def shapes_phase2(browser):
     field.locator("button.shape-from").click(); page.wait_for_timeout(400)
     shapes_now = [l["markerShape"] for l in save_project(page, "from-leg-5.json")["teams"][0]["legs"]]
     ok("From this leg on: later legs go back to the video setting", shapes_now == ["auto", "auto", "auto"], str(shapes_now))
+    ctx.close()
+
+def suite_timeline(browser):
+    """The timeline's marks: camera lane, strip, key, detail with Edit and Watch, keyboard, phone layout and clusters."""
+    def load(page, data):
+        page.set_input_files("#project-file", {"name": "f.json", "mimeType": "application/json", "buffer": json.dumps(data).encode()})
+        page.wait_for_timeout(1500)
+    ctx, page = new_page(browser, **DESKTOP)
+    page.locator("text=Start from the demo").click(); route_ready(page, 20000)
+    trip = save_project(page, "timeline.json")
+    legs = trip["teams"][0]["legs"]
+    for l in legs: l.update({"duration": 8, "hold": 0, "autoDuration": True, "keys": [], "cameraStops": [], "waits": [], "points": [], "event": "", "camera": "auto"})
+    trip["video"].update({"switches": [], "points": False})
+    trip["video"]["camera"]["mode"] = "follow"
+    load(page, trip); page.wait_for_timeout(500)
+    ok("Timeline: a plain trip has no camera lane and no strip", page.locator("#timeline .timeline-lane:visible").count() == 0 and page.locator("#timeline .timeline-strip:visible").count() == 0)
+    ok("Timeline: a plain trip has no key button", page.locator("#timeline .timeline-key").count() == 0)
+    ok("Timeline: its name says how to use it in plain words", "segment" not in (page.get_attribute("#timeline", "aria-label") or "") and "drag the end of a leg" in (page.get_attribute("#timeline", "aria-label") or ""))
+    # Every kind of mark.
+    legs[1].update({"hold": 3, "event": "Missed the train", "keys": [{"at": 0.3, "zoom": 11, "angle": None, "look": None}, {"at": 0.36, "zoom": 12, "angle": None, "look": None}]})
+    legs[2].update({"waits": [{"at": 0.5, "seconds": 2, "note": ""}], "points": [{"at": 1, "value": 1, "note": "Found the flag"}]})
+    legs[-1]["cameraStops"] = [{"at": 0.4, "hold": 3, "flyIn": 1.5, "flyOut": 2, "view": {"look": "place", "center": [50.09, 14.4], "zoom": 12, "pitch": 0, "bearing": 0, "name": "Prague Castle"}}]
+    trip["video"].update({"points": True, "follow": "all", "switches": [{"at": trip["video"]["intro"] + 22, "follow": trip["teams"][0]["id"]}]})
+    load(page, trip); page.wait_for_timeout(800)
+    kinds = lambda band: page.eval_on_selector_all(f"#timeline .timeline-row.is-active .timeline-{band} .tl-mark", "els => els.map(e => e.dataset.kind)")
+    lane, strip = kinds("lane"), kinds("strip")
+    ok("Timeline marks: the camera lane has moves, the detour and the follow switch", sorted(lane) == ["follow", "hold", "move", "move"], str(lane))
+    ok("Timeline marks: the strip has the wait, the points and the event", sorted(strip) == ["event", "points", "wait"], str(strip))
+    ok("Timeline marks: the bar keeps the pause and the wait as stripes", page.locator("#timeline .segment-hold[data-kind=pause]").count() == 1 and page.locator("#timeline .wait-mark").count() == 1)
+    labels = page.eval_on_selector_all("#timeline .tl-mark", "els => Object.fromEntries(els.map(e => [e.dataset.kind, e.getAttribute('aria-label')]))")
+    ok("Timeline marks say what they are in plain words", labels["hold"].startswith("Camera detour · shows Prague Castle") and "back in 2\u00a0s" in labels["hold"]
+       and labels["follow"].startswith("From 0:") and f"follows {trip['teams'][0]['name']}" in labels["follow"] and labels["move"].startswith("Camera move 2 · at 0:") and "Found the flag" in labels["points"], str(labels))
+    ok("Timeline marks carry their video time", all(page.eval_on_selector_all("#timeline .tl-mark", "els => els.map(e => e.dataset.time !== undefined)")))
+    # The key lists only the marks this trip has.
+    page.locator("#timeline .timeline-key").click(); page.wait_for_timeout(200)
+    key = page.locator(".popover-key").inner_text()
+    ok("Key: lists the marks this trip has", all(w in key for w in ["Stripes: the marker stands still", "Wait on the way", "Pause at the stop", "Camera move", "Camera detour", "Camera follows another team", "Points given here", "Event shown here"]), key)
+    ok("Key: leaves out marks the trip doesn't have", not any(w in key for w in ["zoom in for a moment", "circle the stop", "Travelling together", "Waiting at the stop", "Seconds set by you"]), key)
+    page.keyboard.press("Escape")
+    # Hover names a mark at once; a click shows it with Edit and Watch.
+    hold = page.locator("#timeline .tl-mark[data-kind=hold]")
+    hold.locator(".tl-chip").hover(); page.wait_for_timeout(150)
+    ok("Hover names the mark", page.locator("#timeline .timeline-hover").is_visible() and "Camera detour" in page.inner_text("#timeline .timeline-hover"))
+    hold.locator(".tl-chip").click(); page.wait_for_timeout(200)
+    pop = page.locator(".popover-mark")
+    ok("Clicking a mark shows what it is, with Edit and Watch", pop.count() == 1 and "Camera detour · Prague Castle" in pop.inner_text() and pop.locator("button", has_text="Edit").count() == 1 and pop.locator("button", has_text="Watch").count() == 1, pop.inner_text() if pop.count() else "")
+    pop.locator("button", has_text="Edit").click(); page.wait_for_timeout(500)
+    open_leg_index = page.eval_on_selector_all(".leg", "els => els.findIndex(e => e.classList.contains('is-open'))")
+    ok("Edit opens the detour's leg with Camera stops open", open_leg_index == len(legs) - 1 and page.locator(".leg.is-open .camera-stops[open]").count() == 1, str(open_leg_index))
+    # Watch opens the preview at that moment.
+    when = float(hold.get_attribute("data-time"))
+    hold.locator(".tl-chip").click(); page.locator(".popover-mark button", has_text="Watch").click(); page.wait_for_timeout(300)
+    shown = float(page.get_attribute("#scrubber", "data-time") or -1)
+    ok("Watch opens the preview at the mark", page.locator("#player").is_visible() and when - 0.1 <= shown <= when + 2.5, f"{shown} vs {when}")
+    page.locator("#close-player").click(); page.wait_for_timeout(300)
+    # Keyboard: the lane is one tab stop, arrows move between marks, Enter opens.
+    first = page.locator("#timeline .timeline-lane .tl-mark[tabindex='0']")
+    ok("Keyboard: the lane is one tab stop", first.count() == 1)
+    first.focus(); page.keyboard.press("ArrowRight")
+    moved = page.evaluate("document.activeElement.closest('.timeline-lane') && document.activeElement.getAttribute('tabindex') === '0' && document.activeElement !== document.querySelector('#timeline .timeline-lane .tl-mark')")
+    page.keyboard.press("End"); page.keyboard.press("Enter"); page.wait_for_timeout(200)
+    ok("Keyboard: arrows move between marks and Enter opens one", bool(moved) and page.locator(".popover-mark").count() == 1)
+    page.keyboard.press("Escape")
+    page.locator("#timeline").screenshot(path=f"{OUT}/timeline-desktop.png")
+    ctx.close()
+    # Phones: header, strip, detail line, clusters, nothing sideways.
+    ctx, page = new_page(browser, viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
+    load(page, trip); page.wait_for_timeout(1000)
+    ok("Phone timeline: a header line with the total and the key", page.locator("#timeline .timeline-head-total").is_visible() and page.locator("#timeline .timeline-key").is_visible())
+    over = page.evaluate("[document.documentElement.scrollWidth, document.querySelector('#timeline').scrollWidth, document.querySelector('#timeline').clientWidth]")
+    ok("Phone timeline: nothing scrolls sideways (390 px)", over[0] <= 390 and over[1] <= over[2], str(over))
+    pill = page.locator("#timeline .timeline-lane .tl-cluster")
+    ok("Phone timeline: marks closer than 22 px become one pill", pill.count() == 1 and pill.inner_text() == "2", str(pill.count()))
+    page.locator("#timeline .tl-mark[data-kind=hold] .tl-chip").tap(); page.wait_for_timeout(300)
+    detail = page.locator("#timeline .timeline-detail")
+    sizes = page.eval_on_selector_all("#timeline .timeline-detail button", "els => els.map(e => Math.round(Math.min(e.getBoundingClientRect().height, e.getBoundingClientRect().width)))")
+    ok("Phone: a tapped mark opens the detail line with Edit and Watch", detail.is_visible() and "Camera detour" in detail.inner_text() and "Edit" in detail.inner_text() and "Watch" in detail.inner_text(), detail.inner_text() if detail.count() else "")
+    ok("Phone: the detail line's buttons are 44 px", min(sizes) >= 44, str(sizes))
+    title = page.inner_text("#timeline .timeline-detail-head strong")
+    page.locator("#timeline .timeline-step[data-step='-1']").tap(); page.wait_for_timeout(200)
+    ok("Phone: ‹ › step through the marks", page.inner_text("#timeline .timeline-detail-head strong") != title, page.inner_text("#timeline .timeline-detail-head strong"))
+    pill.tap(); page.wait_for_timeout(200)
+    ok("Phone: a pill opens its first mark, 1 of 2", "1 of 2" in page.inner_text("#timeline .timeline-detail-head strong"))
+    page.locator("#timeline .timeline-edit").tap(); page.wait_for_timeout(600)
+    ok("Phone: Edit opens the leg with Camera moves", page.locator(".leg.is-open .camera-moves").count() == 1 and page.eval_on_selector_all(".leg", "els => els.findIndex(e => e.classList.contains('is-open'))") == 1)
+    page.locator("#timeline").screenshot(path=f"{OUT}/timeline-phone.png")
+    ctx.close()
+    ctx, page = new_page(browser, viewport={"width": 362, "height": 780}, is_mobile=True, has_touch=True)
+    load(page, trip); page.wait_for_timeout(800)
+    over = page.evaluate("[document.documentElement.scrollWidth, document.querySelector('#timeline').scrollWidth, document.querySelector('#timeline').clientWidth]")
+    ok("Phone timeline: nothing scrolls sideways (362 px)", over[0] <= 362 and over[1] <= over[2], str(over))
     ctx.close()
 
 def suite_screens(browser):

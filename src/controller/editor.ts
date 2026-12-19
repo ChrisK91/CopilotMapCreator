@@ -29,7 +29,7 @@ import { setupStyle } from "./style";
 import { $, bindForms, h, isPhone, setStatus, stepper } from "../view/dom";
 import { EditorMap, type MapTarget } from "../view/EditorMap";
 import { pickImage, pickImages } from "../view/images";
-import { MOVES_EVENT } from "./player";
+import { MOVES_EVENT, WATCH_EVENT } from "./player";
 import { tidySwitches } from "../model/follow";
 import { markerLeaves } from "../model/camera";
 import { hasPicture, markerLook, markerPreview, markerSettings } from "../view/marker";
@@ -929,7 +929,33 @@ export function setupEditor() {
       drawList();
       notify("look");
     },
+    edit: editFromTimeline,
+    watch: (time) => document.dispatchEvent(new CustomEvent(WATCH_EVENT, { detail: time })),
+    timeline: () => (store.routes.length ? buildTimeline(project(), store.routes, store.paths) : null),
   });
+  const smooth = (): ScrollBehavior => (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
+  /** Edit from a timeline mark: the leg with the right fold open and in view (a follow switch: the Video tab). */
+  function editFromTimeline(teamIndex: number, legIndex: number, kind: string | null) {
+    if (kind === "follow") {
+      showTab(2);
+      const field = $("#follow-field");
+      field.scrollIntoView({ behavior: smooth(), block: "center" });
+      field.querySelector("select")?.focus({ preventScroll: true });
+      return;
+    }
+    const team = project().teams[teamIndex];
+    if (!team) return;
+    const fold = { move: ".camera-moves", hold: ".camera-stops", zoom: ".camera-stops", circle: ".camera-stops", wait: ".leg-waits", pause: "[data-edit='pause']", event: "[data-edit='event']", points: "[data-edit='points']" }[kind ?? ""];
+    if (fold) openLegSettings(team.id, legIndex);
+    openInList(teamIndex, { kind: "leg", index: legIndex });
+    const target = fold ? list.querySelector<HTMLElement>(`.is-open ${fold}`) : null;
+    if (!target) return;
+    for (let node: HTMLElement | null = target; node && node !== list; node = node.parentElement) if (node instanceof HTMLDetailsElement) node.open = true;
+    requestAnimationFrame(() => {
+      target.scrollIntoView({ behavior: smooth(), block: "center" });
+      (target.matches("details") ? target.querySelector("summary") : target.querySelector<HTMLElement>("input, select, button"))?.focus({ preventScroll: true });
+    });
+  }
   const drawRoute = () => editorMap.setData({
     route: routeData(project(), store.routes, null, "show", project().teams.length > 1 ? store.activeTeam : null,
       selected?.kind === "leg" && activeTeam().legs[selected.index] ? legKey(activeTeam(), selected.index) : null),
