@@ -8,7 +8,7 @@ const seconds = (value: number) => (value > 0 ? `${value} s` : "off");
 export function renderVideoSummaries(project: Project, photos: boolean) {
   const { video, timing } = project;
   const values: Record<string, string> = {
-    ending: `Start ${seconds(video.intro)}${video.intro > 0 && video.startView ? " on your view" : ""} · end ${seconds(video.outro)}${video.stats ? " · distance card" : ""}${video.endHold !== 1 ? ` · last frame ${video.endHold} s` : ""}`,
+    ending: `Start ${seconds(video.intro)}${video.intro > 0 && video.startView ? " on your view" : ""} · end ${seconds(video.outro)}${video.stats && video.outro > 0 ? " · distance card" : ""}${video.endHold !== 1 ? ` · last frame ${video.endHold} s` : ""}`,
     route: [
       { show: "Route shown", faint: "Route faint", hide: "Drawn as it goes" }[video.routeAhead],
       video.traveler.smooth > 0 ? (video.traveler.smooth > 50 ? "marker very smooth" : video.traveler.smooth > 20 ? "marker smooth" : "marker rounded") : "marker exact",
@@ -34,8 +34,8 @@ export function renderVideoSummaries(project: Project, photos: boolean) {
     ].join(" · "),
     camera: [
       video.camera.mode === "follow" ? `Follow · zoom ${video.camera.zoom}` : "Whole legs",
-      video.camera.offsetX || video.camera.offsetY ? "off-centre" : "",
-      video.camera.lookAhead ? "looks ahead" : "",
+      video.camera.mode === "follow" && (video.camera.offsetX || video.camera.offsetY) ? "off-centre" : "",
+      video.camera.mode === "follow" && video.camera.lookAhead ? "looks ahead" : "",
       video.camera.mode === "follow" && !video.camera.maxSpeed ? "keeps zoom on fast legs" : "",
       video.camera.mode === "follow" && video.camera.damping ? (video.camera.damping > 1.5 ? "very steady" : "steady") : "",
     ].filter(Boolean).join(" · "),
