@@ -20,6 +20,7 @@ on:
   # Trial branch only; remove this trigger when the workflow is merged.
   push:
     branches: [ci-e2e]
+    paths-ignore: [".github/workflows/probe.yml"]
 
 permissions:
   contents: read

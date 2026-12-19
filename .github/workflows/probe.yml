@@ -1,0 +1,38 @@
+name: Probe (temporary)
+on:
+  push:
+    branches: [ci-e2e]
+    paths: [".github/workflows/probe.yml"]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: |
+          pip install playwright
+          playwright install --with-deps chromium
+      - name: WebCodecs in headless Chromium
+        run: |
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+              b = p.chromium.launch(args=["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+              print("version", b.version)
+              ctx = b.new_context()
+              ctx.route("https://probe.test/", lambda r: r.fulfill(body="<html></html>", content_type="text/html"))
+              page = ctx.new_page(); page.goto("https://probe.test/")
+              print(page.evaluate("""async () => {
+                const out = {};
+                for (const codec of ["avc1.42001f", "avc1.640028", "vp09.00.10.08", "vp8"]) {
+                  for (const accel of ["no-preference", "prefer-software"]) {
+                    try { const r = await VideoEncoder.isConfigSupported({codec, width: 720, height: 1280, framerate: 30, bitrate: 4e6, hardwareAcceleration: accel}); out[codec + "/" + accel] = r.supported; }
+                    catch (e) { out[codec + "/" + accel] = String(e); }
+                  }
+                }
+                return JSON.stringify(out);
+              }"""))
+              b.close()
+          PY
