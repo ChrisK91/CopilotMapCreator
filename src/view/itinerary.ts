@@ -348,7 +348,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
   const zoomRow = h("div", { class: "inline-form" });
   const drawZoom = () => {
     const useMapZoom = h("button", {
-      type: "button", class: "button button-small button-ghost", title: "Use the zoom the map shows right now",
+      type: "button", class: "button button-small button-ghost", title: "Use the zoom that the video frame shows on the map right now",
       on: { click: () => { leg.zoom = actions.mapZoom(); drawZoom(); look(); } },
     }, "⌖ Use map zoom");
     zoomRow.replaceChildren(...(leg.zoom === null
@@ -411,6 +411,9 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
     on: { change: () => { leg.blend = blend.value === "auto" ? null : Number(blend.value); look(); } },
   }, ...([["auto", `Video setting (last ${Math.round(video.blend * 100)} %)`], ["0.1", "Late (last 10 %)"], ["0.2", "Normal (last 20 %)"], ["0.35", "Early (last 35 %)"], ["0.5", "Very early (last half)"]] as const)
     .map(([value, text]) => h("option", { value, selected: value === "auto" ? leg.blend === null : leg.blend === Number(value) }, text)));
+  // Only without a pause: a pause is when the camera moves on. It follows the pause stepper through `refreshOpenLegs`.
+  const movesOn = field("Moves on", blend, true);
+  movesOn.hidden = leg.hold > 0;
   const shapeSource = actions.markerTeam().team.markerShape !== "auto" ? "Team" : "Video";
   // "From this leg on": the shape (or the default) for every later leg too, in one go.
   const shapeFrom = h("button", { type: "button", class: "link-button shape-from", on: { click: () => actions.setShapeFrom(index) } });
@@ -425,7 +428,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
   drawShapeFrom();
   const shapeField = (_leg: Leg, at: number, from: ItineraryActions, control: HTMLElement) => (from.legsAfter(at) > 0
     ? h("div", { class: "shape-from-field" }, control, shapeFrom, shapeHint) : control);
-  return h("div", { class: "leg-details" },
+  const root = h("div", { class: "leg-details" },
     group("Look",
       emojiField(icon, actions),
       field("Color", color),
@@ -438,7 +441,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
       zoomField,
       moves,
       stops,
-      actions.runOf(index)?.endsAtBend || leg.hold > 0 ? null : field("Moves on", blend, true),
+      endsAtBend ? null : movesOn,
       actions.runOf(index)?.endsAtBend ? null : (shot = shotField(leg, index, lead ?? leg, leadIndex, actions, () => stops.refresh())),
       actions.freeView() ? angleFields(leg, index, actions) : null,
       // With every team in view, one leg can't steer the camera alone: say what still counts.
@@ -452,6 +455,28 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
       field("Teams close together", select("overlap", [["auto", "Video setting"], ["group", "Group (+1)"], ["side", "Side by side"], ["combine", "Combined marker"]]), true),
       actions.pointsOn() ? pointsField(leg, index, actions) : null) : null,
   );
+  legRefreshers.add({ root, run: () => { stops.refreshNotes(); waits.refreshNote(); movesOn.hidden = leg.hold > 0; } });
+  return root;
+}
+
+/** The open leg bodies, so a change to the leg's timing (or the video's) can update their notes in place. */
+const legRefreshers = new Set<{ root: HTMLElement; run: () => void }>();
+let refreshQueued = false;
+/**
+ * Brings the notes of the open leg up to date after anything that changes timing (Pause, Duration,
+ * the ending, ...): camera stop and wait notes, and whether "Moves on" shows. It touches no row and no
+ * input, so focus and scroll stay, runs at most once a frame, and never notifies (no loops).
+ */
+export function refreshOpenLegs() {
+  if (refreshQueued || !legRefreshers.size) return;
+  refreshQueued = true;
+  requestAnimationFrame(() => {
+    refreshQueued = false;
+    for (const entry of [...legRefreshers]) {
+      if (!entry.root.isConnected) legRefreshers.delete(entry);
+      else if (!entry.root.closest(".leg:not(.is-open)")) entry.run();
+    }
+  });
 }
 
 /**
@@ -468,15 +493,23 @@ function pointsField(leg: Leg, index: number, actions: ItineraryActions) {
       const when = stepper({
         value: Math.round(award.at * 100), min: 0, max: 100, step: 5, unit: "%", label: `When award ${k + 1} is given, in % of the leg`,
         describe: (value) => (value >= 100 ? "on arrival" : value <= 0 ? "at the start" : "on the way"),
-        onChange: (value) => { award.at = value / 100; leg.points.sort((a, b) => a.at - b.at); changed(); },
+        onChange: (value) => {
+          // The list stays sorted by when: rows that swap places are drawn again (their numbers and handlers follow).
+          const before = leg.points.indexOf(award);
+          award.at = value / 100;
+          leg.points.sort((a, b) => a.at - b.at);
+          changed();
+          if (leg.points.indexOf(award) !== before) draw();
+        },
       });
-      const value = stepper({ value: award.value, min: -99, max: 99, label: `Points of award ${k + 1}`, describe: (points) => (points === 0 ? "removes it" : points > 0 ? "won" : "lost"),
-        onChange: (points) => { award.value = points; if (points === 0) { leg.points.splice(k, 1); draw(); } changed(); } });
+      // Points are won or lost: 0 is not an award, so the stepper steps over it (remove an award with ×).
+      const value = stepper({ value: award.value, min: -99, max: 99, label: `Points of award ${k + 1}`, describe: (points) => (points > 0 ? "won" : "lost"), skipZero: true,
+        onChange: (points) => { award.value = points; changed(); } });
       const note = h("input", { type: "text", value: award.note, maxLength: 60, placeholder: "Why, e.g. Challenge won", "aria-label": `Note for award ${k + 1}`,
         on: { change: () => { award.note = note.value.trim(); changed(); } } });
       return h("div", { class: "award-row" }, when, value,
         h("span", { class: "keep-together" }, note,
-          h("button", { type: "button", class: "icon-button", "aria-label": `Remove award ${k + 1}`, on: { click: () => { leg.points.splice(k, 1); draw(); changed(); } } }, "×")));
+          h("button", { type: "button", class: "icon-button", "aria-label": `Remove award ${k + 1}`, on: { click: () => { leg.points.splice(leg.points.indexOf(award), 1); draw(); changed(); } } }, "×")));
     }));
   };
   add.addEventListener("click", () => {
@@ -726,7 +759,7 @@ function waitsField(leg: Leg, index: number, actions: ItineraryActions, movesCha
     h("p", { class: "hint" }, "The marker stops on the way for a moment while the video and the camera go on, e.g. while a camera move looks at a castle. It slows into each wait and sets off again smoothly. A caption shows as a banner while it waits."),
     list, note, add);
   draw();
-  return h("div", { class: "field field-wide" }, details);
+  return Object.assign(h("div", { class: "field field-wide" }, details), { refreshNote: () => draw(false) });
 }
 
 /**
