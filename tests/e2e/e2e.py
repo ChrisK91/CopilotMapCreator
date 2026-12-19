@@ -1069,12 +1069,17 @@ def suite_view3d(browser):
     ok("3D: an extra, closed, showing 2D", not section.evaluate("d => d.open") and "2D" in section.locator("summary").inner_text())
     ok_step("3D: the editor map is flat in 2D", page.inner_text("#zoom-readout").count("·") == 0, page.inner_text("#zoom-readout"))
     section.locator("summary").click()
-    page.locator('input[name="view3d"][value="tilt"]').check(force=True); page.wait_for_timeout(1200)
+    page.locator('input[name="view3d"][value="tilt"]').check(force=True)
+    # The map eases to the angle (0.7 s); without a GPU a frame can take longer than that, so wait for the readout.
+    readout = "document.querySelector('#zoom-readout').textContent"
+    wait_ok(page, f"{readout}.includes('tilt 45°') && !{readout}.includes('turn')", int(5000 * SLOW))
     ok_step("3D: Tilted leans the editor map back", "tilt 45°" in page.inner_text("#zoom-readout") and "turn" not in page.inner_text("#zoom-readout"), page.inner_text("#zoom-readout"))
     ok_all("3D: the editor map is flat in 2D and leans back when Tilted")
     ok_step("3D: Tilted shows no tilt or turn sliders", page.locator('input[data-bind="video.view3d.pitch"]').is_hidden() and page.locator('input[data-bind="video.view3d.terrain"]').is_visible())
-    page.locator('input[name="view3d"][value="free"]').check(force=True); page.wait_for_timeout(1000)
-    page.locator('input[data-bind="video.view3d.bearing"]').fill("30"); page.wait_for_timeout(900)
+    page.locator('input[name="view3d"][value="free"]').check(force=True)
+    wait_ok(page, f"{readout}.includes('tilt 50°')", int(5000 * SLOW))
+    page.locator('input[data-bind="video.view3d.bearing"]').fill("30")
+    wait_ok(page, f"{readout}.includes('turn 30°') && {readout}.includes('tilt 50°')", int(5000 * SLOW))
     ok_step("3D: Free 3D turns the editor map with the slider", "turn 30°" in page.inner_text("#zoom-readout") and "tilt 50°" in page.inner_text("#zoom-readout"), page.inner_text("#zoom-readout"))
     ok_all("3D: Tilted has no sliders, Free 3D turns the map with them")
     ok("3D: the page itself doesn't scroll", page.evaluate("document.documentElement.scrollHeight <= innerHeight"))
@@ -2518,7 +2523,10 @@ def suite_creator_camera(browser):
     ok("Camera presets: a flat preset brings the map back to 2D", "flat" in page.inner_text("#camera-angle-value"), page.inner_text("#camera-angle-value"))
     ok("Camera presets: a matching style needs no words under the cards", page.locator("#camera-preset-hint").is_hidden(), page.inner_text("#camera-preset-hint"))
     # The frame guide shows where a following camera keeps the marker, and its look-ahead.
-    set_bound(page, "video.camera.offsetX", "-0.2"); set_bound(page, "video.camera.lookAhead", "0.15"); page.wait_for_timeout(300)
+    set_bound(page, "video.camera.offsetX", "-0.2"); set_bound(page, "video.camera.lookAhead", "0.15")
+    # The dot slides to its place (a CSS transition); on a busy machine that takes longer than its 0.15 s.
+    wait_ok(page, """(() => { const f = document.querySelector('#frame-box').getBoundingClientRect(), m = document.querySelector('#frame-marker').getBoundingClientRect();
+        return Math.abs((m.left - f.left) / f.width - 0.3) < 0.01; })()""", int(3000 * SLOW))
     box_w = page.locator("#frame-box").evaluate("e => e.getBoundingClientRect().width")
     box_l = page.locator("#frame-box").evaluate("e => e.getBoundingClientRect().left")
     mark_x = page.locator("#frame-marker").evaluate("e => e.getBoundingClientRect().left")
