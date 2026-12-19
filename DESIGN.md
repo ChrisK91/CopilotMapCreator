@@ -85,7 +85,7 @@ A 2 px rhythm with 4 px steps for most gaps: 4–8 px inside a control group, 10
 | An action inside a sentence | `.link-button` (e.g. Undo) | A button |
 | An icon-only action | `.icon-button` with `aria-label` and `title`, a Material icon from `view/icons.ts` | A bare glyph or an emoji |
 | Delete something (a row, a detour, a photo) | The trash icon (`removeButton`), its `aria-label` saying what ("Remove camera detour 1") | × (that is for close and dismiss) |
-| On/off that applies at once | `.switch` (checkbox), labelled with what is on | A two-option segmented control |
+| On/off that applies at once | `.switch`: a checkbox drawn as a toggle (`appearance: none`, a 34 × 20 px track and a knob; off a `--line` track with a `--muted` knob, on an `--ink` track with a `--card` knob; disabled at half strength), labelled with what is on; 44 px tall on phones. Every `.switch` looks like this; a checkbox that picks items from a list (the photo review's stops, the Style tab's layers) stays a plain checkbox | A two-option segmented control |
 | 2–4 short options, all worth seeing | `.segmented` (`.segmented-small` in menus) | A select |
 | More options, or long names | `select` | A long segmented control |
 | A choice best shown as a picture | Choice cards (`.formats`, `.style-card`) | Text-only options |

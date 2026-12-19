@@ -389,7 +389,22 @@ svg.icon { flex: none; }
 .color input { width: 100%; }
 .switches { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin-bottom: 8px; }
 .switch { display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: var(--text-base); cursor: pointer; }
-.switch input { width: 18px; height: 18px; margin: 0; }
+/* A switch is drawn as a toggle: the same checkbox (keyboard, label, check()), a track and a knob.
+   Off: a --line track with a --muted knob; on: an --ink track with a --card knob. */
+.switch input {
+  appearance: none; -webkit-appearance: none; position: relative; flex: none; box-sizing: border-box; width: 34px; height: 20px; margin: 0;
+  border: var(--border-soft) solid var(--field-line); border-radius: var(--radius-pill); background: var(--line); cursor: pointer;
+  transition: background-color var(--quick) ease, border-color var(--quick) ease;
+}
+.switch input::before {
+  content: ""; position: absolute; top: 50%; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: var(--muted);
+  transform: translateY(-50%); transition: transform var(--quick) ease, background-color var(--quick) ease;
+}
+.switch input:checked { border-color: var(--ink); background: var(--ink); }
+.switch input:checked::before { background: var(--card); transform: translate(14px, -50%); }
+.switch input:disabled { opacity: 0.5; cursor: not-allowed; }
+.switch:has(input:disabled) { cursor: not-allowed; }
+@media (max-width: 760px) { .switch { min-height: 44px; } }
 .segmented { display: flex; padding: 3px; border: 2px solid var(--ink); border-radius: var(--radius-pill); background: var(--card); }
 .segmented label { flex: 1; }
 .segmented input { position: absolute; opacity: 0; }
@@ -1060,6 +1075,7 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1.5px so
 .auto-split { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
 .cut-list { display: grid; gap: 0; margin: 8px 0 0; padding: 0; list-style: none; }
 .cut-list .switch { min-height: 32px; font-size: var(--text-md); }
+@media (max-width: 760px) { .cut-list .switch { min-height: 44px; } }
 .part-list { display: grid; gap: 4px; margin: 14px 0 10px; padding: 0; list-style: none; }
 .part-row { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto auto auto; align-items: center; gap: 8px; padding: 6px 6px 6px 8px; border: 1.5px solid var(--line); border-radius: var(--radius-lg); background: var(--paper); }
 .part-row.is-current { border-color: var(--accent); }

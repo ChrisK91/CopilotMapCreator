@@ -1638,6 +1638,12 @@ def suite_design(browser):
         low = [f"{p} {r}:1 (needs {n})" for p, r, n in pairs if r < n]
         ok(f"Design: text contrast meets WCAG AA ({theme})", len(pairs) >= 10 and not low, "; ".join(low) or " ".join(f"{r}" for _, r, _ in pairs))
         page.screenshot(path=f"{OUT}/design-{theme}.png", full_page=True)
+    # Every switch is a toggle (track and knob) that still works as a checkbox: a click turns it on, the knob moves, the track darkens.
+    sw = page.locator(".switch input").first
+    def look(): return sw.evaluate("i => { const c = getComputedStyle(i), k = getComputedStyle(i, '::before'); return [c.appearance, i.getBoundingClientRect().width, i.getBoundingClientRect().height, c.backgroundColor, k.transform, i.checked]; }")
+    before = look(); sw.click(); page.wait_for_timeout(400); after = look(); sw.click()
+    ok("Design: a switch is drawn as a toggle, its knob and track change when it is switched",
+       before[0] == "none" and before[1] > before[2] + 8 and before[3] != after[3] and before[4] != after[4] and before[5] != after[5], json.dumps([before, after]))
     ctx.close()
 
 def suite_features(browser):
