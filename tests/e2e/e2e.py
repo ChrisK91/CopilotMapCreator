@@ -15,6 +15,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("dist"); parser.add_argument("exe"); parser.add_argument("out")
 parser.add_argument("--only", default="", help="comma-separated suites to run (default: all)")
 parser.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1), help="suites run in parallel")
+parser.add_argument("--shard", default="", help="i/n: run only the i-th of n cost-balanced groups of the selected suites (for CI)")
 parser.add_argument("--list", action="store_true", help="list the suites and exit")
 parser.add_argument("--worker", default="", help=argparse.SUPPRESS)
 parser.add_argument("--port", type=int, default=8777, help=argparse.SUPPRESS)
@@ -4415,4 +4416,14 @@ if __name__ == "__main__":
     unknown = [n for n in names if n not in SUITES]
     if unknown:
         sys.exit(f"Unknown suite(s): {', '.join(unknown)}. Use --list.")
+    if ARGS.shard:
+        # Cost-balanced split for CI: the costliest suite goes to the emptiest shard, deterministically.
+        index, count = (int(x) for x in ARGS.shard.split("/"))
+        if not 1 <= index <= count:
+            sys.exit("--shard wants i/n with 1 <= i <= n")
+        bins = [[0, []] for _ in range(count)]
+        for n in sorted(names, key=lambda n: (-COST.get(n, 30), n)):
+            smallest = min(bins, key=lambda b: b[0]); smallest[0] += COST.get(n, 30); smallest[1].append(n)
+        names = bins[index - 1][1]
+        print(f"Shard {index}/{count}: {', '.join(names)} (about {bins[index - 1][0]} s of suites)")
     sys.exit(0 if run_all(names) else 1)
