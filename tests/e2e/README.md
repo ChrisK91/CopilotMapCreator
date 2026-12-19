@@ -49,12 +49,27 @@ Rough guide: map, camera or export changes → `editor`, `solo`, `view3d`, `mark
 
 ## Notes
 
-- Map fonts are served empty, so map text doesn't render, except in the stop-name check of `camera`: it serves `fonts/noto-sans-bold-0-255.pbf`, one glyph range of Noto Sans Bold as OpenFreeMap serves it (SIL Open Font License 1.1).
+- Map fonts are served empty, so map text doesn't render, except in the stop-name check of `camera_view`: it serves `fonts/noto-sans-bold-0-255.pbf`, one glyph range of Noto Sans Bold as OpenFreeMap serves it (SIL Open Font License 1.1).
 
-- A full run takes about 2 minutes on 4 cores (it was 6 minutes as one sequential script). `--jobs N` sets how many suites run at once (default: up to 4). The summary prints each suite's checks in order and the exit code is 1 if any check fails.
+- A full run takes about 5 minutes on 4 cores (27 suites, 344 checks; it was 6.7 minutes and 542 checks before the trim of Dec 2026). `--jobs N` sets how many suites run at once (default: up to 4). The summary prints each suite's checks in order and the exit code is 1 if any check fails.
 - Every suite ends with a check that the browser logged no errors. An exception inside a suite is reported as a failed check, and the other suites still run.
-- Keep tests short: export only a few seconds of video (an export renders every frame), wait for a condition (`wait_for_function`, `route_ready`) rather than a fixed time where you can, and don't wait between searches (the app queues them one per second itself).
 - Without a GPU, the browser runs with SwiftShader (`--use-angle=swiftshader`). 3D exports with terrain take about 0.9 s per frame there: slow, not hung.
 - Screenshots of each step go to the given folder.
 - `photos/` and `photos-android/` are test photos with (and without) locations; `make_photos.py` made them.
 - Never name a variable `box` in the test file: it shadows shapely's `box`.
+
+## Writing tests
+
+- **Run only the suites you touch** (`--only editor,view3d`, or a group such as `--only creator`) while working, and everything once before a commit. Suites run in parallel (up to 4 at once, `--jobs N`), longest first: the `COST` table holds measured times, and times measured on your machine are kept in `.costs.json` (ignored by git). A suite that takes more than twice its cost (at least 60 s) is killed and reported with its last check, so a hang costs a minute, not the whole run. The server listens on a free port.
+- **Wait for conditions, not fixed times.** The helpers:
+  - `load_project(page, data)` opens a project file and waits for "Opened …" (and "Route ready.") and the busy chip to go;
+  - `route_ready(page)` waits for routing (8 s; the `routing` suite passes 20 s);
+  - `open_preview(page)` opens the preview and waits until it plays;
+  - `stage_idle(page, action)` runs something that redraws the video frame (`scrub_to(page, value)`, a slider) and waits until the frame is drawn, before a screenshot or a pixel read;
+  - `wait_ok(page, condition)` waits for a JavaScript condition and returns whether it came true;
+  - `export_timeout(seconds)` is the time an export of that length may take.
+  A fixed `wait_for_timeout` is only for the app's own debounces (restyle, undo grouping, autosave); say so in a comment.
+- **Default timeouts:** every context waits 10 s for an element or condition and 20 s for a page load. The fake servers answer at once; a longer wait only hides a hang.
+- **When to add a check:** one for every fix or feature, in the suite of its area, and check that it fails without the fix (docs/pitfalls.md). The fixes of the pitfalls in docs/pitfalls.md are listed in `GUARDS`: the runner fails if one of those checks is missing, so don't rename or merge them.
+- **One result per behaviour.** A check is `ok(name, condition, detail)`. Several steps of one behaviour go into one result: `ok_step(name, condition, detail)` for each step, then `ok_all(name)`. The result's detail names every step (`step: ok` or `step: FAIL detail`), so a failure still says which step broke.
+- **Keep exports short:** a few seconds, or an In/out range of a longer trip (every exported second is 30 rendered frames, 3D with terrain about 0.9 s a frame). Export once and check everything on that file.
