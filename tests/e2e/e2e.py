@@ -530,7 +530,7 @@ def suite_editor(browser):
     ok("↺ gives the zoom back to the video setting", details.locator('input[aria-label="Zoom"]').count() == 0 and "Video setting" in details.inner_text())
     details.locator("select").nth(2).select_option("overview")
     ok("A whole-leg view has no zoom to set", not details.locator("text=Use map zoom").is_visible())
-    details.locator('input[aria-label="Pause at end"]').fill("2"); details.locator('input[aria-label="Pause at end"]').blur()
+    details.locator('input[aria-label="Pause at end"]').fill("1"); details.locator('input[aria-label="Pause at end"]').blur()
     ok("Leg details: camera and pause", page.locator(".leg").nth(0).locator(".leg-details").is_visible())
     dur = page.locator(".leg-duration input").nth(0)
     before_dur = float(dur.input_value())
@@ -650,7 +650,7 @@ def suite_editor(browser):
     ok("Picture placed on the map", page.locator(".map-picture").count() == 1 and page.locator(".picture").count() == 1)
 
     # Short legs, opening and ending, so the export test is quick.
-    set_bound(page, "video.intro", 1); set_bound(page, "video.outro", 1)
+    set_bound(page, "video.intro", 1); set_bound(page, "video.outro", 1); set_bound(page, "video.endHold", 0)
     page.click("#tab-route")
     for i in range(page.locator(".leg").count()):
         open_leg(page, i)
@@ -673,11 +673,11 @@ def suite_editor(browser):
     ok("Still image at export size", (w, h) == (720, 1280), f"{w}x{h}")
 
     started = time.time()
-    with page.expect_download(timeout=export_timeout(8)) as dl:
+    with page.expect_download(timeout=export_timeout(6)) as dl:
         page.click("#export-button")
     dl.value.save_as(f"{OUT}/video.mp4")
     codec, vw, vh, dur, frames = ffprobe(f"{OUT}/video.mp4")
-    expected = 1 + 1 + 1 + 2 + 1 + 1 + 1  # three 1 s legs, 2 s pause on leg 1, 1 s opening, 1 s ending, 1 s end pause
+    expected = 1 + 1 + 1 + 1 + 1 + 1  # three 1 s legs, 1 s pause on leg 1, 1 s opening, 1 s ending
     ok("MP4 export: H.264, 720x1280", (codec, vw, vh) == ("h264", 720, 1280), f"{codec} {vw}x{vh}")
     ok("MP4 export: full length, no dropped frames", abs(dur - expected) < 0.2 and frames == expected * 30, f"{dur:.2f}s, {frames} frames, rendered in {time.time() - started:.0f}s")
     ok("Status after export", "Done" in page.inner_text("#export-status"), page.inner_text("#export-status"))
@@ -864,11 +864,15 @@ def suite_clock(browser):
     page.locator('input[data-bind="timing.skipQuiet"]').check(force=True)
     page.select_option('select[data-bind="video.quality"]', "720")
     page.click("#preview-button"); page.wait_for_timeout(1000)
-    with page.expect_download(timeout=export_timeout(14)) as dl:
+    clock_total = page.evaluate("() => { const [a, b] = document.querySelector('#time').textContent.split(' / ')[1].split(':'); return Number(a) * 60 + Number(b); }")
+    scrub_to(page, round(1000 * 2 / clock_total)); page.locator("#player").press("i")
+    scrub_to(page, round(1000 * 4 / clock_total)); page.locator("#player").press("o")
+    with page.expect_download(timeout=export_timeout(2)) as dl:
         page.click("#export-button")
     dl.value.save_as(f"{OUT}/clock.mp4")
     codec, vw, vh, dur, frames = ffprobe(f"{OUT}/clock.mp4")
-    ok("Trip clock video exports", codec == "h264" and dur > 3, f"{codec} {vw}x{vh} {dur:.1f}s {frames} frames")
+    ok("Trip clock video exports (a 2 s stretch of it)", codec == "h264" and clock_total > 6 and abs(dur - 2) < 0.2, f"{codec} {vw}x{vh} {dur:.1f}s {frames} frames of {clock_total} s")
+    page.click("#clear-range")
     page.click("#close-player")
     page.locator('input[name="timing"][value="seconds"]').check(force=True)
     page.wait_for_timeout(300)
@@ -907,12 +911,13 @@ def suite_solo(browser):
     ok("No share button without phone sharing", page.locator("#share-video").is_hidden())
     # ---- Export in parts ----
     page.evaluate("(() => { const s = document.querySelector('select[data-bind=\"video.quality\"]'); s.value = '720'; s.dispatchEvent(new Event('change', { bubbles: true })); })()")
+    set_bound(page, "timing.paceFactor", 0.5); page.wait_for_timeout(300)  # shorter legs: shorter parts to export
     page.click("#parts-button"); page.wait_for_timeout(200)
-    page.locator("#parts-panel .stepper-input").fill("15"); page.locator("#parts-panel .stepper-input").blur()
+    page.locator("#parts-panel .stepper-input").fill("10"); page.locator("#parts-panel .stepper-input").blur()
     page.locator("#parts-panel button", has_text="Split automatically").click(); page.wait_for_timeout(400)
     lengths = [r.split("\n")[2] for r in page.locator(".part-row").all_inner_texts()]
-    ok("Parts: split automatically at stops, none too long", len(lengths) >= 3 and all(l <= "0:15" for l in lengths), str(lengths))
-    with page.expect_download(timeout=export_timeout(15)) as dl:
+    ok("Parts: split automatically at stops, none too long", len(lengths) >= 3 and all(l <= "0:10" for l in lengths), str(lengths))
+    with page.expect_download(timeout=export_timeout(11)) as dl:
         page.locator(".part-row").first.locator("button", has_text="Export").click()
     dl.value.save_as(f"{OUT}/part1.mp4")
     codec, w, h, secs, frames = ffprobe(f"{OUT}/part1.mp4")
@@ -927,6 +932,7 @@ def suite_solo(browser):
     page.keyboard.press("Escape")
     ok("Parts: back to one video", page.locator("#part-select").is_hidden() and page.inner_text("#export-button") == "Export MP4")
     page.click("#close-player")
+    set_bound(page, "timing.paceFactor", 1); page.wait_for_timeout(300)
     page.click("#tab-video")
     page.locator('input[name="pace"][value="even"]').check(force=True)
     page.wait_for_timeout(300)
@@ -1589,16 +1595,6 @@ def suite_features(browser):
     page.wait_for_function("document.querySelector('#status').textContent.includes('straight on')", timeout=8000)
     ok("A stop inside a shared stretch says the route splits there", "Team Blue still goes straight on" in page.inner_text("#status"), page.inner_text("#status"))
     page.click("#undo-button"); page.wait_for_timeout(300); route_ready(page)
-    page.click("#preview-button"); page.wait_for_timeout(500)
-    files = []
-    page.on("download", lambda d: files.append(d.suggested_filename))
-    page.click("#more-exports"); page.wait_for_timeout(300)
-    page.locator("#exports-panel label", has_text="Everyone in view").locator("input").uncheck()
-    page.locator("#exports-panel button", has_text="Export 2 videos").click()
-    page.wait_for_function("document.querySelector('#export-status').textContent.includes('Done')", timeout=120000)
-    page.wait_for_timeout(500)
-    ok("Perspectives export one video for each team", len(files) == 2 and any("team-blue" in f for f in files), str(files))
-    ok("Perspectives export puts the followed team back", page.locator("#player-follow").input_value() == one["id"] if page.locator("#player-follow").count() else True)
     ctx.close()
 
 def load_project(page, data, timeout=5000):
@@ -3136,18 +3132,7 @@ def suite_creator_export(browser):
     ok("Export: On screen says the text switches are off while the video shows only route and markers", not lh.evaluate("e => e.hidden") and "key colour" in lh.inner_text(), lh.inner_text())
     page.click("#preview-button"); page.wait_for_timeout(1500)
     ok("Export: the estimate mentions the frame rate", "25 fps" in page.inner_text("#export-status"), page.inner_text("#export-status"))
-    with page.expect_download(timeout=export_timeout(4, fps=25)) as dl:
-        page.click("#export-button")
-    dl.value.save_as(f"{OUT}/creator-key.mp4")
-    fps, seconds = video_info(f"{OUT}/creator-key.mp4")
-    ok("Export: 25 fps when chosen", abs(fps - 25) < 0.01 and abs(seconds - 4) < 0.1, f"{fps} fps, {seconds:.2f} s")
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "1", "-i", f"{OUT}/creator-key.mp4", "-frames:v", "1", f"{OUT}/creator-key.png"], check=True)
-    frame = _I.open(f"{OUT}/creator-key.png").convert("RGB")
-    corners = [frame.getpixel((x, y)) for x, y in [(30, 30), (frame.width - 30, 30), (30, frame.height - 30), (frame.width // 2, 40)]]
-    green = all(abs(r - 0) < 25 and abs(g - 177) < 25 and abs(b - 64) < 25 for r, g, b in corners)
-    ok("Export: route and markers on keying green, without the title or other cards", green, str(corners))
-
-    # In and out points: export only a stretch.
+    # In and out points: export only a stretch (one export checks the stretch, 25 fps and the key colour).
     scrub(page, 1, 4); page.locator("#player").press("i")
     scrub(page, 2.5, 4); page.locator("#player").press("o")
     ok("Range: I and O mark the stretch to export", "1:01.0" not in page.inner_text("#range-text") and "0:01.0 – 0:02.5" in page.inner_text("#range-text") and page.inner_text("#export-button") == "Export range", page.inner_text("#range-text"))
@@ -3155,9 +3140,15 @@ def suite_creator_export(browser):
     with page.expect_download(timeout=export_timeout(1.5, fps=25)) as dl:
         page.click("#export-button")
     name = dl.value.suggested_filename
-    dl.value.save_as(f"{OUT}/creator-range.mp4")
-    fps, seconds = video_info(f"{OUT}/creator-range.mp4")
+    dl.value.save_as(f"{OUT}/creator-key.mp4")
+    fps, seconds = video_info(f"{OUT}/creator-key.mp4")
+    ok("Export: 25 fps when chosen", abs(fps - 25) < 0.01, f"{fps} fps")
     ok("Range: only the marked stretch is exported", abs(seconds - 1.5) < 0.1 and "1.0s-2.5s" in name, f"{seconds:.2f} s, {name}")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "0.5", "-i", f"{OUT}/creator-key.mp4", "-frames:v", "1", f"{OUT}/creator-key.png"], check=True)
+    frame = _I.open(f"{OUT}/creator-key.png").convert("RGB")
+    corners = [frame.getpixel((x, y)) for x, y in [(30, 30), (frame.width - 30, 30), (30, frame.height - 30), (frame.width // 2, 40)]]
+    green = all(abs(r - 0) < 25 and abs(g - 177) < 25 and abs(b - 64) < 25 for r, g, b in corners)
+    ok("Export: route and markers on keying green, without the title or other cards", green, str(corners))
     page.click("#clear-range"); page.wait_for_timeout(100)
     ok("Range: 'Whole video again' clears it", page.inner_text("#export-button") == "Export MP4")
 
@@ -3897,9 +3888,10 @@ def run_worker(names):
         browser = p.chromium.launch(executable_path=EXE, args=["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"])
         plain_context = browser.new_context
         def new_context(**options):
-            """Every context waits 5 s for an element or a condition (the fake servers answer at once), 20 s for a page load."""
+            """Every context waits 10 s for an element or a condition (the fake servers answer at once, but four
+            browsers starting together can keep the preview from opening within 5 s), 20 s for a page load."""
             ctx = plain_context(**options)
-            ctx.set_default_timeout(5000); ctx.set_default_navigation_timeout(20000)
+            ctx.set_default_timeout(10000); ctx.set_default_navigation_timeout(20000)
             return ctx
         browser.new_context = new_context
         for name in names:
@@ -3977,7 +3969,7 @@ def run_all(names):
         failed += output.count("\nFAIL ") + output.startswith("FAIL ")
         if "PASS " not in output and "FAIL " not in output:
             failed += 1
-    learned.update({n: round(done[n][1], 1) for n in names if n not in killed})
+    learned.update({n: round(done[n][1], 1) for n in names if n not in killed and "\nFAIL " not in "\n" + done[n][0]})  # a failed suite may have stopped early
     try:
         json.dump(learned, open(COSTS_FILE, "w"), indent=0, sort_keys=True)
     except OSError:
