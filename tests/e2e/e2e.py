@@ -335,7 +335,7 @@ def open_preview(page, timeout=3000):
 def export_timeout(seconds, fps=30, per_frame=0.25):
     """Milliseconds to wait for an export of this many seconds of video: 10 s plus a quarter second a frame
     (use per_frame=0.9 for 3D with terrain). A hang then fails in a minute, not in five."""
-    return int((10 + seconds * fps * per_frame) * 1000)
+    return int((10 + seconds * fps * per_frame) * 1000 * SLOW)
 
 def three_stops(page):
     for i, name in enumerate(["berlin", "prague", "vienna"], 1):
