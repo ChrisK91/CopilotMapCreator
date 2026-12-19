@@ -1,0 +1,56 @@
+# Editor: itinerary, selection, phones, history
+
+The editing side of the app: stops and legs in the list, bend points and runs, the map menu, selection, the status line, the guided start, undo history and versions, reordering, phones (bottom sheet), shortcuts, map labels and the Style tab. Camera, waits, markers and teams have their own files.
+
+## Requirements
+
+- **Itinerary.**
+  - Stops and legs alternate in the list.
+  - Each leg has a travel mode, an emoji, a colour, a line style and width, a camera, a zoom, a pause, a motion curve and an optional GPX track.
+  - Hidden stops (`showMarker: false`) are **bend points**. The legs on both sides form a run that plays as one leg: one easing curve, pace shared by distance, one caption, and the camera blend, pause, camera step and event only at the run's end (`model/runs.ts`). Changing one part changes the run (`syncRun`).
+  - A moved stop brings its incoming leg along; a removed stop keeps the leg into the next one.
+  - Right-click or long-press the map to add a stop. "Edit on map" lets you drag pins and add bend points.
+  - A stop can have up to six arrival photos (a slideshow during the pause).
+- **Status line** (`#status`, `setStatus`): sits between the guide and the tab panels, so "Route ready.", notes with Undo and errors show on every tab (at most two lines, full text in its title); the Route tab's first hint (`#start-hint`) is replaced by the first message.
+- **Getting started:** a row of four steps under the tabs (Places, Look, Format, Export), closable and back in the ⋯ menu; Look and Format are ticked once the person has gone on from the Map style or Video tab (to another tab or the preview), not when it opens; **Mini** (desktop) plays a small live video while editing; **History & versions** (⋯ menu) lists undo steps and keeps named versions in IndexedDB.
+- **Map labels:** *Local*, *Translated* (22 Latin, Greek and Cyrillic languages, via `name:xx` with a fallback) or *Both*. The app itself stays in English.
+- **Style:** presets, place-name size and detail level, projection (including globe), hill shading, and pictures placed on the map.
+
+## Design
+
+### Easy start, extras on demand (editor parts)
+
+The default app is a single traveller with seconds per leg; teams, the trip clock and arrival photos are switched on when needed (⋯ menu or Video → Timing) and turn on by themselves for trips that already use them.
+
+- **Add after a stop:** "Add stops after this" in a stop's ⋯ menu makes new stops (also lists and flights) go in after it; the leg that led on is split, the part to the new stop keeps its settings. Lists separated by `;`, new lines or arrows become several stops; a comma list is offered as "Add n stops" next to the normal results, because "Paris, Texas" is one place. "Find the right place" reuses the search box to move a stop.
+- **Auto pace** (`model/pace.ts`): legs with `autoDuration` get their seconds from the routed distance (logarithmic, about 3 s for 5 km to 10 s for 1,500 km) or a fixed 6 s, times a factor. It runs whenever paths arrive or pace settings change. Setting a leg's seconds by hand (stepper or timeline) clears `autoDuration`. Files from before this feature keep their durations.
+- **Opening and ending** wrap the trip timeline (`buildTimeline` in `model/clock.ts`): during the opening everyone waits at the start and the camera blends from the whole trip to the first leg; during the ending everyone has arrived and the camera blends back out, leaving room for the distance card. Files from before keep no opening or ending. How long the opening holds the overview before flying in (`video.introHold`, a share, default 35 %), how long the ending takes to fly out (`video.outroMove`, default 60 %; the distance card fades in during its second half) and how long the last frame stays in an export (`video.endHold`, default 1 s) are under *Opening & ending → Camera timing*; parts use the same.
+- **Arrival photos** (`stop.photo`): `timeline.arrivals` gives when each team reaches each stop; the overlay shows the photo for `video.photoSeconds` or the whole pause.
+
+### Editing: short rows, one selection
+
+- **Selection** (`Selection` in `view/itinerary.ts`, kept in `controller/editor.ts`): at most one stop or leg of the active team is open. It is UI state, not part of the project, so it never lands in undo or files. Opening an item in the list, clicking a pin, a route line or a timeline segment, and `J`/`K` all set it; the list opens that item, the map rings the pin or draws the leg wider (others fainter, via `routeData`'s `selectedLeg`) and moves into view if needed, and the timeline marks the segment. It is dropped when the team changes, a project loads, or stops are moved or removed.
+- **Rows are built when opened.** Each stop and leg renders a short row; its settings are built only when it opens (`bodies` in `view/itinerary.ts`), which keeps long trips quick to redraw. Leg rows show mode, time and a routing flag that `updateLegNotes` and `updateLegTimes` change in place.
+- **Map menu** (`EditorMap` `contextmenu` and a 550 ms long press): "Add a stop here", "Add after" the open stop, "Shape this leg here" on a route line, "Send this team here too" on another team's stop. Stops placed on the map are called "Point n" at once and get a name from Nominatim's reverse lookup (one request per stop placed by the person; kept only if it wasn't renamed meanwhile).
+- **One popup** (`view/popover.ts`) serves the stop ⋯ menu, the map menu and the trip check: arrow keys, Escape, click outside, focus goes back.
+- **Trip check** (`model/check.ts`): a pure function over the project, failed legs, schedules and video length; each issue may point to a leg, stop or the Video tab. Shown as a button next to Preview only when there is something to say.
+- **Hints** (`view/tips.ts`): one at a time, chosen by the state of the trip, dismissed for good (localStorage); doing what a hint says also dismisses it.
+- **Phones** (`controller/sheet.ts`): the layout container uses `overflow: clip`, so a browser scrolling a focused control into view can't slide the sheet away (hidden radio buttons used to sit outside the panel; Detail, Place names, Projection and "Draw as it goes" moved the sheet off the screen). the layout becomes a grid of top bar, map and a sheet whose height is a CSS variable (peek, half, full). The editor map's `ResizeObserver` resizes and redraws MapLibre in the same frame while the sheet moves: resizing clears the canvas, and drawing a frame later showed empty frames (flicker).
+- **Shortcuts** (`controller/shortcuts.ts`): single keys, ignored while typing, in the preview, or when a menu or control handles the key itself.
+
+### Legs with bend points
+
+A hidden stop (`showMarker: false`) is a bend point. The legs on both sides of it form a **run** (`legRuns` in `model/runs.ts`), which the video plays as one leg:
+
+- **Motion:** one easing curve over the whole run (`Moment.run`), so the marker doesn't slow down at a bend. In clock mode the run eases from its first departure to its last arrival.
+- **Pace:** automatic seconds come from the run's whole distance and are shared out by distance (`applyPace`).
+- **Caption, camera and timeline:** the caption goes from the run's first to its last stop; overview and fixed views frame the whole run; the camera blends, pauses and takes camera steps only at the run's end. The timeline names each part after the run's destination.
+- **Settings stay in step:** changing a part's mode, look, motion or camera changes the whole run (`syncRun`; GPX parts keep their own mode). `tidyRuns` clears pause, camera step and event on legs that end at a bend point, because those belong to the run's end.
+
+### Undo history and versions
+
+Each undo step carries a label from `describeChange` ("Added a stop", "Changed a leg", "Map style") and a time, listed in *History & versions* (⋯ menu); clicking a step goes back to before it. Changes the app makes by itself after an edit (automatic seconds once routes arrive) are taken into the current step (`absorb`), not made into new ones. Restoring a snapshot reads it like a file, which gives stops new ids, so the restored trip's own snapshot becomes the current one; comparing with the stored text made every later undo look like a new edit, and Undo got stuck. Named versions are whole-project snapshots in IndexedDB (this browser only, at most 30).
+
+### Reordering stops
+
+A moved stop brings the leg that leads to it (`moveStopInTeam`); removing a stop keeps the leg into the next one (`removeStopFromTeam`). A leg whose start changed loses its clock times, and a GPX leg whose ends changed falls back to a straight line, because its track no longer fits; the status says so and offers Undo.
