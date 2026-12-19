@@ -3002,7 +3002,8 @@ def suite_creator_detours(browser):
     ok("Icons: the trash button removes the detour, and one Undo brings it back", gone == [] and len(stops_of("creator-stoplist-trash-undo.json")) == 1, json.dumps(gone))
     leg, fold = stops_fold()
     page.wait_for_timeout(800)
-    for _ in range(3): fold.locator('button[aria-label="More How long camera detour 1 stays"]').click()
+    # Three clicks in one go: separate Playwright clicks can be more than the history's 0.5 s apart on a busy machine.
+    fold.locator('button[aria-label="More How long camera detour 1 stays"]').evaluate("b => { b.click(); b.click(); b.click(); }")
     page.wait_for_timeout(300)
     ok_step("Camera detours list: Stays changes in place and keeps the fold open", stops_of("creator-stoplist-stays.json")[0]["hold"] == 3.5 and fold.evaluate("d => d.open"))
     page.click("#undo-button"); page.wait_for_timeout(500)
