@@ -9,7 +9,7 @@ import argparse, base64 as _b64, functools, json, math, os, re, subprocess, sys,
 import mapbox_vector_tile
 import shapely
 from shapely.geometry import LineString, Point, Polygon, box
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, Page
 
 parser = argparse.ArgumentParser()
 parser.add_argument("dist"); parser.add_argument("exe"); parser.add_argument("out")
@@ -20,11 +20,15 @@ parser.add_argument("--list", action="store_true", help="list the suites and exi
 parser.add_argument("--worker", default="", help=argparse.SUPPRESS)
 parser.add_argument("--port", type=int, default=8777, help=argparse.SUPPRESS)
 ARGS = parser.parse_args()
-# Slower machines (CI) set E2E_SLOW=2.5: every timeout (Playwright's defaults and each explicit timeout=) and the
-# per-suite time limit are multiplied by it. Write new timeouts as timeout=int(N * SLOW), and wait for a condition
+# Slower machines (CI) set E2E_SLOW=2.5: every timeout (Playwright's defaults and each explicit timeout=), every fixed
+# wait_for_timeout and the per-suite time limit are multiplied by it. Write new timeouts as timeout=int(N * SLOW), and wait for a condition
 # (wait_ok, wait_for_function) rather than a fixed wait_for_timeout before reading something that animates.
 SLOW = float(os.environ.get("E2E_SLOW", "1"))
 DIST, EXE, OUT = ARGS.dist, ARGS.exe, ARGS.out
+# Fixed waits (page.wait_for_timeout, ~400 of them) give an animation or a re-render time to finish. On a slow machine
+# those take longer too, so every fixed wait is stretched by the same factor as the timeouts.
+_fixed_wait = Page.wait_for_timeout
+Page.wait_for_timeout = lambda self, timeout: _fixed_wait(self, timeout * SLOW)
 HERE = os.path.dirname(os.path.abspath(__file__))
 os.makedirs(OUT, exist_ok=True)
 PORT = ARGS.port
@@ -96,6 +100,17 @@ def ok_all(name, steps=None):
     steps = list(_steps if steps is None else steps); _steps.clear()
     failed = [s for s in steps if not s[1]]
     ok(name, bool(steps) and not failed, " · ".join(f"{s[0]}: {'ok' if s[1] else 'FAIL ' + str(s[2] if len(s) > 2 else '')[:300]}" for s in steps))
+
+def map_settled(page, timeout=int(10000 * SLOW)):
+    """Waits until the editor map has stopped moving: its zoom readout unchanged for about half a second.
+    Opening a stop or leg flies the map there; reading or copying its view before it lands gets a half-way value."""
+    page.evaluate("window.__settle = { t: null, n: 0 }")
+    try:
+        page.wait_for_function("""() => { const t = document.querySelector('#zoom-readout').textContent, w = window.__settle;
+            if (w.t === t) w.n++; else { w.t = t; w.n = 0; } return w.n >= 5; }""", polling=100, timeout=timeout)
+        return True
+    except Exception:
+        return False
 
 def wait_ok(page, condition, timeout=int(5000 * SLOW)):
     """Whether a condition (JavaScript) comes true within the timeout: for checks whose test is the wait itself."""
@@ -602,6 +617,7 @@ def suite_editor(browser):
     details = page.locator(".leg").nth(0).locator(".leg-details")
     ok_step("A new leg uses the video's camera and zoom", details.locator("select").nth(2).input_value() == "auto" and "Video setting" in details.inner_text())
     details.locator("select").nth(2).select_option("follow")
+    map_settled(page)  # opening the leg flies the map to it; copy its zoom once it has landed
     details.locator("text=Use map zoom").click()
     map_zoom = float(page.inner_text("#zoom-readout").split()[1])
     leg_zoom = float(details.locator('input[aria-label="Zoom"]').input_value())
