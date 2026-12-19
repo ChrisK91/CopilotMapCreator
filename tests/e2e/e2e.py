@@ -2584,6 +2584,11 @@ def suite_creator_camera(browser):
     bar = page.locator("#move-bar")
     add_here = bar.get_by_role("button", name="＋ Add a camera move here")
     ok_step("Preview moves: M opens the move bar at this moment", bar.is_visible() and add_here.is_visible() and "leg 1 at" in bar.inner_text().lower(), bar.inner_text())
+    # The tool is "Moment" (it does more than camera moves), outlined while its bar is open.
+    mb = page.locator("#move-button")
+    ok("Preview: the bar's tool is called Moment and is outlined while its bar is open",
+       mb.get_attribute("aria-label") == "This moment" and (mb.get_attribute("title") or "").startswith("This moment:") and mb.get_attribute("aria-expanded") == "true"
+       and mb.evaluate("b => getComputedStyle(b).outlineStyle") == "solid", f"{mb.get_attribute('aria-label')} / {mb.evaluate('b => getComputedStyle(b).outlineStyle')}")
     zoom_before = float(page.inner_text("#camera-zoom").split("Zoom ")[1].split(" ")[0])
     add_here.click(); page.wait_for_timeout(300)
     zoom_added = float(page.inner_text("#camera-zoom").split("Zoom ")[1].split(" ")[0])

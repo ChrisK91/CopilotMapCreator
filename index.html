@@ -144,7 +144,7 @@
             <label class="switch" id="points-field" hidden title="Advanced: rank teams by points you give along their legs"><input type="checkbox" id="points-switch" data-bind="video.points"><span>Points scoring</span></label>
           </div>
           <p class="hint hint-warn" id="credits-hint" hidden>Map credits off: only for strictly private videos. The map data licences require them when you share or publish.</p>
-          <p class="hint" id="points-hint" hidden>The leaderboard ranks teams by points. Give points on a leg (Style, camera &amp; more → Teams), or at a moment with Move in the preview.</p>
+          <p class="hint" id="points-hint" hidden>The leaderboard ranks teams by points. Give points on a leg (Style, camera &amp; more → Teams), or at a moment with Moment in the preview.</p>
           <label class="field field-row range-row"><span class="field-label">Marker size</span><input type="range" min="0.5" max="2" step="0.1" data-bind="video.traveler.size" data-readout="times" aria-label="Marker size"><output class="range-value" aria-hidden="true"></output></label>
           <div class="switches"><label class="switch" id="marker-perspective-field" title="Tilted and 3D views: the marker looks smaller far away and larger close up. Off: it keeps its size on screen"><input type="checkbox" data-bind="video.traveler.perspective"><span>Marker size follows perspective (tilted views)</span></label></div>
           <div class="field field-wide" id="marker-style-field">
@@ -464,7 +464,7 @@
             <div class="player-tools">
               <button class="button button-light" id="parts-button" type="button" title="Cut the video into short parts" aria-haspopup="dialog" data-icon="content_cut">Parts</button>
               <button class="button button-light" id="range-button" type="button" title="Export only a stretch: set where it starts and ends (I and O)" aria-expanded="false" aria-controls="range-bar">In/out</button>
-              <button class="button button-light" id="move-button" type="button" title="Camera at this moment: add a camera move, or switch which team it follows (M)" aria-expanded="false" aria-controls="move-bar" aria-label="Camera move" data-icon="movie_creation"><span class="wide-only"> Move</span></button>
+              <button class="button button-light" id="move-button" type="button" title="This moment: add or change a camera move, detour, wait, follow switch or points here (M)" aria-expanded="false" aria-controls="move-bar" aria-label="This moment" data-icon="more_time"><span class="wide-only"> Moment</span></button>
               <button class="button button-light" id="still-button" type="button" title="Save the frame on screen as a picture" aria-label="Save image" data-icon="image"><span class="wide-only"> Save image</span></button>
               <button class="button button-light" id="more-exports" type="button" title="More exports: perspectives, markers and chapters, pictures at every arrival" aria-haspopup="dialog" aria-label="More exports" data-icon="more_horiz"><span class="wide-only"> More</span></button>
               <button class="button button-primary" id="export-button" type="button">Export MP4</button>

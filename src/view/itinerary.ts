@@ -494,7 +494,7 @@ export function refreshOpenLegs() {
 
 /**
  * Points this team wins or loses on this leg (points scoring): when, how many and why. A list
- * that works with a thumb; the preview's Move bar places them at an exact moment.
+ * that works with a thumb; the preview's Moment bar places them at an exact moment.
  */
 function pointsField(leg: Leg, index: number, actions: ItineraryActions) {
   const changed = () => actions.legChanged(index, false);
@@ -533,7 +533,7 @@ function pointsField(leg: Leg, index: number, actions: ItineraryActions) {
   });
   draw();
   return h("div", { class: "field field-wide", "data-edit": "points" }, h("span", { class: "field-label" }, "Points"), list, add,
-    h("p", { class: "hint" }, "Points this team wins or loses on this leg, shown in the leaderboard; a note shows as a banner. 100 % = on arrival. To place them at an exact moment, use Move in the preview."));
+    h("p", { class: "hint" }, "Points this team wins or loses on this leg, shown in the leaderboard; a note shows as a banner. 100 % = on arrival. To place them at an exact moment, use Moment in the preview."));
 }
 
 /**
@@ -687,7 +687,7 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
   });
   const details = h("details", { class: "more camera-moves", open: leg.keys.length > 0 },
     h("summary", {}, "Camera moves ", count),
-    h("p", { class: "hint" }, "Change the zoom, the angle or what the camera looks at along the leg. In the preview, Move adds one where you are watching."),
+    h("p", { class: "hint" }, "Change the zoom, the angle or what the camera looks at along the leg. In the preview, Moment adds one where you are watching."),
     timeNote, list, add);
   // Moves only work while the leg follows the marker; switched to another view, they are kept
   // and the leg says so instead of hiding them.
