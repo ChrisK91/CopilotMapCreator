@@ -542,6 +542,19 @@ svg.icon { flex: none; }
 .moment-where { font: 500 var(--text-sm) var(--mono); color: var(--stage-muted); min-width: 0; }
 .moment-why { flex-basis: 100%; display: flex; align-items: flex-start; gap: 6px; margin: 0; min-width: 0; font: 500 var(--text-sm) var(--font); color: var(--stage-muted); }
 .moment-why .icon { flex: none; margin-top: 1px; }
+/* One row of icon-and-word buttons, one per kind that can be added here; "From here" is a labelled select chip. */
+.moment-actions { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.moment-actions .button { gap: 6px; }
+.moment-actions .button[aria-expanded="true"] { outline: 2px solid var(--stage-ink); outline-offset: -2px; }
+.moment-follow { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; min-width: 0; padding: 0 4px 0 10px; border-radius: var(--radius-pill); background: var(--stage-control); color: var(--stage-ink); font: 700 var(--text-md) var(--font); }
+.moment-follow select { min-height: 28px; min-width: 0; max-width: 150px; border: var(--border-soft) solid var(--stage-line); border-radius: var(--radius-pill); padding: 0 8px; background: var(--stage-bar); color: var(--stage-ink); font: 500 var(--text-md) var(--font); }
+.moment-points { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+@media (max-width: 760px) {
+  .moment-actions .button, .moment-follow, .moment-points .button, .moment-points select { min-height: 44px; }
+  .moment-actions .button { flex: 1 1 auto; justify-content: center; }
+  .moment-follow { flex: 1 1 200px; padding: 0 0 0 12px; }
+  .moment-follow select { flex: 1; min-height: 44px; max-width: none; }
+}
 .award-list { display: grid; gap: 6px; }
 .award-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .award-row input[type=text] { min-width: 0; }

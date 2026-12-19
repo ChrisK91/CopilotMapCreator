@@ -147,7 +147,19 @@ export function setupPlayer() {
   const videoTime = () => (part ? Math.max(part.start, Math.min(part.end, part.start + time - part.intro)) : time);
 
   /** What a kind of item offers at the moment on screen: its controls, or why there are none. */
-  type Offer = { nodes: HTMLElement[]; why?: string };
+  type Offer = {
+    /** The item that is at this moment (a move, a wait, a detour, a switch, awards), edited in place. */
+    item?: HTMLElement[];
+    /** Icon-and-word buttons that add one here. */
+    actions?: HTMLElement[];
+    /** A row under the buttons (the points row while open), and one-off notes. */
+    after?: HTMLElement[];
+    /** Why this kind can't be added here, or a note about how it will play. */
+    why?: string;
+  };
+  /** An icon-and-word button of the bar's row; its sentence is the title. */
+  const addButton = (name: Parameters<typeof icon>[0], words: string, title: string, className: string, click: () => void) =>
+    h("button", { type: "button", class: `button button-light button-small moment-add ${className}`, title, on: { click } }, icon(name, 18), words);
   /** The reason line under the bar: an info icon and the reasons of every kind that can't be here, said once each. */
   const whyLine = (text: string) => h("p", { class: "moment-why", role: "status" }, icon("info", 16), h("span", {}, text));
 
@@ -182,7 +194,7 @@ export function setupPlayer() {
       h("span", { class: "moment-time" }, `At ${exact(time)}`),
       h("span", { class: "moment-where" }, momentWhere().where));
     const offers = [moveControls(), waitControls(), stopControls(), followControls(), pointsControls()];
-    const [move, wait, stop, , points] = offers;
+    const [move, wait, stop, follow, points] = offers;
     const reasons: string[] = [];
     const opening = timelinePhase() !== null;
     if (opening) {
@@ -194,8 +206,13 @@ export function setupPlayer() {
       else reasons.push(...[move.why, wait.why].filter((why): why is string => !!why));
       for (const offer of [stop, points]) if (offer.why) reasons.push(offer.why);
     }
-    const nodes = offers.flatMap((offer) => (opening && offer !== offers[3] ? [] : offer.nodes));
-    moveBar.replaceChildren(head, ...nodes, ...(reasons.length ? [whyLine([...new Set(reasons)].join(" "))] : []));
+    const shown = opening ? [follow] : offers;
+    const actions = shown.flatMap((offer) => offer.actions ?? []);
+    moveBar.replaceChildren(head,
+      ...shown.flatMap((offer) => offer.item ?? []),
+      ...(actions.length ? [h("div", { class: "moment-actions" }, ...actions)] : []),
+      ...shown.flatMap((offer) => offer.after ?? []),
+      ...(reasons.length ? [whyLine([...new Set(reasons)].join(" "))] : []));
   }
   /** Whether the moment on screen is in the opening or ending ("intro" / "outro"), or null. */
   function timelinePhase(): "intro" | "outro" | null {
@@ -211,7 +228,7 @@ export function setupPlayer() {
    */
   function followControls(): Offer {
     const { teams, video } = store.project;
-    if (teams.length < 2) return { nodes: [] };
+    if (teams.length < 2) return {};
     const now = videoTime();
     const here = video.switches.find((item) => Math.abs(item.at - now) < 0.3) ?? null;
     const current = followAt(video, now).to;
@@ -225,15 +242,20 @@ export function setupPlayer() {
       tidySwitches(video);
       followChanged();
     });
-    return { nodes: [
+    if (!here) {
+      // Called "From here", so it doesn't read like the transport bar's "Follow: …", which sets the start.
+      return { actions: [h("label", { class: "moment-follow", title: "The camera follows from this moment (a follow switch)" },
+        icon("visibility", 18), "From here", select)] };
+    }
+    return { item: [
       h("span", { class: "bar-break", "aria-hidden": "true" }),
-      h("span", { class: "mini-label" }, here ? `Switch at ${exact(here.at)}: follow` : "Follow from here"),
+      h("span", { class: "mini-label" }, `Switch at ${exact(here.at)}: follow`),
       select,
-      ...(here ? [removeButton("Remove switch", () => {
+      removeButton("Remove switch", () => {
         video.switches.splice(video.switches.indexOf(here), 1);
         tidySwitches(video);
         followChanged();
-      })] : []),
+      }),
     ] };
   }
   /**
@@ -242,17 +264,18 @@ export function setupPlayer() {
    */
   let pointsTeam = "";
   let pointsValue = 1;
+  /** Whether the points row is open (it stays open across redraws). */
+  let pointsOpen = false;
   function pointsControls(): Offer {
     const { teams, video } = store.project;
-    if (!video.points || teams.length < 2) return { nodes: [] };
+    if (!video.points || teams.length < 2) return {};
     const timeline = buildTimeline(store.project, store.routes, store.paths);
     const now = videoTime();
     const racing = teams.filter((team) => team.legs.length);
     if (!racing.some((team) => team.id === pointsTeam)) pointsTeam = (racing.find((team) => team.id === followAt(video, now).to) ?? racing[0])?.id ?? "";
     const t = teams.findIndex((team) => team.id === pointsTeam);
-    if (t < 0) return { nodes: [] };
-    const head = [h("span", { class: "bar-break", "aria-hidden": "true" }), h("span", { class: "mini-label" }, "Points")];
-    if (timelinePhase() !== null) return { nodes: [], why: "Points: not during the opening or ending." };
+    if (t < 0) return {};
+    if (timelinePhase() !== null) return { why: "Points: not during the opening or ending." };
     const moment = timeline.team(t, now).moment;
     const leg = teams[t].legs[Math.min(moment.legIndex, teams[t].legs.length - 1)];
     const at = Math.round(Math.max(0, Math.min(1, moment.legT)) * 100) / 100;
@@ -268,16 +291,20 @@ export function setupPlayer() {
       followChanged();
     };
     note.addEventListener("keydown", (event) => { if (event.key === "Enter") give(); });
-    return { nodes: [...head, teamSelect,
+    const toggle = h("button", { type: "button", class: "button button-light button-small moment-add points-add", "aria-expanded": String(pointsOpen),
+      title: "Give a team points at this moment", on: { click: () => { pointsOpen = !pointsOpen; drawMove(); } } }, icon("emoji_events", 18), "Points");
+    const row = h("div", { class: "moment-points" }, teamSelect,
       stepper({ value: pointsValue, min: -99, max: 99, label: "Points to give", skipZero: true, onChange: (value) => { pointsValue = value; } }),
       note,
-      h("button", { type: "button", class: "button button-light button-small", disabled: leg.points.length >= MAX_AWARDS, on: { click: give } }, "＋ Give points here"),
-      ...here.map((award) => removeButton(`Remove ${signed(award.value)}${award.note ? `: ${award.note}` : ""}`, () => {
-        const list = teams[t].legs[award.leg].points;
-        const index = list.findIndex((item) => item.at === award.at && item.value === award.value && item.note === award.note);
-        if (index >= 0) list.splice(index, 1);
-        followChanged();
-      }))] };
+      h("button", { type: "button", class: "button button-light button-small", disabled: leg.points.length >= MAX_AWARDS, on: { click: give } }, "Give points"));
+    const awards = here.map((award) => removeButton(`Remove ${signed(award.value)}${award.note ? `: ${award.note}` : ""}`, () => {
+      const list = teams[t].legs[award.leg].points;
+      const index = list.findIndex((item) => item.at === award.at && item.value === award.value && item.note === award.note);
+      if (index >= 0) list.splice(index, 1);
+      followChanged();
+    }));
+    return { actions: [toggle], after: pointsOpen ? [row] : [],
+      item: awards.length ? [h("span", { class: "bar-break", "aria-hidden": "true" }), h("span", { class: "mini-label" }, `Points here · ${teams[t].name}`), ...awards] : [] };
   }
 
   /**
@@ -290,10 +317,9 @@ export function setupPlayer() {
   function waitControls(): Offer {
     const timeline = buildTimeline(store.project, store.routes, store.paths);
     const spot = waitSpot(store.project, timeline, time, part, cameraTeam(store.project, store.activeTeam, videoTime()));
-    const head = [h("span", { class: "bar-break", "aria-hidden": "true" }), h("span", { class: "mini-label" }, "Wait")];
-    const note = waitNote ? [h("span", { class: "range-text", role: "status" }, waitNote)] : [];
+    const note = waitNote ? [h("p", { class: "moment-why", role: "status" }, icon("info", 16), h("span", {}, waitNote))] : [];
     waitNote = "";
-    if (!spot.ok) return { nodes: [], why: spot.reason };
+    if (!spot.ok) return { why: spot.reason };
     const team = store.project.teams[spot.team];
     const leg = team.legs[spot.leg];
     const several = store.project.teams.length > 1;
@@ -306,8 +332,9 @@ export function setupPlayer() {
       return carried;
     };
     if (spot.inWait === null) {
-      return { nodes: [...head,
-        h("button", { type: "button", class: "button button-light button-small wait-add", on: { click: () => {
+      const who = several ? team.name : "the marker";
+      return { after: note, actions: [
+        addButton("hourglass_empty", `Wait ${waitSeconds} s`, `Stop ${who} here for ${waitSeconds} s; change the length once added`, "wait-add", () => {
           const carried = edit((waits) => { waits.push({ at: spot.at, seconds: waitSeconds, note: "" }); });
           if (carried) waitNote = "The leg's camera moves now count in its time, so they stayed where the marker is.";
           // The waits are squeezed into the leg's time, so the marker reaches this place at
@@ -316,9 +343,7 @@ export function setupPlayer() {
           const start = waitTimes(store.project, buildTimeline(store.project, store.routes, store.paths), spot.team, spot.leg)[index]?.start;
           if (start !== undefined) show((part ? start - part.start + part.intro : start) + 0.02);
           drawMove();
-        } } }, `＋ Stop ${several ? team.name : "the marker"} here for`),
-        stepper({ value: waitSeconds, min: 0.5, max: 30, step: 0.5, unit: "s", label: "How long the new wait is", onChange: (value) => { waitSeconds = value; } }),
-        ...note] };
+        })] };
     }
     const index = spot.inWait;
     const wait = leg.waits[index];
@@ -326,9 +351,11 @@ export function setupPlayer() {
     const caption = h("input", { type: "text", maxLength: WAIT_NOTE, value: wait.note, placeholder: "Caption (optional)", class: "bar-note", "aria-label": `Caption of wait ${index + 1}`,
       on: { change: () => { edit((waits) => { waits[index].note = caption.value.trim().slice(0, WAIT_NOTE); }); } } }) as HTMLInputElement;
     // The status names the wait, so the "Wait" label isn't repeated.
-    return { nodes: [head[0],
+    return { after: note, item: [h("span", { class: "bar-break", "aria-hidden": "true" }),
       h("span", { class: "range-text", role: "status" }, `Wait ${index + 1} · ${where}`),
       stepper({ value: wait.seconds, min: 0.5, max: 30, step: 0.5, unit: "s", label: `How long wait ${index + 1} is`, onChange: (value) => {
+        // The next new wait is as long as the last one set.
+        waitSeconds = value;
         edit((waits) => { waits[index].seconds = value; });
         // A longer or shorter wait moves where it starts: stay in it.
         const span = waitTimes(store.project, buildTimeline(store.project, store.routes, store.paths), spot.team, spot.leg)[index];
@@ -338,8 +365,7 @@ export function setupPlayer() {
       removeButton(`Remove wait ${index + 1}`, () => {
         edit((waits) => { waits.splice(index, 1); });
         drawMove();
-      }),
-      ...note] };
+      })] };
   }
 
   /**
@@ -353,8 +379,7 @@ export function setupPlayer() {
     const timeline = buildTimeline(project, store.routes, store.paths);
     const now = videoTime();
     const spot = stopSpot(project, timeline, time, part, cameraTeam(project, store.activeTeam, now));
-    const head = [h("span", { class: "bar-break", "aria-hidden": "true" }), h("span", { class: "mini-label" }, "Camera detour")];
-    if (!spot.ok) return { nodes: [], why: spot.reason };
+    if (!spot.ok) return { why: spot.reason };
     const team = project.teams[spot.team];
     const leg = team.legs[spot.leg];
     /** Shows the moment (whole-video time) in the preview's own time. */
@@ -378,31 +403,32 @@ export function setupPlayer() {
         if (timed) seek(timed.start + timed.flyIn);
         drawMove();
       };
-      return { nodes: [...head,
-        h("button", { type: "button", class: "button button-light button-small stop-hold", disabled: !camera, on: { click: () => {
-          if (!camera) return;
+      const inPause = spot.pause !== null;
+      const notes = [
+        ...(followsOne ? [] : [inPause ? "Zoom in and Circle need one team in view: choose it in Follow." : "Zoom in needs one team in view: choose it in Follow."]),
+        ...(followsOne && inPause && project.video.view3d.mode === "2d" ? ["Flat video: the camera pushes in instead of circling."] : []),
+      ];
+      return { why: notes.join(" ") || undefined, actions: [
+        ...(camera ? [addButton("alt_route", "Hold view", "Camera detour: hold this view for 3 s, then back to the route", "stop-hold", () => {
           const round = (value: number, digits: number) => Math.round(value * 10 ** digits) / 10 ** digits;
           add({ at: spot.at, hold: STOP_HOLD, flyIn: STOP_FLY, flyOut: STOP_FLY,
             view: { look: "place", center: [round(camera.center[0], 6), round(camera.center[1], 6)], zoom: round(camera.zoom, 2), pitch: round(camera.pitch, 1), bearing: round(camera.bearing, 1) } });
-        } } }, icon("alt_route", 18), "Hold the camera here"),
-        h("button", { type: "button", class: "button button-light button-small stop-zoom", disabled: !followsOne,
-          title: followsOne ? "" : "Zooming in needs the camera on one team: switch Follow to a team first.",
-          on: { click: () => add({ at: spot.at, hold: ZOOM_STOP.hold, flyIn: STOP_FLY, flyOut: STOP_FLY, view: { look: "marker", zoomBy: ZOOM_STOP.by } }) } }, icon("zoom_in", 18), "Zoom in for a moment"),
+        })] : []),
+        // Zooming on the marker and circling need the camera on one team: hidden otherwise, the reason line says why.
+        ...(followsOne ? [addButton("zoom_in", "Zoom in", "Camera detour: zoom in on the marker for a moment (2 s), then back", "stop-zoom",
+          () => add({ at: spot.at, hold: ZOOM_STOP.hold, flyIn: STOP_FLY, flyOut: STOP_FLY, view: { look: "marker", zoomBy: ZOOM_STOP.by } }))] : []),
         // Only while the marker waits at a stop: the camera circles it, starting on arrival.
-        ...(spot.pause !== null ? [h("button", { type: "button", class: "button button-light button-small stop-orbit", disabled: !followsOne,
-          title: followsOne ? "The camera circles the stop while the marker waits, then flies back" : "Circling the stop needs the camera on one team: switch Follow to a team first.",
-          on: { click: () => {
-            // A camera step in the same pause would play under the circle: the circle replaces it.
-            const replaced = replaceShot(project, team, spot.leg);
-            add(newOrbit(project.video.view3d.mode, spot.pause, spot.endsVideo));
-            if (replaced) setStatus(`The camera now circles the stop: it replaced the camera step (${replaced}).`, true);
-          } } }, icon("360", 18), "Circle this stop"),
-          ...(followsOne && project.video.view3d.mode === "2d" ? [h("span", { class: "range-text" }, "Flat video: the camera pushes in instead of circling.")] : [])] : [])],
-        why: followsOne ? undefined : spot.pause !== null ? "Zoom in and Circle need one team in view: choose it in Follow." : "Zoom in needs one team in view: choose it in Follow." };
+        ...(followsOne && spot.pause !== null ? [addButton("360", "Circle", "Camera detour: circle the stop while the marker waits, then fly back", "stop-orbit", () => {
+          if (spot.pause === null) return;
+          // A camera step in the same pause would play under the circle: the circle replaces it.
+          const replaced = replaceShot(project, team, spot.leg);
+          add(newOrbit(project.video.view3d.mode, spot.pause, spot.endsVideo));
+          if (replaced) setStatus(`The camera now circles the stop: it replaced the camera step (${replaced}).`, true);
+        })] : [])] };
     }
     const on = spot.inStop;
     const stop = leg.cameraStops[on.index];
-    if (!stop) return { nodes: [] };
+    if (!stop) return {};
     const several = project.teams.length > 1;
     const what = stop.view.look === "marker" ? `zooms in by ${stop.view.zoomBy ?? 0}` : stop.view.look === "stop" ? "circles the stop" : stop.view.name ? `looks at ${stop.view.name}` : "holds this view";
     /** Changes the stop; the moment on screen stays in it (back to where it holds, if it moved out). */
@@ -453,7 +479,7 @@ export function setupPlayer() {
     backNote.textContent = stop.view.look === "stop" ? orbitBackText(mode, stop) : "";
     backNote.hidden = !backNote.textContent;
     // A title line (which detour, and the trash at its end), then the label and stepper pairs, then the notes.
-    return { nodes: [head[0], h("div", { class: "stop-panel" },
+    return { item: [h("div", { class: "stop-panel" },
       h("div", { class: "stop-title" },
         h("span", { class: "range-text stop-chip", role: "status" }, icon("alt_route", 16), `Camera detour ${on.index + 1} · ${several ? `${team.name} · ` : ""}leg ${on.leg + 1} · ${what}`),
         removeButton(`Remove camera detour ${on.index + 1}`, () => {
@@ -475,29 +501,24 @@ export function setupPlayer() {
   /** Why there can't be a camera move here, "Add a camera move here", or the move that is here. */
   function moveControls(): Offer {
     const spot = moveSpot(store.project, buildTimeline(store.project, store.routes, store.paths), time, part, cameraTeam(store.project, store.activeTeam, videoTime()));
-    if (!spot.ok) return { nodes: [], why: spot.reason };
+    if (!spot.ok) return { why: spot.reason };
     const team = store.project.teams[spot.team];
     const leg = team.legs[spot.leg];
     const where = `${store.project.teams.length > 1 ? `${team.name} · ` : ""}leg ${spot.leg + 1} at ${Math.round(spot.at * 100)} %`;
     const key = spot.key;
     if (!key) {
-      const full = leg.keys.length >= MAX_CAMERA_KEYS;
-      return { nodes: [
-        h("button", {
-          type: "button", class: "button button-light button-small", disabled: full,
-          on: { click: () => {
-            // The new move keeps the zoom on screen, so nothing jumps; change it here once added.
-            const before = [...leg.keys].reverse().find((candidate) => candidate.at < spot.at);
-            if (!insertKey(leg, spot.at, { zoom: Math.round(spot.zoom * 2) / 2, angle: null, look: before?.look ?? null }, 0.01)) return;
-            movesChanged(spot.team, spot.leg);
-            drawMove();
-            (moveBar.querySelector(".stepper-input") as HTMLInputElement | null)?.focus();
-          } },
-        }, "＋ Add a camera move here"),
-        h("span", { class: "range-text", role: "status" }, full ? `This leg already has ${MAX_CAMERA_KEYS} moves.` : "The move keeps the zoom you see; change it once added.")] };
+      if (leg.keys.length >= MAX_CAMERA_KEYS) return { why: `Leg ${spot.leg + 1} already has ${MAX_CAMERA_KEYS} camera moves.` };
+      return { actions: [addButton("videocam", "Camera move", "Add a camera move here: it keeps the zoom you see; change it once added", "move-add", () => {
+        // The new move keeps the zoom on screen, so nothing jumps; change it here once added.
+        const before = [...leg.keys].reverse().find((candidate) => candidate.at < spot.at);
+        if (!insertKey(leg, spot.at, { zoom: Math.round(spot.zoom * 2) / 2, angle: null, look: before?.look ?? null }, 0.01)) return;
+        movesChanged(spot.team, spot.leg);
+        drawMove();
+        (moveBar.querySelector(".stepper-input") as HTMLInputElement | null)?.focus();
+      })] };
     }
     const index = leg.keys.indexOf(key);
-    return { nodes: [
+    return { item: [h("span", { class: "bar-break", "aria-hidden": "true" }),
       h("span", { class: "range-text", role: "status" }, `Move ${index + 1} · ${where}`),
       h("span", { class: "mini-label" }, "Zoom"),
       stepper({ value: key.zoom ?? Math.round(spot.zoom * 2) / 2, min: 1, max: 18, step: 0.5, label: `Zoom of move ${index + 1}`, describe: zoomName,

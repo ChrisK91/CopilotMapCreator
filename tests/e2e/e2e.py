@@ -2582,7 +2582,7 @@ def suite_creator_camera(browser):
     scrub(page, 2.0, total)
     page.locator("#player").press("m"); page.wait_for_timeout(200)
     bar = page.locator("#move-bar")
-    add_here = bar.get_by_role("button", name="＋ Add a camera move here")
+    add_here = bar.get_by_role("button", name="Camera move", exact=True)
     ok_step("Preview moves: M opens the move bar at this moment", bar.is_visible() and add_here.is_visible() and "leg 1 ·" in bar.locator(".moment-head").inner_text().lower(), bar.inner_text())
     # The tool is "Moment" (it does more than camera moves), outlined while its bar is open.
     mb = page.locator("#move-button")
@@ -2721,7 +2721,7 @@ def suite_creator_waits(browser):
     ok_step("Preview waits: no wait right at the start of a leg, and the bar says why", "only just set off" in bar.inner_text() and bar.locator(".wait-add").count() == 0, bar.inner_text())
     scrub(page, 1.0, total); page.click("#move-button") if not bar.is_visible() else None; page.wait_for_timeout(200)
     adder = bar.locator(".wait-add")
-    ok_step("Preview waits: the bar offers to stop the marker here", adder.is_visible() and adder.inner_text() == "＋ Stop the marker here for", bar.inner_text())
+    ok_step("Preview waits: the bar offers to stop the marker here", adder.is_visible() and adder.inner_text().strip() == "Wait 2 s", bar.inner_text())
     adder.click(); page.wait_for_timeout(300)
     ok_step("Preview waits: after adding, the preview stands in the new wait, which can be removed",
        "Wait 1 · leg 1 at" in bar.inner_text() and bar.get_by_role("button", name="Remove wait 1").count() == 1 and "stayed where the marker is" in bar.inner_text(), bar.inner_text())
@@ -2822,6 +2822,11 @@ def suite_creator_detours(browser):
        not [g for g in glyphs if g in bar.inner_text() + page.inner_text(".player-bar")] and bar.locator(".stop-hold svg.icon").count() == 1 and bar.locator(".stop-zoom svg.icon").count() == 1
        and page.locator("#move-button svg.icon").count() == 1 and page.locator("#close-player svg.icon").count() == 1 and page.locator("#play-button svg.icon").count() == 1,
        bar.inner_text() + " | " + page.inner_text(".player-bar"))
+    # One row of icon-and-word buttons: no "＋" glyphs, the sentence in the title, nothing shown disabled (what can't be here is hidden).
+    adds = bar.evaluate("""b => [...b.querySelectorAll('.moment-actions .moment-add')].map(x => [x.textContent.trim(), !!x.querySelector('svg.icon'), !!x.title, x.disabled])""")
+    ok("Moment bar: icon-and-word buttons (Camera move, Wait 2 s, Hold view, Zoom in), no ＋ glyphs, none disabled",
+       [a[0] for a in adds][:4] == ["Camera move", "Wait 2 s", "Hold view", "Zoom in"] and all(a[1] and a[2] and not a[3] for a in adds)
+       and "＋" not in bar.inner_text() and bar.locator("button:disabled").count() == 0, json.dumps(adds) + " " + bar.inner_text())
     bar.locator(".stop-hold").click(); page.wait_for_timeout(300)
     page.screenshot(path=f"{OUT}/creator-stop-bar.png")
     ok_step("Icons: inside a detour the bar removes it with a trash button saying which", bar.locator('button[aria-label="Remove camera detour 1"] svg.icon').count() == 1 and "Remove camera" not in bar.inner_text(), bar.inner_text())
@@ -2863,9 +2868,10 @@ def suite_creator_detours(browser):
     zoom_text = bar.inner_text()
     bar.get_by_role("button", name="Remove camera detour 1").click(); page.wait_for_timeout(300)
     gone_text = bar.inner_text()
+    zoom_back = bar.locator(".stop-zoom").count() == 1
     page.click("#close-player"); page.wait_for_timeout(700)
     legs_now = save_project(page, "creator-camera-zoom.json")["teams"][0]["legs"]
-    ok("Camera detours: Zoom in for a moment adds +2 for 2 s, and Remove takes a stop away", "zooms in by 2" in zoom_text and "Camera detour" in gone_text and "zooms in by 2" not in gone_text
+    ok("Camera detours: Zoom in for a moment adds +2 for 2 s, and Remove takes a stop away", "zooms in by 2" in zoom_text and zoom_back and "zooms in by 2" not in gone_text
        and len(legs_now[0]["cameraStops"]) == 1 and legs_now[2]["cameraStops"] == [], zoom_text + " / " + gone_text + json.dumps([l["cameraStops"] for l in legs_now[:3]]))
     # The trip clock's timeline shows stops too.
     cclock = json.loads(json.dumps(cs)); cclock["timing"].update({"mode": "clock", "scale": 10, "skipQuiet": False})
@@ -3517,7 +3523,7 @@ def suite_editing(browser):
     scrub(page, 1.5)
     page.click("#move-button"); page.wait_for_timeout(200)
     bar = page.locator("#move-bar")
-    ok_step("Follow switches: the camera bar offers to follow another team from here", "Follow from here" in bar.inner_text(), bar.inner_text())
+    ok_step("Follow switches: the camera bar offers to follow another team from here", "From here" in bar.inner_text(), bar.inner_text())
     bar.locator('select[aria-label="The camera follows from here"]').select_option(label="Team B"); page.wait_for_timeout(300)
     ok_step("Follow switches: the bar then shows the switch with Remove", "Switch at" in bar.inner_text() and bar.get_by_role("button", name="Remove switch").count() == 1, bar.inner_text())
     scrub(page, 4.5); following_b = center_lng(page)
@@ -3692,13 +3698,17 @@ def suite_editing(browser):
     ok_all("Points: the leaderboard ranks by points, a note is a banner")
     scrub(page, 2.5)
     page.click("#move-button"); page.wait_for_timeout(200)
-    ok_step("Points: the camera bar gives points at this moment", "Give points here" in bar.inner_text(), bar.inner_text())
+    # The Points button opens the points row only when it is wanted.
+    closed = bar.locator('select[aria-label="Team that gets the points"]').count()
+    bar.locator(".points-add").click(); page.wait_for_timeout(200)
+    ok_step("Points: the camera bar's Points button opens the row that gives points at this moment", closed == 0 and bar.locator(".points-add").get_attribute("aria-expanded") == "true"
+       and bar.get_by_role("button", name="Give points", exact=True).count() == 1, bar.inner_text())
     bar.locator('select[aria-label="Team that gets the points"]').select_option(label="Team A"); page.wait_for_timeout(200)
     step = bar.locator('input[aria-label="Points to give"]')
     bar.locator('button[aria-label="Less Points to give"]').click()
     ok_step("Points: the bar's stepper steps over 0 (a 0 award would do nothing)", step.input_value() == "-1", step.input_value())
     step.fill("7"); step.dispatch_event("change")
-    bar.locator("button", has_text="Give points here").click(); page.wait_for_timeout(300)
+    bar.get_by_role("button", name="Give points", exact=True).click(); page.wait_for_timeout(300)
     page.screenshot(path=f"{OUT}/editing-bar.png")
     ok_step("Points: an award at this moment can be removed again", bar.get_by_role("button", name="Remove +7").count() == 1, bar.inner_text())
     ok_all("Points: the camera bar gives, steps and removes points at this moment")
