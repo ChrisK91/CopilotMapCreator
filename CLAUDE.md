@@ -115,7 +115,7 @@ Only the general lessons are here; the area-specific ones (camera, map style and
   - Add a check for every fix or feature, in the suite for its area, and see it fail without the fix. One result per behaviour: `ok(name, condition, detail)`, or `ok_step` for each step and then `ok_all(name)`, whose detail names the failing step. Pitfall fixes are in `GUARDS`; the runner fails if one goes missing.
   - Keep exports to a few seconds or an In/out range, and export once per file you check.
 - When changing the map, camera or export, check route creation, rendering, camera movement and an MP4 export in a real browser, as AGENTS.md requires.
-- For UX work, run the `screens` suite: it saves desktop (1440×900) and phone (390×844) screenshots, light and dark, of the empty start, the demo, an open leg, the Style and Video tabs, the preview and the team race demo. Look at them before calling the work done.
+- For UX work, run the `screens` suite: it saves desktop (1440×900) and phone (390×844) screenshots, light and dark, of the empty start, the demo, an open leg, the Style and Video tabs, the preview, the preview with its Moment bar open and the team race demo. Look at them before calling the work done.
 - **Design:** follow DESIGN.md. Colours, font sizes, radii, shadows and timings are tokens at the top of `styles.css`; `design.html` shows them all with every control, in light and dark. The `design` suite fails on a raw colour or font size outside the token block.
 
 ## 6. Status and backlog (as of 19 Dec 2026)

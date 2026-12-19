@@ -3087,6 +3087,18 @@ def suite_creator_detours(browser):
     bpairs = pbar.evaluate(SAME_LINE, ["Stays", "Back in", "Turns"])
     ok("Phone: the preview's detour bar fits 390 px, each label beside its stepper", pbar.evaluate("b => b.scrollWidth <= b.clientWidth + 1") and phone.evaluate("document.documentElement.scrollWidth <= window.innerWidth") and bpairs == [] and "Camera detour 1 ·" in pbar.inner_text(),
        f"{pbar.evaluate('b => [b.scrollWidth, b.clientWidth]')} {bpairs} {pbar.inner_text()[:200]}")
+    # The detour is edited in one card; every control in the bar is a 44 px target; the video keeps at least 40 % of the height.
+    card = pbar.locator(".moment-item.stop-panel").count()
+    # Targets: buttons, selects and fields (a stepper's number counts as its box); a link inside a sentence ("Stay 2 s") is text.
+    small_card = pbar.evaluate("""b => [...b.querySelectorAll('button:not(.link-button), select, input')].filter(x => x.offsetParent && (x.closest('.sfield') || x).getBoundingClientRect().height < 43.5)
+        .map(x => (x.getAttribute('aria-label') || x.textContent.trim()) + ' ' + Math.round(x.getBoundingClientRect().height))""")
+    # With nothing here (the detour removed), the video keeps 40 % of the height.
+    pbar.get_by_role("button", name="Remove camera detour 1").tap(); phone.wait_for_timeout(300)
+    sizes = pbar.evaluate("""b => ({ small: [...b.querySelectorAll('button, select, input')].filter(x => x.offsetParent && x.getBoundingClientRect().height < 43.5)
+        .map(x => (x.getAttribute('aria-label') || x.textContent.trim()) + ' ' + Math.round(x.getBoundingClientRect().height)),
+      video: Math.round(document.querySelector('#player-screen').getBoundingClientRect().height), buttons: b.querySelectorAll('.moment-add').length })""")
+    ok("Phone: the Moment bar edits the detour in one card, its controls are 44 px, the video keeps 40 % of the height with the bar open",
+       card == 1 and small_card == [] and sizes["buttons"] >= 2 and sizes["small"] == [] and sizes["video"] >= 0.4 * 844, f"card {card} {small_card} " + json.dumps(sizes))
     phone.evaluate("document.querySelector('#close-player').click()"); phone.wait_for_timeout(500)
     load_project(phone, far)
     phone.locator(".leg").first.locator(".leg-summary").tap(); phone.wait_for_timeout(200)
@@ -4229,6 +4241,9 @@ def suite_screens(browser):
             page.locator("#preview-button").click(); page.wait_for_timeout(1200)
             stage_idle(page, lambda: page.locator("#scrubber").fill("400"))
             shot("6-preview")
+            # The Moment bar open at that moment (heading, buttons, reason line).
+            page.evaluate("document.querySelector('#move-button').click()"); page.wait_for_timeout(300)
+            shot("6b-moment")
             page.locator("#close-player").click()
             page.locator("#tab-route").click()
             teams_on(page)
@@ -4237,7 +4252,7 @@ def suite_screens(browser):
             route_ready(page); page.wait_for_timeout(800)
             shot("7-team-race")
             ctx.close()
-    ok("Screenshots for the UX review are saved", len([f for f in os.listdir(OUT) if f.startswith("screens-")]) >= 28)
+    ok("Screenshots for the UX review are saved", len([f for f in os.listdir(OUT) if f.startswith("screens-")]) >= 32)
 
 SUITES = {name[len("suite_"):]: fn for name, fn in list(globals().items()) if name.startswith("suite_")}
 # Measured run time in seconds (4 jobs, 4 cores, SwiftShader, 19 Dec 2026). The runner starts the longest

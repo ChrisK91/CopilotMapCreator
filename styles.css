@@ -555,6 +555,19 @@ svg.icon { flex: none; }
   .moment-follow { flex: 1 1 200px; padding: 0 0 0 12px; }
   .moment-follow select { flex: 1; min-height: 44px; max-width: none; }
 }
+/* The item at this moment, in one card: its title line (trash at its end), then label + control pairs and notes. */
+.moment-item { padding: 10px 12px; border: var(--border-soft) solid var(--stage-control); border-radius: var(--radius); }
+.moment-item .stop-chip { padding: 0; border: 0; font-family: var(--font); font-weight: 700; }
+.moment-item .stop-pair .bar-note { flex: 1 1 10rem; }
+@media (max-width: 760px) {
+  .moment-item { padding: 10px; }
+  .moment-item .stop-pairs { display: grid; gap: 8px; }
+  .moment-item .stop-pair { display: grid; grid-template-columns: 64px auto 1fr; align-items: center; gap: 8px; }
+  .moment-item .stop-pair .bar-note, .moment-item .stop-pair select { grid-column: 2 / -1; min-height: 44px; max-width: none; }
+  .moment-item .remove-button { min-width: 44px; min-height: 44px; }
+  .moment-item .stepper-button, .moment-item .sfield { height: 44px; }
+  .moment-item .stepper-button { width: 40px; }
+}
 .award-list { display: grid; gap: 6px; }
 .award-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .award-row input[type=text] { min-width: 0; }

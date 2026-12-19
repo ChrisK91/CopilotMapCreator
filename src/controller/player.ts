@@ -160,6 +160,17 @@ export function setupPlayer() {
   /** An icon-and-word button of the bar's row; its sentence is the title. */
   const addButton = (name: Parameters<typeof icon>[0], words: string, title: string, className: string, click: () => void) =>
     h("button", { type: "button", class: `button button-light button-small moment-add ${className}`, title, on: { click } }, icon(name, 18), words);
+  /** A label and its control, kept together on one line; the pairs wrap as wholes (a label column on phones). */
+  const pair = (label: string, ...controls: HTMLElement[]) => h("span", { class: "stop-pair" }, h("span", { class: "mini-label" }, label), ...controls);
+  /**
+   * The card of the item at this moment (a camera move, a wait, a detour, a switch, awards): a title
+   * line naming it with the trash at its end, then label + control pairs, then its notes.
+   */
+  const itemCard = (name: Parameters<typeof icon>[0], title: string, remove: HTMLElement | null, pairs: HTMLElement[], ...notes: HTMLElement[]) =>
+    h("div", { class: "stop-panel moment-item" },
+      h("div", { class: "stop-title" }, h("span", { class: "range-text stop-chip", role: "status" }, icon(name, 16), title), ...(remove ? [remove] : [])),
+      ...(pairs.length ? [h("div", { class: "stop-pairs" }, ...pairs)] : []),
+      ...notes);
   /** The reason line under the bar: an info icon and the reasons of every kind that can't be here, said once each. */
   const whyLine = (text: string) => h("p", { class: "moment-why", role: "status" }, icon("info", 16), h("span", {}, text));
 
@@ -247,16 +258,11 @@ export function setupPlayer() {
       return { actions: [h("label", { class: "moment-follow", title: "The camera follows from this moment (a follow switch)" },
         icon("visibility", 18), "From here", select)] };
     }
-    return { item: [
-      h("span", { class: "bar-break", "aria-hidden": "true" }),
-      h("span", { class: "mini-label" }, `Switch at ${exact(here.at)}: follow`),
-      select,
-      removeButton("Remove switch", () => {
-        video.switches.splice(video.switches.indexOf(here), 1);
-        tidySwitches(video);
-        followChanged();
-      }),
-    ] };
+    return { item: [itemCard("visibility", `Switch at ${exact(here.at)}`, removeButton("Remove switch", () => {
+      video.switches.splice(video.switches.indexOf(here), 1);
+      tidySwitches(video);
+      followChanged();
+    }), [pair("Follows", select)])] };
   }
   /**
    * Points scoring: give a team points at the moment on screen (on a computer this is the exact
@@ -297,14 +303,16 @@ export function setupPlayer() {
       stepper({ value: pointsValue, min: -99, max: 99, label: "Points to give", skipZero: true, onChange: (value) => { pointsValue = value; } }),
       note,
       h("button", { type: "button", class: "button button-light button-small", disabled: leg.points.length >= MAX_AWARDS, on: { click: give } }, "Give points"));
-    const awards = here.map((award) => removeButton(`Remove ${signed(award.value)}${award.note ? `: ${award.note}` : ""}`, () => {
-      const list = teams[t].legs[award.leg].points;
-      const index = list.findIndex((item) => item.at === award.at && item.value === award.value && item.note === award.note);
-      if (index >= 0) list.splice(index, 1);
-      followChanged();
-    }));
+    const awards = here.map((award) => h("div", { class: "stop-title" },
+      h("span", { class: "range-text stop-chip", role: "status" }, icon("emoji_events", 16), `${signed(award.value)} · ${teams[t].name}${award.note ? ` · ${award.note}` : ""}`),
+      removeButton(`Remove ${signed(award.value)}${award.note ? `: ${award.note}` : ""}`, () => {
+        const list = teams[t].legs[award.leg].points;
+        const index = list.findIndex((item) => item.at === award.at && item.value === award.value && item.note === award.note);
+        if (index >= 0) list.splice(index, 1);
+        followChanged();
+      })));
     return { actions: [toggle], after: pointsOpen ? [row] : [],
-      item: awards.length ? [h("span", { class: "bar-break", "aria-hidden": "true" }), h("span", { class: "mini-label" }, `Points here · ${teams[t].name}`), ...awards] : [] };
+      item: awards.length ? [h("div", { class: "stop-panel moment-item" }, ...awards)] : [] };
   }
 
   /**
@@ -351,21 +359,17 @@ export function setupPlayer() {
     const caption = h("input", { type: "text", maxLength: WAIT_NOTE, value: wait.note, placeholder: "Caption (optional)", class: "bar-note", "aria-label": `Caption of wait ${index + 1}`,
       on: { change: () => { edit((waits) => { waits[index].note = caption.value.trim().slice(0, WAIT_NOTE); }); } } }) as HTMLInputElement;
     // The status names the wait, so the "Wait" label isn't repeated.
-    return { after: note, item: [h("span", { class: "bar-break", "aria-hidden": "true" }),
-      h("span", { class: "range-text", role: "status" }, `Wait ${index + 1} · ${where}`),
-      stepper({ value: wait.seconds, min: 0.5, max: 30, step: 0.5, unit: "s", label: `How long wait ${index + 1} is`, onChange: (value) => {
+    return { after: note, item: [itemCard("hourglass_empty", `Wait ${index + 1} · ${where}`, removeButton(`Remove wait ${index + 1}`, () => {
+      edit((waits) => { waits.splice(index, 1); });
+      drawMove();
+    }), [pair("Stays", stepper({ value: wait.seconds, min: 0.5, max: 30, step: 0.5, unit: "s", label: `How long wait ${index + 1} is`, onChange: (value) => {
         // The next new wait is as long as the last one set.
         waitSeconds = value;
         edit((waits) => { waits[index].seconds = value; });
         // A longer or shorter wait moves where it starts: stay in it.
         const span = waitTimes(store.project, buildTimeline(store.project, store.routes, store.paths), spot.team, spot.leg)[index];
         if (span && (videoTime() < span.start || videoTime() > span.end)) show((part ? span.start - part.start + part.intro : span.start) + 0.02);
-      } }),
-      caption,
-      removeButton(`Remove wait ${index + 1}`, () => {
-        edit((waits) => { waits.splice(index, 1); });
-        drawMove();
-      })] };
+      } })), pair("Caption", caption)])] };
   }
 
   /**
@@ -459,7 +463,6 @@ export function setupPlayer() {
     };
     const holdStepper = stepper({ value: stop.hold, min: 0, max: 30, step: 0.5, unit: "s", label: `How long camera detour ${on.index + 1} stays`, onChange: (value) => edit((need) => { stop.hold = value; fitOrbitBack(mode, stop, need); }) });
     /** A label and its stepper, kept together on one line; the pairs wrap as wholes. */
-    const pair = (label: string, ...controls: HTMLElement[]) => h("span", { class: "stop-pair" }, h("span", { class: "mini-label" }, label), ...controls);
     const pairs: HTMLElement[] = [pair("Stays", holdStepper), pair("Back in", backStepper)];
     if (stop.view.look === "marker") pairs.push(pair("Zoom",
       stepper({ value: stop.view.zoomBy ?? ZOOM_STOP.by, min: -4, max: 6, step: 0.5, label: `How much closer camera detour ${on.index + 1} zooms`, describe: (value) => `${value > 0 ? "+" : ""}${value}`,
@@ -479,16 +482,12 @@ export function setupPlayer() {
     backNote.textContent = stop.view.look === "stop" ? orbitBackText(mode, stop) : "";
     backNote.hidden = !backNote.textContent;
     // A title line (which detour, and the trash at its end), then the label and stepper pairs, then the notes.
-    return { item: [h("div", { class: "stop-panel" },
-      h("div", { class: "stop-title" },
-        h("span", { class: "range-text stop-chip", role: "status" }, icon("alt_route", 16), `Camera detour ${on.index + 1} · ${several ? `${team.name} · ` : ""}leg ${on.leg + 1} · ${what}`),
-        removeButton(`Remove camera detour ${on.index + 1}`, () => {
-          leg.cameraStops.splice(on.index, 1);
-          changed();
-          drawMove();
-        })),
-      h("div", { class: "stop-pairs" }, ...pairs),
-      orbitNote, backNote)] };
+    return { item: [itemCard("alt_route", `Camera detour ${on.index + 1} · ${several ? `${team.name} · ` : ""}leg ${on.leg + 1} · ${what}`,
+      removeButton(`Remove camera detour ${on.index + 1}`, () => {
+        leg.cameraStops.splice(on.index, 1);
+        changed();
+        drawMove();
+      }), pairs, orbitNote, backNote)] };
   }
 
   /** Follow switches changed in the preview: redraw the frame, the bar and the editor. */
@@ -518,17 +517,13 @@ export function setupPlayer() {
       })] };
     }
     const index = leg.keys.indexOf(key);
-    return { item: [h("span", { class: "bar-break", "aria-hidden": "true" }),
-      h("span", { class: "range-text", role: "status" }, `Move ${index + 1} · ${where}`),
-      h("span", { class: "mini-label" }, "Zoom"),
-      stepper({ value: key.zoom ?? Math.round(spot.zoom * 2) / 2, min: 1, max: 18, step: 0.5, label: `Zoom of move ${index + 1}`, describe: zoomName,
-        onChange: (value) => { key.zoom = value; movesChanged(spot.team, spot.leg); } }),
-      removeButton(`Remove move ${index + 1}`, () => {
-        leg.keys.splice(leg.keys.indexOf(key), 1);
-        movesChanged(spot.team, spot.leg);
-        drawMove();
-      }),
-      ...(key.look || key.angle ? [h("span", { class: "range-text" }, [key.look ? `looks at ${key.look.name}` : "", key.angle ? `${key.angle.pitch}° tilt` : ""].filter(Boolean).join(" · ") + " (in the leg's settings)")] : [])] };
+    return { item: [itemCard("videocam", `Move ${index + 1} · ${where}`, removeButton(`Remove move ${index + 1}`, () => {
+      leg.keys.splice(leg.keys.indexOf(key), 1);
+      movesChanged(spot.team, spot.leg);
+      drawMove();
+    }), [pair("Zoom", stepper({ value: key.zoom ?? Math.round(spot.zoom * 2) / 2, min: 1, max: 18, step: 0.5, label: `Zoom of move ${index + 1}`, describe: zoomName,
+      onChange: (value) => { key.zoom = value; movesChanged(spot.team, spot.leg); } }))],
+    ...(key.look || key.angle ? [h("span", { class: "range-text" }, [key.look ? `looks at ${key.look.name}` : "", key.angle ? `${key.angle.pitch}° tilt` : ""].filter(Boolean).join(" · ") + " (in the leg's settings)")] : []))] };
   }
   function toggleMoves(open = moveBar.hidden) {
     pause();
