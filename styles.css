@@ -172,30 +172,23 @@ h2 {
 }
 .tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
 
-/* Steps to a video: a quiet row under the tabs until the first export. */
-.guide { display: flex; align-items: center; gap: 6px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
-.guide-steps { display: flex; flex: 1; gap: 4px; margin: 0; padding: 0; list-style: none; min-width: 0; }
-.guide-steps li { flex: 1; min-width: 0; }
-.guide-step {
-  display: flex; align-items: center; gap: 6px; width: 100%; padding: 5px 8px;
-  border: var(--border-soft) solid var(--line); border-radius: var(--radius-pill); background: var(--card);
-  color: var(--muted); font: inherit; font-size: var(--text-md); font-weight: 700; cursor: pointer; white-space: nowrap; overflow: hidden;
+/* Steps to a video: a badge before each tab's name (done: a tick, the next step: its number in accent,
+   the others outlined), and step 4 on the Preview button's corner, until the first export. */
+.has-steps .tab { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.tab-step { display: inline-grid; place-items: center; flex: none; box-sizing: border-box; width: 18px; height: 18px; border-radius: 50%; border: var(--border-soft) solid var(--line); font: 700 var(--text-2xs)/1 var(--mono); letter-spacing: 0; color: var(--muted); }
+.tab-step.is-done { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.tab-step.is-current { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.preview-button { position: relative; }
+.preview-button .tab-step { position: absolute; top: -7px; left: -7px; width: 20px; height: 20px; background: var(--card); border: var(--border) solid var(--ink); color: var(--ink); }
+.preview-button .tab-step.is-current { background: var(--accent); border-color: var(--ink); color: var(--on-accent); }
+@media (max-width: 760px) {
+  .has-steps .tab { white-space: nowrap; gap: 5px; }
+  .tab .tab-step { width: 16px; height: 16px; }
 }
-.guide-step:hover { border-color: var(--ink); color: var(--ink); }
-.guide-step.is-current { border-color: var(--ink); color: var(--ink); box-shadow: 2px 2px 0 var(--ink); }
-.guide-number {
-  display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 50%;
-  background: var(--line); color: var(--ink); font-size: var(--text-2xs); font-weight: 800;
-}
-.guide-step.is-current .guide-number { background: var(--accent); color: var(--on-accent); }
-.guide-step.is-done .guide-number { background: var(--ink); color: var(--paper); }
-.guide-close { flex: none; }
-/* Narrow sheets: only the current step keeps its name; the others are their number. */
-@media (max-width: 480px) {
-  .guide-steps li { flex: none; }
-  .guide-steps li:has(.is-current) { flex: 1; }
-  .guide-step:not(.is-current) { padding: 5px; }
-  .guide-step:not(.is-current) .guide-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* Very narrow phones: only the next step keeps its number; done and later steps are a small dot. */
+@media (max-width: 369px) {
+  .tab .tab-step:not(.is-current) { width: 6px; height: 6px; border-width: 3px; font-size: 0; }
+  .tab .tab-step:not(.is-current) .icon { display: none; }
 }
 .tab-panel { flex: 1; overflow-y: auto; padding: 14px 18px 28px; }
 .tab-panel > h2:first-child { margin-top: 4px; }

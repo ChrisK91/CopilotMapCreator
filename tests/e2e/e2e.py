@@ -1495,6 +1495,17 @@ def suite_phone(browser):
     page.screenshot(path=f"{OUT}/phone-route.png", full_page=True)
     no_scroll = page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     ok("Phone: no sideways scrolling", no_scroll)
+    # The steps to a video are badges on the tabs; every tab's name fits, at 390 px and on a 360 px phone
+    # (there only the next step keeps its number, the others are dots).
+    TAB_FIT = """() => ({ clipped: [...document.querySelectorAll('.tab')].filter(t => t.scrollWidth > t.clientWidth + 1).map(t => t.id),
+      numbers: [...document.querySelectorAll('.tab .tab-step')].filter(b => b.getBoundingClientRect().width > 10).length,
+      badges: document.querySelectorAll('.tab .tab-step').length, page: document.documentElement.scrollWidth > innerWidth })"""
+    at390 = page.evaluate(TAB_FIT)
+    page.set_viewport_size({"width": 360, "height": 780}); page.wait_for_timeout(300)
+    at360 = page.evaluate(TAB_FIT)
+    page.set_viewport_size({"width": 390, "height": 844}); page.wait_for_timeout(300)
+    ok("Phone: the step badges fit the tabs at 390 px; at 360 px only the next step keeps its number",
+       at390["badges"] == 3 and at390["numbers"] == 3 and not at390["clipped"] and not at390["page"] and at360["numbers"] == 1 and not at360["clipped"] and not at360["page"], json.dumps([at390, at360]))
     ok("Phone: timeline under the map", page.locator("#timeline").is_visible())
     sheet_box = page.locator(".panel").bounding_box(); map_box = page.locator("#editor-map").bounding_box()
     ok_step("Phone: the map stays above the editor sheet", page.evaluate("document.querySelector('.app').dataset.sheet") == "half" and map_box["height"] > 250 and sheet_box["y"] > 380, f"{map_box} {sheet_box}")
@@ -1632,8 +1643,13 @@ def suite_design(browser):
 def suite_features(browser):
     """Guided start, mini preview, history and versions, bend-point legs, video camera, teams extras."""
     ctx, page = new_page(browser, **DESKTOP)
-    steps = lambda: page.locator("#guide .guide-step").evaluate_all("bs => bs.map(b => b.dataset.step + (b.classList.contains('is-done') ? '+' : '-'))")
+    steps = lambda: page.locator(".tab-step[data-guide-step]").evaluate_all("bs => bs.map(b => b.dataset.guideStep + (b.classList.contains('is-done') ? '+' : '-'))")
     ok_step("Guide: four steps on an empty trip, none done", steps() == ["places-", "look-", "format-", "export-"], str(steps()))
+    # The steps are badges on the tabs and the Preview button (no row of their own); each tab is read with its name first.
+    where = page.evaluate("""() => ({ row: !!document.querySelector('#guide'), on: [...document.querySelectorAll('.tab-step')].map(b => b.parentElement.id),
+      current: document.querySelector('.tab-step.is-current')?.parentElement.id, label: document.querySelector('#tab-route').textContent.trim() })""")
+    ok_step("Guide: the steps are badges on the tabs and the Preview button, the next one marked, no row under the tabs",
+       not where["row"] and where["on"] == ["tab-route", "tab-style", "tab-video", "preview-button"] and where["current"] == "tab-route" and where["label"].startswith("1Route · step 1 of 4, next"), json.dumps(where))
     three_stops(page)
     page.click("#tab-style")
     ok_step("Guide: only opening the Map style tab doesn't tick Look yet", steps() == ["places+", "look-", "format-", "export-"], str(steps()))

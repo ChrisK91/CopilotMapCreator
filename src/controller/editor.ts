@@ -643,14 +643,7 @@ export function setupEditor() {
 
   // --- Actions for the views ---
 
-  const guide = setupGuide({
-    tab(index) {
-      showTab(index);
-      ensureSheet("half");
-    },
-    search: () => actions.focusSearch(),
-    preview: () => $<HTMLButtonElement>("#preview-button").click(),
-  });
+  const guide = setupGuide();
   $("#guide-item").addEventListener("click", () => guide.show());
 
   const actions: ItineraryActions = {
