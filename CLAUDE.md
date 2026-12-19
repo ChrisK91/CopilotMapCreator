@@ -9,7 +9,7 @@ AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions, layers an
 
 ## Which doc to read
 
-Only this file, AGENTS.md and ARCHITECTURE.md load by default. The full write-ups per area are in `docs/areas/` (index: `docs/areas/README.md`). **Before changing an area, read its docs/areas file; subagent briefs must name the file.** When something is built, describe it there and add a line to section 3 below if it is a new feature.
+Only this file, AGENTS.md and ARCHITECTURE.md load by default. The full write-ups per area are in `docs/areas/` (index: `docs/areas/README.md`). **Before changing an area, read its docs/areas file; subagent briefs must name the file.** Briefs for visual work must also require before and after screenshots (section 1). When something is built, describe it there and add a line to section 3 below if it is a new feature.
 
 | Change | Read |
 |---|---|
@@ -35,6 +35,7 @@ Only this file, AGENTS.md and ARCHITECTURE.md load by default. The full write-up
 - **Simple first.** The default app must be very easy to use. Advanced features are hidden but easy to find: in a disclosure, a menu, a flyout or a page of their own. They should be intuitive and give fine-grained control.
 - **Check before building.** Before implementing a feature (or adding one to `TODO.md`), check that it isn't already possible with what the app has, e.g. a leg's pause, camera steps or camera moves. If it is, say how, and build or list only the part that is missing.
 - Ask when a request is genuinely ambiguous. Before building something big (3D, camera steps), think through the pitfalls and inconsistencies first, and write code after that.
+- **Visual changes need before and after screenshots.** Any change that alters what the app looks like (editor, preview, timeline, video frames) must show before and after screenshots, same viewport and state (desktop 1440×900 and phone 390×844 where relevant, light/dark where relevant), in the final report. Take the "before" from the previous commit's build (or main) before changing anything. Subagent briefs for visual work must require this.
 - **One PR per feature batch**, unless the owner says to keep things in the same PR. When asked to stop after creating a PR for review, stop.
 - Make commits as `Claude <noreply@anthropic.com>`. Run `npm run build` before every commit.
 - The owner reviews on a phone and on a computer (sometimes Windows). Bugs often come from real use: photos from Android and iPhone, the bottom sheet on a phone, exports.
