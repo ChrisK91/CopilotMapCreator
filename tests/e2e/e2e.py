@@ -318,6 +318,8 @@ def stage_idle(page, action, timeout=3000):
     action()
     try: page.wait_for_function(f"(document.querySelector('#stage').dataset.idle || '0') !== '{before}'", timeout=timeout)
     except Exception: pass
+    # An idle from the frame before can land just after the action; two animation frames let the overlay paint.
+    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
 
 def open_preview(page, timeout=3000):
     """Opens the preview and waits until it plays: the player has drawn a frame at a new moment.
@@ -3652,18 +3654,28 @@ def suite_shapes_picker(browser):
           const count = (x0, y0, x1, y1) => { const d = ctx.getImageData(Math.round(x0 * k), Math.round(y0 * k), Math.max(1, Math.round((x1 - x0) * k)), Math.max(1, Math.round((y1 - y0) * k))).data; let c = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 40) c++; return c; };
           return { below: count(mx - 30, my + 6, mx + 30, my + 40), left: count(mx - 60, my - 20, mx - 10, my + 4), mx, my };
         }""")
-    stage_idle(page, lambda: scrub_to(page, 450))
+    def drawn():
+        """Waits until the overlay shows the marker: under load the first frame can still lack its icon."""
+        try: page.wait_for_function("""() => {
+          const stage = document.querySelector('#stage'); const canvas = stage.querySelector('canvas.stage-overlay');
+          if (!stage.dataset.marker || !canvas) return false;
+          const [mx, my] = stage.dataset.marker.split(',').map(Number); const k = canvas.width / stage.clientWidth;
+          const d = canvas.getContext('2d', { willReadFrequently: true }).getImageData(Math.round((mx - 40) * k), Math.round((my - 60) * k), Math.round(80 * k), Math.round(110 * k)).data;
+          let c = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 40) c++; return c > 100;
+        }""", timeout=8000)
+        except Exception: pass
+    stage_idle(page, lambda: scrub_to(page, 450)); drawn()
     round_ = below("round")
     page.click("#close-player")
     page.locator('#marker-shapes [data-shape=pin]').click(); page.wait_for_timeout(300)
     open_preview(page)
-    stage_idle(page, lambda: scrub_to(page, 450))
+    stage_idle(page, lambda: scrub_to(page, 450)); drawn()
     pin = below("pin")
     ok_step("Shapes: a pin stands on its tip, a round marker is centred on the point", round_["below"] > 150 and pin["below"] < 25, f"round {round_['below']}, pin {pin['below']}")
     page.click("#close-player")
     page.locator('#marker-shapes [data-shape=flag]').click(); page.wait_for_timeout(300)
     open_preview(page)
-    stage_idle(page, lambda: scrub_to(page, 450))
+    stage_idle(page, lambda: scrub_to(page, 450)); drawn()
     flag = below("flag")
     ok_step("Shapes: a flag stands on the foot of its pole (its cloth lies to the right)", flag["left"] < 25 and round_["left"] > 80, f"round {round_['left']}, flag {flag['left']}")
     ok_all("Shapes: a pin stands on its tip, a flag on its pole's foot, a round marker centred")
@@ -3672,7 +3684,7 @@ def suite_shapes_picker(browser):
     page.locator('#marker-shapes [data-shape=float]').click(); page.wait_for_timeout(300)
     ok_step("Shapes: Float says it needs a tilted view", "tilted" in page.locator("#status").inner_text().lower() or "tilted" in page.locator("#marker-shape-hint").inner_text().lower())
     open_preview(page)
-    stage_idle(page, lambda: scrub_to(page, 450))
+    stage_idle(page, lambda: scrub_to(page, 450)); drawn()
     flat_float = below("float")
     ok_step("Shapes: Float is round in a flat view", abs(flat_float["below"] - round_["below"]) < 40, f"round {round_['below']}, float {flat_float['below']}")
     ok_all("Shapes: Float needs a tilted view and is round in a flat one")
@@ -3781,6 +3793,7 @@ def suite_shapes_tuning(browser):
         data["video"]["view3d"].update({"mode": "free", "pitch": 0, "bearing": bearing, "turn": "fixed", "terrain": False})
         load_project(page, data)
         open_preview(page)
+        scrub(296)  # the first frames after loading still settle the new view; read the second scrub's frame
         scrub(300)
         heads.append(int(ink()["icon"].split(":h")[-1]))
     ok_step("Arrow: turning the camera turns the arrow by as much", abs(((heads[0] - heads[1]) % 360) - 90) <= 6, str(heads))
@@ -4056,10 +4069,10 @@ SUITES = {name[len("suite_"):]: fn for name, fn in list(globals().items()) if na
 # Measured run time in seconds (4 jobs, 4 cores, SwiftShader, 19 Dec 2026). The runner starts the longest
 # first, so parallel runs finish together, and kills a suite that takes more than twice its cost (at least 60 s).
 # Times measured on this machine are kept in .costs.json (ignored by git) and win over this table.
-COST = {"creator_circle": 130, "camera_detours": 126, "camera_steady": 95, "shapes_picker": 90, "camera_view": 75,
-        "creator_detours": 70, "shapes_tuning": 65, "creator_waits": 50, "creator_camera": 45, "creator_export": 30, "editing": 80, "view3d": 76, "solo": 74, "clock": 73,
-        "editor": 59, "features": 52, "screens": 42, "marker": 34, "routing": 33, "search": 23, "timeline": 21,
-        "phone": 18, "teams": 17, "fixes": 15, "review": 13, "photos": 10, "design": 3}
+COST = {"creator_circle": 147, "camera_detours": 126, "camera_steady": 92, "camera_view": 70, "shapes_picker": 68,
+        "creator_detours": 67, "editing": 61, "view3d": 61, "editor": 50, "solo": 45, "shapes_tuning": 44, "creator_waits": 43,
+        "creator_camera": 39, "screens": 37, "routing": 33, "features": 30, "teams": 27, "clock": 24, "search": 24,
+        "creator_export": 24, "marker": 20, "phone": 16, "timeline": 16, "review": 10, "photos": 9, "fixes": 8, "design": 3}
 COSTS_FILE = os.path.join(HERE, ".costs.json")
 
 def learned_costs():
