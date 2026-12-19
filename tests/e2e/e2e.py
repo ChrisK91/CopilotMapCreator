@@ -1130,7 +1130,9 @@ def suite_view3d(browser):
     open_leg(page, 1).locator(".leg-more > summary").click()
     page.locator('select[aria-label="Camera angle of this leg"]').select_option("own"); page.wait_for_timeout(300)
     tilt = page.locator('input[aria-label="Tilt of this leg"]')
-    tilt.fill("20"); tilt.blur(); page.wait_for_timeout(1000)
+    tilt.fill("20"); tilt.blur()
+    # Wait until the map has eased to the leg's tilt: turning it earlier would save the half-way tilt into the leg.
+    wait_ok(page, "document.querySelector('#zoom-readout').textContent.includes('tilt 20°')")
     ok_step("3D: a leg's own angle shows on the map while it's open", "tilt 20°" in page.inner_text("#zoom-readout"), page.inner_text("#zoom-readout"))
     page.focus("#editor-map canvas"); page.wait_for_timeout(200)
     page.keyboard.press("Shift+ArrowLeft")
@@ -1139,7 +1141,8 @@ def suite_view3d(browser):
     leg_turn = page.locator('input[aria-label="Turn of this leg"]').input_value() if page.locator('input[aria-label="Turn of this leg"]').count() else "?"
     video_turn = page.locator('input[data-bind="video.view3d.bearing"]').input_value()
     ok_step("3D: turning the map while the leg is open changes the leg, not the video", leg_turn not in ("30", "?") and video_turn == "30", f"leg {leg_turn}, video {video_turn}")
-    page.keyboard.press("Escape"); page.wait_for_timeout(1200)
+    page.keyboard.press("Escape")
+    wait_ok(page, "document.querySelector('#zoom-readout').textContent.includes('tilt 50°') && document.querySelector('#zoom-readout').textContent.includes('turn 30°')")
     ok_step("3D: closing the leg brings back the video's angle", "tilt 50°" in page.inner_text("#zoom-readout") and "turn 30°" in page.inner_text("#zoom-readout"), page.inner_text("#zoom-readout"))
     ok_all("3D: a leg's own angle shows while it's open, turning changes the leg, closing brings the video's back")
     open_preview(page)
