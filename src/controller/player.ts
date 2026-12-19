@@ -4,8 +4,8 @@ import { $, download, h, isPhone, removeButton, setStatus, stepper } from "../vi
 import { icon } from "../view/icons";
 import { cameraTeam, insertKey, moveSpot, waitSpot } from "../model/cameraKeys";
 import { editWaits, WAIT_NOTE, waitTimes } from "../model/waits";
-import { fitOrbitBack, insertStop, newOrbit, ORBIT_TURN, orbitBackText, orbitCapText, orbitMotion, orbitNeed, replaceShot, STOP_FLY, STOP_HOLD, stopSpot, timedStops, turnWords, ZOOM_STOP, type TimedStop } from "../model/cameraStops";
-import type { CameraStop } from "../model/types";
+import { fitOrbitBack, insertStop, newOrbit, ORBIT_TURN, orbitBackText, orbitMotion, orbitNeed, replaceShot, STOP_FLY, STOP_HOLD, stopSpot, timedStops, turnWords, ZOOM_STOP, type TimedStop } from "../model/cameraStops";
+import { capNote } from "../view/stopsField";
 import type { Camera } from "../model/camera";
 import { zoomName } from "../model/cameraPresets";
 import { syncRun } from "../model/runs";
@@ -361,13 +361,12 @@ export function setupPlayer() {
     /** A circle can't come back faster than it turns: that is the least the way back can be. */
     const backMin = () => (stop.view.look === "stop" ? Math.max(0.5, orbitNeed(mode, stop)) : 0.5);
     const backStepper = stepper({ value: stop.flyOut, min: backMin, max: 5, step: 0.5, unit: "s", label: `How long camera detour ${on.index + 1} takes back to the route`, onChange: (value) => edit(() => { stop.flyOut = value; }) });
-    /** The note that a short stay turns less than asked: redrawn after every change, shown exactly while it is true. */
+    /** The note that a short stay turns less than asked, with "Stay 2 s" as a one-tap fix: redrawn after every change, shown exactly while it is true. */
     const orbitNote = h("span", { class: "range-text orbit-note", role: "status" });
-    const drawOrbit = () => {
-      const motion = orbitMotion(mode, stop.view, stop.hold);
-      orbitNote.textContent = stop.view.look === "stop" && motion.capped ? orbitCapText(motion.turn, stop.hold, stop.view.turnBy ?? ORBIT_TURN) : "";
-      orbitNote.hidden = !orbitNote.textContent;
-    };
+    const drawOrbit = () => capNote(orbitNote, mode, stop, (hold) => {
+      edit((need) => { stop.hold = hold; fitOrbitBack(mode, stop, need); });
+      holdStepper.setValue(stop.hold);
+    });
     /** A circle's way back as it plays, when it is longer than the stepper says. */
     const backNote = h("span", { class: "range-text orbit-back", role: "status" });
     const edit = (mutate: (need: number) => void) => {
@@ -383,38 +382,36 @@ export function setupPlayer() {
       if (timed && (videoTime() < timed.start || videoTime() >= timed.end)) seek(timed.start + timed.flyIn);
       else show(time);
     };
-    return [head[0],
-      h("span", { class: "range-text", role: "status" }, `Camera detour ${on.index + 1} · ${several ? `${team.name} · ` : ""}leg ${on.leg + 1} · ${what}`),
-      h("span", { class: "mini-label" }, "Stays"),
-      stepper({ value: stop.hold, min: 0, max: 30, step: 0.5, unit: "s", label: `How long camera detour ${on.index + 1} stays`, onChange: (value) => edit((need) => { stop.hold = value; fitOrbitBack(mode, stop, need); }) }),
-      h("span", { class: "mini-label" }, "Back to the route in"),
-      backStepper,
-      ...(stop.view.look === "marker" ? [h("span", { class: "mini-label" }, "Zoom"),
-        stepper({ value: stop.view.zoomBy ?? ZOOM_STOP.by, min: -4, max: 6, step: 0.5, label: `How much closer camera detour ${on.index + 1} zooms`, describe: (value) => `${value > 0 ? "+" : ""}${value}`,
-          // Zooming by nothing does nothing: the stepper steps over zero.
-          skipZero: true,
-          onChange: (value) => edit(() => { stop.view.zoomBy = value; }) })] : []),
-      ...(stop.view.look === "stop" ? [...orbitControls(stop, on.index, edit, orbitNote), Object.assign(backNote, { textContent: orbitBackText(mode, stop), hidden: !orbitBackText(mode, stop) })] : []),
-      removeButton(`Remove camera detour ${on.index + 1}`, () => {
-        leg.cameraStops.splice(on.index, 1);
-        changed();
-        drawMove();
-      })];
-  }
-
-  /** A circle's turn (or, in a flat video, that it pushes in instead), with the note (`note`) when a short stay turns less. */
-  function orbitControls(stop: CameraStop, index: number, edit: (mutate: (need: number) => void) => void, note: HTMLElement): HTMLElement[] {
-    const mode = store.project.video.view3d.mode;
-    const motion = orbitMotion(mode, stop.view, stop.hold);
-    if (motion.flat) return [h("span", { class: "range-text" }, "pushes in (flat video)")];
-    note.textContent = motion.capped ? orbitCapText(motion.turn, stop.hold, stop.view.turnBy ?? ORBIT_TURN) : "";
-    note.hidden = !note.textContent;
-    return [h("span", { class: "mini-label" }, "Turns"),
-      stepper({ value: stop.view.turnBy ?? ORBIT_TURN, min: -360, max: 360, step: 15, label: `How far camera detour ${index + 1} circles`, describe: turnWords,
+    const holdStepper = stepper({ value: stop.hold, min: 0, max: 30, step: 0.5, unit: "s", label: `How long camera detour ${on.index + 1} stays`, onChange: (value) => edit((need) => { stop.hold = value; fitOrbitBack(mode, stop, need); }) });
+    /** A label and its stepper, kept together on one line; the pairs wrap as wholes. */
+    const pair = (label: string, ...controls: HTMLElement[]) => h("span", { class: "stop-pair" }, h("span", { class: "mini-label" }, label), ...controls);
+    const pairs: HTMLElement[] = [pair("Stays", holdStepper), pair("Back in", backStepper)];
+    if (stop.view.look === "marker") pairs.push(pair("Zoom",
+      stepper({ value: stop.view.zoomBy ?? ZOOM_STOP.by, min: -4, max: 6, step: 0.5, label: `How much closer camera detour ${on.index + 1} zooms`, describe: (value) => `${value > 0 ? "+" : ""}${value}`,
+        // Zooming by nothing does nothing: the stepper steps over zero.
+        skipZero: true,
+        onChange: (value) => edit(() => { stop.view.zoomBy = value; }) })));
+    if (stop.view.look === "stop") {
+      if (orbitMotion(mode, stop.view, stop.hold).flat) pairs.push(h("span", { class: "range-text" }, "pushes in (flat video)"));
+      else pairs.push(pair("Turns", stepper({ value: stop.view.turnBy ?? ORBIT_TURN, min: -360, max: 360, step: 15, label: `How far camera detour ${on.index + 1} circles`, describe: turnWords,
         // Turning by nothing does nothing: the stepper steps over zero.
         skipZero: true,
-        onChange: (value) => edit((need) => { stop.view.turnBy = value; fitOrbitBack(mode, stop, need); }) }),
-      note];
+        onChange: (value) => edit((need) => { stop.view.turnBy = value; fitOrbitBack(mode, stop, need); }) })));
+    }
+    drawOrbit();
+    backNote.textContent = stop.view.look === "stop" ? orbitBackText(mode, stop) : "";
+    backNote.hidden = !backNote.textContent;
+    // A title line (which detour, and the trash at its end), then the label and stepper pairs, then the notes.
+    return [head[0], h("div", { class: "stop-panel" },
+      h("div", { class: "stop-title" },
+        h("span", { class: "range-text stop-chip", role: "status" }, icon("alt_route", 16), `Camera detour ${on.index + 1} · ${several ? `${team.name} · ` : ""}leg ${on.leg + 1} · ${what}`),
+        removeButton(`Remove camera detour ${on.index + 1}`, () => {
+          leg.cameraStops.splice(on.index, 1);
+          changed();
+          drawMove();
+        })),
+      h("div", { class: "stop-pairs" }, ...pairs),
+      orbitNote, backNote)];
   }
 
   /** Follow switches changed in the preview: redraw the frame, the bar and the editor. */

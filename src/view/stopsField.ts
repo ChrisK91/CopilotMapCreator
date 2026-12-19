@@ -1,13 +1,37 @@
-import { fitOrbitBack, freeStopAt, MAX_CAMERA_STOPS, newOrbit, orbitBackText, orbitCapText, orbitMotion, orbitNeed, STOP_FLY, STOP_HOLD, stopFlyOut, turnWords, ZOOM_STOP } from "../model/cameraStops";
+import { fitOrbitBack, freeStopAt, mapTurnWords, MAX_CAMERA_STOPS, newOrbit, ORBIT_TURN, orbitBackText, orbitCapParts, orbitMotion, orbitNeed, orbitStayFor, STOP_FLY, STOP_HOLD, stopFlyOut, turnSide, ZOOM_STOP } from "../model/cameraStops";
 import { zoomName } from "../model/cameraPresets";
 import { MAX_PITCH } from "../model/view3d";
-import type { CameraStop, Leg } from "../model/types";
+import type { CameraStop, Leg, VideoSettings } from "../model/types";
 import { h, removeButton, stepper } from "./dom";
 import { icon } from "./icons";
 import type { ItineraryActions } from "./itinerary";
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 const round = (value: number, digits: number) => Math.round(value * 10 ** digits) / 10 ** digits;
+
+/** One label and its control(s), side by side: the label in a fixed column, so rows line up and never wrap under it. */
+function field(label: string, control: Node | Node[], sub?: Node) {
+  return h("div", { class: "detour-field" }, h("span", { class: "detour-label" }, label, sub ?? null), h("div", { class: "detour-control" }, ...(Array.isArray(control) ? control : [control])));
+}
+
+/**
+ * The note that a short stay turns a circle less than asked ("Turns 45° in 1 s: at most 45°/s.
+ * Stay 2 s for the full 90°."), with "Stay 2 s" as a one-tap fix. Hidden when the circle turns all
+ * the way. Used by the leg's fold and the preview's bar.
+ */
+export function capNote(note: HTMLElement, mode: VideoSettings["view3d"]["mode"], stop: CameraStop, fix: (hold: number) => void) {
+  const motion = orbitMotion(mode, stop.view, stop.hold);
+  if (stop.view.look !== "stop" || !motion.capped) { note.replaceChildren(); note.dataset.text = ""; note.hidden = true; return; }
+  const turnBy = stop.view.turnBy ?? ORBIT_TURN;
+  const [before, words, after] = orbitCapParts(motion.turn, stop.hold, turnBy);
+  // The same note stays the same nodes: a stepper's change on blur (typed, then the fix tapped) must not swap the button under the tap.
+  const key = before + words + after;
+  note.hidden = false;
+  if (note.dataset.text === key) return;
+  note.dataset.text = key;
+  note.replaceChildren(icon("warning", 16), before,
+    h("button", { type: "button", class: "link-button orbit-fix", on: { click: () => fix(orbitStayFor(turnBy)) } }, words), after);
+}
 
 /**
  * Camera stops (expert): the camera leaves the route, flies to a view, stays there and flies
@@ -42,7 +66,8 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
     const when = h("span", { class: "hint stop-when" });
     const drawWhen = () => {
       const start = info[k]?.start;
-      when.textContent = `${stop.at >= 1 ? "on arrival" : `of the way${bends ? " (through its bend points)" : ""}`}${start != null ? ` · ${clock(start)} in the video` : ""}`;
+      when.textContent = `${stop.at >= 1 ? "on arrival" : `of the way${bends ? " through its bend points" : ""}`}${start != null ? ` · ${clock(start)}` : ""}`;
+      when.title = start != null ? `Starts at ${clock(start)} in the video` : "";
     };
     const atStepper = stepper({ value: Math.round(stop.at * 100), min: 1, max: 100, step: 1, unit: "%", label: `Where camera detour ${number} starts, in % of the way`,
       onChange: (value) => {
@@ -52,13 +77,15 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
         changed();
         if (stops.indexOf(stop) !== before) draw(); else { refreshNotes(); }
       } });
-    const holdStepper = stepper({ value: stop.hold, min: 0, max: 30, step: 0.5, unit: "s", label: `How long camera detour ${number} stays`, onChange: (value) => {
+    /** Sets how long the stop stays (from the stepper or a one-tap fix); a circle's way back follows. */
+    const setHold = (value: number) => {
       const need = orbitNeed(actions.viewMode(), stop);
       stop.hold = value;
       fitBack(need);
       changed();
       refreshNotes();
-    } });
+    };
+    const holdStepper = stepper({ value: stop.hold, min: 0, max: 30, step: 0.5, unit: "s", label: `How long camera detour ${number} stays`, onChange: setHold });
     /** A circle can't come back faster than it turns: that is the least the way back can be. */
     const backMin = () => (stop.view.look === "stop" ? Math.max(0.5, orbitNeed(actions.viewMode(), stop)) : 0.5);
     const backStepper = stepper({ value: stop.flyOut, min: backMin, max: 5, step: 0.5, unit: "s", label: `How long camera detour ${number} takes back to the route`, onChange: (value) => { stop.flyOut = value; changed(); refreshNotes(); } });
@@ -91,8 +118,8 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
       draw();
     });
 
-    // What the stop looks at.
-    let target: HTMLElement;
+    // What the stop looks at: one more label and control row, and the notes that go with it (one line each, only when true).
+    const extra: HTMLElement[] = [];
     if (stop.view.look === "marker") {
       const zoomBy = stepper({ value: stop.view.zoomBy ?? ZOOM_STOP.by, min: -4, max: 6, step: 0.5, label: `How much closer camera detour ${number} zooms`, describe: (value) => `${value > 0 ? "+" : ""}${value}`,
         // Zooming by nothing does nothing: the stepper steps over zero.
@@ -101,40 +128,47 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
           stop.view.zoomBy = value;
           changed();
         } });
-      target = h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "Zoom by"), zoomBy);
+      extra.push(field("Zoom by", zoomBy));
     } else if (stop.view.look === "stop") {
       const view = stop.view;
       const mode = actions.viewMode();
-      const note = h("span", { class: "hint orbit-note", role: "status" });
+      const cap = h("p", { class: "hint hint-warn stop-note orbit-note", role: "status" });
+      const back = h("p", { class: "hint stop-note orbit-back", role: "status" });
       const drawNote = () => {
-        const motion = orbitMotion(mode, view, stop.hold);
-        note.textContent = motion.flat
-          ? "In a flat video the camera pushes in instead of turning; switch on Tilted or Free 3D under Map style → 3D view to circle."
-          : [motion.capped ? orbitCapText(motion.turn, stop.hold, view.turnBy ?? 90) : "", orbitBackText(mode, stop), mode === "tilt" ? "In the Tilted view the camera turns back to north afterwards." : ""].filter(Boolean).join(" ");
-        note.hidden = !note.textContent;
+        capNote(cap, mode, stop, setHoldFixed);
+        back.textContent = mode === "2d" ? "" : orbitBackText(mode, stop);
+        back.hidden = !back.textContent;
       };
+      /** The one-tap fix: the stay that lets the circle turn all the way, shown in the stepper too. */
+      const setHoldFixed = (value: number) => { holdStepper.setValue(value); setHold(value); };
       notes.push(drawNote);
       drawNote();
-      target = h("div", { class: "key-line" },
-        mode === "2d" ? "" : h("span", { class: "mini-label" }, "Turns"),
-        mode === "2d" ? "" : stepper({ value: view.turnBy ?? 90, min: -360, max: 360, step: 15, label: `How far camera detour ${number} circles`, describe: turnWords,
+      if (mode === "2d") extra.push(h("p", { class: "hint stop-note" }, "In a flat video the camera pushes in instead of turning; switch on Tilted or Free 3D under Map style → 3D view to circle."));
+      else {
+        const side = h("span", { class: "detour-sublabel" }, turnSide(view.turnBy ?? 90));
+        const mapWords = h("span", { class: "hint stop-map-turn" }, mapTurnWords(view.turnBy ?? 90));
+        const turns = stepper({ value: view.turnBy ?? 90, min: -360, max: 360, step: 15, unit: "°", label: `How far camera detour ${number} circles`,
           // Turning by nothing does nothing: the stepper steps over zero (the other way round is a minus).
           skipZero: true,
           onChange: (value) => {
             const need = orbitNeed(mode, stop);
             view.turnBy = value;
+            side.textContent = turnSide(value);
+            mapWords.textContent = mapTurnWords(value);
             fitBack(need);
             changed();
             refreshNotes();
-          } }),
-        note);
+          } });
+        extra.push(field("Turns", [turns, mapWords], side), cap, back);
+        if (mode === "tilt") extra.push(h("p", { class: "hint stop-note" }, "In the Tilted view the camera turns back to north afterwards."));
+      }
     } else {
       const view = stop.view;
       const text = h("span", { class: "hint" });
       const drawView = () => { text.textContent = `${view.name || "Your view"} · zoom ${round(view.zoom ?? 10, 1)} (${zoomName(view.zoom ?? 10)})`; };
       drawView();
-      const use = h("button", { type: "button", class: "button button-small button-ghost", disabled: !actions.mapView(),
-        title: actions.mapView() ? "Take what the map shows inside the video frame" : "Show the trip on the map first",
+      const use = h("button", { type: "button", class: "link-button stop-use", disabled: !actions.mapView(),
+        title: actions.mapView() ? "Take what the map shows inside the video frame: move the map there first (on a phone, the part above the sheet)" : "Show the trip on the map first",
         on: { click: () => {
           const taken = actions.mapView();
           if (!taken) return;
@@ -143,50 +177,48 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
           changed();
           draw();
         } } }, icon("my_location", 16), "Use the map's view");
-      target = h("div", { class: "key-line" }, text, use,
-        h("span", { class: "hint" }, "Move the map first (on a phone, the part above the sheet): what it shows inside the video frame is taken."));
+      extra.push(h("div", { class: "detour-field" }, h("span", {}), h("div", { class: "detour-control" }, use, text)));
     }
 
-    // More: the flight there, and a place view's zoom, tilt and turn.
+    // More (expert): the flight there, and a place view's zoom, tilt and turn.
     const more = h("details", { class: "more stop-more" }, h("summary", {}, "More ", h("span", { class: "more-value" }, `flies in ${stop.flyIn} s`)));
     const flyIn = stepper({ value: stop.flyIn, min: 0.5, max: 5, step: 0.5, unit: "s", label: `How long camera detour ${number} takes to fly there`,
       onChange: (value) => { stop.flyIn = value; (more.querySelector(".more-value") as HTMLElement).textContent = `flies in ${value} s`; changed(); refreshNotes(); } });
-    more.append(h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "Flies there in"), flyIn));
+    more.append(field("Flies in", flyIn));
     if (stop.view.look === "stop") {
       const view = stop.view;
-      more.append(h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "Zoom in by"),
+      more.append(field("Zoom in by",
         stepper({ value: view.zoomBy ?? 0, min: -4, max: 6, step: 0.5, label: `How much closer camera detour ${number} circles`, describe: (value) => `${value > 0 ? "+" : ""}${value}`, onChange: (value) => { view.zoomBy = value; changed(); } })));
     } else if (stop.view.look === "place") {
       const view = stop.view;
-      more.append(h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "Zoom"),
+      more.append(field("Zoom",
         stepper({ value: view.zoom ?? 10, min: 1, max: 18, step: 0.5, label: `Zoom of camera detour ${number}`, describe: zoomName, onChange: (value) => { view.zoom = value; changed(); } })));
       if (actions.freeView()) {
-        more.append(h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "Tilt"),
-          stepper({ value: view.pitch ?? 0, min: 0, max: MAX_PITCH, step: 5, unit: "°", label: `Tilt of camera detour ${number}`, onChange: (value) => { view.pitch = value; changed(); } }),
-          h("span", { class: "mini-label" }, "Turn"),
-          stepper({ value: view.bearing ?? 0, min: -180, max: 180, step: 5, unit: "°", label: `Turn of camera detour ${number}`, onChange: (value) => { view.bearing = value; changed(); } })));
-      } else more.append(h("p", { class: "hint" }, "Tilt and turn follow the video's 3D setting (Free 3D lets a detour have its own)."));
+        more.append(field("Tilt", stepper({ value: view.pitch ?? 0, min: 0, max: MAX_PITCH, step: 5, unit: "°", label: `Tilt of camera detour ${number}`, onChange: (value) => { view.pitch = value; changed(); } })),
+          field("Turn", stepper({ value: view.bearing ?? 0, min: -180, max: 180, step: 5, unit: "°", label: `Turn of camera detour ${number}`, onChange: (value) => { view.bearing = value; changed(); } })));
+      } else more.append(h("p", { class: "hint stop-note" }, "Tilt and turn follow the video's 3D setting (Free 3D lets a detour have its own)."));
     }
 
     // Why it may not play, and when it hides the marker.
-    const warn = h("p", { class: "hint hint-warn", role: "status" });
+    const warn = h("p", { class: "hint hint-warn stop-note stop-warn", role: "status" });
     const drawWarn = () => {
       const item = info[k];
       const hidden = item && !item.skipped && stop.view.look !== "marker" && stop.hold > 0 && item.away > stop.hold / 2 ? item.away : 0;
-      warn.textContent = item?.skipped || (hidden ? `The marker is out of the picture for ${round(hidden, 1)} s of the ${stop.hold} s hold.` : "") || orbitWarning(stop, k);
-      warn.hidden = !warn.textContent;
+      const text = item?.skipped || (hidden ? `The marker is out of the picture for ${round(hidden, 1)} s of the ${stop.hold} s hold.` : "") || orbitWarning(stop, k);
+      warn.replaceChildren(...(text ? [icon("warning", 16), text] : []));
+      warn.hidden = !text;
     };
     notes.push(drawWhen, drawWarn);
     drawWhen();
     drawWarn();
 
     return h("div", { class: "camera-key camera-stop", "data-stop": k },
-      h("div", { class: "key-line" }, h("b", {}, `Detour ${number} at`), atStepper, when,
+      h("div", { class: "stop-head" }, h("b", { class: "stop-num", title: `Camera detour ${number}` }, String(number)), atStepper, when,
         removeButton(`Remove camera detour ${number}`, () => { stops.splice(k, 1); changed(); draw(); }, "key-remove")),
-      h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "Stays"), holdStepper),
-      h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "Back to the route in"), backStepper),
-      h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "Looks at"), look),
-      target, warn, more);
+      field("Looks at", look),
+      field("Stays", holdStepper),
+      field("Back in", backStepper),
+      ...extra, warn, more);
   };
   /** A stop that the video's end cuts short, or a circle whose marker travels on or sets off before it ends. */
   function orbitWarning(stop: CameraStop, k: number): string {

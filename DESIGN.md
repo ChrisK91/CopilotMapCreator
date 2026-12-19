@@ -90,7 +90,7 @@ A 2 px rhythm with 4 px steps for most gaps: 4–8 px inside a control group, 10
 | More options, or long names | `select` | A long segmented control |
 | A choice best shown as a picture | Choice cards (`.formats`, `.style-card`) | Text-only options |
 | A one-click preset that sets several values | `.preset-button` cards (name and a short line) with `aria-pressed` on the one that matches | A select that hides what it sets |
-| A number | `stepper()`: − [value unit] +, the unit inside the number's box (`.sfield`); words about the value ("auto", "per trip hour") sit after it | A bare number field, a unit outside the box |
+| A number | `stepper()`: − [value unit] +, the unit inside the number's box (`.sfield`), right after the digits (the number is as wide as what it shows; the box keeps its width, so − and + don't move); words about the value ("auto", "per trip hour") sit after it | A bare number field, a unit outside the box |
 | A travel mode | `.mode` buttons, coloured with the leg | A select |
 | Extras | `details.more-section` with `summary-value` | A new tab |
 

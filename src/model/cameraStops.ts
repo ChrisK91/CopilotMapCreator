@@ -55,8 +55,13 @@ export function orbitMotion(mode: VideoSettings["view3d"]["mode"], view: Pick<St
 export const orbitStayFor = (turnBy: number) => Math.ceil((Math.abs(turnBy) / ORBIT_SPEED) * 2 - 1e-9) / 2;
 
 /** "Turns 45° in 1 s: at most 45°/s. Stay 2 s for the full 90°.": said exactly when a short stay turns less than asked. */
-export const orbitCapText = (turn: number, hold: number, turnBy: number) =>
-  `Turns ${Math.round(Math.abs(turn))}° in ${Math.round(hold * 10) / 10} s: at most ${ORBIT_SPEED}°/s. Stay ${orbitStayFor(turnBy)} s for the full ${Math.abs(turnBy)}°.`;
+export const orbitCapText = (turn: number, hold: number, turnBy: number) => orbitCapParts(turn, hold, turnBy).join("");
+/** The same note in three parts: before the fix, the fix ("Stay 2 s", a one-tap link in the UI), after it. */
+export const orbitCapParts = (turn: number, hold: number, turnBy: number): [string, string, string] =>
+  [`Turns ${Math.round(Math.abs(turn))}° in ${Math.round(hold * 10) / 10} s: at most ${ORBIT_SPEED}°/s. `, `Stay ${orbitStayFor(turnBy)} s`, ` for the full ${Math.abs(turnBy)}°.`];
+/** Which way a circle goes, seen from above, and which way the map then turns on screen. */
+export const turnSide = (value: number) => (value < 0 ? "anticlockwise" : "clockwise");
+export const mapTurnWords = (value: number) => `(the map turns ${value < 0 ? "clockwise" : "anticlockwise"})`;
 
 /** A turn in words: + circles the camera clockwise seen from above, so the map turns the other way on screen. */
 export const turnWords = (value: number) => (value ? `${Math.abs(value)}° ${value > 0 ? "clockwise (the map turns anticlockwise)" : "anticlockwise (the map turns clockwise)"}` : "0°");

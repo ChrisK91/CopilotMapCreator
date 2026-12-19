@@ -5,7 +5,7 @@ Usage: python3 -I e2e.py <dist> <chrome executable> <screenshot dir> [--only a,b
 The checks are grouped into suites that each start from a fresh page, so they can run in
 parallel (--jobs, default: up to 4) or alone (--only). See README.md for which suite covers what.
 Needs: pip install playwright mapbox-vector-tile shapely numpy pillow"""
-import argparse, base64 as _b64, functools, json, math, os, subprocess, sys, time
+import argparse, base64 as _b64, functools, json, math, os, re, subprocess, sys, time
 import mapbox_vector_tile
 import shapely
 from shapely.geometry import LineString, Point, Polygon, box
@@ -2190,6 +2190,23 @@ def suite_creator(browser):
     def scrub(page, seconds, total):
         page.evaluate("v => { const s = document.querySelector('#scrubber'); s.value = String(v); s.dispatchEvent(new Event('input')); }", round(seconds / total * 1000))
         page.wait_for_timeout(100)
+    # Layout of a camera detour (fold rows and the preview bar's pairs): each label sits beside its stepper, nothing scrolls sideways.
+    SAME_LINE = """(root, labels) => labels.map(name => {
+        const l = [...root.querySelectorAll('.detour-label, .mini-label')].find(e => e.firstChild && e.firstChild.textContent.trim() === name);
+        if (!l) return name + ': no label';
+        const s = l.closest('.detour-field, .stop-pair')?.querySelector('.stepper');
+        if (!s) return name + ': no stepper beside it';
+        const a = l.getBoundingClientRect(), b = s.getBoundingClientRect();
+        return (Math.abs(a.top - b.top) <= 6 || Math.abs(a.top + a.height / 2 - b.top - b.height / 2) <= 4) && a.right <= b.left + 1 ? '' : `${name}: ${Math.round(a.top)} vs ${Math.round(b.top)}`;
+    }).filter(Boolean)"""
+    FITS = "els => els.filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.className + ' ' + e.scrollWidth + '>' + e.clientWidth)"
+    # How far the unit sits from the right edge of the digits (the number's ink, from its font and alignment).
+    UNIT_GAP = """i => { const cs = getComputedStyle(i); const c = document.createElement('canvas').getContext('2d'); c.font = cs.font;
+        const w = c.measureText(i.value).width, r = i.getBoundingClientRect();
+        const left = r.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft);
+        const box = r.width - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+        const right = cs.textAlign === 'right' || cs.textAlign === 'end' ? left + box : cs.textAlign === 'center' ? left + (box + w) / 2 : left + w;
+        return i.parentElement.querySelector('.stepper-unit').getBoundingClientRect().left - right; }"""
     def zoom_at(page, seconds, total):
         scrub(page, seconds, total)
         return float(page.inner_text("#camera-zoom").split("Zoom ")[1].split(" ")[0])
@@ -2518,7 +2535,14 @@ def suite_creator(browser):
     page.screenshot(path=f"{OUT}/creator-stop-bar.png")
     ok("Icons: inside a detour the bar removes it with a trash button saying which", bar.locator('button[aria-label="Remove camera detour 1"] svg.icon').count() == 1 and "Remove camera" not in bar.inner_text(), bar.inner_text())
     ok("Steppers: in the dark bar too, the unit sits inside the number's box", bar.locator('input[aria-label="How long camera detour 1 stays"]').evaluate("i => i.parentElement.matches('.sfield') && i.parentElement.querySelector('.stepper-unit')?.textContent === 's'"))
-    ok("Camera detours: after adding, the preview stands in the stop, which says how long it stays", "Camera detour 1 · leg 1" in bar.inner_text() and "Stays" in bar.inner_text() and "Back to the route in" in bar.inner_text(), bar.inner_text())
+    ok("Camera detours: after adding, the preview stands in the stop, which says how long it stays", "Camera detour 1 · leg 1" in bar.inner_text() and "Stays" in bar.inner_text() and "Back in" in bar.inner_text(), bar.inner_text())
+    title_apart = bar.evaluate("""b => { const t = [...b.querySelectorAll('span')].find(e => e.textContent.startsWith('Camera detour 1 ·'));
+        const s = [...b.querySelectorAll('.mini-label')].find(e => e.textContent === 'Stays'); if (!t || !s) return 'missing';
+        return s.getBoundingClientRect().top >= t.getBoundingClientRect().bottom - 1 ? '' : `title ${Math.round(t.getBoundingClientRect().right)} / Stays ${Math.round(s.getBoundingClientRect().left)} on one line`; }""")
+    ok("Detour bar: the title has a line of its own, so it never runs into Stays", title_apart == "", title_apart)
+    pairs_bar = bar.evaluate(SAME_LINE, ["Stays", "Back in"])
+    trash_title = bar.evaluate("b => { const t = b.querySelector('button[aria-label=\"Remove camera detour 1\"]'), c = [...b.querySelectorAll('span')].find(e => e.textContent.startsWith('Camera detour 1 ·')); if (!t || !c) return false; const a = t.getBoundingClientRect(), d = c.getBoundingClientRect(); return Math.abs((a.top + a.bottom) / 2 - (d.top + d.bottom) / 2) <= 6; }")
+    ok("Detour bar: Stays and Back in each sit beside their stepper, and the trash ends the title line", pairs_bar == [] and trash_title, f"{pairs_bar} {trash_title}")
     page.click("#close-player"); page.wait_for_timeout(700)
     added = save_project(page, "creator-camera-stop.json")["teams"][0]["legs"][0]["cameraStops"]
     ok("Camera detours: a 3 s stop on the view that was on screen, where the marker was", len(added) == 1 and added[0]["view"]["look"] == "place" and added[0]["hold"] == 3 and abs(added[0]["at"] - 0.5) < 0.03 and "center" in added[0]["view"], json.dumps(added))
@@ -2659,6 +2683,18 @@ def suite_creator(browser):
     ofold.locator(".camera-stop").scroll_into_view_if_needed()
     page.screenshot(path=f"{OUT}/creator-orbit-fold-desktop.png")
     ok("Circling: in Free 3D the fold has the turn stepper and says a short stay turns less", ofold.locator('input[aria-label="How far camera detour 1 circles"]').input_value() == "90" and "Turns 45° in 1 s: at most 45°/s. Stay 2 s for the full 90°." in ofold.inner_text() and "sets off before the circle ends" in ofold.inner_text(), ofold.inner_text()[:400])
+    lines = ofold.evaluate(SAME_LINE, ["Stays", "Back in", "Turns"])
+    over = ofold.locator(".camera-stop, .detour-field").evaluate_all(FITS)
+    ok("Detour rows: Stays, Back in and Turns sit beside their steppers, and no row overflows (desktop sidebar)", lines == [] and over == [] and ofold.evaluate("d => d.scrollWidth <= d.clientWidth + 1"), f"{lines} {over}")
+    fix = ofold.locator(".orbit-fix")
+    ok("Detour rows: a circle too short to turn all the way offers Stay 2 s as a one-tap fix", fix.count() == 1 and fix.inner_text() == "Stay 2 s", fix.inner_text() if fix.count() else "no fix")
+    page.wait_for_timeout(800)
+    fix.click(); page.wait_for_timeout(300)
+    fixed_stop = save_project(page, "creator-orbit-fix.json")["teams"][0]["legs"][0]["cameraStops"][0]
+    ok("Detour rows: the fix sets the stay to 2 s, the stepper shows it and the warning is gone",
+       fixed_stop["hold"] == 2 and ofold.locator('input[aria-label="How long camera detour 1 stays"]').input_value() == "2" and "Turns 45° in 1 s" not in ofold.inner_text() and not ofold.locator(".orbit-note").is_visible(), json.dumps(fixed_stop))
+    page.click("#undo-button"); page.wait_for_timeout(500)
+    ok("Detour rows: one Undo takes the fix back", save_project(page, "creator-orbit-fix-undo.json")["teams"][0]["legs"][0]["cameraStops"][0]["hold"] == 1)
 
     # A half circle whose way back is set shorter than it needs: the row says how long it really takes.
     hf = json.loads(json.dumps(zf)); hf["teams"][0]["legs"][0]["hold"] = 10
@@ -2669,7 +2705,7 @@ def suite_creator(browser):
     ofold = leg.locator("details.camera-stops")
     if not ofold.evaluate("d => d.open"): ofold.locator(":scope > summary").click()
     ok("Circling: a half circle's row says the way back takes 4 s at 45°/s, and the turn reads clockwise with the map anticlockwise",
-       "The way back takes 4 s: the camera turns at most 45°/s" in ofold.inner_text() and "180° clockwise (the map turns anticlockwise)" in ofold.inner_text(), ofold.inner_text()[:500])
+       "The way back takes 4 s: the camera turns at most 45°/s" in ofold.inner_text() and ofold.locator(".detour-sublabel").inner_text() == "clockwise" and "(the map turns anticlockwise)" in ofold.inner_text(), ofold.inner_text()[:500])
     ofold.locator('button[aria-label="Less How far camera detour 1 circles"]').click(); page.wait_for_timeout(300)
     ok("Circling: turning it less keeps the stored way back at least what the turn needs", save_project(page, "creator-orbit-165.json")["teams"][0]["legs"][0]["cameraStops"][0]["flyOut"] == 4, "")
     # The last stop of a video without an ending: the clip would end before the camera is back, and the row says so.
@@ -2720,6 +2756,12 @@ def suite_creator(browser):
     ok("Circle note (bar): shortening the stay shows the note at once, saying what to do", orbit_note() == "Turns 45° in 1 s: at most 45°/s. Stay 2 s for the full 90°.", orbit_note())
     set_in(stays(), 4)
     ok("Circle note (bar): a long enough stay again hides it", orbit_note() == "", orbit_note())
+    set_in(stays(), 1)
+    bar.locator(".orbit-fix").click(); page.wait_for_timeout(300)
+    ok("Circle note (bar): Stay 2 s fixes a short circle in one tap", stays().input_value() == "2" and orbit_note() == "", f"{stays().input_value()} {orbit_note()!r}")
+    turns_line = bar.evaluate(SAME_LINE, ["Stays", "Back in", "Turns"])
+    ok("Detour bar: Turns sits beside its stepper too", turns_line == [], str(turns_line))
+    set_in(stays(), 4)
     set_in(turns(), 180)
     ok("Circle note (bar): the way back follows a half circle up to 4 s, and cannot be set lower", back().input_value() == "4" and back().get_attribute("min") == "4", f"{back().input_value()} min {back().get_attribute('min')}")
     set_in(turns(), 90)
@@ -2856,7 +2898,7 @@ def suite_creator(browser):
     ok("Camera detours list: adding gives a zoom on the marker halfway, shown on the folded row",
        len(added) == 1 and added[0]["view"] == {"look": "marker", "zoomBy": 2} and added[0]["hold"] == 2 and added[0]["at"] == 0.5 and "1 detour" in fold.locator(":scope > summary").inner_text(), json.dumps(added))
     page.screenshot(path=f"{OUT}/creator-stoplist-desktop.png")
-    ok("Camera detours list: the row says when it starts, in the video", "in the video" in fold.locator(".stop-when").inner_text() and "of the way" in fold.locator(".stop-when").inner_text(), fold.locator(".stop-when").inner_text())
+    ok("Camera detours list: the row says when it starts, in the video", re.search(r"of the way · \d+:\d\d$", fold.locator(".stop-when").inner_text()) is not None, fold.locator(".stop-when").inner_text())
     # Icons, not emoji (batch 0): the fold's buttons are Material icons beside words or with an aria-label saying what.
     glyphs = "🎥🎬📌🔍🔄📹📷⌖×✕"
     leg_text = leg.inner_text()
@@ -2864,11 +2906,20 @@ def suite_creator(browser):
        not [g for g in glyphs if g in leg_text] and fold.locator('button[aria-label="Remove camera detour 1"] svg.icon').count() == 1,
        str([g for g in glyphs if g in leg_text]))
     ok("Camera detours: the fold says detours, and camera stop is gone from the leg's words",
-       fold.locator(":scope > summary").inner_text().startswith("Camera detours") and "camera stop" not in leg_text.lower() and "Detour 1 at" in fold.inner_text(), fold.locator(":scope > summary").inner_text())
+       fold.locator(":scope > summary").inner_text().startswith("Camera detours") and "camera stop" not in leg_text.lower() and fold.locator(".stop-num").inner_text() == "1", fold.locator(":scope > summary").inner_text())
     # Steppers: the unit sits inside the number's box, and the digits and the − / + sit in the middle.
     stays_in = fold.locator('input[aria-label="How long camera detour 1 stays"]')
     ok("Steppers: the unit is inside the number's box", stays_in.evaluate("i => i.parentElement.classList.contains('sfield') && i.parentElement.querySelector('.stepper-unit')?.textContent === 's'"))
     digits, plus = ink_offset(stays_in.locator("xpath=.."), 3, "creator-stepper-digits"), ink_offset(fold.locator('button[aria-label="More How long camera detour 1 stays"]'), 3, "creator-stepper-plus")
+    unit_gap = stays_in.evaluate(UNIT_GAP)
+    pct_gap = fold.locator('input[aria-label="Where camera detour 1 starts, in % of the way"]').evaluate(UNIT_GAP)
+    ok("Steppers: the unit sits right after the digits (\"2 s\", \"50 %\"), within 6 px", 0 <= unit_gap <= 6 and 0 <= pct_gap <= 6, f"2 s: {unit_gap:.1f} px, 50 %: {pct_gap:.1f} px")
+    plus_before = fold.locator('button[aria-label="More How long camera detour 1 stays"]').bounding_box()["x"]
+    stays_in.fill("12.5"); page.wait_for_timeout(100)
+    plus_after = fold.locator('button[aria-label="More How long camera detour 1 stays"]').bounding_box()["x"]
+    typed_gap = stays_in.evaluate(UNIT_GAP)
+    stays_in.fill("2"); stays_in.dispatch_event("change"); page.wait_for_timeout(200)
+    ok("Steppers: typing a longer number widens it, the unit stays beside it and + stays put", abs(plus_after - plus_before) < 0.5 and 0 <= typed_gap <= 6, f"+ moved {plus_after - plus_before:.1f} px, gap {typed_gap:.1f}")
     ok("Steppers: digits and the + sit in the middle of their boxes (within 1.5 px)", abs(digits) <= 1.5 and abs(plus) <= 1.5, f"digits {digits:+.1f} px, plus {plus:+.1f} px")
     fold.locator('button[aria-label="Remove camera detour 1"]').click(); page.wait_for_timeout(300)
     gone = stops_of("creator-stoplist-trash.json")
@@ -2969,6 +3020,23 @@ def suite_creator(browser):
     pfold.locator(".camera-stop").scroll_into_view_if_needed(); phone.wait_for_timeout(200)
     phone.screenshot(path=f"{OUT}/creator-orbit-fold-phone.png")
     ok("Phone: a circle's row fits the sheet with no sideways scrolling", phone.evaluate("document.documentElement.scrollWidth <= window.innerWidth") and pfold.locator(".camera-stop").evaluate("e => e.getBoundingClientRect().right <= window.innerWidth + 1"))
+    plines = pfold.evaluate(SAME_LINE, ["Stays", "Back in", "Turns"])
+    pover = pfold.locator(".camera-stop, .detour-field").evaluate_all(FITS)
+    ok("Phone: in the 362 px sheet Stays, Back in and Turns sit beside their steppers, no row overflows", plines == [] and pover == [] and pfold.evaluate("d => d.scrollWidth <= d.clientWidth + 1"), f"{plines} {pover}")
+    # The preview's bar on a phone: the detour's title, pairs and notes wrap inside 390 px.
+    phone.locator("#preview-button").tap(); phone.wait_for_timeout(800)
+    phone.evaluate("document.querySelector('#play-button').click()")
+    zf_total = 2 + 4 * len(zf["teams"][0]["legs"]) + 1.5
+    scrub(phone, 5.6, zf_total)
+    pbar = phone.locator("#move-bar")
+    if not pbar.is_visible(): phone.evaluate("document.querySelector('#move-button').click()")
+    phone.wait_for_timeout(300)
+    pbar.locator(".stop-panel").scroll_into_view_if_needed()
+    phone.screenshot(path=f"{OUT}/creator-stop-bar-phone.png")
+    bpairs = pbar.evaluate(SAME_LINE, ["Stays", "Back in", "Turns"])
+    ok("Phone: the preview's detour bar fits 390 px, each label beside its stepper", pbar.evaluate("b => b.scrollWidth <= b.clientWidth + 1") and phone.evaluate("document.documentElement.scrollWidth <= window.innerWidth") and bpairs == [] and "Camera detour 1 ·" in pbar.inner_text(),
+       f"{pbar.evaluate('b => [b.scrollWidth, b.clientWidth]')} {bpairs} {pbar.inner_text()[:200]}")
+    phone.evaluate("document.querySelector('#close-player').click()"); phone.wait_for_timeout(500)
     phone.set_input_files("#project-file", {"name": "f.json", "mimeType": "application/json", "buffer": json.dumps(far).encode()}); phone.wait_for_timeout(1500)
     phone.locator(".leg").first.locator(".leg-summary").tap(); phone.wait_for_timeout(200)
     if not phone.locator(".leg").first.locator(".leg-details").is_visible(): phone.locator(".leg").first.locator(".leg-more > summary").tap(); phone.wait_for_timeout(200)

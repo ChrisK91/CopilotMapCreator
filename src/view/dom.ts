@@ -54,6 +54,7 @@ export function stepper(options: { value: number; min: number | (() => number); 
     if (min !== undefined) input.min = String(min);
     input.value = value.toFixed(decimals).replace(/\.0$/, "");
     if (words) words.value = describe!(value);
+    fit();
   };
   const set = (value: number) => {
     let next = clamp(value);
@@ -68,13 +69,18 @@ export function stepper(options: { value: number; min: number | (() => number); 
     type: "button", class: "stepper-button", "aria-label": `${name} ${label}`,
     on: { click: () => set((Number(input.value) || 0) + delta) },
   }, icon(glyph, 20));
-  // The unit sits inside the number's box ("80 s"), so value and unit read as one; the input is
-  // as wide as its longest value (mono digits: 1ch each), so short values don't float in space.
-  if (unit) {
-    const longest = Math.max(String(minOf()).length, String(max).length, String(options.value).length) + (decimals ? 2 : 0);
-    input.style.width = `${Math.min(5, longest)}ch`;
-  }
+  // The unit sits inside the number's box ("80 s"), so value and unit read as one. The box is as
+  // wide as the longest value (mono digits: 1ch each), so − and + never move; the number is only as
+  // wide as what it shows and sits right against its unit, the pair centred in the box.
   const field = h("span", { class: "sfield", on: { click: (event: MouseEvent) => { if (event.target !== input) input.focus(); } } }, input, unit ? h("span", { class: "stepper-unit" }, unit) : null);
+  let fit = () => {};
+  if (unit) {
+    const longest = Math.min(5, Math.max(String(minOf()).length, String(max).length, String(options.value).length) + (decimals ? 2 : 0));
+    field.style.width = `calc(${longest + unit.length}ch + 20px)`;
+    fit = () => { input.style.width = `${Math.max(1, Math.min(longest, input.value.length))}ch`; };
+    input.addEventListener("input", fit);
+    fit();
+  }
   const control = h("span", { class: "stepper" }, button("remove", -step, "Less"), field, button("add", step, "More"));
   return Object.assign(words ? h("span", { class: "stepper-with-words" }, control, words) : control, { setValue });
 }
