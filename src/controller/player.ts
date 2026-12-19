@@ -4,7 +4,7 @@ import { $, download, h, isPhone, removeButton, setStatus, stepper } from "../vi
 import { icon } from "../view/icons";
 import { cameraTeam, insertKey, moveSpot, waitSpot } from "../model/cameraKeys";
 import { editWaits, WAIT_NOTE, waitTimes } from "../model/waits";
-import { fitOrbitBack, insertStop, newOrbit, ORBIT_TURN, orbitBackText, orbitMotion, orbitNeed, replaceShot, STOP_FLY, STOP_HOLD, stopSpot, timedStops, turnWords, ZOOM_STOP, type TimedStop } from "../model/cameraStops";
+import { fitOrbitBack, insertStop, newOrbit, ORBIT_TURN, orbitBackText, orbitMotion, orbitNeed, replaceShot, STOP_FLY, STOP_HOLD, stopSpot, timedStops, turnSide, mapTurnWords, ZOOM_STOP, type TimedStop } from "../model/cameraStops";
 import { capNote } from "../view/stopsField";
 import type { Camera } from "../model/camera";
 import { zoomName } from "../model/cameraPresets";
@@ -393,7 +393,9 @@ export function setupPlayer() {
         onChange: (value) => edit(() => { stop.view.zoomBy = value; }) })));
     if (stop.view.look === "stop") {
       if (orbitMotion(mode, stop.view, stop.hold).flat) pairs.push(h("span", { class: "range-text" }, "pushes in (flat video)"));
-      else pairs.push(pair("Turns", stepper({ value: stop.view.turnBy ?? ORBIT_TURN, min: -360, max: 360, step: 15, label: `How far camera detour ${on.index + 1} circles`, describe: turnWords,
+      else pairs.push(pair("Turns", stepper({ value: stop.view.turnBy ?? ORBIT_TURN, min: -360, max: 360, step: 15, unit: "°", label: `How far camera detour ${on.index + 1} circles`,
+        // The degrees sit in the field, as in the leg's fold; beside it, which way round and how the map turns.
+        describe: (value) => `${turnSide(value)} ${mapTurnWords(value)}`,
         // Turning by nothing does nothing: the stepper steps over zero.
         skipZero: true,
         onChange: (value) => edit((need) => { stop.view.turnBy = value; fitOrbitBack(mode, stop, need); }) })));

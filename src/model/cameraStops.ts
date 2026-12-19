@@ -63,9 +63,6 @@ export const orbitCapParts = (turn: number, hold: number, turnBy: number): [stri
 export const turnSide = (value: number) => (value < 0 ? "anticlockwise" : "clockwise");
 export const mapTurnWords = (value: number) => `(the map turns ${value < 0 ? "clockwise" : "anticlockwise"})`;
 
-/** A turn in words: + circles the camera clockwise seen from above, so the map turns the other way on screen. */
-export const turnWords = (value: number) => (value ? `${Math.abs(value)}° ${value > 0 ? "clockwise (the map turns anticlockwise)" : "anticlockwise (the map turns clockwise)"}` : "0°");
-
 /**
  * A circle on arrival and a camera step (`leg.shot`) in the same pause would both play (the step
  * under the circle), so adding a circle replaces the step at the end of `leadIndex`'s run. Returns

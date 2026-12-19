@@ -2317,6 +2317,17 @@ SAME_LINE = """(root, labels) => labels.map(name => {
     return (Math.abs(a.top - b.top) <= 6 || Math.abs(a.top + a.height / 2 - b.top - b.height / 2) <= 4) && a.right <= b.left + 1 ? '' : `${name}: ${Math.round(a.top)} vs ${Math.round(b.top)}`;
 }).filter(Boolean)"""
 FITS = "els => els.filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.className + ' ' + e.scrollWidth + '>' + e.clientWidth)"
+# The preview's bar: nothing sticks out of it or the window, Export and Close inside ('' when it fits).
+PLAYER_BAR_FITS = """() => { const bar = document.querySelector('.player-bar'), r = bar.getBoundingClientRect(), bad = [];
+    if (bar.scrollWidth > bar.clientWidth + 1) bad.push(`bar ${bar.scrollWidth}>${bar.clientWidth}`);
+    if (document.documentElement.scrollWidth > innerWidth) bad.push(`page ${document.documentElement.scrollWidth}>${innerWidth}`);
+    for (const id of ['export-button', 'close-player', 'more-exports']) { const b = document.getElementById(id).getBoundingClientRect();
+      if (b.right > r.right + 1 || b.left < r.left - 1 || b.bottom > r.bottom + 1) bad.push(`${id} at ${Math.round(b.left)}..${Math.round(b.right)} of ${Math.round(r.right)}`); }
+    return bad.join(', '); }"""
+# Options whose text is wider than their select's text area (its box less padding and the arrow, 24 px).
+SELECT_FITS = """els => els.flatMap(s => { const cs = getComputedStyle(s), c = document.createElement('canvas').getContext('2d'); c.font = cs.font;
+    const room = s.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 24;
+    return [...s.options].filter(o => c.measureText(o.text).width > room).map(o => `${o.text}: ${Math.round(c.measureText(o.text).width)} > ${Math.round(room)}`); })"""
 # How far the unit sits from the right edge of the digits (the number's ink, from its font and alignment).
 UNIT_GAP = """i => { const cs = getComputedStyle(i); const c = document.createElement('canvas').getContext('2d'); c.font = cs.font;
     const w = c.measureText(i.value).width, r = i.getBoundingClientRect();
@@ -2702,6 +2713,18 @@ def suite_creator_detours(browser):
     ctx, page, data = creator_start(browser)
     cs, ctotal = creator_detour_trip(data)
     bar = page.locator("#move-bar")
+    # The preview's bar wraps instead of clipping Export, also with a long readout (zoom, tilt and turn).
+    tilted = json.loads(json.dumps(cs)); tilted["video"]["view3d"].update({"mode": "free", "pitch": 50, "bearing": 30, "turn": "fixed"})
+    load(page, tilted)
+    open_preview(page); page.click("#play-button")
+    stage_idle(page, lambda: scrub(page, 3.0, ctotal))
+    bar_steps = []
+    for width, height in ((1440, 900), (1100, 800)):
+        page.set_viewport_size({"width": width, "height": height}); page.wait_for_timeout(300)
+        fit = page.evaluate(PLAYER_BAR_FITS)
+        bar_steps.append((f"Preview bar: everything inside at {width} px (readout '{page.inner_text('#camera-zoom')}')", fit == "" and "tilt" in page.inner_text("#camera-zoom"), fit))
+    page.set_viewport_size({"width": 1440, "height": 900}); page.wait_for_timeout(300)
+    page.click("#close-player"); page.wait_for_timeout(300)
     load(page, cs)
     open_preview(page); page.click("#play-button")
     scrub(page, 0.5, ctotal)
@@ -2943,6 +2966,8 @@ def suite_creator_detours(browser):
     pfold.locator(".camera-stop").scroll_into_view_if_needed(); phone.wait_for_timeout(200)
     phone.screenshot(path=f"{OUT}/creator-orbit-fold-phone.png")
     ok_step("Phone: a circle's row fits the sheet with no sideways scrolling", phone.evaluate("document.documentElement.scrollWidth <= window.innerWidth") and pfold.locator(".camera-stop").evaluate("e => e.getBoundingClientRect().right <= window.innerWidth + 1"))
+    clipped = pfold.locator(".camera-stop select").evaluate_all(SELECT_FITS)
+    ok("Phone: every option of the detour row's selects fits its field (Looks at)", clipped == [] and pfold.locator(".camera-stop select").count() >= 1, str(clipped))
     plines = pfold.evaluate(SAME_LINE, ["Stays", "Back in", "Turns"])
     pover = pfold.locator(".camera-stop, .detour-field").evaluate_all(FITS)
     ok_step("Phone: in the 362 px sheet Stays, Back in and Turns sit beside their steppers, no row overflows", plines == [] and pover == [] and pfold.evaluate("d => d.scrollWidth <= d.clientWidth + 1"), f"{plines} {pover}")
@@ -2957,6 +2982,17 @@ def suite_creator_detours(browser):
     phone.wait_for_timeout(300)
     pbar.locator(".stop-panel").scroll_into_view_if_needed()
     phone.screenshot(path=f"{OUT}/creator-stop-bar-phone.png")
+    fit = phone.evaluate(PLAYER_BAR_FITS)
+    bar_steps.append(("Preview bar: everything inside at 390 px (full-screen preview)", fit == "", fit))
+    ok_all("Preview bar: wraps instead of clipping Export, with a long readout, on desktop and phone", bar_steps)
+    # In the bar a circle's Turns reads like the fold's: the degrees inside the field, a gap before every unit.
+    turns_bar = pbar.locator('input[aria-label="How far camera detour 1 circles"]')
+    unit_bar = turns_bar.evaluate("i => i.parentElement.querySelector('.stepper-unit')?.textContent || ''")
+    gaps_bar = pbar.locator(".sfield:has(.stepper-unit) .stepper-input").evaluate_all(f"els => els.map({UNIT_GAP})")
+    words_bar = pbar.locator(".stepper-words").evaluate_all("els => els.map(e => e.textContent)")
+    ok("Detour bar: Turns has its degree sign inside the field, and every unit a visible gap (3 to 6 px) after its digits",
+       unit_bar == "°" and len(gaps_bar) == 3 and all(3 <= g <= 6 for g in gaps_bar) and "clockwise (the map turns anticlockwise)" in words_bar,
+       f"unit {unit_bar!r}, gaps {[round(g, 1) for g in gaps_bar]}, words {words_bar}")
     bpairs = pbar.evaluate(SAME_LINE, ["Stays", "Back in", "Turns"])
     ok("Phone: the preview's detour bar fits 390 px, each label beside its stepper", pbar.evaluate("b => b.scrollWidth <= b.clientWidth + 1") and phone.evaluate("document.documentElement.scrollWidth <= window.innerWidth") and bpairs == [] and "Camera detour 1 ·" in pbar.inner_text(),
        f"{pbar.evaluate('b => [b.scrollWidth, b.clientWidth]')} {bpairs} {pbar.inner_text()[:200]}")
@@ -2997,7 +3033,7 @@ def suite_creator_circle(browser):
     circle = save_project(page, "creator-orbit.json")["teams"][0]["legs"][0]["cameraStops"]
     ok_step("Circling: one click adds a 90° circle on arrival for the pause (3.5 s after a 0.5 s flight in 4 s), and the bar edits it",
        len(circle) == 1 and circle[0]["at"] == 1 and circle[0]["view"] == {"look": "stop", "turnBy": 90} and circle[0]["hold"] == 3.5 and circle[0]["flyIn"] == 0.5 and circle[0]["flyOut"] == 2
-       and "circles the stop" in orbit_text and "Turns" in orbit_text and "90° clockwise (the map turns anticlockwise)" in orbit_text, json.dumps(circle) + " / " + orbit_text)
+       and "circles the stop" in orbit_text and "Turns" in orbit_text and "clockwise (the map turns anticlockwise)" in orbit_text, json.dumps(circle) + " / " + orbit_text)
     omark = page.locator("#timeline .stop-mark")
     ok_step("Circling: the timeline shows its band as a circle", omark.count() == 1 and omark.get_attribute("data-kind") == "circle", str(omark.count()))
     page.click("#undo-button"); page.wait_for_timeout(500)
@@ -3041,7 +3077,7 @@ def suite_creator_circle(browser):
     leg.locator("select.shot-kind").select_option("none"); page.wait_for_timeout(500)
     ok_step("Circling: Stay on the marker takes the circle away", save_project(page, "creator-orbit-none.json")["teams"][0]["legs"][0]["cameraStops"] == [])
     ok_all("Circling: After arriving → Circle the stop adds one with a pause, shown in the row, Stay takes it away")
-    # "Looks at: The stop (circle it)" in the fold: on arrival, with the turn and the flat-video note.
+    # "Looks at: Circle the stop" in the fold: on arrival, with the turn and the flat-video note.
     zs = json.loads(json.dumps(cs)); zs["teams"][0]["legs"][0].update({"hold": 4, "cameraStops": [{"at": 0.5, "hold": 2, "flyIn": 1.5, "flyOut": 1.5, "view": {"look": "marker", "zoomBy": 2}}]})
     load(page, zs); page.click("#tab-route")
     leg = open_leg(page, 0)

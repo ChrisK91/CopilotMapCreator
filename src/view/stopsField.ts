@@ -94,10 +94,11 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
       fitOrbitBack(actions.viewMode(), stop, before);
       backStepper.setValue(stop.flyOut, backMin());
     };
+    // Short names: on a phone the select is about 130 px of text wide.
     const look = h("select", { "aria-label": `Camera detour ${number} looks at` },
       h("option", { value: "place", selected: stop.view.look === "place" }, "This view"),
-      h("option", { value: "marker", selected: stop.view.look === "marker" }, "The marker, zoomed"),
-      h("option", { value: "stop", selected: stop.view.look === "stop" }, "The stop (circle it)"));
+      h("option", { value: "marker", selected: stop.view.look === "marker" }, "Zoom on marker"),
+      h("option", { value: "stop", selected: stop.view.look === "stop" }, "Circle the stop"));
     look.addEventListener("change", () => {
       if (look.value === "marker") stop.view = { look: "marker", zoomBy: ZOOM_STOP.by };
       else if (look.value === "stop") {
