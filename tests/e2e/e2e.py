@@ -1495,6 +1495,17 @@ def suite_phone(browser):
     page.screenshot(path=f"{OUT}/phone-route.png", full_page=True)
     no_scroll = page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     ok("Phone: no sideways scrolling", no_scroll)
+    # The steps to a video are badges on the tabs; every tab's name fits, at 390 px and on a 360 px phone
+    # (there only the next step keeps its number, the others are dots).
+    TAB_FIT = """() => ({ clipped: [...document.querySelectorAll('.tab')].filter(t => t.scrollWidth > t.clientWidth + 1).map(t => t.id),
+      numbers: [...document.querySelectorAll('.tab .tab-step')].filter(b => b.getBoundingClientRect().width > 10).length,
+      badges: document.querySelectorAll('.tab .tab-step').length, page: document.documentElement.scrollWidth > innerWidth })"""
+    at390 = page.evaluate(TAB_FIT)
+    page.set_viewport_size({"width": 360, "height": 780}); page.wait_for_timeout(300)
+    at360 = page.evaluate(TAB_FIT)
+    page.set_viewport_size({"width": 390, "height": 844}); page.wait_for_timeout(300)
+    ok("Phone: the step badges fit the tabs at 390 px; at 360 px only the next step keeps its number",
+       at390["badges"] == 3 and at390["numbers"] == 3 and not at390["clipped"] and not at390["page"] and at360["numbers"] == 1 and not at360["clipped"] and not at360["page"], json.dumps([at390, at360]))
     ok("Phone: timeline under the map", page.locator("#timeline").is_visible())
     sheet_box = page.locator(".panel").bounding_box(); map_box = page.locator("#editor-map").bounding_box()
     ok_step("Phone: the map stays above the editor sheet", page.evaluate("document.querySelector('.app').dataset.sheet") == "half" and map_box["height"] > 250 and sheet_box["y"] > 380, f"{map_box} {sheet_box}")
@@ -1627,13 +1638,24 @@ def suite_design(browser):
         low = [f"{p} {r}:1 (needs {n})" for p, r, n in pairs if r < n]
         ok(f"Design: text contrast meets WCAG AA ({theme})", len(pairs) >= 10 and not low, "; ".join(low) or " ".join(f"{r}" for _, r, _ in pairs))
         page.screenshot(path=f"{OUT}/design-{theme}.png", full_page=True)
+    # Every switch is a toggle (track and knob) that still works as a checkbox: a click turns it on, the knob moves, the track darkens.
+    sw = page.locator(".switch input").first
+    def look(): return sw.evaluate("i => { const c = getComputedStyle(i), k = getComputedStyle(i, '::before'); return [c.appearance, i.getBoundingClientRect().width, i.getBoundingClientRect().height, c.backgroundColor, k.transform, i.checked]; }")
+    before = look(); sw.click(); page.wait_for_timeout(400); after = look(); sw.click()
+    ok("Design: a switch is drawn as a toggle, its knob and track change when it is switched",
+       before[0] == "none" and before[1] > before[2] + 8 and before[3] != after[3] and before[4] != after[4] and before[5] != after[5], json.dumps([before, after]))
     ctx.close()
 
 def suite_features(browser):
     """Guided start, mini preview, history and versions, bend-point legs, video camera, teams extras."""
     ctx, page = new_page(browser, **DESKTOP)
-    steps = lambda: page.locator("#guide .guide-step").evaluate_all("bs => bs.map(b => b.dataset.step + (b.classList.contains('is-done') ? '+' : '-'))")
+    steps = lambda: page.locator(".tab-step[data-guide-step]").evaluate_all("bs => bs.map(b => b.dataset.guideStep + (b.classList.contains('is-done') ? '+' : '-'))")
     ok_step("Guide: four steps on an empty trip, none done", steps() == ["places-", "look-", "format-", "export-"], str(steps()))
+    # The steps are badges on the tabs and the Preview button (no row of their own); each tab is read with its name first.
+    where = page.evaluate("""() => ({ row: !!document.querySelector('#guide'), on: [...document.querySelectorAll('.tab-step')].map(b => b.parentElement.id),
+      current: document.querySelector('.tab-step.is-current')?.parentElement.id, label: document.querySelector('#tab-route').textContent.trim() })""")
+    ok_step("Guide: the steps are badges on the tabs and the Preview button, the next one marked, no row under the tabs",
+       not where["row"] and where["on"] == ["tab-route", "tab-style", "tab-video", "preview-button"] and where["current"] == "tab-route" and where["label"].startswith("1Route · step 1 of 4, next"), json.dumps(where))
     three_stops(page)
     page.click("#tab-style")
     ok_step("Guide: only opening the Map style tab doesn't tick Look yet", steps() == ["places+", "look-", "format-", "export-"], str(steps()))
@@ -1643,6 +1665,18 @@ def suite_features(browser):
     page.click("#tab-route")
     ok_step("Guide: places, look and format are ticked off", steps() == ["places+", "look+", "format+", "export-"], str(steps()))
     ok_all("Guide: going on ticks Look, then places, look and format")
+    # The ⋯ menu in groups; its "Steps to a video" switch hides the badges and brings them back; undo, redo and ⋯ are Material icons.
+    page.click("#menu summary"); page.wait_for_timeout(200)
+    groups = page.locator("#menu .menu-label").all_inner_texts()
+    gs = page.locator("#guide-switch")
+    was_on = gs.is_checked()
+    gs.uncheck(); page.wait_for_timeout(200); hidden_badges = page.locator(".tab-step").count()
+    gs.check(); page.wait_for_timeout(200); shown_badges = page.locator(".tab-step").count()
+    page.keyboard.press("Escape")
+    icons_ok = page.evaluate("""() => ['#undo-button', '#redo-button', '#menu > summary'].every(s => { const e = document.querySelector(s); return e.querySelector('svg.icon') && !/[↶↷⋯]/.test(e.textContent); })""")
+    ok("Menu: grouped (Trip, Extras, Appearance); Steps to a video switches the tab badges off and on; undo, redo and ⋯ are icons",
+       [g.lower() for g in groups] == ["trip", "extras", "appearance"] and was_on and hidden_badges == 0 and shown_badges == 4 and icons_ok and page.locator("#guide-item").count() == 0,
+       f"{groups} {was_on} {hidden_badges} {shown_badges} {icons_ok}")
 
     # Undo goes all the way back after routing (restored snapshots used to look like new edits).
     for _ in range(3):
@@ -2582,8 +2616,13 @@ def suite_creator_camera(browser):
     scrub(page, 2.0, total)
     page.locator("#player").press("m"); page.wait_for_timeout(200)
     bar = page.locator("#move-bar")
-    add_here = bar.get_by_role("button", name="＋ Add a camera move here")
-    ok_step("Preview moves: M opens the move bar at this moment", bar.is_visible() and add_here.is_visible() and "leg 1 at" in bar.inner_text().lower(), bar.inner_text())
+    add_here = bar.get_by_role("button", name="Camera move", exact=True)
+    ok_step("Preview moves: M opens the move bar at this moment", bar.is_visible() and add_here.is_visible() and "leg 1 ·" in bar.locator(".moment-head").inner_text().lower(), bar.inner_text())
+    # The tool is "Moment" (it does more than camera moves), outlined while its bar is open.
+    mb = page.locator("#move-button")
+    ok("Preview: the bar's tool is called Moment and is outlined while its bar is open",
+       mb.get_attribute("aria-label") == "This moment" and (mb.get_attribute("title") or "").startswith("This moment:") and mb.get_attribute("aria-expanded") == "true"
+       and mb.evaluate("b => getComputedStyle(b).outlineStyle") == "solid", f"{mb.get_attribute('aria-label')} / {mb.evaluate('b => getComputedStyle(b).outlineStyle')}")
     zoom_before = float(page.inner_text("#camera-zoom").split("Zoom ")[1].split(" ")[0])
     add_here.click(); page.wait_for_timeout(300)
     zoom_added = float(page.inner_text("#camera-zoom").split("Zoom ")[1].split(" ")[0])
@@ -2716,7 +2755,7 @@ def suite_creator_waits(browser):
     ok_step("Preview waits: no wait right at the start of a leg, and the bar says why", "only just set off" in bar.inner_text() and bar.locator(".wait-add").count() == 0, bar.inner_text())
     scrub(page, 1.0, total); page.click("#move-button") if not bar.is_visible() else None; page.wait_for_timeout(200)
     adder = bar.locator(".wait-add")
-    ok_step("Preview waits: the bar offers to stop the marker here", adder.is_visible() and adder.inner_text() == "＋ Stop the marker here for", bar.inner_text())
+    ok_step("Preview waits: the bar offers to stop the marker here", adder.is_visible() and adder.inner_text().strip() == "Wait 2 s", bar.inner_text())
     adder.click(); page.wait_for_timeout(300)
     ok_step("Preview waits: after adding, the preview stands in the new wait, which can be removed",
        "Wait 1 · leg 1 at" in bar.inner_text() and bar.get_by_role("button", name="Remove wait 1").count() == 1 and "stayed where the marker is" in bar.inner_text(), bar.inner_text())
@@ -2804,6 +2843,11 @@ def suite_creator_detours(browser):
     if not bar.is_visible(): page.click("#move-button")
     page.wait_for_timeout(200)
     ok_step("Camera detours: not during the opening, and the bar says why", "not during the opening or ending" in bar.inner_text() and bar.locator(".stop-hold").count() == 0, bar.inner_text())
+    # The bar's heading says when and where; what can't be here is said once, on one reason line.
+    head = bar.locator(".moment-head").inner_text() if bar.locator(".moment-head").count() else ""
+    whys = bar.locator(".moment-why").count()
+    ok("Moment bar: the heading names the time and the opening; one reason line, not one per kind",
+       head.startswith("At 0:00.") and "Opening" in head and whys == 1 and bar.inner_text().count("opening") == 1, f"{head!r} / {whys} reason lines / {bar.inner_text()!r}")
     scrub(page, 3.0, ctotal); page.wait_for_timeout(200)
     ok_step("Camera detours: the bar offers to hold the camera or zoom in", bar.locator(".stop-hold").is_visible() and bar.locator(".stop-zoom").is_enabled(), bar.inner_text())
     ok_all("Camera detours: the bar offers hold and zoom, not during the opening")
@@ -2812,6 +2856,11 @@ def suite_creator_detours(browser):
        not [g for g in glyphs if g in bar.inner_text() + page.inner_text(".player-bar")] and bar.locator(".stop-hold svg.icon").count() == 1 and bar.locator(".stop-zoom svg.icon").count() == 1
        and page.locator("#move-button svg.icon").count() == 1 and page.locator("#close-player svg.icon").count() == 1 and page.locator("#play-button svg.icon").count() == 1,
        bar.inner_text() + " | " + page.inner_text(".player-bar"))
+    # One row of icon-and-word buttons: no "＋" glyphs, the sentence in the title, nothing shown disabled (what can't be here is hidden).
+    adds = bar.evaluate("""b => [...b.querySelectorAll('.moment-actions .moment-add')].map(x => [x.textContent.trim(), !!x.querySelector('svg.icon'), !!x.title, x.disabled])""")
+    ok("Moment bar: icon-and-word buttons (Camera move, Wait 2 s, Hold view, Zoom in), no ＋ glyphs, none disabled",
+       [a[0] for a in adds][:4] == ["Camera move", "Wait 2 s", "Hold view", "Zoom in"] and all(a[1] and a[2] and not a[3] for a in adds)
+       and "＋" not in bar.inner_text() and bar.locator("button:disabled").count() == 0, json.dumps(adds) + " " + bar.inner_text())
     bar.locator(".stop-hold").click(); page.wait_for_timeout(300)
     page.screenshot(path=f"{OUT}/creator-stop-bar.png")
     ok_step("Icons: inside a detour the bar removes it with a trash button saying which", bar.locator('button[aria-label="Remove camera detour 1"] svg.icon').count() == 1 and "Remove camera" not in bar.inner_text(), bar.inner_text())
@@ -2853,9 +2902,10 @@ def suite_creator_detours(browser):
     zoom_text = bar.inner_text()
     bar.get_by_role("button", name="Remove camera detour 1").click(); page.wait_for_timeout(300)
     gone_text = bar.inner_text()
+    zoom_back = bar.locator(".stop-zoom").count() == 1
     page.click("#close-player"); page.wait_for_timeout(700)
     legs_now = save_project(page, "creator-camera-zoom.json")["teams"][0]["legs"]
-    ok("Camera detours: Zoom in for a moment adds +2 for 2 s, and Remove takes a stop away", "zooms in by 2" in zoom_text and "Camera detour" in gone_text and "zooms in by 2" not in gone_text
+    ok("Camera detours: Zoom in for a moment adds +2 for 2 s, and Remove takes a stop away", "zooms in by 2" in zoom_text and zoom_back and "zooms in by 2" not in gone_text
        and len(legs_now[0]["cameraStops"]) == 1 and legs_now[2]["cameraStops"] == [], zoom_text + " / " + gone_text + json.dumps([l["cameraStops"] for l in legs_now[:3]]))
     # The trip clock's timeline shows stops too.
     cclock = json.loads(json.dumps(cs)); cclock["timing"].update({"mode": "clock", "scale": 10, "skipQuiet": False})
@@ -3071,6 +3121,18 @@ def suite_creator_detours(browser):
     bpairs = pbar.evaluate(SAME_LINE, ["Stays", "Back in", "Turns"])
     ok("Phone: the preview's detour bar fits 390 px, each label beside its stepper", pbar.evaluate("b => b.scrollWidth <= b.clientWidth + 1") and phone.evaluate("document.documentElement.scrollWidth <= window.innerWidth") and bpairs == [] and "Camera detour 1 ·" in pbar.inner_text(),
        f"{pbar.evaluate('b => [b.scrollWidth, b.clientWidth]')} {bpairs} {pbar.inner_text()[:200]}")
+    # The detour is edited in one card; every control in the bar is a 44 px target; the video keeps at least 40 % of the height.
+    card = pbar.locator(".moment-item.stop-panel").count()
+    # Targets: buttons, selects and fields (a stepper's number counts as its box); a link inside a sentence ("Stay 2 s") is text.
+    small_card = pbar.evaluate("""b => [...b.querySelectorAll('button:not(.link-button), select, input')].filter(x => x.offsetParent && (x.closest('.sfield') || x).getBoundingClientRect().height < 43.5)
+        .map(x => (x.getAttribute('aria-label') || x.textContent.trim()) + ' ' + Math.round(x.getBoundingClientRect().height))""")
+    # With nothing here (the detour removed), the video keeps 40 % of the height.
+    pbar.get_by_role("button", name="Remove camera detour 1").tap(); phone.wait_for_timeout(300)
+    sizes = pbar.evaluate("""b => ({ small: [...b.querySelectorAll('button, select, input')].filter(x => x.offsetParent && x.getBoundingClientRect().height < 43.5)
+        .map(x => (x.getAttribute('aria-label') || x.textContent.trim()) + ' ' + Math.round(x.getBoundingClientRect().height)),
+      video: Math.round(document.querySelector('#player-screen').getBoundingClientRect().height), buttons: b.querySelectorAll('.moment-add').length })""")
+    ok("Phone: the Moment bar edits the detour in one card, its controls are 44 px, the video keeps 40 % of the height with the bar open",
+       card == 1 and small_card == [] and sizes["buttons"] >= 2 and sizes["small"] == [] and sizes["video"] >= 0.4 * 844, f"card {card} {small_card} " + json.dumps(sizes))
     phone.evaluate("document.querySelector('#close-player').click()"); phone.wait_for_timeout(500)
     load_project(phone, far)
     phone.locator(".leg").first.locator(".leg-summary").tap(); phone.wait_for_timeout(200)
@@ -3507,7 +3569,7 @@ def suite_editing(browser):
     scrub(page, 1.5)
     page.click("#move-button"); page.wait_for_timeout(200)
     bar = page.locator("#move-bar")
-    ok_step("Follow switches: the camera bar offers to follow another team from here", "Follow from here" in bar.inner_text(), bar.inner_text())
+    ok_step("Follow switches: the camera bar offers to follow another team from here", "From here" in bar.inner_text(), bar.inner_text())
     bar.locator('select[aria-label="The camera follows from here"]').select_option(label="Team B"); page.wait_for_timeout(300)
     ok_step("Follow switches: the bar then shows the switch with Remove", "Switch at" in bar.inner_text() and bar.get_by_role("button", name="Remove switch").count() == 1, bar.inner_text())
     scrub(page, 4.5); following_b = center_lng(page)
@@ -3682,13 +3744,17 @@ def suite_editing(browser):
     ok_all("Points: the leaderboard ranks by points, a note is a banner")
     scrub(page, 2.5)
     page.click("#move-button"); page.wait_for_timeout(200)
-    ok_step("Points: the camera bar gives points at this moment", "Give points here" in bar.inner_text(), bar.inner_text())
+    # The Points button opens the points row only when it is wanted.
+    closed = bar.locator('select[aria-label="Team that gets the points"]').count()
+    bar.locator(".points-add").click(); page.wait_for_timeout(200)
+    ok_step("Points: the camera bar's Points button opens the row that gives points at this moment", closed == 0 and bar.locator(".points-add").get_attribute("aria-expanded") == "true"
+       and bar.get_by_role("button", name="Give points", exact=True).count() == 1, bar.inner_text())
     bar.locator('select[aria-label="Team that gets the points"]').select_option(label="Team A"); page.wait_for_timeout(200)
     step = bar.locator('input[aria-label="Points to give"]')
     bar.locator('button[aria-label="Less Points to give"]').click()
     ok_step("Points: the bar's stepper steps over 0 (a 0 award would do nothing)", step.input_value() == "-1", step.input_value())
     step.fill("7"); step.dispatch_event("change")
-    bar.locator("button", has_text="Give points here").click(); page.wait_for_timeout(300)
+    bar.get_by_role("button", name="Give points", exact=True).click(); page.wait_for_timeout(300)
     page.screenshot(path=f"{OUT}/editing-bar.png")
     ok_step("Points: an award at this moment can be removed again", bar.get_by_role("button", name="Remove +7").count() == 1, bar.inner_text())
     ok_all("Points: the camera bar gives, steps and removes points at this moment")
@@ -4209,6 +4275,9 @@ def suite_screens(browser):
             page.locator("#preview-button").click(); page.wait_for_timeout(1200)
             stage_idle(page, lambda: page.locator("#scrubber").fill("400"))
             shot("6-preview")
+            # The Moment bar open at that moment (heading, buttons, reason line).
+            page.evaluate("document.querySelector('#move-button').click()"); page.wait_for_timeout(300)
+            shot("6b-moment")
             page.locator("#close-player").click()
             page.locator("#tab-route").click()
             teams_on(page)
@@ -4217,7 +4286,7 @@ def suite_screens(browser):
             route_ready(page); page.wait_for_timeout(800)
             shot("7-team-race")
             ctx.close()
-    ok("Screenshots for the UX review are saved", len([f for f in os.listdir(OUT) if f.startswith("screens-")]) >= 28)
+    ok("Screenshots for the UX review are saved", len([f for f in os.listdir(OUT) if f.startswith("screens-")]) >= 32)
 
 SUITES = {name[len("suite_"):]: fn for name, fn in list(globals().items()) if name.startswith("suite_")}
 # Measured run time in seconds (4 jobs, 4 cores, SwiftShader, 19 Dec 2026). The runner starts the longest

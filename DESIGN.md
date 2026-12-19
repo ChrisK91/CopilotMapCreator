@@ -85,7 +85,7 @@ A 2 px rhythm with 4 px steps for most gaps: 4–8 px inside a control group, 10
 | An action inside a sentence | `.link-button` (e.g. Undo) | A button |
 | An icon-only action | `.icon-button` with `aria-label` and `title`, a Material icon from `view/icons.ts` | A bare glyph or an emoji |
 | Delete something (a row, a detour, a photo) | The trash icon (`removeButton`), its `aria-label` saying what ("Remove camera detour 1") | × (that is for close and dismiss) |
-| On/off that applies at once | `.switch` (checkbox), labelled with what is on | A two-option segmented control |
+| On/off that applies at once | `.switch`: a checkbox drawn as a toggle (`appearance: none`, a 34 × 20 px track and a knob; off a `--line` track with a `--muted` knob, on an `--ink` track with a `--card` knob; disabled at half strength), labelled with what is on; 44 px tall on phones. Every `.switch` looks like this; a checkbox that picks items from a list (the photo review's stops, the Style tab's layers) stays a plain checkbox | A two-option segmented control |
 | 2–4 short options, all worth seeing | `.segmented` (`.segmented-small` in menus) | A select |
 | More options, or long names | `select` | A long segmented control |
 | A choice best shown as a picture | Choice cards (`.formats`, `.style-card`) | Text-only options |
@@ -115,7 +115,7 @@ One icon, one meaning, from Material Icons (outlined) in `view/icons.ts`, in the
 - Name things the way people talk about trips: *stop*, *leg*, *pause*, *team*, *marker*, *the whole trip*. Avoid *waypoint*, *segment*, *keyframe* in the UI.
 - A hint explains the control above it in one or two sentences and says what happens, not how it works inside.
 - A hint shows only when it applies: one line for the chosen option of a select or segmented control (not every option at once), a warning only while its condition is true (Map credits off, a phone above 720p), nothing when a pressed preset card already says it.
-- A number shows its unit ("2 s", "40 %", "1.5 ×", "45°"), with a space except for degrees. Refer to a control by its words ("Move in the preview"), never by a glyph alone.
+- A number shows its unit ("2 s", "40 %", "1.5 ×", "45°"), with a space except for degrees. Refer to a control by its words ("Moment in the preview"), never by a glyph alone.
 - Buttons say what they do (*Add 3 stops*, *Export part 2*), not *OK* or *Submit*.
 - Free community services are named as such ("community server"); never promise availability.
 - A little cheek is welcome in the tagline and empty states, never in errors.

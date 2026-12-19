@@ -71,7 +71,7 @@ One line per area; the requirements and design of each are in its `docs/areas` f
 - **Waits along a leg** (`leg.waits`, `model/waits.ts`, `waitedProgress`, `editWaits`, `timedWaits`): up to four stops on the way with optional captions, also added from the preview's camera bar (`waitSpot`). Details: `docs/areas/camera-moves.md`.
 - **Search** (`controller/search.ts`, `services/geocoding.ts`, `services/flights.ts`): Nominatim places, flight numbers and airport-code pairs ("Neu-Ulm" is a place first). Details: `docs/areas/services.md`.
 - **Camera** (`model/camera.ts`, `view/scene.ts`): `video.camera` is the default for legs ("auto"); leg cameras follow / whole leg / fixed, camera steps (`leg.shot`), presets (`model/cameraPresets.ts`), start view (`video.startView`), steadiness (`damping`), follow switches (`video.switches`, `model/follow.ts`), fast-leg limit (`maxSpeed`). Details: `docs/areas/camera.md`.
-- **Camera moves** (`leg.keys`, `model/cameraKeys.ts`, preview **Move**, key M). Details: `docs/areas/camera-moves.md`.
+- **Camera moves** (`leg.keys`, `model/cameraKeys.ts`, preview **Moment**, key M). Details: `docs/areas/camera-moves.md`.
 - **Camera detours** (`leg.cameraStops`, `model/cameraStops.ts`, `view/stopsField.ts`, `applyStops`): fly to a place, zoom on the marker or circle the stop (orbit, `ORBIT_SPEED`, `stopFlyOut`), always back to the live route camera. Details: `docs/areas/camera-detours.md`.
 - **3D** (`model/view3d.ts`, behind Projection): 2D default, Tilted, Free 3D; terrain, buildings, turn with the route, per-leg angles, smoothed heights (`view3d.smoothing`, `services/elevation.ts`), flight arcs (`view3d.arc`). Details: `docs/areas/3d.md`.
 - **Teams** (⋯ menu): shared stops and stretches (`legKey`, `syncSharedLeg`), overlap modes, team markers, leaderboard, events, points (`video.points`, `model/points.ts`), news (`video.news`, `withVisits`). **Trip clock** (`model/clock.ts`): times of day, meet-ups, up to 31 days. Details: `docs/areas/teams.md`.
@@ -107,7 +107,7 @@ Only the general lessons are here; the area-specific ones (camera, map style and
 - **Browser tests: `tests/e2e/`** (see its README). It is a Playwright (Python) suite with fake servers for vector tiles, routing (BRouter), Overpass (rail stations), Nominatim (search and reverse lookups), adsbdb and terrarium elevation tiles.
   - It covers routing, rendering, camera steadiness, phone layouts and real MP4 exports.
   - It is split into 27 independent suites (`--list`); the long areas are split into parts (`camera_view`, `camera_steady`, `camera_detours`; `creator_camera`, `creator_waits`, `creator_detours`, `creator_circle`, `creator_export`; `shapes_picker`, `shapes_tuning`), and a group name runs all its parts (`--only creator`). They run 4 at a time, longest first.
-  - Last run: 362 checks, all passing (27 suites, about 5 minutes). What each suite covers: `--list` and tests/e2e/README.md.
+  - Last run: 369 checks, all passing (27 suites, about 5.5 minutes). What each suite covers: `--list` and tests/e2e/README.md.
   - Run after `npm run build`: `python3 -I tests/e2e/e2e.py dist <chrome-executable> <screenshot-dir> [--only a,b]`. In the cloud container, Chrome is `/opt/pw-browsers/chromium`.
 - **Tests** (details: "Writing tests" in tests/e2e/README.md):
   - Run only the suites you touch (`--only a,b` or a group), in parallel by default; everything once before a commit.
@@ -115,12 +115,12 @@ Only the general lessons are here; the area-specific ones (camera, map style and
   - Add a check for every fix or feature, in the suite for its area, and see it fail without the fix. One result per behaviour: `ok(name, condition, detail)`, or `ok_step` for each step and then `ok_all(name)`, whose detail names the failing step. Pitfall fixes are in `GUARDS`; the runner fails if one goes missing.
   - Keep exports to a few seconds or an In/out range, and export once per file you check.
 - When changing the map, camera or export, check route creation, rendering, camera movement and an MP4 export in a real browser, as AGENTS.md requires.
-- For UX work, run the `screens` suite: it saves desktop (1440×900) and phone (390×844) screenshots, light and dark, of the empty start, the demo, an open leg, the Style and Video tabs, the preview and the team race demo. Look at them before calling the work done.
+- For UX work, run the `screens` suite: it saves desktop (1440×900) and phone (390×844) screenshots, light and dark, of the empty start, the demo, an open leg, the Style and Video tabs, the preview, the preview with its Moment bar open and the team race demo. Look at them before calling the work done.
 - **Design:** follow DESIGN.md. Colours, font sizes, radii, shadows and timings are tokens at the top of `styles.css`; `design.html` shows them all with every control, in light and dark. The `design` suite fails on a raw colour or font size outside the token block.
 
 ## 6. Status and backlog (as of 19 Dec 2026)
 
 - **Merged:** everything up to PR #25. What each batch built: `docs/history.md`.
-- **Open:** PR #26 (branch `ui-improvements`): timeline marks (camera lane, strip, key, Edit and Watch), icons instead of control emoji, units inside the steppers, "Camera detours", and this split of the docs into `docs/areas/`.
+- **Open:** PR #26 (branch `ui-improvements`): timeline marks (camera lane, strip, key, Edit and Watch), icons instead of control emoji, units inside the steppers, "Camera detours", and this split of the docs into `docs/areas/`. PR #27 (branch `ui-batch-c`, on top of #26): the preview's Moment bar (heading, icon-and-word buttons, one reason line, the item in a card), step badges on the tabs, the grouped ⋯ menu and switches drawn as toggles (`docs/plans/ui-batch-c.md`).
 - The owner did **not** want a music track: don't add features that weren't asked for.
 - **Open ideas and checks on real devices:** see `TODO.md` (by area). Remove an item there when it is built.
