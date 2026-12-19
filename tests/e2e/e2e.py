@@ -3809,9 +3809,19 @@ def suite_screens(browser):
     ok("Screenshots for the UX review are saved", len([f for f in os.listdir(OUT) if f.startswith("screens-")]) >= 28)
 
 SUITES = {name[len("suite_"):]: fn for name, fn in list(globals().items()) if name.startswith("suite_")}
-# Rough run time in seconds on 4 cores with SwiftShader, longest first, so parallel runs finish together.
-COST = {"editor": 90, "solo": 70, "teams": 45, "clock": 45, "view3d": 40, "routing": 35, "search": 30,
-        "phone": 25, "screens": 40, "design": 15, "fixes": 25, "review": 20, "photos": 20, "marker": 15}
+# Measured run time in seconds (4 jobs, 4 cores, SwiftShader, 19 Dec 2026). The runner starts the longest
+# first, so parallel runs finish together, and kills a suite that takes more than twice its cost (at least 60 s).
+# Times measured on this machine are kept in .costs.json (ignored by git) and win over this table.
+COST = {"creator": 300, "camera": 291, "shapes": 155, "editing": 80, "view3d": 76, "solo": 74, "clock": 73,
+        "editor": 59, "features": 52, "screens": 42, "marker": 34, "routing": 33, "search": 23, "timeline": 21,
+        "phone": 18, "teams": 17, "fixes": 15, "review": 13, "photos": 10, "design": 3}
+COSTS_FILE = os.path.join(HERE, ".costs.json")
+
+def learned_costs():
+    try:
+        return {k: float(v) for k, v in json.load(open(COSTS_FILE)).items()}
+    except (OSError, ValueError, AttributeError):
+        return {}
 
 def run_worker(names):
     with sync_playwright() as p:
@@ -3828,25 +3838,60 @@ def run_worker(names):
         browser.close()
     sys.exit(0 if all(r[1] for r in results) else 1)
 
+def serve(directory):
+    """The built app on a free port, in a thread of this process (so two runs at once don't collide)."""
+    import http.server, socket, threading
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k): super().__init__(*a, directory=directory, **k)
+        def log_message(self, *a): pass
+    class DualStack(http.server.ThreadingHTTPServer):  # localhost may resolve to ::1 or 127.0.0.1
+        address_family = socket.AF_INET6
+        daemon_threads = True
+        def server_bind(self):
+            self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+            super().server_bind()
+    try:
+        srv = DualStack(("::", 0), Quiet)
+    except OSError:  # no IPv6
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Quiet); srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, srv.server_address[1]
+
 def run_all(names):
     """Runs each suite in its own process, a few at a time, and prints their results in order."""
-    srv = subprocess.Popen([sys.executable, "-m", "http.server", str(PORT), "-d", DIST], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    time.sleep(1)
-    started, queue, running, done = time.time(), sorted(names, key=lambda n: -COST.get(n, 30)), {}, {}
+    import tempfile
+    srv, port = serve(DIST)
+    learned = learned_costs()
+    cost = lambda n: learned.get(n, COST.get(n, 30))
+    limit = lambda n: max(60, 2 * max(cost(n), COST.get(n, 0)))
+    logs = tempfile.TemporaryDirectory()
+    started, queue, running, done, killed = time.time(), sorted(names, key=lambda n: -cost(n)), {}, {}, set()
     try:
         while queue or running:
             while queue and len(running) < max(1, ARGS.jobs):
                 name = queue.pop(0)
-                cmd = [sys.executable, "-I", os.path.abspath(__file__), DIST, EXE, OUT, "--worker", name, "--port", str(PORT)]
-                running[name] = (subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True), time.time())
-            for name, (proc, t0) in list(running.items()):
+                log = os.path.join(logs.name, name + ".log")
+                cmd = [sys.executable, "-I", "-u", os.path.abspath(__file__), DIST, EXE, OUT, "--worker", name, "--port", str(port)]
+                running[name] = (subprocess.Popen(cmd, stdout=open(log, "w"), stderr=subprocess.STDOUT, text=True, start_new_session=True), time.time(), log)
+            for name, (proc, t0, log) in list(running.items()):
+                secs = time.time() - t0
+                if proc.poll() is None and secs > limit(name):
+                    import signal
+                    os.killpg(proc.pid, signal.SIGKILL); proc.wait(); killed.add(name)  # with its browser
+                    lines = [l for l in open(log).read().splitlines() if l.startswith(("PASS ", "FAIL "))]
+                    last = lines[-1][5:][:120] if lines else "none"
+                    with open(log, "a") as f:
+                        f.write(f"\nFAIL {name}: timed out after {secs:.0f}s, last check: {last}\n")
                 if proc.poll() is not None:
-                    done[name] = (proc.stdout.read(), time.time() - t0)
+                    done[name] = (open(log).read(), secs)
                     del running[name]
-                    print(f"[{time.time() - started:4.0f}s] {name} finished in {done[name][1]:.0f}s", flush=True)
+                    print(f"[{time.time() - started:4.0f}s] {name} finished in {secs:.0f}s", flush=True)
             time.sleep(0.2)
     finally:
-        srv.terminate()
+        srv.shutdown()
+        for proc, _, _ in running.values():  # interrupted: stop the workers and their browsers too
+            try: os.killpg(proc.pid, 9)
+            except OSError: pass
     passed = failed = 0
     for name in names:
         output, secs = done[name]
@@ -3856,6 +3901,11 @@ def run_all(names):
         failed += output.count("\nFAIL ") + output.startswith("FAIL ")
         if "PASS " not in output and "FAIL " not in output:
             failed += 1
+    learned.update({n: round(done[n][1], 1) for n in names if n not in killed})
+    try:
+        json.dump(learned, open(COSTS_FILE, "w"), indent=0, sort_keys=True)
+    except OSError:
+        pass
     print(f"\nResult: {passed}/{passed + failed} passed in {time.time() - started:.0f}s")
     return failed == 0
 
