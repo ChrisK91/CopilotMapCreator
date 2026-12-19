@@ -591,12 +591,20 @@ svg.icon { flex: none; }
 .menu { position: relative; }
 .menu summary { list-style: none; font-size: var(--text-2xl); letter-spacing: 0.05em; }
 .menu summary::-webkit-details-marker { display: none; }
-.menu-list { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; display: grid; gap: 2px; width: 240px; padding: 8px; border: 2px solid var(--ink); border-radius: var(--radius); background: var(--card); box-shadow: var(--shadow-pop); }
+.menu-list { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; display: grid; gap: 2px; width: 260px; padding: 8px; border: 2px solid var(--ink); border-radius: var(--radius); background: var(--card); box-shadow: var(--shadow-pop); }
 .menu-item { padding: 10px 10px; border: 0; border-radius: var(--radius-md); background: none; font-weight: 700; font-size: var(--text-base); text-align: left; cursor: pointer; }
 .menu-item:hover, .menu-item:focus-visible { background: var(--paper); }
-.menu-label { margin: 8px 10px 4px; font-size: var(--text-xs); font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
-.menu-switch { padding: 0 10px; }
-.menu-note { margin: 8px 6px 2px; font-size: var(--text-sm); line-height: 1.4; color: var(--muted); }
+.menu-label { margin: 6px 10px 4px; font-size: var(--text-xs); font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+/* The ⋯ menu in groups (Trip, Extras, Appearance) with thin dividers; each switch has its name and one muted line in its label. */
+.menu-divider { height: 1px; margin: 6px 4px; background: var(--line); }
+.menu-switch { padding: 6px 10px; align-items: flex-start; }
+.menu-switch > span { display: grid; gap: 1px; }
+.menu-switch b { font-weight: 700; }
+.menu-switch small { font-size: var(--text-sm); line-height: 1.35; color: var(--muted); }
+.menu-switch input { margin-top: 1px; flex: none; }
+.menu-foot { margin: 6px 10px 2px; font-size: var(--text-sm); line-height: 1.4; color: var(--muted); }
+.top-icon .icon, .menu > summary .icon { display: block; }
+.menu > summary { display: inline-grid; place-items: center; }
 .segmented-small span { padding: 6px 4px; font-size: var(--text-sm); }
 
 /* ---- Disclosure sections ------------------------------------------------ */

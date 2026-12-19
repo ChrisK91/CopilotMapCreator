@@ -1659,6 +1659,18 @@ def suite_features(browser):
     page.click("#tab-route")
     ok_step("Guide: places, look and format are ticked off", steps() == ["places+", "look+", "format+", "export-"], str(steps()))
     ok_all("Guide: going on ticks Look, then places, look and format")
+    # The ⋯ menu in groups; its "Steps to a video" switch hides the badges and brings them back; undo, redo and ⋯ are Material icons.
+    page.click("#menu summary"); page.wait_for_timeout(200)
+    groups = page.locator("#menu .menu-label").all_inner_texts()
+    gs = page.locator("#guide-switch")
+    was_on = gs.is_checked()
+    gs.uncheck(); page.wait_for_timeout(200); hidden_badges = page.locator(".tab-step").count()
+    gs.check(); page.wait_for_timeout(200); shown_badges = page.locator(".tab-step").count()
+    page.keyboard.press("Escape")
+    icons_ok = page.evaluate("""() => ['#undo-button', '#redo-button', '#menu > summary'].every(s => { const e = document.querySelector(s); return e.querySelector('svg.icon') && !/[↶↷⋯]/.test(e.textContent); })""")
+    ok("Menu: grouped (Trip, Extras, Appearance); Steps to a video switches the tab badges off and on; undo, redo and ⋯ are icons",
+       [g.lower() for g in groups] == ["trip", "extras", "appearance"] and was_on and hidden_badges == 0 and shown_badges == 4 and icons_ok and page.locator("#guide-item").count() == 0,
+       f"{groups} {was_on} {hidden_badges} {shown_badges} {icons_ok}")
 
     # Undo goes all the way back after routing (restored snapshots used to look like new edits).
     for _ in range(3):

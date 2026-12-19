@@ -27,6 +27,9 @@ function save(state: GuideState) {
 
 export function setupGuide() {
   let state = load();
+  // The ⋯ menu's "Steps to a video" switch: on shows them again (also after the first export), off hides them.
+  const guideSwitch = $<HTMLInputElement>("#guide-switch");
+  guideSwitch.addEventListener("change", () => set(guideSwitch.checked ? { hidden: false, exported: false } : { hidden: true }));
   const set = (change: Partial<GuideState>) => {
     state = { ...state, ...change };
     save(state);
@@ -45,6 +48,7 @@ export function setupGuide() {
       { id: "export", target: "#preview-button", done: state.exported },
     ];
     const hidden = state.hidden || state.exported;
+    guideSwitch.checked = !hidden;
     document.querySelectorAll(".tab-step, .tab-step-text").forEach((element) => element.remove());
     document.body.classList.toggle("has-steps", !hidden);
     if (hidden) return;

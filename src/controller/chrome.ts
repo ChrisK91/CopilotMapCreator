@@ -66,8 +66,8 @@ export function setupChrome() {
     teamsSwitch.checked = store.teamsWanted || several;
     teamsSwitch.disabled = several;
     $("#teams-switch-note").textContent = several
-      ? "This trip has several teams. Delete the extra teams to switch this off."
-      : "Several markers racing at the same time, with routes that split and join.";
+      ? "This trip has several teams: delete the extras to switch this off"
+      : "Several markers racing";
   };
   teamsSwitch.addEventListener("change", () => {
     store.teamsWanted = teamsSwitch.checked;

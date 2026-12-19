@@ -643,8 +643,7 @@ export function setupEditor() {
 
   // --- Actions for the views ---
 
-  const guide = setupGuide();
-  $("#guide-item").addEventListener("click", () => guide.show());
+  setupGuide();
 
   const actions: ItineraryActions = {
     select(selection) {
