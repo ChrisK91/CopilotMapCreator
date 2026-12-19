@@ -20,7 +20,9 @@ parser.add_argument("--list", action="store_true", help="list the suites and exi
 parser.add_argument("--worker", default="", help=argparse.SUPPRESS)
 parser.add_argument("--port", type=int, default=8777, help=argparse.SUPPRESS)
 ARGS = parser.parse_args()
-# Slower machines (CI) set E2E_SLOW=2.5: default timeouts and the per-suite time limit are multiplied by it.
+# Slower machines (CI) set E2E_SLOW=2.5: every timeout (Playwright's defaults and each explicit timeout=) and the
+# per-suite time limit are multiplied by it. Write new timeouts as timeout=int(N * SLOW), and wait for a condition
+# (wait_ok, wait_for_function) rather than a fixed wait_for_timeout before reading something that animates.
 SLOW = float(os.environ.get("E2E_SLOW", "1"))
 DIST, EXE, OUT = ARGS.dist, ARGS.exe, ARGS.out
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -86,7 +88,7 @@ def ok_all(name, steps=None):
     failed = [s for s in steps if not s[1]]
     ok(name, bool(steps) and not failed, " · ".join(f"{s[0]}: {'ok' if s[1] else 'FAIL ' + str(s[2] if len(s) > 2 else '')[:300]}" for s in steps))
 
-def wait_ok(page, condition, timeout=5000):
+def wait_ok(page, condition, timeout=int(5000 * SLOW)):
     """Whether a condition (JavaScript) comes true within the timeout: for checks whose test is the wait itself."""
     try:
         page.wait_for_function(condition, timeout=timeout); return True
@@ -278,7 +280,7 @@ def add(page, name, expect):
     page.fill("#search-input", name)
     page.press("#search-input", "Enter")
     # The app itself queues searches one per second, so there is no need to wait here.
-    page.wait_for_function(f"document.querySelectorAll('.stop').length === {expect}", timeout=8000)
+    page.wait_for_function(f"document.querySelectorAll('.stop').length === {expect}", timeout=int(8000 * SLOW))
 
 
 DESKTOP = dict(viewport={"width": 1440, "height": 900}, device_scale_factor=2, accept_downloads=True, permissions=["clipboard-read", "clipboard-write"])
@@ -306,7 +308,7 @@ def new_page(browser, **options):
     page.wait_for_selector("#editor-map canvas", state="attached")
     return ctx, page
 
-def route_ready(page, timeout=8000):
+def route_ready(page, timeout=int(8000 * SLOW)):
     """Waits for "Route ready" in the status line (the fake routers answer at once; only `routing` needs longer, for its retries)."""
     page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=timeout)
 
@@ -314,7 +316,7 @@ def scrub_to(page, value):
     """Moves the preview's position slider (0–1000) as a drag would."""
     page.evaluate("v => { const s = document.querySelector('#scrubber'); s.value = String(v); s.dispatchEvent(new Event('input')); }", value)
 
-def stage_idle(page, action, timeout=3000):
+def stage_idle(page, action, timeout=int(3000 * SLOW)):
     """Runs action (one that redraws the video frame) and waits until the frame has finished drawing.
     If nothing needed drawing, the frame never reports it: then it goes on after the timeout."""
     before = page.locator("#stage").get_attribute("data-idle") or "0"
@@ -324,7 +326,7 @@ def stage_idle(page, action, timeout=3000):
     # An idle from the frame before can land just after the action; two animation frames let the overlay paint.
     page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
 
-def open_preview(page, timeout=3000):
+def open_preview(page, timeout=int(3000 * SLOW)):
     """Opens the preview and waits until it plays: the player has drawn a frame at a new moment.
     (A playing preview never goes idle, so stage_idle would only time out here.)"""
     before = page.locator("#scrubber").get_attribute("data-time") or ""
@@ -370,25 +372,25 @@ def suite_search(browser):
 
     # Search shows choices when a name is ambiguous.
     page.fill("#search-input", "springfield"); page.press("#search-input", "Enter")
-    page.wait_for_selector(".result", timeout=5000)
+    page.wait_for_selector(".result", timeout=int(5000 * SLOW))
     ok_step("Ambiguous search offers a choice", page.locator(".result").count() == 3 and "Massachusetts" in page.locator(".result").nth(1).inner_text())
     page.locator(".result").nth(1).click()
-    page.wait_for_function("document.querySelectorAll('.stop').length === 1", timeout=5000)
+    page.wait_for_function("document.querySelectorAll('.stop').length === 1", timeout=int(5000 * SLOW))
     ok_step("Picking a result adds that place", page.locator(".search-results").is_hidden() and "Springfield" in page.locator(".stop-name").first.input_value())
     ok_all("Search: an ambiguous search offers a choice, picking one adds it")
     # Wrong place? Find the right one.
     stop_menu(page, 0, "Find the right place")
     ok_step("Find the right place prefills the search", page.input_value("#search-input") == "Springfield" and "is-replacing" in page.get_attribute("#search-form", "class"))
     page.fill("#search-input", "paris"); page.press("#search-input", "Enter")
-    page.wait_for_function("document.querySelector('.stop-name').value === 'Paris'", timeout=5000)
+    page.wait_for_function("document.querySelector('.stop-name').value === 'Paris'", timeout=int(5000 * SLOW))
     ok_step("The stop moves to the new place", page.locator(".stop").count() == 1)
     ok_all("Search: Find the right place prefills the search and moves the stop")
     # Several places at once.
     page.fill("#search-input", "berlin; prague; vienna"); page.press("#search-input", "Enter")
-    page.wait_for_function("document.querySelectorAll('.stop').length === 4", timeout=15000)
+    page.wait_for_function("document.querySelectorAll('.stop').length === 4", timeout=int(15000 * SLOW))
     ok_step("A list of places adds several stops", [page.locator(".stop-name").nth(i).input_value() for i in range(4)] == ["Paris", "Berlin", "Prague", "Vienna"])
     page.fill("#search-input", "berlin, prague"); page.press("#search-input", "Enter")
-    page.wait_for_selector(".result-list", timeout=5000)
+    page.wait_for_selector(".result-list", timeout=int(5000 * SLOW))
     ok_step("Comma lists offer 'Add 2 stops'", "Add 2 stops" in page.inner_text(".result-list"))
     ok_all("Search: a list of places adds several stops, comma lists offer them")
     page.keyboard.press("Escape")
@@ -412,44 +414,44 @@ def suite_search(browser):
     ok("Auto pace: legs get seconds from their distance", all(leg_auto(page, i) for i in range(2)) and durs[0] != durs[1], str(durs))
     # Stations: entrances and platforms fold into the station; real choices are listed with their kind.
     page.fill("#search-input", "wien hbf"); page.press("#search-input", "Enter")
-    page.wait_for_selector(".result", timeout=5000)
+    page.wait_for_selector(".result", timeout=int(5000 * SLOW))
     kinds = page.locator(".result .kind").all_inner_texts()
     ok_step("Station search folds entrances and shows the kinds", kinds == ["Station", "Station"] and "incl. 2 entrances" in page.locator(".result").first.inner_text(), str(kinds))
     page.locator(".result").nth(1).hover(); page.wait_for_timeout(600)
     ok_step("Highlighting a result previews it on the map", page.locator(".pin-preview").count() == 1)
     page.locator(".result").first.click()
-    page.wait_for_function("document.querySelectorAll('.stop').length === 4", timeout=5000)
+    page.wait_for_function("document.querySelectorAll('.stop').length === 4", timeout=int(5000 * SLOW))
     ok_step("Picking it adds the station, preview cleared", page.locator(".stop-name").nth(3).input_value() == "Wien Hauptbahnhof" and page.locator(".pin-preview").count() == 0)
     ok_all("Stations: entrances folded, kinds shown, previewed on the map, added")
     # Add after a chosen stop.
     stop_menu(page, 0, "Add stops after this")
     ok_step("'Add after' shows where new stops go", page.locator("#insert-chip").is_visible() and "Berlin" in page.inner_text("#insert-chip"))
     page.fill("#search-input", "paris"); page.press("#search-input", "Enter")
-    page.wait_for_function("document.querySelectorAll('.stop').length === 5", timeout=5000)
+    page.wait_for_function("document.querySelectorAll('.stop').length === 5", timeout=int(5000 * SLOW))
     names = [page.locator(".stop-name").nth(i).input_value() for i in range(5)]
     ok_step("The new stop goes in after the chosen one", names[:3] == ["Berlin", "Paris", "Prague"] and page.locator(".leg").count() == 4, str(names))
     ok_all("'Add after': shows where new stops go and puts them there")
     page.locator("#insert-chip button").click()
     # Flights.
     page.fill("#search-input", "LH400"); page.press("#search-input", "Enter")
-    page.wait_for_selector(".result", timeout=8000)
+    page.wait_for_selector(".result", timeout=int(8000 * SLOW))
     ok_step("A flight number shows the flight", "LH400" in page.locator(".result").first.inner_text() and "FRA" in page.locator(".result").first.inner_text())
     page.locator(".result").first.hover(); page.wait_for_timeout(300)
     ok_step("The flight preview shows both airports", page.locator(".pin-preview").count() == 2)
     ok_all("Flights: a flight number shows the flight with both airports")
     page.locator(".result").first.click()
-    page.wait_for_function("document.querySelectorAll('.stop').length === 7", timeout=5000)
+    page.wait_for_function("document.querySelectorAll('.stop').length === 7", timeout=int(5000 * SLOW))
     ok_step("A flight adds both airports and a flight leg", "(JFK)" in page.locator(".stop-name").nth(6).input_value()
        and page.locator(".leg-mode").last.inner_text() == "Flight"
        and page.locator(".stop").nth(6).locator(".stop-sub").inner_text() == "✈ LH400")
     page.fill("#search-input", "FRA - JFK"); page.press("#search-input", "Enter")
-    page.wait_for_selector(".result", timeout=8000)
+    page.wait_for_selector(".result", timeout=int(8000 * SLOW))
     ok_step("Two airport codes work too", "FRA–JFK" in page.locator(".result").first.inner_text())
     ok_all("Flights: a flight adds both airports and a flight leg, two airport codes too")
     page.keyboard.press("Escape")
     before = len([u for u in requests if "nominatim" in u])
     page.fill("#search-input", "Neu-ulm"); page.press("#search-input", "Enter")
-    page.wait_for_function("[...document.querySelectorAll('.stop-name')].some(e => e.value === 'Neu-Ulm')", timeout=8000)
+    page.wait_for_function("[...document.querySelectorAll('.stop-name')].some(e => e.value === 'Neu-Ulm')", timeout=int(8000 * SLOW))
     asked = [u for u in requests if "nominatim" in u][before:]
     ok("A town like Neu-Ulm is a place, not two airport codes (one search)", len([u for u in asked if "search" in u]) == 1, str(asked))
     page.keyboard.press("Escape")
@@ -469,23 +471,23 @@ def suite_routing(browser):
     three_stops(page)
     set_mode(page, 1, "Rail")
     page.wait_for_timeout(400)
-    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=10000)
+    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=int(10000 * SLOW))
     ok("Rail leg uses its own mode", leg_mode(page, 1) == "Rail")
     last_brouter = [u for u in requests if "brouter" in u][-1]
     ok("Rail stops snap to nearby stations first", any("overpass" in u for u in requests) and "16.383" in last_brouter and "profile=rail" in last_brouter, last_brouter[-90:])
     before = len(requests)
     set_mode(page, 1, "Road")
     page.wait_for_timeout(400)
-    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=10000)
+    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=int(10000 * SLOW))
     set_mode(page, 1, "Rail")
     page.wait_for_timeout(600)
-    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=10000)
+    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=int(10000 * SLOW))
     ok("Switching modes back and forth reuses routed legs", len(requests) == before and page.locator("#itinerary .hint-warn").count() == 0, f"{len(requests) - before} new requests")
     # Routed legs are kept in the browser: after a reload the same trip needs no routing request.
     page.wait_for_timeout(500)
     before = len([u for u in requests if "brouter" in u or "route/v1" in u or "overpass" in u])
     page.reload(); page.wait_for_selector("#editor-map canvas", state="attached")
-    page.wait_for_function("document.querySelectorAll('.leg').length == 2 && !document.querySelector('.leg-flag.is-busy')", timeout=10000)
+    page.wait_for_function("document.querySelectorAll('.leg').length == 2 && !document.querySelector('.leg-flag.is-busy')", timeout=int(10000 * SLOW))
     page.wait_for_timeout(1500)
     after = len([u for u in requests if "brouter" in u or "route/v1" in u or "overpass" in u])
     ok("Routed legs are kept in the browser: a reload asks no router", after == before and page.locator("#itinerary .hint-warn").count() == 0, f"{after - before} new routing requests")
@@ -496,13 +498,13 @@ def suite_routing(browser):
     before = len(requests)
     set_mode(page, 0, "Rail")
     page.wait_for_timeout(400)
-    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready') || document.querySelector('#status').textContent.includes('failed')", timeout=30000)
+    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready') || document.querySelector('#status').textContent.includes('failed')", timeout=int(30000 * SLOW))
     brs = [u for u in requests[before:] if "brouter" in u]
     ok("A search cut short is retried, a long leg is split at a middle station", page.locator("#itinerary .hint-warn").count() == 0 and len(brs) >= 4 and brs[0] == brs[1] and "Route ready" in page.inner_text("#status"),
        f"{len(brs)} BRouter requests, status: {page.inner_text('#status')}")
     rail_limit["km"] = None
     set_mode(page, 0, "Road"); page.wait_for_timeout(300)
-    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=10000)
+    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=int(10000 * SLOW))
 
 
     stop_menu(page, 1, "Hide marker")
@@ -511,7 +513,7 @@ def suite_routing(browser):
 
     fail_routes.add("routed-foot")  # walking routes are not cached yet, so this request fails
     set_mode(page, 1, "Walk")
-    page.wait_for_selector("#itinerary .hint-warn", timeout=30000)
+    page.wait_for_selector("#itinerary .hint-warn", timeout=int(30000 * SLOW))
     ok("Failed routing falls back to a straight line with a note", "straight line" in page.inner_text("#itinerary .hint-warn") and "Trying again" in page.inner_text("#status"), page.inner_text("#status"))
     ok_step("The leg row and the trip check flag it", "straight" in page.locator(".leg").nth(1).locator(".leg-flag").inner_text() and page.locator("#trip-check.is-warn").is_visible()
        and page.locator(".leg").nth(1).locator(".leg-flag svg.icon").count() == 1 and "⚠" not in page.locator(".leg").nth(1).locator(".leg-flag").inner_text())
@@ -521,15 +523,15 @@ def suite_routing(browser):
     page.keyboard.press("Escape")
     fail_routes.discard("routed-foot")
     page.locator("#itinerary .hint-warn [data-retry]").click()
-    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=15000)
+    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=int(15000 * SLOW))
     ok("“Try again” routes the failed leg", page.locator("#itinerary .hint-warn").count() == 0)
     fail_routes.add("routed-foot")
     set_mode(page, 1, "Rail")
-    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=15000)
+    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=int(15000 * SLOW))
     fail_routes.clear()
     set_mode(page, 1, "Rail")
     page.wait_for_timeout(400)
-    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=10000)
+    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=int(10000 * SLOW))
     ctx.close()
 
 def suite_editor(browser):
@@ -552,12 +554,12 @@ def suite_editor(browser):
     items = page.locator(".popover-item").all_inner_texts()
     ok_step("Right-click on the map offers to add a stop there", any("Add a stop here" in i for i in items), str(items))
     page.locator(".popover-item", has_text="Add a stop here").click()
-    page.wait_for_function("document.querySelectorAll('.stop').length === 4", timeout=5000)
-    page.wait_for_function("[...document.querySelectorAll('.stop-name')].some(e => e.value === 'Lakeside')", timeout=5000)
+    page.wait_for_function("document.querySelectorAll('.stop').length === 4", timeout=int(5000 * SLOW))
+    page.wait_for_function("[...document.querySelectorAll('.stop-name')].some(e => e.value === 'Lakeside')", timeout=int(5000 * SLOW))
     ok_step("A stop put on the map gets the place's name", page.locator(".stop-name").nth(3).input_value() == "Lakeside" and any("/reverse" in u for u in requests))
     ok_all("Map menu: right-click adds a stop there, named after the place")
     stop_menu(page, 3, "Remove stop")
-    page.wait_for_function("document.querySelectorAll('.stop').length === 3", timeout=5000)
+    page.wait_for_function("document.querySelectorAll('.stop').length === 3", timeout=int(5000 * SLOW))
     route_ready(page)
     page.evaluate("document.activeElement && document.activeElement.blur()")
     page.keyboard.press("Escape"); page.wait_for_timeout(100)
@@ -625,7 +627,7 @@ def suite_editor(browser):
     with page.expect_file_chooser() as fc:
         page.locator(".stop").nth(1).locator("text=Use a picture").click()
     fc.value.set_files(files=[{"name": "me.png", "mimeType": "image/png", "buffer": png("#3a7")}])
-    page.wait_for_selector(".pin-image", timeout=5000)
+    page.wait_for_selector(".pin-image", timeout=int(5000 * SLOW))
     ok("Stop gets a marker picture", page.locator(".stop-badge-image").count() == 1)
 
     page.click("#edit-button")
@@ -681,7 +683,7 @@ def suite_editor(browser):
     with page.expect_file_chooser() as fc:
         page.locator("text=Import style").click()
     fc.value.set_files(f"{OUT}/style.json")
-    page.wait_for_selector('.style-card:has-text("My Pop")', timeout=5000)
+    page.wait_for_selector('.style-card:has-text("My Pop")', timeout=int(5000 * SLOW))
     ok_step("Importing a style file adds and applies it", page.locator('[data-style="saved-0"]').get_attribute("aria-checked") == "true"
        and page.locator('[data-layer="streetNames"] .zoom-value').inner_text() == "z14.5")
     with page.expect_file_chooser() as fc:
@@ -691,13 +693,13 @@ def suite_editor(browser):
     ok_step("A project file is not taken as a style", "not a Waypoint Slop style" in page.inner_text("#status"), page.inner_text("#status"))
     ok_all("Style files: importing adds and applies one, a project file is not a style")
     page.locator("text=Share style").click()
-    page.wait_for_function("document.querySelector('#status').textContent.includes('copied')", timeout=5000)
+    page.wait_for_function("document.querySelector('#status').textContent.includes('copied')", timeout=int(5000 * SLOW))
     style_link = page.evaluate("navigator.clipboard.readText()")
     other = ctx.new_page(); watch(other)
     other.goto(style_link)
     other.wait_for_selector("#editor-map canvas", state="attached")
     other.click("#tab-style")
-    other.wait_for_function("!location.hash", timeout=8000)
+    other.wait_for_function("!location.hash", timeout=int(8000 * SLOW))
     other.wait_for_timeout(300)
     ok("A style link adds the style for the receiver", "#style=" not in other.url and other.locator('.style-card:has-text("My Pop")').count() == 1
        and other.locator('[data-style="saved-0"]').get_attribute("aria-checked") == "true", f"{len(style_link)} chars")
@@ -721,7 +723,7 @@ def suite_editor(browser):
     with page.expect_file_chooser() as fc:
         page.locator("text=Add a picture to the map").click()
     fc.value.set_files(files=[{"name": "castle.png", "mimeType": "image/png", "buffer": png("#c84")}])
-    page.wait_for_selector(".map-picture", timeout=5000)
+    page.wait_for_selector(".map-picture", timeout=int(5000 * SLOW))
     page.locator(".picture input").first.fill("Castle"); page.locator(".picture input").first.blur()
     ok("Picture placed on the map", page.locator(".map-picture").count() == 1 and page.locator(".picture").count() == 1)
 
@@ -742,7 +744,7 @@ def suite_editor(browser):
     stage_idle(page, lambda: page.locator("#scrubber").fill("450"))
     page.screenshot(path=f"{OUT}/desktop-preview.png")
 
-    with page.expect_download(timeout=30000) as dl:
+    with page.expect_download(timeout=int(30000 * SLOW)) as dl:
         page.click("#still-button")
     dl.value.save_as(f"{OUT}/still.png")
     w, h = map(int, subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0", f"{OUT}/still.png"], capture_output=True, text=True).stdout.strip().split(","))
@@ -768,7 +770,7 @@ def suite_editor(browser):
        and len(saved["pictures"]) == 1 and saved["pictures"][0]["label"] == "Castle" and saved["theme"]["layers"]["streetNames"]["show"] and saved["theme"]["layers"]["streetNames"]["minZoom"] == 14.5 and saved["theme"]["labels"]["language"] == "both"
        and sum(1 for x in saved["stops"] if x["image"]) == 1)
     page.set_input_files("#project-file", f"{OUT}/project.json")
-    page.wait_for_function("document.querySelectorAll('.stop').length === 4", timeout=5000)
+    page.wait_for_function("document.querySelectorAll('.stop').length === 4", timeout=int(5000 * SLOW))
     ok_step("Saved project opens again", page.locator('input[data-bind="video.headline"]').input_value() == "Race to Vienna")
     ok_all("Project file: saved as version 3 with pictures and names, opens again")
     ctx.close()
@@ -791,11 +793,11 @@ def suite_teams(browser):
     ok("Neighbouring road legs are routed with one request", len(new) == 1 and new[0].count(";") == 4 and page.locator("#itinerary .hint-warn").count() == 0, f"{len(new)} requests")
 
     page.click("#share-project")
-    page.wait_for_function("document.querySelector('#status').textContent.includes('Link copied')", timeout=5000)
+    page.wait_for_function("document.querySelector('#status').textContent.includes('Link copied')", timeout=int(5000 * SLOW))
     link = page.evaluate("navigator.clipboard.readText()")
     other = ctx.new_page(); watch(other)
     other.goto(link)
-    other.wait_for_function("document.querySelectorAll('.stop').length === 5", timeout=8000)
+    other.wait_for_function("document.querySelectorAll('.stop').length === 5", timeout=int(8000 * SLOW))
     ok("Share link opens the same trip", "#trip=" not in other.url and other.locator(".stop-name").nth(4).input_value() == "S4", f"{len(link)} chars")
     other.close()
 
@@ -867,7 +869,7 @@ def suite_teams(browser):
     page.locator("#player-follow").select_option(label="Follow: Team Blue"); page.wait_for_timeout(1500)
     page.screenshot(path=f"{OUT}/desktop-teams-follow.png")
     page.locator("#player-follow").select_option(value="all")
-    with page.expect_download(timeout=30000) as dl:
+    with page.expect_download(timeout=int(30000 * SLOW)) as dl:
         page.click("#still-button")
     dl.value.save_as(f"{OUT}/teams-still.png")
     ok("Still image with several teams", os.path.getsize(f"{OUT}/teams-still.png") > 10000)
@@ -977,7 +979,7 @@ def suite_solo(browser):
     with page.expect_file_chooser() as fc:
         page.locator(".stop").nth(1).get_by_role("button", name="Add photos").click()
     fc.value.set_files(files=[{"name": "berlin.png", "mimeType": "image/png", "buffer": png("#d5a")}])
-    page.wait_for_selector(".photo-thumb", timeout=5000)
+    page.wait_for_selector(".photo-thumb", timeout=int(5000 * SLOW))
     ok("Arrival photo added to a stop", page.locator(".photo-thumb").count() == 1)
     leg0 = leg_secs(page, 0)
     legs_total = sum(leg_secs(page, i) for i in range(4))
@@ -1007,7 +1009,7 @@ def suite_solo(browser):
     expected = int(lengths[0].split(":")[0]) * 60 + int(lengths[0].split(":")[1])
     ok_step("Parts: one part exports as its own short MP4", "part-1-of-" in dl.value.suggested_filename and abs(secs - expected - 1) < 1.2, f"{dl.value.suggested_filename} {secs:.1f}s vs {expected}s")
     ok_all("Parts: split at stops, none too long, one part exports as its own MP4")
-    page.wait_for_function("document.querySelector('#export-status').textContent.startsWith('Done')", timeout=10000)
+    page.wait_for_function("document.querySelector('#export-status').textContent.startsWith('Done')", timeout=int(10000 * SLOW))
     page.select_option("#part-select", "1"); page.wait_for_timeout(300)
     ok_step("Parts: a part can be previewed on its own", page.inner_text("#time").endswith(lengths[1]) and "Export part 2" in page.inner_text("#export-button"), page.inner_text("#time"))
     stage_idle(page, lambda: page.locator("#scrubber").fill("60"))
@@ -1027,7 +1029,7 @@ def suite_solo(browser):
 
 
     page.set_input_files("#gpx-trip", {"name": "hike.gpx", "mimeType": "application/gpx+xml", "buffer": GPX.encode()})
-    page.wait_for_function("document.querySelectorAll('.stop').length === 7", timeout=5000)
+    page.wait_for_function("document.querySelectorAll('.stop').length === 7", timeout=int(5000 * SLOW))
     ok("GPX trip appends stops and a GPX leg", page.locator(".leg-mode").last.inner_text() == "GPX")
 
 
@@ -1038,7 +1040,7 @@ def suite_solo(browser):
           "segments": [{"from": "a", "to": "b", "settings": {"mode": "follow", "place": "", "lat": None, "lng": None, "duration": 9, "defaultDuration": False, "zoom": 5, "easing": "linear", "freezeMode": "hold", "freezeDuration": 3, "color": "#123456", "lineStyle": "dashed", "weight": 6}}],
           "video": {"resolution": "1920x1080", "duration": 15, "mapView": "3d", "showExportHeadline": True, "exportHeadline": "Old project", "followStopMarkers": False, "showFollowMarker": True, "followMarkerIcon": "✦", "followMarkerColor": "#ffc38f", "followMarkerSize": 38, "terrain": False}}
     page.set_input_files("#project-file", {"name": "old.json", "mimeType": "application/json", "buffer": json.dumps(v1).encode()})
-    page.wait_for_function("document.querySelectorAll('.stop').length === 2", timeout=5000)
+    page.wait_for_function("document.querySelectorAll('.stop').length === 2", timeout=int(5000 * SLOW))
     page.wait_for_timeout(500)
     leg = page.evaluate("JSON.parse(JSON.stringify(window.__project ?? null))")
     ok("Version 1 project opens (mode, timing, style kept)",
@@ -1072,14 +1074,14 @@ def suite_view3d(browser):
     page.locator('input[name="view3d"][value="tilt"]').check(force=True)
     # The map eases to the angle (0.7 s); without a GPU a frame can take longer than that, so wait for the readout.
     readout = "document.querySelector('#zoom-readout').textContent"
-    wait_ok(page, f"{readout}.includes('tilt 45°') && !{readout}.includes('turn')", int(5000 * SLOW))
+    wait_ok(page, f"{readout}.includes('tilt 45°') && !{readout}.includes('turn')", 5000)
     ok_step("3D: Tilted leans the editor map back", "tilt 45°" in page.inner_text("#zoom-readout") and "turn" not in page.inner_text("#zoom-readout"), page.inner_text("#zoom-readout"))
     ok_all("3D: the editor map is flat in 2D and leans back when Tilted")
     ok_step("3D: Tilted shows no tilt or turn sliders", page.locator('input[data-bind="video.view3d.pitch"]').is_hidden() and page.locator('input[data-bind="video.view3d.terrain"]').is_visible())
     page.locator('input[name="view3d"][value="free"]').check(force=True)
-    wait_ok(page, f"{readout}.includes('tilt 50°')", int(5000 * SLOW))
+    wait_ok(page, f"{readout}.includes('tilt 50°')", 5000)
     page.locator('input[data-bind="video.view3d.bearing"]').fill("30")
-    wait_ok(page, f"{readout}.includes('turn 30°') && {readout}.includes('tilt 50°')", int(5000 * SLOW))
+    wait_ok(page, f"{readout}.includes('turn 30°') && {readout}.includes('tilt 50°')", 5000)
     ok_step("3D: Free 3D turns the editor map with the slider", "turn 30°" in page.inner_text("#zoom-readout") and "tilt 50°" in page.inner_text("#zoom-readout"), page.inner_text("#zoom-readout"))
     ok_all("3D: Tilted has no sliders, Free 3D turns the map with them")
     ok("3D: the page itself doesn't scroll", page.evaluate("document.documentElement.scrollHeight <= innerHeight"))
@@ -1089,7 +1091,7 @@ def suite_view3d(browser):
     stage_idle(page, lambda: page.locator("#scrubber").fill("400"))
     leg = page.inner_text("#camera-zoom")
     ok("3D: the video uses the angle; the opening tilts less", "tilt 40°" in opening and "tilt 50°" in leg and "turn 30°" in leg, f"{opening} | {leg}")
-    with page.expect_download(timeout=20000) as dl:
+    with page.expect_download(timeout=int(20000 * SLOW)) as dl:
         page.click("#still-button")
     dl.value.save_as(f"{OUT}/3d-still.png")
     from PIL import Image as _Im
@@ -1131,7 +1133,9 @@ def suite_view3d(browser):
     tilt.fill("20"); tilt.blur(); page.wait_for_timeout(1000)
     ok_step("3D: a leg's own angle shows on the map while it's open", "tilt 20°" in page.inner_text("#zoom-readout"), page.inner_text("#zoom-readout"))
     page.focus("#editor-map canvas"); page.wait_for_timeout(200)
-    page.keyboard.press("Shift+ArrowLeft"); page.wait_for_timeout(1200)
+    page.keyboard.press("Shift+ArrowLeft")
+    # The map eases round and saves the leg's turn when it stops; without a GPU that can take a few seconds.
+    wait_ok(page, "(() => { const i = document.querySelector('input[aria-label=\"Turn of this leg\"]'); return i && i.value !== '30'; })()")
     leg_turn = page.locator('input[aria-label="Turn of this leg"]').input_value() if page.locator('input[aria-label="Turn of this leg"]').count() else "?"
     video_turn = page.locator('input[data-bind="video.view3d.bearing"]').input_value()
     ok_step("3D: turning the map while the leg is open changes the leg, not the video", leg_turn not in ("30", "?") and video_turn == "30", f"leg {leg_turn}, video {video_turn}")
@@ -1226,7 +1230,7 @@ def suite_fixes(browser):
     page.locator('.leg.is-open select[aria-label="Camera after arriving"]').select_option("area")
     page.locator('.leg.is-open input[aria-label="Area to show"]').fill("mallorca")
     page.locator('.leg.is-open .shot-field button', has_text="Set").click()
-    page.wait_for_function("document.querySelector('.leg [data-leg-flag=\"0\"]')?.textContent.includes('Mallorca')", timeout=8000)
+    page.wait_for_function("document.querySelector('.leg [data-leg-flag=\"0\"]')?.textContent.includes('Mallorca')", timeout=int(8000 * SLOW))
     step_pill = page.locator(".leg").nth(0).locator(".leg-pill-step")
     ok("Fixes: a camera shot after arriving shows in the leg row, with a pause added", "Mallorca" in step_pill.inner_text() and step_pill.locator("svg.icon").count() == 1 and "📷" not in page.locator(".leg").nth(0).locator(".leg-flag").inner_text() and "pause 3 s" in (page.locator("#timeline .segment").first.get_attribute("title") or "").replace("\u00a0", " "))
     open_leg(page, 1)
@@ -1444,8 +1448,8 @@ def suite_photos(browser):
     with page.expect_file_chooser() as fc:
         page.locator(".start-option", has_text="From your photos").click()
     fc.value.set_files(sorted(glob.glob(os.path.join(HERE, "photos", "*.jpg"))))
-    page.wait_for_selector("#photos-panel[open]", timeout=15000)
-    page.wait_for_function("[...document.querySelectorAll('.photo-text input')].every(i => !i.value.startsWith('Place'))", timeout=15000)
+    page.wait_for_selector("#photos-panel[open]", timeout=int(15000 * SLOW))
+    page.wait_for_function("[...document.querySelectorAll('.photo-text input')].every(i => !i.value.startsWith('Place'))", timeout=int(15000 * SLOW))
     rows = page.locator(".photo-stop").all_inner_texts()
     ok("Photos: grouped into places, photos without location left out", len(rows) == 4 and "2 without location" in page.inner_text("#photos-panel"), str(len(rows)))
     ok("Photos: times are the local times on the photos", "09:05" in rows[0] or "9:05" in rows[0], rows[0])
@@ -1457,7 +1461,7 @@ def suite_photos(browser):
     ok("Photos: tapping the photo shows another one", page.locator(".photo-pick").first.get_attribute("data-count").startswith("3/"), page.locator(".photo-pick").first.get_attribute("data-count"))
     page.locator(".photo-mode select").first.select_option("rail")
     page.locator("#photos-panel button", has_text="Add 3 stops").click()
-    page.wait_for_function("document.querySelectorAll('.stop').length === 3", timeout=10000)
+    page.wait_for_function("document.querySelectorAll('.stop').length === 3", timeout=int(10000 * SLOW))
     page.wait_for_timeout(1500)
     times = page.locator(".leg-time").all_inner_texts()
     ok("Photos: stops with day labels, the chosen mode, and photo times", [n.input_value() for n in page.locator(".stop-name").all()] == ["Berlin", "Prague", "Vienna"]
@@ -1480,7 +1484,7 @@ def suite_photos(browser):
     with page.expect_file_chooser() as fc:
         page.locator(".start-option", has_text="From your photos").tap()
     fc.value.set_files(sorted(glob.glob(os.path.join(HERE, "photos-android", "*"))))
-    page.wait_for_selector("#photos-panel[open]", timeout=15000)
+    page.wait_for_selector("#photos-panel[open]", timeout=int(15000 * SLOW))
     text = page.inner_text("#photos-panel")
     page.screenshot(path=f"{OUT}/photos-android.png")
     ok_step("Photos without location: a dialog says what was found and why (Android)", "2 with a time, 0 with a location" in text and "Android's photo picker removes the location" in text, text[:160])
@@ -1591,7 +1595,7 @@ def suite_phone(browser):
                     "waits": [{"at": 0.5, "seconds": 2, "caption": ""}],
                     "cameraStops": [{"at": 0.4, "hold": 2, "flyIn": 1, "flyOut": 1, "view": {"look": "marker", "zoomBy": 2}}, {"at": 0.8, "hold": 2, "flyIn": 1, "flyOut": 1, "view": {"look": "marker", "zoomBy": 2}}]})
     legs[1].update({"hold": 2})
-    load_project(pp, demo, timeout=15000)
+    load_project(pp, demo, timeout=int(15000 * SLOW))
     row = pp.locator(".leg").nth(0)
     pills = row.locator(".leg-pill").all_inner_texts()
     said = row.locator(".leg-said").text_content() if row.locator(".leg-said").count() else ""
@@ -1789,12 +1793,12 @@ def suite_features(browser):
     route_ready(page)
     stop_menu(page, 0, "Add stops after this")
     page.fill("#search-input", "linz"); page.press("#search-input", "Enter")
-    page.wait_for_function("document.querySelector('#status').textContent.includes('straight on')", timeout=8000)
+    page.wait_for_function("document.querySelector('#status').textContent.includes('straight on')", timeout=int(8000 * SLOW))
     ok("A stop inside a shared stretch says the route splits there", "Team Blue still goes straight on" in page.inner_text("#status"), page.inner_text("#status"))
     page.click("#undo-button"); page.wait_for_timeout(300); route_ready(page)
     ctx.close()
 
-def load_project(page, data, timeout=5000):
+def load_project(page, data, timeout=int(5000 * SLOW)):
     """Opens a project (a dict) as if the person picked its file, and waits until it is open and its route
     drawn ("Opened f.json. Route ready.", nothing busy)."""
     page.evaluate("document.querySelector('#status').textContent = ''")
@@ -1965,7 +1969,7 @@ def suite_camera_view(browser):
         open_preview(page); page.click("#play-button")
         zoom_at(page, 4.5, 6 * len(data["teams"][0]["legs"]))
         page.wait_for_timeout(1500)
-        with page.expect_download(timeout=20000) as dl:
+        with page.expect_download(timeout=int(20000 * SLOW)) as dl:
             page.click("#still-button")
         path = f"{OUT}/names-{names}.png"; dl.value.save_as(path)
         page.click("#close-player")
@@ -2526,7 +2530,7 @@ def suite_creator_camera(browser):
     set_bound(page, "video.camera.offsetX", "-0.2"); set_bound(page, "video.camera.lookAhead", "0.15")
     # The dot slides to its place (a CSS transition); on a busy machine that takes longer than its 0.15 s.
     wait_ok(page, """(() => { const f = document.querySelector('#frame-box').getBoundingClientRect(), m = document.querySelector('#frame-marker').getBoundingClientRect();
-        return Math.abs((m.left - f.left) / f.width - 0.3) < 0.01; })()""", int(3000 * SLOW))
+        return Math.abs((m.left - f.left) / f.width - 0.3) < 0.01; })()""", 3000)
     box_w = page.locator("#frame-box").evaluate("e => e.getBoundingClientRect().width")
     box_l = page.locator("#frame-box").evaluate("e => e.getBoundingClientRect().left")
     mark_x = page.locator("#frame-marker").evaluate("e => e.getBoundingClientRect().left")
@@ -2664,7 +2668,7 @@ def suite_creator_camera(browser):
     def pink_at(seconds):
         open_preview(page); page.click("#play-button")
         scrub(page, seconds, total); page.wait_for_timeout(1200)
-        with page.expect_download(timeout=20000) as dl:
+        with page.expect_download(timeout=int(20000 * SLOW)) as dl:
             page.click("#still-button")
         path = f"{OUT}/creator-look-{seconds}.png"; dl.value.save_as(path)
         page.click("#close-player")
@@ -2743,7 +2747,7 @@ def suite_creator_waits(browser):
     for i, l in enumerate(clock["teams"][0]["legs"]): l.update({"depart": 540 + 60 * i, "arrive": 600 + 60 * i, "easing": "ease", "waits": []})
     clock["teams"][0]["legs"][0]["waits"] = [{"at": 0.5, "seconds": 2, "note": "Ferry"}]
     load(page, clock)
-    page.wait_for_selector("#timeline .timeline-clock .wait-mark", state="attached", timeout=5000)
+    page.wait_for_selector("#timeline .timeline-clock .wait-mark", state="attached", timeout=int(5000 * SLOW))
     marks = page.locator("#timeline .timeline-clock .wait-mark")
     legs_n = len(clock["teams"][0]["legs"])
     box_style = marks.first.evaluate("e => [parseFloat(e.style.left), parseFloat(e.style.width), getComputedStyle(e).position, e.getBoundingClientRect().width]")
@@ -2923,7 +2927,7 @@ def suite_creator_detours(browser):
     for i, l in enumerate(cclock["teams"][0]["legs"]): l.update({"depart": 540 + 60 * i, "arrive": 600 + 60 * i})
     cclock["teams"][0]["legs"][0]["cameraStops"] = [{"at": 0.5, "hold": 3, "flyIn": 1.5, "flyOut": 1.5, "view": {"look": "marker", "zoomBy": 2}}]
     load(page, cclock)
-    page.wait_for_selector("#timeline .timeline-clock", state="attached", timeout=5000)
+    page.wait_for_selector("#timeline .timeline-clock", state="attached", timeout=int(5000 * SLOW))
     cmark = page.locator("#timeline .stop-mark")
     ok("Camera detours: the trip-clock timeline shows a zoom detour where it starts", cmark.count() == 1 and cmark.get_attribute("data-kind") == "zoom" and abs(cmark.evaluate("e => parseFloat(e.style.left)") - 50 / len(cclock["teams"][0]["legs"])) < 0.5,
        str(cmark.evaluate("e => e.style.cssText")) if cmark.count() else "none")
@@ -3403,11 +3407,11 @@ def suite_creator_circle(browser):
     moves_on = leg.locator(".field", has_text="Moves on")
     ok_step("Open leg notes: the circle's pause warning shows with a short pause, and Moves on is hidden by a pause", "sets off before the circle ends" in fold.inner_text() and not moves_on.is_visible(), fold.inner_text()[:200])
     set_in(leg.locator('input[aria-label="Pause at end"]'), 6)
-    try: page.wait_for_function(gone, timeout=3000)
+    try: page.wait_for_function(gone, timeout=int(3000 * SLOW))
     except Exception: pass
     ok_step("Open leg notes: a longer pause takes the warning away without reopening the leg", "sets off before the circle ends" not in fold.inner_text())
     set_in(leg.locator('input[aria-label="Pause at end"]'), 0)
-    try: page.wait_for_function(shown, timeout=3000)
+    try: page.wait_for_function(shown, timeout=int(3000 * SLOW))
     except Exception: pass
     ok_step("Open leg notes: no pause brings the warning back, and shows Moves on", moves_on.is_visible(), fold.inner_text()[:200])
     ok_all("Open leg notes: the circle's pause warning follows the pause without reopening the leg")
@@ -3416,7 +3420,7 @@ def suite_creator_circle(browser):
     words = fix.inner_text() if fix.count() == 1 else ""
     need = float(words.split(" ")[1]) if words.startswith("Pause ") else -1
     if fix.count() == 1: fix.click()
-    try: page.wait_for_function(gone, timeout=3000)
+    try: page.wait_for_function(gone, timeout=int(3000 * SLOW))
     except Exception: pass
     hold = save_project(page, "creator-orbit-pause-fix.json")["teams"][0]["legs"][0]["hold"]
     ok("Detour fixes: 'the marker sets off' offers the pause as one tap; it sets the pause (stepper too) and the warning goes",
@@ -3429,7 +3433,7 @@ def suite_creator_circle(browser):
     waits = leg.locator("details.leg-waits")
     ok_step("Open leg notes: the waits note says how long the leg lasts", "The leg still lasts 4 s" in waits.inner_text(), waits.inner_text()[:200])
     set_in(leg.locator('input[aria-label="Duration of leg 1 in seconds"]'), 10)
-    try: page.wait_for_function("() => document.querySelector('.leg.is-open details.leg-waits').innerText.includes('lasts 10 s')", timeout=3000)
+    try: page.wait_for_function("() => document.querySelector('.leg.is-open details.leg-waits').innerText.includes('lasts 10 s')", timeout=int(3000 * SLOW))
     except Exception: pass
     ok_step("Open leg notes: a new Duration is in the waits note at once", "lasts 10 s" in waits.inner_text(), waits.inner_text()[:200])
     ok_all("Open leg notes: the waits note says how long the leg lasts, at once")
@@ -3615,7 +3619,7 @@ def suite_editing(browser):
     files = []
     page.on("download", lambda d: (files.append(d.suggested_filename), d.save_as(f"{OUT}/editing-{d.suggested_filename}")))
     panel.locator("button", has_text="Export 2 videos").click()
-    page.wait_for_function("document.querySelector('#export-status').textContent.includes('Done')", timeout=120000)
+    page.wait_for_function("document.querySelector('#export-status').textContent.includes('Done')", timeout=int(120000 * SLOW))
     page.wait_for_timeout(800)
     mp4s = [f for f in files if f.endswith(".mp4")]
     ok_step("Perspectives: one file for the video as set and one following Team B", len(mp4s) == 2 and any("team-b" in f for f in mp4s), str(mp4s))
@@ -3642,7 +3646,7 @@ def suite_editing(browser):
     ok("Chapters: a short video says why there are none", "at least three chapters" in panel.locator("#exports-status").inner_text(), panel.locator("#exports-status").inner_text())
 
     # Pictures at every arrival, in one ZIP.
-    with page.expect_download(timeout=30000) as dl:
+    with page.expect_download(timeout=int(30000 * SLOW)) as dl:
         panel.locator("button", has_text="Pictures at every arrival").click()
     dl.value.save_as(f"{OUT}/editing-arrivals.zip")
     names = zipfile.ZipFile(f"{OUT}/editing-arrivals.zip").namelist()
@@ -3693,7 +3697,7 @@ def suite_editing(browser):
     ok_step("Text only: the key colour is offered", not page.locator("#key-color-field").evaluate("e => e.hidden"))
     open_preview(page); page.click("#play-button")
     scrub(page, 3); page.wait_for_timeout(800)
-    with page.expect_download(timeout=20000) as dl:
+    with page.expect_download(timeout=int(20000 * SLOW)) as dl:
         page.click("#still-button")
     dl.value.save_as(f"{OUT}/editing-overlay.png")
     img = _I.open(f"{OUT}/editing-overlay.png").convert("RGB")
@@ -3894,7 +3898,7 @@ def suite_shapes_picker(browser):
           const [mx, my] = stage.dataset.marker.split(',').map(Number); const k = canvas.width / stage.clientWidth;
           const d = canvas.getContext('2d', { willReadFrequently: true }).getImageData(Math.round((mx - 40) * k), Math.round((my - 60) * k), Math.round(80 * k), Math.round(110 * k)).data;
           let c = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 40) c++; return c > 100;
-        }""", timeout=8000)
+        }""", timeout=int(8000 * SLOW))
         except Exception: pass
     stage_idle(page, lambda: scrub_to(page, 450)); drawn()
     round_ = below("round")
