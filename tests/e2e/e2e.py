@@ -268,8 +268,26 @@ def new_page(browser, **options):
     page.wait_for_selector("#editor-map canvas", state="attached")
     return ctx, page
 
-def route_ready(page, timeout=15000):
+def route_ready(page, timeout=8000):
+    """Waits for "Route ready" in the status line (the fake routers answer at once; only `routing` needs longer, for its retries)."""
     page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=timeout)
+
+def scrub_to(page, value):
+    """Moves the preview's position slider (0–1000) as a drag would."""
+    page.evaluate("v => { const s = document.querySelector('#scrubber'); s.value = String(v); s.dispatchEvent(new Event('input')); }", value)
+
+def stage_idle(page, action, timeout=3000):
+    """Runs action (one that redraws the video frame) and waits until the frame has finished drawing.
+    If nothing needed drawing, the frame never reports it: then it goes on after the timeout."""
+    before = page.locator("#stage").get_attribute("data-idle") or "0"
+    action()
+    try: page.wait_for_function(f"(document.querySelector('#stage').dataset.idle || '0') !== '{before}'", timeout=timeout)
+    except Exception: pass
+
+def export_timeout(seconds, fps=30, per_frame=0.25):
+    """Milliseconds to wait for an export of this many seconds of video: 10 s plus a quarter second a frame
+    (use per_frame=0.9 for 3D with terrain). A hang then fails in a minute, not in five."""
+    return int((10 + seconds * fps * per_frame) * 1000)
 
 def three_stops(page):
     for i, name in enumerate(["berlin", "prague", "vienna"], 1):
@@ -336,7 +354,7 @@ def suite_search(browser):
     page.locator("#status .link-button").click(); page.wait_for_timeout(200)
     ok("Undo from the status brings it back", page.locator(".stop").count() == 4)
     stop_menu(page, 2, "Remove stop")
-    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=15000)
+    route_ready(page)
     durs = [leg_secs(page, i) for i in range(2)]
     ok("Auto pace: legs get seconds from their distance", all(leg_auto(page, i) for i in range(2)) and durs[0] != durs[1], str(durs))
     # Stations: entrances and platforms fold into the station; real choices are listed with their kind.
@@ -381,7 +399,7 @@ def suite_search(browser):
     page.click("#menu summary"); page.click("#new-project"); page.wait_for_timeout(300)
     for i, name in enumerate(["berlin", "prague", "vienna"], 1):
         add(page, name, i)
-    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=10000)
+    route_ready(page)
     ok("3 stops, 2 legs, routed", page.locator(".leg").count() == 2, page.inner_text("#summary"))
     seen = page.evaluate("window.__busySeen")
     ok("Map shows a busy chip while waiting for servers", any("Routing" in t for t in seen) and any("Searching" in t for t in seen), str(seen[:4]))
@@ -479,7 +497,7 @@ def suite_editor(browser):
     ok("A stop put on the map gets the place's name", page.locator(".stop-name").nth(3).input_value() == "Lakeside" and any("/reverse" in u for u in requests))
     stop_menu(page, 3, "Remove stop")
     page.wait_for_function("document.querySelectorAll('.stop').length === 3", timeout=5000)
-    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=10000)
+    route_ready(page)
     page.evaluate("document.activeElement && document.activeElement.blur()")
     page.keyboard.press("Escape"); page.wait_for_timeout(100)
     page.keyboard.press("j"); page.wait_for_timeout(150)
@@ -655,7 +673,7 @@ def suite_editor(browser):
     ok("Still image at export size", (w, h) == (720, 1280), f"{w}x{h}")
 
     started = time.time()
-    with page.expect_download(timeout=240000) as dl:
+    with page.expect_download(timeout=export_timeout(8)) as dl:
         page.click("#export-button")
     dl.value.save_as(f"{OUT}/video.mp4")
     codec, vw, vh, dur, frames = ffprobe(f"{OUT}/video.mp4")
@@ -690,7 +708,7 @@ def suite_teams(browser):
     trip["teams"] = [dict(trip["teams"][0], stopIds=[f"s{i}" for i in range(5)], legs=[dict(trip["teams"][0]["legs"][0], mode="road", track=None) for _ in range(4)])]
     before = len(requests)
     page.set_input_files("#project-file", {"name": "trip.json", "mimeType": "application/json", "buffer": json.dumps(trip).encode()})
-    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=15000)
+    route_ready(page)
     new = [u for u in requests[before:] if "/route/v1/" in u]
     ok("Neighbouring road legs are routed with one request", len(new) == 1 and new[0].count(";") == 4 and page.locator(".hint-warn").count() == 0, f"{len(new)} requests")
 
@@ -713,7 +731,7 @@ def suite_teams(browser):
     before = len(requests)
     add(page, "vienna", 2)
     page.wait_for_timeout(400)
-    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=10000)
+    route_ready(page)
     ok("Second team routes its own leg", page.locator(".timeline-row").count() == 2 and page.locator(".leg").count() == 1, f"{page.locator('.timeline-row').count()} timeline rows")
     page.locator(".team-add").click(); page.locator(".team-add").click()
     ok("Number of teams is dynamic", page.locator(".team-chip:not(.team-add)").count() == 4)
@@ -749,7 +767,7 @@ def suite_teams(browser):
     page.wait_for_timeout(500)
     ok("Meet another team at its stop", page.locator(".stop").count() == 3 and "Shared with Team Red" in page.locator(".stop").nth(2).inner_text()
        and page.locator(".timeline-row.is-active .segment.meets").count() >= 1)
-    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=15000)
+    route_ready(page)
     page.locator(".team-chip", has_text="Team Purple").click()
     # New teams open their settings; open them only if they were closed since.
     if not page.evaluate("document.getElementById('team-settings').open"): page.locator(".team-more summary").click()
@@ -786,7 +804,7 @@ def suite_teams(browser):
     bg = page.evaluate("getComputedStyle(document.body).backgroundColor")
     ok("Dark appearance", page.evaluate("document.documentElement.dataset.theme") == "dark" and bg == "rgb(23, 22, 20)", bg)
     page.click("text=Or start from the team race demo")
-    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=20000)
+    route_ready(page)
     page.wait_for_timeout(1200)
     page.screenshot(path=f"{OUT}/desktop-dark-example.png")
     page.click("#menu summary")
@@ -800,7 +818,7 @@ def suite_clock(browser):
     ctx, page = new_page(browser, **DESKTOP)
     teams_on(page)
     page.click("text=Or start from the team race demo")
-    route_ready(page, 20000)
+    route_ready(page)
     page.click("#tab-video")
     page.locator("#timing-section summary").click()
     page.locator('input[name="timing"][value="clock"]').check(force=True)
@@ -846,7 +864,7 @@ def suite_clock(browser):
     page.locator('input[data-bind="timing.skipQuiet"]').check(force=True)
     page.select_option('select[data-bind="video.quality"]', "720")
     page.click("#preview-button"); page.wait_for_timeout(1000)
-    with page.expect_download(timeout=240000) as dl:
+    with page.expect_download(timeout=export_timeout(14)) as dl:
         page.click("#export-button")
     dl.value.save_as(f"{OUT}/clock.mp4")
     codec, vw, vh, dur, frames = ffprobe(f"{OUT}/clock.mp4")
@@ -863,7 +881,7 @@ def suite_solo(browser):
     page.click("#menu summary"); page.click("#new-project"); page.wait_for_timeout(300)
     page.click("#tab-route")
     page.click("text=Start from the demo")
-    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=20000)
+    route_ready(page)
     page.wait_for_timeout(500)
     ok("Solo example: one traveller, five stops, auto pace", page.locator(".stop").count() == 5 and page.locator(".team-chip:not(.team-add)").count() <= 1
        and leg_auto(page, 0))
@@ -894,7 +912,7 @@ def suite_solo(browser):
     page.locator("#parts-panel button", has_text="Split automatically").click(); page.wait_for_timeout(400)
     lengths = [r.split("\n")[2] for r in page.locator(".part-row").all_inner_texts()]
     ok("Parts: split automatically at stops, none too long", len(lengths) >= 3 and all(l <= "0:15" for l in lengths), str(lengths))
-    with page.expect_download(timeout=300000) as dl:
+    with page.expect_download(timeout=export_timeout(15)) as dl:
         page.locator(".part-row").first.locator("button", has_text="Export").click()
     dl.value.save_as(f"{OUT}/part1.mp4")
     codec, w, h, secs, frames = ffprobe(f"{OUT}/part1.mp4")
@@ -961,7 +979,7 @@ def suite_view3d(browser):
     page = tctx.new_page(); watch(page)
     page.goto(f"http://localhost:{PORT}/")
     page.wait_for_selector("#editor-map canvas", state="attached")
-    page.locator("text=Start from the demo").click(); page.wait_for_timeout(2500)
+    page.locator("text=Start from the demo").click(); route_ready(page)
     page.click("#tab-style")
     section = page.locator("details.view3d")
     ok("3D: an extra, closed, showing 2D", not section.evaluate("d => d.open") and "2D" in section.locator("summary").inner_text())
@@ -980,7 +998,7 @@ def suite_view3d(browser):
     page.locator("#scrubber").fill("400"); page.wait_for_timeout(1200)
     leg = page.inner_text("#camera-zoom")
     ok("3D: the video uses the angle; the opening tilts less", "tilt 40°" in opening and "tilt 50°" in leg and "turn 30°" in leg, f"{opening} | {leg}")
-    with page.expect_download(timeout=60000) as dl:
+    with page.expect_download(timeout=20000) as dl:
         page.click("#still-button")
     dl.value.save_as(f"{OUT}/3d-still.png")
     from PIL import Image as _Im
@@ -1040,10 +1058,7 @@ def suite_view3d(browser):
         page.click("#preview-button"); page.wait_for_timeout(1500)
         rows = []
         for v in range(300, 341, 2):
-            before = page.locator("#stage").get_attribute("data-idle") or "0"
-            page.evaluate("v => { const s = document.querySelector('#scrubber'); s.value = String(v); s.dispatchEvent(new Event('input')); }", v)
-            try: page.wait_for_function(f"(document.querySelector('#stage').dataset.idle || '0') !== '{before}'", timeout=20000)
-            except Exception: pass
+            stage_idle(page, lambda: scrub_to(page, v), 20000)  # terrain: slow frames
             page.wait_for_timeout(120)
             st = page.locator("#stage")
             rows.append((float(st.get_attribute("data-elevation") or 0), float(st.get_attribute("data-clearance") or 0), st.get_attribute("data-moved")))
@@ -1063,16 +1078,12 @@ def suite_view3d(browser):
     trip["teams"][0]["legs"][0].update(mode="flight", track=None)
     trip["video"]["view3d"].update(mode="tilt", terrain=False, arc=0.15)
     def plane_lift(data):
-        page.set_input_files("#project-file", {"name": "f.json", "mimeType": "application/json", "buffer": json.dumps(data).encode()})
-        page.wait_for_timeout(2500)
+        load_project(page, data)
         page.click("#preview-button"); page.wait_for_timeout(1500)
         total = float(page.evaluate("() => { const [a, b] = document.querySelector('#time').textContent.split(' / ')[1].split(':'); return Number(a) * 60 + Number(b); }"))
         leg = data["teams"][0]["legs"][0]
         mid = data["video"]["intro"] + leg["duration"] / 2
-        before = page.locator("#stage").get_attribute("data-idle") or "0"
-        page.evaluate("v => { const s = document.querySelector('#scrubber'); s.value = String(v); s.dispatchEvent(new Event('input')); }", round(mid / total * 1000))
-        try: page.wait_for_function(f"(document.querySelector('#stage').dataset.idle || '0') !== '{before}'", timeout=20000)
-        except Exception: pass
+        stage_idle(page, lambda: scrub_to(page, round(mid / total * 1000)), 20000)
         page.wait_for_timeout(300)
         lift = float(page.locator("#stage").get_attribute("data-marker-lift") or 0)
         marker = page.locator("#stage").get_attribute("data-marker")
@@ -1097,7 +1108,7 @@ def suite_fixes(browser):
     page = rctx.new_page(); watch(page)
     page.goto(f"http://localhost:{PORT}/")
     page.wait_for_selector("#editor-map canvas", state="attached")
-    page.locator("text=Start from the demo").click(); page.wait_for_timeout(2500)
+    page.locator("text=Start from the demo").click(); route_ready(page)
     leg0 = open_leg(page, 0)
     leg0.locator(".leg-duration .stepper-button").last.click(); page.wait_for_timeout(200)
     ok("Fixes: ↺ (back to automatic) shows right after changing a leg's seconds", leg0.locator(".stepper-reset").count() == 1)
@@ -1157,7 +1168,7 @@ def suite_marker(browser):
     page = mctx.new_page(); watch(page)
     page.goto(f"http://localhost:{PORT}/")
     page.wait_for_selector("#editor-map canvas", state="attached")
-    page.locator("text=Start from the demo").click(); page.wait_for_timeout(2500)
+    page.locator("text=Start from the demo").click(); route_ready(page)
     with page.expect_download() as dl:
         page.click("#menu summary"); page.click("#save-project")
     dl.value.save_as(f"{OUT}/demo-z.json")
@@ -1167,8 +1178,7 @@ def suite_marker(browser):
     for leg in data["teams"][0]["legs"]:
         leg["camera"] = "follow"; leg["zoom"] = 15; leg["duration"] = 10; leg["autoDuration"] = False
     data["video"]["headline"] = ""; data["video"]["subtitle"] = ""
-    page.set_input_files("#project-file", {"name": "f.json", "mimeType": "application/json", "buffer": json.dumps(data).encode()})
-    page.wait_for_timeout(2500)
+    load_project(page, data)
     page.click("#preview-button"); page.wait_for_timeout(500)
     page.click("#play-button"); page.locator("#scrubber").fill("150"); page.wait_for_timeout(1200); page.click("#play-button")
     track = page.evaluate("""() => new Promise(resolve => {
@@ -1198,7 +1208,7 @@ def suite_marker(browser):
     page = rctx.new_page(); watch(page)
     page.goto(f"http://localhost:{PORT}/")
     page.wait_for_selector("#editor-map canvas", state="attached")
-    page.locator("text=Start from the demo").click(); route_ready(page, 20000)
+    page.locator("text=Start from the demo").click(); route_ready(page)
     if not page.evaluate("document.getElementById('team-settings').open"): page.locator(".team-more summary").click()
     mark = page.locator(".mark-input"); mark.fill("🦊"); mark.blur(); page.wait_for_timeout(400)
     def map_only(at):
@@ -1210,7 +1220,7 @@ def suite_marker(browser):
         return shot
     map_only("500")
     again = map_only("520")
-    page.reload(); page.wait_for_selector("#editor-map canvas", state="attached"); page.wait_for_timeout(2500)
+    page.reload(); page.wait_for_selector("#editor-map canvas", state="attached"); route_ready(page)
     fresh = map_only("520")
     diff = _IC.difference(again, fresh).convert("L").point(lambda v: 255 if v > 40 else 0)
     changed = sum(1 for v in diff.getdata() if v)
@@ -1226,15 +1236,14 @@ def suite_marker(browser):
     page = cctx.new_page(); watch(page)
     page.goto(f"http://localhost:{PORT}/")
     page.wait_for_selector("#editor-map canvas", state="attached")
-    page.locator("text=Start from the demo").click(); route_ready(page, 20000)
+    page.locator("text=Start from the demo").click(); route_ready(page)
     data = save_project(page, "demo-cam")
     data["teams"][0]["image"] = "data:image/png;base64," + _b64.b64encode(_buf.getvalue()).decode()
     data["video"]["headline"] = ""; data["video"]["subtitle"] = ""; data["video"]["intro"] = 2
     data["video"]["camera"].update({"mode": "follow", "zoom": 11, "lookAhead": 0.25, "offsetY": 0.15})
     for i, leg in enumerate(data["teams"][0]["legs"]):
         leg["camera"] = "auto"; leg["zoom"] = 11 if i == 0 else 8 if i % 2 else 6; leg["duration"] = 4; leg["hold"] = 0; leg["autoDuration"] = False
-    page.set_input_files("#project-file", {"name": "f.json", "mimeType": "application/json", "buffer": json.dumps(data).encode()})
-    page.wait_for_timeout(2500)
+    load_project(page, data)
     page.click("#preview-button"); page.wait_for_timeout(500); page.click("#play-button")
     def marker_path(start, end):
         """Marker position on the overlay (frame pixels) at each scrubber step from start to end."""
@@ -1278,7 +1287,7 @@ def suite_review(browser):
     page.click("#menu summary"); page.locator("#teams-switch").check(force=True); page.wait_for_timeout(300)
     if page.evaluate("document.querySelector('#menu').open"): page.click("#menu summary")
     page.click("#menu summary"); page.click("#new-project"); page.wait_for_timeout(500)
-    page.locator("text=Or start from the team race demo").click(); page.wait_for_timeout(3000)
+    page.locator("text=Or start from the team race demo").click(); route_ready(page)
     ok("Review: team chips show each team's marker", page.locator(".team-chip .marker-preview").count() == 2)
     ok("Review: the settings row names the team and its marker", "Team Red" in page.locator(".team-more summary").inner_text() and "each leg's emoji" in page.locator(".team-more summary").inner_text(), page.locator(".team-more summary").inner_text())
     page.locator('.team-chip[aria-selected="true"]').click(); page.wait_for_timeout(300)
@@ -1379,7 +1388,7 @@ def suite_phone(browser):
     page.wait_for_selector("#editor-map canvas", state="attached")
     for i, name in enumerate(["paris", "berlin", "prague"], 1):
         add(page, name, i)
-    page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=10000)
+    route_ready(page)
     set_mode(page, 0, "Flight", tap=True)
     page.wait_for_timeout(1200)
     page.screenshot(path=f"{OUT}/phone-route.png", full_page=True)
@@ -1549,7 +1558,7 @@ def suite_features(browser):
     # Teams: notes for shared stops and splits, leaderboard switch, events, one video per team.
     ctx, page = new_page(browser, **DESKTOP)
     teams_on(page)
-    page.locator("text=Or start from the team race demo").click(); route_ready(page, 20000)
+    page.locator("text=Or start from the team race demo").click(); route_ready(page)
     shared = next(i for i in range(page.locator(".stop").count()) if "Shared with" in page.locator(".stop").nth(i).inner_text())
     page.locator(".stop").nth(shared).locator('button[title="More actions"]').click()
     detail = page.locator(".popover-item", has_text="Hide marker").inner_text()
@@ -1592,10 +1601,14 @@ def suite_features(browser):
     ok("Perspectives export puts the followed team back", page.locator("#player-follow").input_value() == one["id"] if page.locator("#player-follow").count() else True)
     ctx.close()
 
-def load_project(page, data):
-    """Opens a project (a dict) as if the person picked its file."""
+def load_project(page, data, timeout=5000):
+    """Opens a project (a dict) as if the person picked its file, and waits until it is open and its route
+    drawn ("Opened f.json. Route ready.", nothing busy)."""
+    page.evaluate("document.querySelector('#status').textContent = ''")
     page.set_input_files("#project-file", {"name": "f.json", "mimeType": "application/json", "buffer": json.dumps(data).encode()})
-    page.wait_for_timeout(1500)
+    routed = any(t.get("legs") for t in data.get("teams", []))
+    page.wait_for_function("""routed => { const s = document.querySelector('#status').textContent;
+      return (s.includes('Opened') && (!routed || s.includes('Route ready')) || s.includes('Routing failed')) && document.querySelector('#map-busy').hidden; }""", arg=routed, timeout=timeout)
 
 def zoom_at(page, seconds, total, wait=0):
     """The camera zoom the preview shows at a time (the preview must be open)."""
@@ -1641,7 +1654,7 @@ def suite_camera_view(browser):
     # Real glyphs for bold text (stop names), so the stop-name check below can see the names.
     glyphs = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts", "noto-sans-bold-0-255.pbf"), "rb").read()
     ctx.route("**/fonts/Noto*Bold/0-255.pbf", lambda r: r.fulfill(body=glyphs, content_type="application/x-protobuf", headers=CORS))
-    page.locator("text=Start from the demo").click(); route_ready(page, 20000)
+    page.locator("text=Start from the demo").click(); route_ready(page)
     page.click("#tab-video")
     section = page.locator("#camera-section")
     if not section.evaluate("d => d.open"): section.locator("summary").click()
@@ -1735,7 +1748,7 @@ def suite_camera_view(browser):
     short["video"].update({"intro": 0, "outro": 0, "endHold": 2, "quality": 720})
     load(page, short); page.wait_for_timeout(1000)
     page.click("#preview-button"); page.wait_for_timeout(600)
-    with page.expect_download(timeout=120000) as dl:
+    with page.expect_download(timeout=export_timeout(3)) as dl:
         page.click("#export-button")
     dl.value.save_as(f"{OUT}/end-hold.mp4")
     seconds = ffprobe(f"{OUT}/end-hold.mp4")[3]
@@ -1754,7 +1767,7 @@ def suite_camera_view(browser):
         page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
         zoom_at(page, 4.5, 6 * len(data["teams"][0]["legs"]))
         page.wait_for_timeout(1500)
-        with page.expect_download(timeout=60000) as dl:
+        with page.expect_download(timeout=20000) as dl:
             page.click("#still-button")
         path = f"{OUT}/names-{names}.png"; dl.value.save_as(path)
         page.click("#close-player")
@@ -1788,7 +1801,7 @@ def suite_camera_steady(browser):
     load, fixed = load_project, fixed_legs
     ctx, page = new_page(browser, **DESKTOP)
     teams_on(page)
-    page.locator("text=Or start from the team race demo").click(); route_ready(page, 20000)
+    page.locator("text=Or start from the team race demo").click(); route_ready(page)
     data = fixed(save_project(page, "camera-all.json"))
     data["video"].update({"intro": 0, "outro": 0, "follow": "all"})
     data["video"]["camera"].update({"zoom": 10, "maxSpeed": 0})
@@ -1810,7 +1823,7 @@ def suite_camera_steady(browser):
     # Tile levels: features that come with a new level fade in as the camera zooms into it, instead
     # of popping up in one frame; a camera that stays on one level fades nothing.
     ctx, page = new_page(browser, **DESKTOP)
-    page.locator("text=Start from the demo").click(); route_ready(page, 20000)
+    page.locator("text=Start from the demo").click(); route_ready(page)
     data = fixed(save_project(page, "camera-levels.json"))
     data["video"].update({"intro": 3, "introHold": 0, "outro": 0, "headline": "", "subtitle": ""})
     data["video"]["camera"].update({"zoom": 10, "maxSpeed": 0})
@@ -1838,7 +1851,7 @@ def suite_camera_steady(browser):
     # A fast-leg zoom-out that wavers around a whole zoom stays on it, instead of switching tile
     # levels back and forth every few seconds ("Close follow" on the demo: 9.02, 8.98, 9.02 …).
     ctx, page = new_page(browser, **DESKTOP)
-    page.locator("text=Start from the demo").click(); route_ready(page, 20000)
+    page.locator("text=Start from the demo").click(); route_ready(page)
     page.click("#tab-video")
     page.locator("#camera-presets .preset-button", has_text="Close follow").click(); page.wait_for_timeout(300)
     data = save_project(page, "camera-hover.json")
@@ -1860,7 +1873,7 @@ def suite_camera_steady(browser):
 
     # Damping: on a serpentine, a steady camera follows the general direction instead of every bend.
     ctx, page = new_page(browser, **DESKTOP)
-    page.locator("text=Start from the demo").click(); route_ready(page, 20000)
+    page.locator("text=Start from the demo").click(); route_ready(page)
     data = save_project(page, "camera-steady.json")
     team = data["teams"][0]
     team["stopIds"] = team["stopIds"][:2]
@@ -1901,10 +1914,7 @@ def suite_camera_steady(browser):
         load(page, data)
         page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
         def marker_at(k):
-            before = page.locator("#stage").get_attribute("data-idle") or "0"
-            page.evaluate("v => { const s = document.querySelector('#scrubber'); s.value = String(v); s.dispatchEvent(new Event('input')); }", k)
-            try: page.wait_for_function(f"(document.querySelector('#stage').dataset.idle || '0') !== '{before}'", timeout=20000)
-            except Exception: pass
+            stage_idle(page, lambda: scrub_to(page, k))
             x, y = page.locator("#stage").get_attribute("data-marker").split(",")
             return float(x), float(y)
         points = [marker_at(k) for k in range(300, 400, 2)]
@@ -1954,7 +1964,7 @@ def suite_camera_detours(browser):
     load, fixed, px, jumps = load_project, fixed_legs, frame_px, frame_jumps
     sample = lambda times, total: camera_sample(page, times, total)
     ctx, page = new_page(browser, **DESKTOP)
-    page.locator("text=Start from the demo").click(); route_ready(page, 20000)
+    page.locator("text=Start from the demo").click(); route_ready(page)
     stops = fixed(save_project(page, "camera-stops.json"), seconds=6, hold=0)
     stops["video"].update({"intro": 0, "outro": 0, "headline": "", "subtitle": "", "legCaption": False, "progressBar": False})
     stops["video"]["camera"].update({"zoom": 10, "maxSpeed": 0, "damping": 0, "lookAhead": 0, "offsetX": 0, "offsetY": 0})
@@ -2138,7 +2148,7 @@ def suite_camera_detours(browser):
     ctx.close()
     ctx, page = new_page(browser, **DESKTOP)
     teams_on(page)
-    page.locator("text=Or start from the team race demo").click(); route_ready(page, 20000)
+    page.locator("text=Or start from the team race demo").click(); route_ready(page)
     race = fixed(save_project(page, "camera-stops-race.json"), seconds=6, hold=0)
     race["video"]["camera"].update({"zoom": 10, "maxSpeed": 0})
     race["video"].update({"follow": "all", "switches": [], "intro": 0, "outro": 0, "news": "note"})
@@ -2232,7 +2242,7 @@ def creator_start(browser):
     """A page with the demo and the camera the creator suites start from (Chase cam, then Close follow: flat, the
     tilt and turn of Chase cam kept), as creator_trip; the team without a picture and no camera damping."""
     ctx, page = new_page(browser, **DESKTOP)
-    page.locator("text=Start from the demo").click(); route_ready(page, 20000)
+    page.locator("text=Start from the demo").click(); route_ready(page)
     page.click("#tab-video")
     for name in ("Chase cam", "Close follow"):
         page.locator("#camera-presets .preset-button", has_text=name).click(); page.wait_for_timeout(300)
@@ -2261,7 +2271,7 @@ def suite_creator_camera(browser):
     load, scrub, zoom_at = creator_helpers()
 
     ctx, page = new_page(browser, **DESKTOP)
-    page.locator("text=Start from the demo").click(); route_ready(page, 20000)
+    page.locator("text=Start from the demo").click(); route_ready(page)
     ok("Zoom names: the map's zoom readout says what it shows", "(" in page.inner_text("#zoom-readout"), page.inner_text("#zoom-readout"))
     page.click("#tab-video"); page.set_viewport_size({"width": 1000, "height": 600}); page.wait_for_timeout(700)
     box0 = page.evaluate("(() => { const r = document.querySelector('#frame-box').getBoundingClientRect(); return Math.min(r.width, r.height); })()")
@@ -2418,7 +2428,7 @@ def suite_creator_camera(browser):
     def pink_at(seconds):
         page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
         scrub(page, seconds, total); page.wait_for_timeout(1200)
-        with page.expect_download(timeout=60000) as dl:
+        with page.expect_download(timeout=20000) as dl:
             page.click("#still-button")
         path = f"{OUT}/creator-look-{seconds}.png"; dl.value.save_as(path)
         page.click("#close-player")
@@ -2438,10 +2448,7 @@ def suite_creator_waits(browser):
     data["teams"][0]["image"] = None
     for l in data["teams"][0]["legs"]: l.pop("waits", None)
     def marker_at(seconds):
-        before = page.locator("#stage").get_attribute("data-idle") or "0"
-        scrub(page, seconds, total)
-        try: page.wait_for_function(f"(document.querySelector('#stage').dataset.idle || '0') !== '{before}'", timeout=20000)
-        except Exception: pass
+        stage_idle(page, lambda: scrub(page, seconds, total))
         stage = page.locator("#stage")
         x, y = stage.get_attribute("data-marker").split(",")
         return float(x), float(y), float(stage.get_attribute("data-zoom")), stage.get_attribute("data-center")
@@ -2525,10 +2532,7 @@ def suite_creator_waits(browser):
     ok("Preview waits: after adding, the preview stands in the new wait, which can be removed",
        "Wait 1 · leg 1 at" in bar.inner_text() and bar.get_by_role("button", name="Remove wait 1").count() == 1 and "stayed where the marker is" in bar.inner_text(), bar.inner_text())
     def marker_now(seconds):
-        before = page.locator("#stage").get_attribute("data-idle") or "0"
-        scrub(page, seconds, total)
-        try: page.wait_for_function(f"(document.querySelector('#stage').dataset.idle || '0') !== '{before}'", timeout=20000)
-        except Exception: pass
+        stage_idle(page, lambda: scrub(page, seconds, total))
         return [float(v) for v in page.locator("#stage").get_attribute("data-center").split(",")]
     a, b = marker_now(1.1), marker_now(1.9)
     page.click("#close-player"); page.wait_for_timeout(700)
@@ -2792,7 +2796,7 @@ def suite_creator_detours(browser):
     pctx.route("**/*", route)
     phone = pctx.new_page(); watch(phone)
     phone.goto(URL); phone.wait_for_selector("#editor-map canvas", state="attached")
-    phone.set_input_files("#project-file", {"name": "f.json", "mimeType": "application/json", "buffer": json.dumps(far).encode()}); phone.wait_for_timeout(1500)
+    load_project(phone, far)
     phone.locator(".leg").first.locator(".leg-summary").tap(); phone.wait_for_timeout(200)
     phone.locator(".leg").first.locator(".leg-more > summary").tap(); phone.wait_for_timeout(200)
     pfold = phone.locator("details.camera-stops")
@@ -2803,7 +2807,7 @@ def suite_creator_detours(browser):
     steppers = pfold.locator(".camera-stop .stepper").evaluate_all("els => els.every(e => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= window.innerWidth; })")
     ok("Phone: the camera stops fold fits the sheet, steppers and all, with no sideways scrolling", inside and steppers and phone.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), f"{inside} {steppers}")
     phone.screenshot(path=f"{OUT}/creator-stoplist-phone.png")
-    phone.set_input_files("#project-file", {"name": "f.json", "mimeType": "application/json", "buffer": json.dumps(zf).encode()}); phone.wait_for_timeout(1500)
+    load_project(phone, zf)
     phone.locator(".leg").first.locator(".leg-summary").tap(); phone.wait_for_timeout(200)
     if not phone.locator(".leg").first.locator(".leg-details").is_visible(): phone.locator(".leg").first.locator(".leg-more > summary").tap(); phone.wait_for_timeout(200)
     pfold = phone.locator("details.camera-stops")
@@ -2828,7 +2832,7 @@ def suite_creator_detours(browser):
     ok("Phone: the preview's detour bar fits 390 px, each label beside its stepper", pbar.evaluate("b => b.scrollWidth <= b.clientWidth + 1") and phone.evaluate("document.documentElement.scrollWidth <= window.innerWidth") and bpairs == [] and "Camera detour 1 ·" in pbar.inner_text(),
        f"{pbar.evaluate('b => [b.scrollWidth, b.clientWidth]')} {bpairs} {pbar.inner_text()[:200]}")
     phone.evaluate("document.querySelector('#close-player').click()"); phone.wait_for_timeout(500)
-    phone.set_input_files("#project-file", {"name": "f.json", "mimeType": "application/json", "buffer": json.dumps(far).encode()}); phone.wait_for_timeout(1500)
+    load_project(phone, far)
     phone.locator(".leg").first.locator(".leg-summary").tap(); phone.wait_for_timeout(200)
     if not phone.locator(".leg").first.locator(".leg-details").is_visible(): phone.locator(".leg").first.locator(".leg-more > summary").tap(); phone.wait_for_timeout(200)
     pfold = phone.locator("details.camera-stops")
@@ -3132,7 +3136,7 @@ def suite_creator_export(browser):
     ok("Export: On screen says the text switches are off while the video shows only route and markers", not lh.evaluate("e => e.hidden") and "key colour" in lh.inner_text(), lh.inner_text())
     page.click("#preview-button"); page.wait_for_timeout(1500)
     ok("Export: the estimate mentions the frame rate", "25 fps" in page.inner_text("#export-status"), page.inner_text("#export-status"))
-    with page.expect_download(timeout=120000) as dl:
+    with page.expect_download(timeout=export_timeout(4, fps=25)) as dl:
         page.click("#export-button")
     dl.value.save_as(f"{OUT}/creator-key.mp4")
     fps, seconds = video_info(f"{OUT}/creator-key.mp4")
@@ -3148,7 +3152,7 @@ def suite_creator_export(browser):
     scrub(page, 2.5, 4); page.locator("#player").press("o")
     ok("Range: I and O mark the stretch to export", "1:01.0" not in page.inner_text("#range-text") and "0:01.0 – 0:02.5" in page.inner_text("#range-text") and page.inner_text("#export-button") == "Export range", page.inner_text("#range-text"))
     ok("Range: the estimate names the stretch to the tenth", "0:01.0–0:02.5" in page.inner_text("#export-status"), page.inner_text("#export-status"))
-    with page.expect_download(timeout=120000) as dl:
+    with page.expect_download(timeout=export_timeout(1.5, fps=25)) as dl:
         page.click("#export-button")
     name = dl.value.suggested_filename
     dl.value.save_as(f"{OUT}/creator-range.mp4")
@@ -3186,9 +3190,7 @@ def suite_creator_export(browser):
 def suite_editing(browser):
     """For video editors: follow switches, perspectives, timecode, markers and chapters, pictures at every arrival, text-only video on a key colour, points scoring."""
     import zipfile, csv as _csv, io as _io2
-    def load(page, data):
-        page.set_input_files("#project-file", {"name": "f.json", "mimeType": "application/json", "buffer": json.dumps(data).encode()})
-        page.wait_for_timeout(1500)
+    load = load_project
     def scrub(page, seconds):
         total = float(page.evaluate("() => { const [a, b] = document.querySelector('#time').textContent.split(' / ')[1].split(':'); return Number(a) * 60 + Number(b); }"))
         page.evaluate("v => { const s = document.querySelector('#scrubber'); s.value = String(v); s.dispatchEvent(new Event('input')); }", round(seconds / total * 1000))
@@ -3275,7 +3277,7 @@ def suite_editing(browser):
     ok("Chapters: a short video says why there are none", "at least three chapters" in panel.locator("#exports-status").inner_text(), panel.locator("#exports-status").inner_text())
 
     # Pictures at every arrival, in one ZIP.
-    with page.expect_download(timeout=60000) as dl:
+    with page.expect_download(timeout=30000) as dl:
         panel.locator("button", has_text="Pictures at every arrival").click()
     dl.value.save_as(f"{OUT}/editing-arrivals.zip")
     names = zipfile.ZipFile(f"{OUT}/editing-arrivals.zip").namelist()
@@ -3326,7 +3328,7 @@ def suite_editing(browser):
     ok("Text only: the key colour is offered", not page.locator("#key-color-field").evaluate("e => e.hidden"))
     page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
     scrub(page, 3); page.wait_for_timeout(800)
-    with page.expect_download(timeout=60000) as dl:
+    with page.expect_download(timeout=20000) as dl:
         page.click("#still-button")
     dl.value.save_as(f"{OUT}/editing-overlay.png")
     img = _I.open(f"{OUT}/editing-overlay.png").convert("RGB")
@@ -3543,8 +3545,7 @@ def suite_shapes_picker(browser):
       g.fillStyle = '#e4572e'; g.fillRect(0, 100, 128, 28); return c.toDataURL('image/png'); }""")
     data["teams"][0]["image"] = picture
     data["video"]["view3d"]["mode"] = "tilt"
-    page.set_input_files("#project-file", {"name": "f.json", "mimeType": "application/json", "buffer": json.dumps(data).encode()})
-    page.wait_for_timeout(2000)
+    load_project(page, data)
     page.click("#tab-video")
     ok("Shapes: a picture marker offers the team colour switch, on by default", page.locator("#marker-ring-field").is_visible() and page.locator("#marker-ring").is_checked())
     for shape in ["round", "pin", "tile", "flag", "arrow", "dot", "float"]:
@@ -3619,8 +3620,7 @@ def suite_shapes_tuning(browser):
         page.click("#close-player")
         data = save_project(page, "arrow.json")
         data["video"]["view3d"].update({"mode": "free", "pitch": 0, "bearing": bearing, "turn": "fixed", "terrain": False})
-        page.set_input_files("#project-file", {"name": "a.json", "mimeType": "application/json", "buffer": json.dumps(data).encode()})
-        page.wait_for_timeout(1500)
+        load_project(page, data)
         page.click("#preview-button"); page.wait_for_timeout(600)
         scrub(300)
         heads.append(int(ink()["icon"].split(":h")[-1]))
@@ -3696,8 +3696,7 @@ def suite_shapes_tuning(browser):
     for team in old["teams"]:
         team.pop("markerShape", None); team.pop("imageCrop", None)
         for l in team["legs"]: l.pop("markerShape", None)
-    page.set_input_files("#project-file", {"name": "old.json", "mimeType": "application/json", "buffer": json.dumps(old).encode()})
-    page.wait_for_timeout(1500)
+    load_project(page, old)
     page.click("#preview-button"); page.wait_for_timeout(600); scrub(300)
     old_icon = ink()["icon"]
     page.click("#close-player")
@@ -3708,8 +3707,7 @@ def suite_shapes_tuning(browser):
     sized["video"]["view3d"]["mode"] = "tilt"; sized["video"]["camera"].update(offsetY=0.3, mode="follow", lookAhead=0)
     def size_at(on):
         sized["video"]["traveler"]["perspective"] = on
-        page.set_input_files("#project-file", {"name": "p.json", "mimeType": "application/json", "buffer": json.dumps(sized).encode()})
-        page.wait_for_timeout(1500)
+        load_project(page, sized)
         page.click("#tab-video"); box = page.locator('input[data-bind="video.traveler.perspective"]')
         page.click("#preview-button"); page.wait_for_timeout(600); scrub(300, 1500)
         value = float(page.locator("#stage").get_attribute("data-marker-size")); page.click("#close-player")
@@ -3725,8 +3723,7 @@ def suite_shapes_tuning(browser):
     extra = dict(last, id="extra-stop", name="Extra", lat=last["lat"] + 0.05, lng=last["lng"] + 0.05)
     four["stops"].append(extra); team["stopIds"].append(extra["id"]); team["legs"].append(json.loads(json.dumps(team["legs"][-1])))
     for l in team["legs"]: l["markerShape"] = "auto"
-    page.set_input_files("#project-file", {"name": "f.json", "mimeType": "application/json", "buffer": json.dumps(four).encode()})
-    page.wait_for_timeout(1500)
+    load_project(page, four)
     page.click("#tab-route")
     def leg_shape(i):
         leg = open_leg(page, i)
@@ -3760,11 +3757,9 @@ def suite_shapes_tuning(browser):
 
 def suite_timeline(browser):
     """The timeline's marks: camera lane, strip, key, detail with Edit and Watch, keyboard, phone layout and clusters."""
-    def load(page, data):
-        page.set_input_files("#project-file", {"name": "f.json", "mimeType": "application/json", "buffer": json.dumps(data).encode()})
-        page.wait_for_timeout(1500)
+    load = load_project
     ctx, page = new_page(browser, **DESKTOP)
-    page.locator("text=Start from the demo").click(); route_ready(page, 20000)
+    page.locator("text=Start from the demo").click(); route_ready(page)
     trip = save_project(page, "timeline.json")
     legs = trip["teams"][0]["legs"]
     for l in legs: l.update({"duration": 8, "hold": 0, "autoDuration": True, "keys": [], "cameraStops": [], "waits": [], "points": [], "event": "", "camera": "auto"})
@@ -3858,7 +3853,7 @@ def suite_screens(browser):
             shot = lambda name: page.screenshot(path=f"{OUT}/screens-{label}-{scheme}-{name}.png")
             shot("1-empty")
             page.locator(".start-option", has_text="Start from the demo").click()
-            route_ready(page, 20000); page.wait_for_timeout(800)
+            route_ready(page); page.wait_for_timeout(800)
             shot("2-demo")
             leg = open_leg(page, 1)
             if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more > summary").click()
@@ -3876,7 +3871,7 @@ def suite_screens(browser):
             teams_on(page)
             page.click("#menu summary"); page.click("#new-project"); page.wait_for_timeout(300)
             page.locator("text=Or start from the team race demo").click()
-            route_ready(page, 20000); page.wait_for_timeout(800)
+            route_ready(page); page.wait_for_timeout(800)
             shot("7-team-race")
             ctx.close()
     ok("Screenshots for the UX review are saved", len([f for f in os.listdir(OUT) if f.startswith("screens-")]) >= 28)
@@ -3900,6 +3895,13 @@ def learned_costs():
 def run_worker(names):
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=EXE, args=["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"])
+        plain_context = browser.new_context
+        def new_context(**options):
+            """Every context waits 5 s for an element or a condition (the fake servers answer at once), 20 s for a page load."""
+            ctx = plain_context(**options)
+            ctx.set_default_timeout(5000); ctx.set_default_navigation_timeout(20000)
+            return ctx
+        browser.new_context = new_context
         for name in names:
             errors.clear()
             try:
