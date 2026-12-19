@@ -15,4 +15,6 @@ The full requirements and design of each area of Waypoint Slop. These files are 
 | [services.md](services.md) | Routing, search and flights, trip from photos |
 | [editor.md](editor.md) | Itinerary, bend points, selection, editing, status line, getting started, undo and versions, reordering, Style tab |
 
+Pitfalls and lessons learned, by area: [../pitfalls.md](../pitfalls.md) (read the section for the area you change).
+
 Earlier batches: [../history.md](../history.md).
