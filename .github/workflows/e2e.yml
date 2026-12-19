@@ -72,6 +72,8 @@ jobs:
           command -v ffprobe || sudo apt-get install -y ffmpeg
           echo "CHROME=$(python -c 'from playwright.sync_api import sync_playwright as s; p = s().start(); print(p.chromium.executable_path); p.stop()')" >> "$GITHUB_ENV"
       - name: Suites, shard ${{ matrix.shard }} of 4
+        env:
+          E2E_SLOW: "2.5"
         run: python3 -I tests/e2e/e2e.py dist "$CHROME" "$RUNNER_TEMP/shots" --shard ${{ matrix.shard }}/4
       - name: Screenshots of a failed run
         if: failure()

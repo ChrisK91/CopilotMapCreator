@@ -20,6 +20,8 @@ parser.add_argument("--list", action="store_true", help="list the suites and exi
 parser.add_argument("--worker", default="", help=argparse.SUPPRESS)
 parser.add_argument("--port", type=int, default=8777, help=argparse.SUPPRESS)
 ARGS = parser.parse_args()
+# Slower machines (CI) set E2E_SLOW=2.5: default timeouts and the per-suite time limit are multiplied by it.
+SLOW = float(os.environ.get("E2E_SLOW", "1"))
 DIST, EXE, OUT = ARGS.dist, ARGS.exe, ARGS.out
 HERE = os.path.dirname(os.path.abspath(__file__))
 os.makedirs(OUT, exist_ok=True)
@@ -4313,7 +4315,7 @@ def run_worker(names):
             """Every context waits 10 s for an element or a condition (the fake servers answer at once, but four
             browsers starting together can keep the preview from opening within 5 s), 20 s for a page load."""
             ctx = plain_context(**options)
-            ctx.set_default_timeout(10000); ctx.set_default_navigation_timeout(20000)
+            ctx.set_default_timeout(10000 * SLOW); ctx.set_default_navigation_timeout(20000 * SLOW)
             return ctx
         browser.new_context = new_context
         for name in names:
@@ -4353,7 +4355,7 @@ def run_all(names):
     srv, port = serve(DIST)
     learned = learned_costs()
     cost = lambda n: learned.get(n, COST.get(n, 30))
-    limit = lambda n: max(60, 2 * max(cost(n), COST.get(n, 0)))
+    limit = lambda n: SLOW * max(60, 2 * max(cost(n), COST.get(n, 0)))
     logs = tempfile.TemporaryDirectory()
     started, queue, running, done, killed = time.time(), sorted(names, key=lambda n: -cost(n)), {}, {}, set()
     try:
