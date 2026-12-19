@@ -9,6 +9,9 @@ import type { ItineraryActions } from "./itinerary";
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 const round = (value: number, digits: number) => Math.round(value * 10 ** digits) / 10 ** digits;
 
+/** A warning under a camera detour, optionally with a one-tap fix after its text ("…, or [Stay 2 s] to be back in time."). */
+interface Warning { text: string; fix?: { words: string; after: string; run: () => void } }
+
 /** One label and its control(s), side by side: the label in a fixed column, so rows line up and never wrap under it. */
 function field(label: string, control: Node | Node[], sub?: Node) {
   return h("div", { class: "detour-field" }, h("span", { class: "detour-label" }, label, sub ?? null), h("div", { class: "detour-control" }, ...(Array.isArray(control) ? control : [control])));
@@ -38,7 +41,7 @@ export function capNote(note: HTMLElement, mode: VideoSettings["view3d"]["mode"]
  * back. `lead` is the first leg of the run (legs joined at bend points), where the stops live;
  * `leadIndex` is its index. Folded away like the camera moves; its summary says how many.
  */
-export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActions, afterChange: () => void = () => {}) {
+export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActions, afterChange: () => void = () => {}, setPause: ((seconds: number) => void) | null = null) {
   const stops = lead.cameraStops;
   const changed = () => { actions.legChanged(leadIndex, false); afterChange(); };
   const bends = actions.runOf(leadIndex) !== null;
@@ -168,8 +171,12 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
       const text = h("span", { class: "hint" });
       const drawView = () => { text.textContent = `${view.name || "Your view"} · zoom ${round(view.zoom ?? 10, 1)} (${zoomName(view.zoom ?? 10)})`; };
       drawView();
+      // How to use it, as words under it (a tooltip alone never shows on a phone).
+      const how = h("span", { class: "hint stop-use-how" }, actions.mapView()
+        ? "Move the map there first (on a phone, above the sheet): what the video frame shows is taken."
+        : "Show the trip on the map first.");
       const use = h("button", { type: "button", class: "link-button stop-use", disabled: !actions.mapView(),
-        title: actions.mapView() ? "Take what the map shows inside the video frame: move the map there first (on a phone, the part above the sheet)" : "Show the trip on the map first",
+        title: actions.mapView() ? "Take what the map shows inside the video frame" : "Show the trip on the map first",
         on: { click: () => {
           const taken = actions.mapView();
           if (!taken) return;
@@ -178,7 +185,7 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
           changed();
           draw();
         } } }, icon("my_location", 16), "Use the map's view");
-      extra.push(h("div", { class: "detour-field" }, h("span", {}), h("div", { class: "detour-control" }, use, text)));
+      extra.push(h("div", { class: "detour-field" }, h("span", {}), h("div", { class: "detour-control" }, use, text, how)));
     }
 
     // More (expert): the flight there, and a place view's zoom, tilt and turn.
@@ -205,9 +212,17 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
     const drawWarn = () => {
       const item = info[k];
       const hidden = item && !item.skipped && stop.view.look !== "marker" && stop.hold > 0 && item.away > stop.hold / 2 ? item.away : 0;
-      const text = item?.skipped || (hidden ? `The marker is out of the picture for ${round(hidden, 1)} s of the ${stop.hold} s hold.` : "") || orbitWarning(stop, k);
-      warn.replaceChildren(...(text ? [icon("warning", 16), text] : []));
-      warn.hidden = !text;
+      const plain = item?.skipped || (hidden ? `The marker is out of the picture for ${round(hidden, 1)} s of the ${stop.hold} s hold.` : "");
+      const note: Warning = plain ? { text: plain } : orbitWarning(stop, k, (value) => { holdStepper.setValue(value); setHold(value); });
+      // The same warning keeps the same nodes, so a fix's button isn't swapped under a tap.
+      const key = note.text + (note.fix ? `|${note.fix.words}` : "");
+      warn.hidden = !note.text;
+      if (warn.dataset.text === key) return;
+      warn.dataset.text = key;
+      if (!note.text) { warn.replaceChildren(); return; }
+      const fix = note.fix;
+      warn.replaceChildren(icon("warning", 16), note.text,
+        ...(fix ? [h("button", { type: "button", class: "link-button stop-fix", on: { click: fix.run } }, fix.words), fix.after] : []));
     };
     notes.push(drawWhen, drawWarn);
     drawWhen();
@@ -222,25 +237,37 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
       ...extra, warn, more);
   };
   /** A stop that the video's end cuts short, or a circle whose marker travels on or sets off before it ends. */
-  function orbitWarning(stop: CameraStop, k: number): string {
-    return endWarning(stop, k) || orbitWait(stop);
+  function orbitWarning(stop: CameraStop, k: number, setHold: (hold: number) => void): Warning {
+    return endWarning(stop, k, setHold) ?? orbitWait(stop);
   }
-  /** Without an ending the video stops at its last frame: say when a stop isn't back on the route by then. */
-  function endWarning(stop: CameraStop, k: number): string {
+  /**
+   * Without an ending the video stops at its last frame: say when a stop isn't back on the route by
+   * then. The one-tap fix is the stay that fits, unless that stay would turn a circle less than asked
+   * (its own note would then ask for a longer stay): then only the ending is suggested.
+   */
+  function endWarning(stop: CameraStop, k: number, setHold: (hold: number) => void): Warning | null {
     const room = info[k]?.room;
-    if (room == null || info[k]?.skipped) return "";
+    if (room == null || info[k]?.skipped) return null;
     const back = stopFlyOut(actions.viewMode(), stop);
     const over = stop.flyIn + stop.hold + back - room;
-    if (over <= 0.05) return "";
+    if (over <= 0.05) return null;
     const most = Math.floor((room - stop.flyIn - back) * 2) / 2;
     const flight = stop.view.look === "stop" ? "the circle" : "this camera detour";
-    return `The video ends ${round(over, 1)} s before ${flight} is back on the route (the last frame keeps its view): add an ending (Video → Opening & ending)${most >= 0.5 ? ` or make the stay at most ${most} s` : ""}.`;
+    const text = `The video ends ${round(over, 1)} s before ${flight} is back on the route (the last frame keeps its view): add an ending (Video → Opening & ending)`;
+    const turnsAll = stop.view.look !== "stop" || actions.viewMode() === "2d" || most >= orbitStayFor(stop.view.turnBy ?? ORBIT_TURN);
+    if (most >= 0.5 && turnsAll) return { text: `${text}, or `, fix: { words: `Stay ${most} s`, after: " to be back in time.", run: () => setHold(most) } };
+    return { text: `${text}.` };
   }
-  function orbitWait(stop: CameraStop): string {
-    if (stop.view.look !== "stop") return "";
-    if (stop.at < 1) return lead.waits.some((wait) => Math.abs(wait.at - stop.at) < 0.01) ? "" : "The marker travels on while the camera circles here: start it on arrival (100 %) or add a wait at this point (Timing).";
+  /** A circle on arrival needs the marker to wait as long: the fix is the pause (the circle stays as set). */
+  function orbitWait(stop: CameraStop): Warning {
+    if (stop.view.look !== "stop") return { text: "" };
+    if (stop.at < 1) return { text: lead.waits.some((wait) => Math.abs(wait.at - stop.at) < 0.01) ? "" : "The marker travels on while the camera circles here: start it on arrival (100 %) or add a wait at this point (Timing)." };
     const pause = actions.stopPause(leadIndex) ?? 0;
-    return stop.flyIn + stop.hold > pause + 0.05 ? `The marker sets off before the circle ends: make the pause at least ${round(stop.flyIn + stop.hold, 1)} s, or the stay shorter.` : "";
+    const need = round(Math.ceil((stop.flyIn + stop.hold) * 2 - 1e-9) / 2, 1);
+    if (stop.flyIn + stop.hold <= pause + 0.05) return { text: "" };
+    if (!setPause) return { text: `The marker sets off before the circle ends: make the pause at least ${need} s, or the stay shorter.` };
+    const pauseTo = setPause;
+    return { text: "The marker sets off before the circle ends: ", fix: { words: `Pause ${need} s`, after: " at the end of the leg, or make the stay shorter.", run: () => { pauseTo(need); refreshNotes(); } } };
   }
   /** Keeps stored numbers tidy (a view from the map has long decimals). */
   function round2(stop: CameraStop) {

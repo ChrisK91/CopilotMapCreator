@@ -488,7 +488,9 @@ export function setupPlayer() {
       scrubber.setAttribute("aria-valuetext", `${exact(time)}, frame ${Math.round(time * fps()) + 1} of ${lastFrame() + 1}`);
     }
     $("#time").textContent = `${formatTime(time)} / ${formatTime(duration())}`;
-    $("#camera-zoom").textContent = cameraLabel(frame.camera.zoom, frame.camera.pitch, frame.camera.bearing);
+    const readout = cameraLabel(frame.camera.zoom, frame.camera.pitch, frame.camera.bearing);
+    // The bar's readout and its copy on the info line (which one shows depends on the bar's room).
+    document.querySelectorAll<HTMLElement>(".camera-zoom").forEach((element) => { element.textContent = readout; });
   }
 
   let spokenAt = 0;

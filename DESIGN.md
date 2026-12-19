@@ -92,7 +92,7 @@ A 2 px rhythm with 4 px steps for most gaps: 4–8 px inside a control group, 10
 | A one-click preset that sets several values | `.preset-button` cards (name and a short line) with `aria-pressed` on the one that matches | A select that hides what it sets |
 | A number | `stepper()`: − [value unit] +, the unit inside the number's box (`.sfield`), right after the digits (the number is as wide as what it shows; the box keeps its width, so − and + don't move); words about the value ("auto", "per trip hour") sit after it | A bare number field, a unit outside the box |
 | A travel mode | `.mode` buttons, coloured with the leg | A select |
-| Extras | `details.more-section` with `summary-value` | A new tab |
+| Extras | `details.more-section` with `summary-value` (a value too long for the title's line goes whole to the line under it, broken only between its "·" parts, never cut with "…") | A new tab |
 
 Heights line up: small controls are 34 px (`.button-small`, steppers), normal controls 40 px, main actions 44 px. On phones every main tap target is at least 44 px.
 
@@ -104,7 +104,8 @@ One icon, one meaning, from Material Icons (outlined) in `view/icons.ts`, in the
 
 - **Status line** (under the search): short, past tense ("Removed Prague."), with Undo after anything destructive. Empty when there is nothing to say.
 - **Busy:** the chip over the map (`.map-busy`) while a server works, and a spinner hint on the leg (`.leg-flag.is-busy`).
-- **Problems:** a `.hint-warn` where it happened, a `.leg-flag.is-warn` on the row, and an item in the trip check (`.trip-check.is-warn`) that jumps to it.
+- **Problems:** a `.hint-warn` where it happened, a `.leg-flag.is-warn` on the row, and an item in the trip check (`.trip-check.is-warn`) that jumps to it. When one change clearly fixes it, the warning ends with that change as a one-tap `.link-button` ("Stay 2 s", "Pause 4.5 s"); when there are several ways, it names them in words.
+- **How-to text is visible:** a step a control needs first ("Move the map there first") is a hint under it, not only its `title` (phones show no tooltips).
 - **Tips** (`.tip`): one at a time, shown once, dismissed for good; doing what it says also dismisses it.
 
 ## Writing

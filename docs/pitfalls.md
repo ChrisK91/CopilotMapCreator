@@ -51,7 +51,7 @@ Moved from CLAUDE.md section 4 (Dec 2026), which keeps only the general lessons.
 - Disclosure states are remembered (`remembered()`), so clicking an already-open disclosure closes it. Check `.open` before clicking, in code and in tests.
 - Flag emoji: Windows renders them as letters, in the DOM and on canvas, and therefore in exported videos too.
 - Two places used to decide the marker (leg emoji vs team marker), which confused users. Keep one source of truth and explain the relationship where both appear.
-- The preview's bar didn't wrap on desktop, so a long camera readout (tilt and turn) pushed Export MP4 and Close off the right edge (even at 1440 px). Bars that hold a growing number of controls must wrap or shrink; check them at 1100 px too (`PLAYER_BAR_FITS` in the tests).
+- The preview's bar didn't wrap on desktop, so a long camera readout (tilt and turn) pushed Export MP4 and Close off the right edge (even at 1440 px). Bars that hold a growing number of controls must wrap or shrink; check them at 1100 px too (`PLAYER_BAR_FITS` in the tests). On the other side, a bar that always wraps wastes a line of video at 1440 px: it is one line when that fits (the readout moves under it), checked by "Preview bar: one line at 1440 px".
 - A select's text is clipped silently on a phone (about 130 px of text in the detour rows): keep option names short and check every option, not just the selected one (`SELECT_FITS`).
 - The video-frame guide dims its surroundings with a huge box-shadow. The map stage must clip it, or it greys the sidebar on desktop.
 

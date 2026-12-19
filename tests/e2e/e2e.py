@@ -1413,6 +1413,12 @@ def suite_review(browser):
     ok_step("Review: a section's summary follows its setting", "faint" in page.locator('[data-summary="route"]').inner_text())
     ok_all("Video tab: fine-tuning folded with current values that follow the settings")
     page.locator("#panel-video").screenshot(path=f"{OUT}/review-video.png")
+    # A nested fold's value that doesn't fit beside its title moves whole to its own line (it used to wrap mid-phrase under the title).
+    set_bound(page, "video.endHold", 2); page.wait_for_timeout(200)
+    if not page.evaluate("document.getElementById('ending-section').open"): page.locator("#ending-section > summary").click()
+    timing = page.evaluate("""() => { const v = document.querySelector('#ending-timing .more-value'), s = v.parentElement;
+      const title = s.getClientRects()[0]; return [v.getClientRects().length, Math.round(v.getBoundingClientRect().top - title.top), v.textContent]; }""")
+    ok("Fold values: Camera timing's value is one block on its own line, not split under the title", timing[0] == 1 and timing[1] > 8, str(timing))
     vctx.close()
 
 def suite_photos(browser):
@@ -1512,6 +1518,14 @@ def suite_phone(browser):
     set_bound(page, "video.quality", 720); page.wait_for_timeout(200)
     ok_step("Phone: no export note at 720p", page.locator("#phone-quality-hint").count() == 1 and page.locator("#phone-quality-hint").is_hidden())
     ok_all("Phone: the note about phone exports shows only above 720p")
+    # A folded section's value that is too long for its title's line goes whole to the next line: never "…", never "2" and "s" apart.
+    set_bound(page, "video.outro", 3); set_bound(page, "video.endHold", 2); page.wait_for_timeout(300)
+    fold = page.evaluate("""() => { const v = document.querySelector('#ending-section .summary-value'), t = document.querySelector('#ending-section .summary-title');
+      const parts = [...v.querySelectorAll('.summary-part')];
+      return { clipped: v.scrollWidth > v.clientWidth + 1, parts: parts.length, split: parts.filter(p => p.getClientRects().length > 1).map(p => p.textContent),
+        below: v.getBoundingClientRect().top > t.getBoundingClientRect().bottom - 2, text: v.textContent }; }""")
+    ok("Phone: Opening & ending's long folded value moves under its title, whole (no '…', no split '2 s')",
+       not fold["clipped"] and fold["parts"] >= 4 and not fold["split"] and fold["below"] and "last frame 2 s" in fold["text"], str(fold))
     page.evaluate("document.getElementById('route-section').open = true")
     page.evaluate("document.querySelector('#panel-video').scrollTop = 5000")
     page.locator('input[name="ahead"][value="hide"] + span').tap()
@@ -2736,6 +2750,14 @@ def suite_creator_detours(browser):
         page.set_viewport_size({"width": width, "height": height}); page.wait_for_timeout(300)
         fit = page.evaluate(PLAYER_BAR_FITS)
         bar_steps.append((f"Preview bar: everything inside at {width} px (readout '{page.inner_text('#camera-zoom')}')", fit == "" and "tilt" in page.inner_text("#camera-zoom"), fit))
+        if width == 1440:
+            # With the editor beside it, the bar keeps to one line (the readout goes under it), so the video gets that line back.
+            one = page.evaluate("""() => { const tops = [...document.querySelectorAll('.player-bar > *, .player-tools > *')].filter(e => e.offsetParent && !e.matches('.player-tools'))
+                .map(e => Math.round(e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2));
+              const info = document.querySelector('.player-info .camera-zoom');
+              return { lines: new Set(tops.map(t => Math.round(t / 10))).size, spread: Math.max(...tops) - Math.min(...tops), height: Math.round(document.querySelector('.player-bar').getBoundingClientRect().height),
+                readout: info && info.offsetParent ? info.textContent : '' }; }""")
+            ok("Preview bar: one line at 1440 px with the editor beside it; the camera readout shows under it", one["spread"] <= 4 and one["height"] < 80 and "tilt" in one["readout"], str(one))
     page.set_viewport_size({"width": 1440, "height": 900}); page.wait_for_timeout(300)
     page.click("#close-player"); page.wait_for_timeout(300)
     load(page, cs)
@@ -2900,6 +2922,8 @@ def suite_creator_detours(browser):
     fold.locator('select[aria-label="Camera detour 1 looks at"]').select_option("place"); page.wait_for_timeout(300)
     placed = stops_of("creator-stoplist-place.json")[0]
     ok("Camera detours list: This view makes a place view the camera flies to", placed["view"]["look"] == "place" and "center" in placed["view"] and "zoom" in placed["view"] and "Your view" in fold.inner_text(), json.dumps(placed["view"]))
+    how = fold.locator(".stop-use-how")
+    ok("Camera detours list: the place row says in words to move the map first (phones see no tooltip)", how.count() == 1 and how.is_visible() and "Move the map there first" in how.inner_text(), fold.inner_text()[:300])
     page.click("#tab-video")
     ending = page.locator("#ending-section")
     if not ending.evaluate("d => d.open"): ending.locator(":scope > summary").click()
@@ -3154,8 +3178,10 @@ def suite_creator_circle(browser):
     if not ofold.evaluate("d => d.open"): ofold.locator(":scope > summary").click()
     ofold.locator(".camera-stop").scroll_into_view_if_needed()
     page.screenshot(path=f"{OUT}/creator-orbit-end-warning.png")
+    # A 1.5 s stay would turn the 90° circle only 67° (its own note would then ask for 2 s): only the ending is suggested.
     ok_step("Circling: on the last stop without an ending the row says the video ends before the camera is back, and what to do",
-       "The video ends 2 s before the circle is back on the route" in ofold.inner_text() and "add an ending (Video → Opening & ending) or make the stay at most 1.5 s" in ofold.inner_text(), ofold.inner_text()[:500])
+       "The video ends 2 s before the circle is back on the route" in ofold.inner_text() and "add an ending (Video → Opening & ending)." in ofold.inner_text()
+       and ofold.locator(".stop-fix").count() == 0, ofold.inner_text()[:500])
     # One click in that last pause makes a circle that is back on the route by the end (4 s: 0.5 there, 1.5 stay → 2 min, back 2).
     ze["teams"][0]["legs"][last_leg].update({"hold": 6, "cameraStops": []})
     load(page, ze)
@@ -3170,6 +3196,20 @@ def suite_creator_circle(browser):
     ok_step("Circling: one click in the video's last pause leaves time for the way back (6 s pause: stays 3.5 s)",
        len(end_circle) == 1 and end_circle[0]["hold"] == 3.5 and end_circle[0]["flyIn"] == 0.5 and end_circle[0]["flyOut"] == 2, json.dumps(end_circle))
     ok_all("Circling: the last stop without an ending warns, one click there leaves time for the way back")
+    # A 45° circle turns all the way in 1 s: the row offers the stay that fits as a one-tap fix.
+    ze["teams"][0]["legs"][last_leg].update({"hold": 4, "cameraStops": [{"at": 1, "hold": 3.5, "flyIn": 0.5, "flyOut": 2, "view": {"look": "stop", "turnBy": 45}}]})
+    load(page, ze); page.click("#tab-route")
+    leg = open_leg(page, last_leg)
+    if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more > summary").click()
+    ofold = leg.locator("details.camera-stops")
+    if not ofold.evaluate("d => d.open"): ofold.locator(":scope > summary").click()
+    fix = ofold.locator(".stop-fix")
+    ok_step("Detour fixes: 'the video ends' offers the stay that fits as one tap", fix.count() == 1 and fix.inner_text() == "Stay 1.5 s" and "to be back in time" in ofold.inner_text(), ofold.inner_text()[:500])
+    if fix.count() == 1: fix.click(); page.wait_for_timeout(300)
+    fixed = save_project(page, "creator-orbit-end-fix.json")["teams"][0]["legs"][last_leg]["cameraStops"][0]
+    ok_step("Detour fixes: one tap sets the stay (stepper too) and the warning goes", fixed["hold"] == 1.5 and ofold.locator('input[aria-label="How long camera detour 1 stays"]').input_value() == "1.5"
+       and "The video ends" not in ofold.inner_text(), f"{json.dumps(fixed)} {ofold.inner_text()[:300]}")
+    ok_all("Detour fixes: 'the video ends' offers the stay that fits; one tap sets it")
 
     # UI bug fixes: the preview bar's circle note and steppers (E1, E2, A3, A5), notes of an open leg (E3, A1, A6, A7, E4).
     def orbit_note():
@@ -3259,6 +3299,17 @@ def suite_creator_circle(browser):
     except Exception: pass
     ok_step("Open leg notes: no pause brings the warning back, and shows Moves on", moves_on.is_visible(), fold.inner_text()[:200])
     ok_all("Open leg notes: the circle's pause warning follows the pause without reopening the leg")
+    # "The marker sets off before the circle ends": one tap gives the leg the pause the circle needs (the circle stays as set).
+    fix = fold.locator(".stop-fix")
+    words = fix.inner_text() if fix.count() == 1 else ""
+    need = float(words.split(" ")[1]) if words.startswith("Pause ") else -1
+    if fix.count() == 1: fix.click()
+    try: page.wait_for_function(gone, timeout=3000)
+    except Exception: pass
+    hold = save_project(page, "creator-orbit-pause-fix.json")["teams"][0]["legs"][0]["hold"]
+    ok("Detour fixes: 'the marker sets off' offers the pause as one tap; it sets the pause (stepper too) and the warning goes",
+       need > 0 and hold == need and float(leg.locator('input[aria-label="Pause at end"]').input_value()) == need and "sets off before the circle ends" not in fold.inner_text(),
+       f"{words!r} hold {hold} {fold.inner_text()[:200]}")
     wl = json.loads(json.dumps(cs)); wl["teams"][0]["legs"][0]["waits"] = [{"at": 0.5, "seconds": 2, "note": ""}]
     load(page, wl); page.click("#tab-route")
     leg = open_leg(page, 0)

@@ -84,7 +84,16 @@ export function renderVideoSummaries(project: Project, photos: boolean) {
   // The key colour only matters for the keyed grounds.
   const keyField = document.getElementById("key-color-field");
   if (keyField) keyField.hidden = video.layers !== "key" && video.layers !== "overlay";
+  // Each "·" part stays whole ("last frame 2 s" never splits into "2" and "s"): a value that needs two
+  // lines breaks between its parts.
   document.querySelectorAll<HTMLElement>("[data-summary]").forEach((element) => {
-    element.textContent = values[element.dataset.summary!] ?? "";
+    const value = values[element.dataset.summary!] ?? "";
+    if (element.textContent === value) return;
+    element.replaceChildren(...value.split(" · ").flatMap((part, i) => {
+      const span = document.createElement("span");
+      span.className = "summary-part";
+      span.textContent = part;
+      return i ? [" · ", span] : [span];
+    }));
   });
 }

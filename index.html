@@ -462,11 +462,11 @@
             <select class="player-follow" id="player-follow" aria-label="Camera follows" hidden></select>
             <select class="player-follow" id="part-select" aria-label="Which part to preview and export" hidden></select>
             <div class="player-tools">
-              <button class="button button-light" id="parts-button" type="button" title="Cut the video into short parts" aria-haspopup="dialog">✂ Parts</button>
+              <button class="button button-light" id="parts-button" type="button" title="Cut the video into short parts" aria-haspopup="dialog" data-icon="content_cut">Parts</button>
               <button class="button button-light" id="range-button" type="button" title="Export only a stretch: set where it starts and ends (I and O)" aria-expanded="false" aria-controls="range-bar">In/out</button>
               <button class="button button-light" id="move-button" type="button" title="Camera at this moment: add a camera move, or switch which team it follows (M)" aria-expanded="false" aria-controls="move-bar" aria-label="Camera move" data-icon="movie_creation"><span class="wide-only"> Move</span></button>
-              <button class="button button-light" id="still-button" type="button" title="Save the frame on screen as a picture" aria-label="Save image">🖼<span class="wide-only"> Save image</span></button>
-              <button class="button button-light" id="more-exports" type="button" title="More exports: perspectives, markers and chapters, pictures at every arrival" aria-haspopup="dialog" aria-label="More exports">⋯<span class="wide-only"> More</span></button>
+              <button class="button button-light" id="still-button" type="button" title="Save the frame on screen as a picture" aria-label="Save image" data-icon="image"><span class="wide-only"> Save image</span></button>
+              <button class="button button-light" id="more-exports" type="button" title="More exports: perspectives, markers and chapters, pictures at every arrival" aria-haspopup="dialog" aria-label="More exports" data-icon="more_horiz"><span class="wide-only"> More</span></button>
               <button class="button button-primary" id="export-button" type="button">Export MP4</button>
               <button class="button button-round button-close" id="close-player" type="button" aria-label="Close preview" data-icon="close" data-icon-size="22"></button>
             </div>
@@ -478,7 +478,8 @@
             <button class="link-button" id="clear-range" type="button" hidden>Whole video again</button>
           </div>
           <div class="range-bar move-bar" id="move-bar" hidden></div>
-          <p class="export-status" id="export-status" role="status" aria-live="polite"></p>
+          <!-- Under the bar: the camera readout (here when the bar has room for one line, see styles.css) and the export estimate. -->
+          <div class="player-info"><span class="time camera-zoom camera-zoom-info" aria-hidden="true"></span><p class="export-status" id="export-status" role="status" aria-live="polite"></p></div>
           <button class="button button-primary share-video" id="share-video" type="button" hidden>Share video…</button>
           <dialog class="shortcuts parts-panel" id="parts-panel" aria-labelledby="parts-title"></dialog>
           <dialog class="shortcuts parts-panel exports-panel" id="exports-panel" aria-labelledby="exports-title"></dialog>

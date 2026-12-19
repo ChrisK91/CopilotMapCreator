@@ -377,9 +377,16 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
   const leadIndex = actions.runStart(index);
   // "After arriving" can be a circle round the stop, which is a camera stop: each refreshes the other.
   let shot: (HTMLElement & { refresh: () => void }) | null = null;
-  const stops = stopsField(lead ?? leg, leadIndex, actions, () => shot?.refresh());
-  const waits = waitsField(leg, index, actions, () => moves.refresh());
   const endsAtBend = Boolean(actions.runOf(index)?.endsAtBend);
+  // A circle on arrival can lengthen this leg's pause in one tap: only where the pause is this leg's own
+  // setting (seconds mode, and the leg that ends the run).
+  const setPause = actions.schedule() || endsAtBend ? null : (seconds: number) => {
+    leg.hold = seconds;
+    holdStepper.setValue(seconds);
+    look();
+  };
+  const stops = stopsField(lead ?? leg, leadIndex, actions, () => shot?.refresh(), setPause);
+  const waits = waitsField(leg, index, actions, () => moves.refresh());
   const holdStepper = number("hold", "Pause at end", 0, 30, 0.5, "s");
   // A challenge, penalty or note: shown as a caption when the marker arrives. It needs a moment
   // on screen, so a leg without a pause gets one (seconds mode).

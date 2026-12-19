@@ -491,15 +491,30 @@ svg.icon { flex: none; }
 .player-screen { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; box-shadow: var(--shadow-stage); }
 .stage .stage-map, .stage .stage-overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
-/* The bar wraps instead of clipping: when the scrubber, time and readout leave too little room, the tools
-   (Parts … Export, Close) move together to a second line, right-aligned. Phones lay them out one by one. */
+/* The bar is one line when it has room: play, position, time and the tools (Parts … Export, Close).
+   - Wide (the preview ≥ 1115 px): tools with their words, the camera readout on the info line below.
+   - Medium (≥ 945 px, e.g. a 1440 px window with the editor beside it): the tools as icons, so the bar
+     still keeps to one line; the readout on the info line.
+   - Narrower: the bar wraps instead of clipping: the tools (with words when they fit, from 801 px) move
+     together to a second line, right-aligned, and the readout stays on the first line next to the time.
+     Phones lay the tools out one by one. */
+.player { container: player / inline-size; }
 .player-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 12px 16px; padding-bottom: max(12px, env(safe-area-inset-bottom)); background: var(--stage-bar); }
 .player-bar .button-light, .player-bar .button-round { background: var(--stage-control); border-color: var(--stage-control); color: var(--stage-ink); }
-/* A narrow bar (a small window) drops the words beside the tool icons, so the tools keep to one line. */
-.player-bar { container: player-bar / inline-size; }
-@container player-bar (max-width: 800px) { .player-tools .wide-only { display: none; } }
-.player-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 10px; min-width: 0; max-width: 100%; margin-left: auto; }
 .scrubber { flex: 1; min-width: 160px; height: 32px; }
+/* Words beside the tool icons go where they would cost a line: on a medium bar (one line with icons) and on a
+   narrow one (a second line with words wouldn't fit). */
+@container player (max-width: 800px) { .player-tools .wide-only { display: none; } }
+@container player (min-width: 945px) and (max-width: 1114px) { .player-tools .wide-only { display: none; } }
+.player-info .camera-zoom { display: none; }
+@container player (min-width: 945px) {
+  .player-bar .camera-zoom { display: none; }
+  .player-info .camera-zoom { display: inline; }
+  .scrubber { min-width: 240px; }
+}
+.player-info { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; padding: 0 16px; background: var(--stage-bar); }
+.player-info .export-status, .player-info .camera-zoom { margin-bottom: 10px; }
+.player-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 10px; min-width: 0; max-width: 100%; margin-left: auto; }
 .time { font: 500 var(--text-md) var(--mono); color: var(--stage-muted); white-space: nowrap; }
 .range-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 0 16px 10px; background: var(--stage-bar); color: var(--stage-ink); font-size: var(--text-md); }
 .range-bar[hidden] { display: none; }
@@ -534,7 +549,7 @@ svg.icon { flex: none; }
 /* The marked stretch shows on the scrubber's track. */
 .scrubber.has-range { background: linear-gradient(to right, transparent var(--range-from), var(--accent-glow) var(--range-from), var(--accent-glow) var(--range-to), transparent var(--range-to)) center / 100% 6px no-repeat; border-radius: var(--radius-sm); }
 #range-button[aria-pressed="true"] { outline: 2px solid var(--stage-ink); outline-offset: -2px; }
-.export-status { margin: 0; padding: 0 16px 10px; background: var(--stage-bar); color: var(--stage-muted); font-size: var(--text-md); }
+.export-status { margin: 0; color: var(--stage-muted); font-size: var(--text-md); }
 .export-status:empty { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
@@ -562,8 +577,9 @@ svg.icon { flex: none; }
 /* ---- Disclosure sections ------------------------------------------------ */
 
 .more summary { width: fit-content; font-size: var(--text-md); font-weight: 700; cursor: pointer; }
-/* A nested fold's current value, after its title ("Camera timing · hold a third …"). */
-.more-value { margin-left: 6px; font-size: var(--text-sm); font-weight: 500; color: var(--muted); }
+/* A nested fold's current value, after its title ("Camera timing · hold a third …"). It moves to its
+   own line as a whole when it doesn't fit beside the title (never split mid-phrase, never cut off). */
+.more-value { display: inline-block; max-width: 100%; margin-left: 6px; font-size: var(--text-sm); font-weight: 500; color: var(--muted); }
 .more-section { margin-top: 14px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: var(--radius); background: var(--card); }
 .more-section > summary { font-size: var(--text-base); }
 .more-section[open] > summary { margin-bottom: 10px; }
@@ -1136,12 +1152,15 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1.5px so
 
 /* ---- Video tab: fine-tuning sections say what they're set to ------------------ */
 .video-more { margin-top: 8px; }
-.video-more > summary { width: auto; display: flex; align-items: baseline; gap: 10px; min-height: 28px; list-style: none; }
+/* The value sits right of the title; a value too long for that line goes to its own line under the
+   title (still right-aligned) instead of ending in "…". The ▾ stays on the title's line. */
+.video-more > summary { position: relative; width: auto; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-height: 28px; padding-right: 18px; list-style: none; }
 .video-more > summary::-webkit-details-marker { display: none; }
-.video-more > summary::after { content: "▾"; margin-left: 4px; font-size: var(--text-sm); color: var(--muted); transition: transform var(--quick) ease; }
+.video-more > summary::after { content: "▾"; position: absolute; top: 3px; right: 0; font-size: var(--text-sm); color: var(--muted); transition: transform var(--quick) ease; }
 .video-more[open] > summary::after { transform: rotate(180deg); }
 .summary-title { flex-shrink: 0; }
-.summary-value { flex: 1; min-width: 0; overflow: hidden; font-size: var(--text-sm); font-weight: 500; color: var(--muted); text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.summary-part { white-space: nowrap; }
+.summary-value { flex: 0 1 auto; min-width: 0; margin-left: auto; font-size: var(--text-sm); font-weight: 500; color: var(--muted); text-align: right; }
 .video-more > .field-label { display: block; margin-bottom: 6px; }
 .video-more .segmented + .field { margin-top: 12px; }
 
