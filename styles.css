@@ -631,6 +631,8 @@ svg.icon { flex: none; }
 .picture-fields { display: grid; gap: 6px; min-width: 0; }
 .picture-row { display: flex; flex-wrap: wrap; gap: 6px 12px; }
 .mini-field { display: grid; gap: 2px; font-size: var(--text-xs); font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+/* The label is uppercased, the stepper's unit is not ("2 s", not "2 S"). */
+.mini-field .sfield { text-transform: none; letter-spacing: normal; }
 .label-zoom { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px 10px; }
 
 /* ---- Map extras --------------------------------------------------------- */

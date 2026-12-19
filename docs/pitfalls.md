@@ -75,4 +75,5 @@ Moved from CLAUDE.md section 4 (Dec 2026), which keeps only the general lessons.
 - A suite that stops early now reports the test line it stopped at.
 - Map fonts are served empty in the tests, so map text never renders. A check about text needs real glyphs: `suite_camera` serves `tests/e2e/fonts/noto-sans-bold-0-255.pbf` for its stop-name check.
 - A marker's ring is about 10 px (1080p) wider than its picture: measure clearances from the ring, not the picture.
+- Hints that show only when they apply stay in the page while hidden (the Video tab's credits warning is a hidden `.hint-warn`): a test that counts warnings must say where it looks (`#itinerary .hint-warn` for routing) or count visible ones.
 - A nested fold inside a leg's "Style, camera & more" (Camera moves) makes `.leg-more summary` match twice: tests use `.leg-more > summary`.

@@ -477,7 +477,7 @@ def suite_routing(browser):
     set_mode(page, 1, "Rail")
     page.wait_for_timeout(600)
     page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=10000)
-    ok("Switching modes back and forth reuses routed legs", len(requests) == before and page.locator(".hint-warn").count() == 0, f"{len(requests) - before} new requests")
+    ok("Switching modes back and forth reuses routed legs", len(requests) == before and page.locator("#itinerary .hint-warn").count() == 0, f"{len(requests) - before} new requests")
     # Routed legs are kept in the browser: after a reload the same trip needs no routing request.
     page.wait_for_timeout(500)
     before = len([u for u in requests if "brouter" in u or "route/v1" in u or "overpass" in u])
@@ -485,7 +485,7 @@ def suite_routing(browser):
     page.wait_for_function("document.querySelectorAll('.leg').length == 2 && !document.querySelector('.leg-flag.is-busy')", timeout=10000)
     page.wait_for_timeout(1500)
     after = len([u for u in requests if "brouter" in u or "route/v1" in u or "overpass" in u])
-    ok("Routed legs are kept in the browser: a reload asks no router", after == before and page.locator(".hint-warn").count() == 0, f"{after - before} new routing requests")
+    ok("Routed legs are kept in the browser: a reload asks no router", after == before and page.locator("#itinerary .hint-warn").count() == 0, f"{after - before} new routing requests")
 
     # A rail leg the server can't route in one go is split at a station in the middle.
     rail_limit["km"] = 150
@@ -495,7 +495,7 @@ def suite_routing(browser):
     page.wait_for_timeout(400)
     page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready') || document.querySelector('#status').textContent.includes('failed')", timeout=30000)
     brs = [u for u in requests[before:] if "brouter" in u]
-    ok("A search cut short is retried, a long leg is split at a middle station", page.locator(".hint-warn").count() == 0 and len(brs) >= 4 and brs[0] == brs[1] and "Route ready" in page.inner_text("#status"),
+    ok("A search cut short is retried, a long leg is split at a middle station", page.locator("#itinerary .hint-warn").count() == 0 and len(brs) >= 4 and brs[0] == brs[1] and "Route ready" in page.inner_text("#status"),
        f"{len(brs)} BRouter requests, status: {page.inner_text('#status')}")
     rail_limit["km"] = None
     set_mode(page, 0, "Road"); page.wait_for_timeout(300)
@@ -508,8 +508,8 @@ def suite_routing(browser):
 
     fail_routes.add("routed-foot")  # walking routes are not cached yet, so this request fails
     set_mode(page, 1, "Walk")
-    page.wait_for_selector(".hint-warn", timeout=30000)
-    ok("Failed routing falls back to a straight line with a note", "straight line" in page.inner_text(".hint-warn") and "Trying again" in page.inner_text("#status"), page.inner_text("#status"))
+    page.wait_for_selector("#itinerary .hint-warn", timeout=30000)
+    ok("Failed routing falls back to a straight line with a note", "straight line" in page.inner_text("#itinerary .hint-warn") and "Trying again" in page.inner_text("#status"), page.inner_text("#status"))
     ok_step("The leg row and the trip check flag it", "straight" in page.locator(".leg").nth(1).locator(".leg-flag").inner_text() and page.locator("#trip-check.is-warn").is_visible()
        and page.locator(".leg").nth(1).locator(".leg-flag svg.icon").count() == 1 and "⚠" not in page.locator(".leg").nth(1).locator(".leg-flag").inner_text())
     page.click("#trip-check")
@@ -517,9 +517,9 @@ def suite_routing(browser):
     ok_all("Failed routing: the leg row and the trip check flag the leg by name")
     page.keyboard.press("Escape")
     fail_routes.discard("routed-foot")
-    page.locator(".hint-warn [data-retry]").click()
+    page.locator("#itinerary .hint-warn [data-retry]").click()
     page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=15000)
-    ok("“Try again” routes the failed leg", page.locator(".hint-warn").count() == 0)
+    ok("“Try again” routes the failed leg", page.locator("#itinerary .hint-warn").count() == 0)
     fail_routes.add("routed-foot")
     set_mode(page, 1, "Rail")
     page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=15000)
@@ -569,7 +569,14 @@ def suite_editor(browser):
     page.keyboard.press("3"); page.wait_for_timeout(200)
     ok_step("3 opens the video tab, which shows the video frame on the map", page.locator("#panel-video").is_visible() and page.locator("#frame-guide").is_visible() and "16:9" in page.inner_text("#frame-label"))
     ok_all("Shortcuts: J steps through the list, ? lists the keys, 3 opens the Video tab with its frame")
+    credits_note = page.locator("#credits-hint")
+    ok_step("Map credits: no licence note while credits are on", credits_note.count() == 1 and credits_note.is_hidden())
     page.locator('input[data-bind="video.credits"]').uncheck(); page.wait_for_timeout(200)
+    ok_step("Map credits: the licence note shows while they are off, right under the switches", credits_note.is_visible()
+            and credits_note.evaluate("e => e.previousElementSibling.matches('.switches') && !!e.previousElementSibling.querySelector('[data-bind=\"video.credits\"]')"))
+    ok_all("Map credits: the licence note sits under its switch and shows only while credits are off")
+    ok("Format: no phone export note on a computer, even at 1080p", page.evaluate("document.querySelector('[data-bind=\"video.quality\"]').value") == "1080"
+       and page.locator("#panel-video .hint", has_text="On phones").is_hidden())
     page.click("#trip-check")
     ok("The trip check notes that map credits are off", "Map credits are off" in page.inner_text(".popover"))
     page.keyboard.press("Escape")
@@ -778,7 +785,7 @@ def suite_teams(browser):
     page.set_input_files("#project-file", {"name": "trip.json", "mimeType": "application/json", "buffer": json.dumps(trip).encode()})
     route_ready(page)
     new = [u for u in requests[before:] if "/route/v1/" in u]
-    ok("Neighbouring road legs are routed with one request", len(new) == 1 and new[0].count(";") == 4 and page.locator(".hint-warn").count() == 0, f"{len(new)} requests")
+    ok("Neighbouring road legs are routed with one request", len(new) == 1 and new[0].count(";") == 4 and page.locator("#itinerary .hint-warn").count() == 0, f"{len(new)} requests")
 
     page.click("#share-project")
     page.wait_for_function("document.querySelector('#status').textContent.includes('Link copied')", timeout=5000)
@@ -1400,7 +1407,7 @@ def suite_review(browser):
     page.click("#tab-video")
     closed = page.evaluate("[...document.querySelectorAll('#panel-video details.video-more')].map(d => d.open)")
     values = page.locator("#panel-video .summary-value").all_inner_texts()
-    ok_step("Review: video fine-tuning is folded away, showing current values", closed == [False] * 5 and values[0].startswith("Follow") and values[1].startswith("Start") and values[3] in ("Seconds per leg", "Trip clock"), f"{closed} {values}")
+    ok_step("Review: video fine-tuning is folded away, showing current values", closed == [False] * 5 and values[0].startswith("Follow") and values[1].startswith("Opening") and values[3] in ("Seconds per leg", "Trip clock"), f"{closed} {values}")
     page.locator("#route-section summary").click()
     page.locator('input[name="ahead"][value="faint"] + span').click(); page.wait_for_timeout(300)
     ok_step("Review: a section's summary follows its setting", "faint" in page.locator('[data-summary="route"]').inner_text())
@@ -1500,6 +1507,11 @@ def suite_phone(browser):
         page.wait_for_timeout(300)
         moved.append(round(page.locator(".panel").bounding_box()["y"] - top))
     page.locator("#tab-video").tap(); page.wait_for_timeout(300)
+    set_bound(page, "video.quality", 1080); page.wait_for_timeout(200)
+    ok_step("Phone: the export note shows at 1080p", page.locator("#phone-quality-hint").is_visible())
+    set_bound(page, "video.quality", 720); page.wait_for_timeout(200)
+    ok_step("Phone: no export note at 720p", page.locator("#phone-quality-hint").count() == 1 and page.locator("#phone-quality-hint").is_hidden())
+    ok_all("Phone: the note about phone exports shows only above 720p")
     page.evaluate("document.getElementById('route-section').open = true")
     page.evaluate("document.querySelector('#panel-video').scrollTop = 5000")
     page.locator('input[name="ahead"][value="hide"] + span').tap()
@@ -2415,6 +2427,7 @@ def suite_creator_camera(browser):
     page.click("#tab-video")
     presets.filter(has_text="Close follow").click(); page.wait_for_timeout(300)
     ok("Camera presets: a flat preset brings the map back to 2D", "flat" in page.inner_text("#camera-angle-value"), page.inner_text("#camera-angle-value"))
+    ok("Camera presets: a matching style needs no words under the cards", page.locator("#camera-preset-hint").is_hidden(), page.inner_text("#camera-preset-hint"))
     # The frame guide shows where a following camera keeps the marker, and its look-ahead.
     set_bound(page, "video.camera.offsetX", "-0.2"); set_bound(page, "video.camera.lookAhead", "0.15"); page.wait_for_timeout(300)
     box_w = page.locator("#frame-box").evaluate("e => e.getBoundingClientRect().width")
@@ -3316,6 +3329,12 @@ def suite_creator_export(browser):
     open_preview(page)
     ok_step("Export: the estimate mentions the frame rate", "25 fps" in page.inner_text("#export-status"), page.inner_text("#export-status"))
     ok_all("Export: the folded section, the On screen hint and the estimate say 25 fps and key colour")
+    option_line = lambda: page.evaluate("(() => { const e = document.querySelector('#layers-option-hint'); return e && !e.hidden ? e.textContent : null; })()")
+    keyed = option_line()
+    set_bound(page, "video.layers", "all"); page.wait_for_timeout(200)
+    everything = option_line()
+    set_bound(page, "video.layers", "key"); page.wait_for_timeout(200)
+    ok("Export: In the video explains only the chosen option, nothing for Everything", keyed is not None and "key colour" in keyed and "Text only" not in keyed and everything is None, f"{keyed!r} / {everything!r}")
     # In and out points: export only a stretch (one export checks the stretch, 25 fps and the key colour).
     scrub(page, 1, 4); page.locator("#player").press("i")
     scrub(page, 2.5, 4); page.locator("#player").press("o")
@@ -3532,6 +3551,16 @@ def suite_editing(browser):
     page.locator("#points-switch").check(force=True); page.wait_for_timeout(300)
     ok_step("Points: switching on says where to give them", page.locator("#points-hint").is_visible())
     ok_all("Points: offered with several teams, off by default, switching on says where to give them")
+    # The News and Teams close together hints say what the chosen option does, not every option.
+    before = page.evaluate("[document.querySelector('input[name=news]:checked').value, document.querySelector('input[name=overlap]:checked').value]")
+    page.evaluate("document.querySelector('input[name=news][value=note]').click()"); page.wait_for_timeout(200)
+    news = page.evaluate("document.querySelector('#news-hint').textContent")
+    ok_step("Option hints: News says only what Short note does", "Meanwhile" in news and "flies over" not in news and "Show all" not in news, news)
+    page.evaluate("document.querySelector('input[name=overlap][value=group]').click()"); page.wait_for_timeout(200)
+    over = page.inner_text("#overlap-hint")
+    ok_step("Option hints: Teams close together says only what Group does", page.locator("#overlap-hint").is_visible() and "+1" in over and "next to each other" not in over, over)
+    ok_all("Option hints: News and Teams close together describe only the chosen option")
+    page.evaluate("([n, o]) => { document.querySelector(`input[name=news][value=${n}]`).click(); document.querySelector(`input[name=overlap][value=${o}]`).click(); }", before)
     page.click("#tab-route")
     page.locator(".team-chip", has_text="Team B").first.click()
     page.wait_for_timeout(300)

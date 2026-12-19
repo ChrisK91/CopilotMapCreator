@@ -4,7 +4,7 @@ The moving marker and everything drawn over the map in the video: the overlay, t
 
 ## Requirements
 
-- **On screen:** a caption for the current leg (with several teams, a team legend instead), a progress bar, stop names, the moving marker and its size, and the map credits.
+- **On screen:** a caption for the current leg (with several teams, a team legend instead), a progress bar, stop names, the moving marker and its size, and the map credits (while they are off, a warning under the switches says they are only for private videos; the switch's title says why they are required).
   - The credits switch stays on by default, with its note about private use.
   - Opening and ending overviews are set in seconds (0 turns them off), plus a distance card.
   - "Route ahead of the marker" is *Show*, *Faint* or *Draw as it goes*.

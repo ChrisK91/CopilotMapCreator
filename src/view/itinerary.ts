@@ -449,7 +449,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
       actions.runOf(index)?.endsAtBend ? null : (shot = shotField(leg, index, lead ?? leg, leadIndex, actions, () => stops.refresh())),
       actions.freeView() ? angleFields(leg, index, actions) : null,
       // With every team in view, one leg can't steer the camera alone: say what still counts.
-      actions.followsAll() ? h("p", { class: "hint field-wide" }, "The camera keeps every team in view: this leg's view, fixed place, camera step and the places its camera moves look at widen the frame, and its zoom is the closest it goes. Its own tilt and turn apply when the camera follows this team (Video tab).") : null),
+      actions.followsAll() ? h("p", { class: "hint field-wide" }, "The camera keeps every team in view: this leg's camera can widen the frame, its zoom is the closest it goes. Its tilt and turn apply when the camera follows this team (Video tab).") : null),
     group("Timing",
       actions.schedule() || endsAtBend ? null : editTarget("pause", field("Pause at end", holdStepper)),
       endsAtBend ? null : editTarget("event", field("Event at the end", eventInput, true)),
@@ -683,7 +683,7 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
   });
   const details = h("details", { class: "more camera-moves", open: leg.keys.length > 0 },
     h("summary", {}, "Camera moves ", count),
-    h("p", { class: "hint" }, "Change the zoom, the angle or what the camera looks at anywhere along the leg. Each move eases from the one before; after the last one the camera holds. In the preview, Move adds one at the moment you are watching."),
+    h("p", { class: "hint" }, "Change the zoom, the angle or what the camera looks at along the leg. In the preview, Move adds one where you are watching."),
     timeNote, list, add);
   // Moves only work while the leg follows the marker; switched to another view, they are kept
   // and the leg says so instead of hiding them.
@@ -758,7 +758,7 @@ function waitsField(leg: Leg, index: number, actions: ItineraryActions, movesCha
   });
   const details = h("details", { class: "more leg-waits", open: leg.waits.length > 0 },
     h("summary", {}, "Waits along the leg ", count),
-    h("p", { class: "hint" }, "The marker stops on the way for a moment while the video and the camera go on, e.g. while a camera move looks at a castle. It slows into each wait and sets off again smoothly. A caption shows as a banner while it waits."),
+    h("p", { class: "hint" }, "The marker stops on the way while the video goes on, e.g. while a camera move looks at a castle. A caption shows as a banner."),
     list, note, add);
   draw();
   return Object.assign(h("div", { class: "field field-wide" }, details), { refreshNote: () => draw(false) });
@@ -1354,7 +1354,7 @@ export function renderPictures(root: HTMLElement, pictures: MapPicture[], action
       h("div", { class: "picture-fields" },
         label,
         h("div", { class: "picture-row" },
-          h("label", { class: "mini-field" }, "Size", stepper({ value: picture.size, min: 0.5, max: 3, step: 0.25, label: "Picture size", onChange: (value) => { picture.size = value; actions.changed(true); } })),
+          h("label", { class: "mini-field" }, "Size", stepper({ value: picture.size, min: 0.5, max: 3, step: 0.25, unit: "×", label: "Picture size", onChange: (value) => { picture.size = value; actions.changed(true); } })),
           h("label", { class: "mini-field" }, "Appears at", stepper({ value: picture.appearAt, min: 0, max: 600, step: 0.5, unit: "s", label: "Second the picture appears", onChange: (value) => { picture.appearAt = value; actions.changed(false); } })))),
       removeButton(`Remove picture ${index + 1}`, () => actions.remove(index)),
     );

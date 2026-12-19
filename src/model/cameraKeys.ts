@@ -69,8 +69,8 @@ export function travelSpot(project: Project, timeline: Timeline, at: number, par
     time = Math.max(part.start, Math.min(part.end, part.start + at - part.intro));
     phase = { intro: part.intro && at < part.intro ? 1 : null, outro: part.outro && at > part.intro + length ? 1 : null };
   }
-  if (phase.intro !== null) return { ok: false, reason: `This is the opening overview: move to where the marker travels to add a ${noun}.` };
-  if (phase.outro !== null) return { ok: false, reason: `This is the ending overview: ${noun}s work while the marker travels.` };
+  if (phase.intro !== null) return { ok: false, reason: `This is the opening: move to where the marker travels to add a ${noun}.` };
+  if (phase.outro !== null) return { ok: false, reason: `This is the ending: ${noun}s work while the marker travels.` };
   const owner: Team | undefined = project.teams[team];
   if (!owner?.legs.length) return { ok: false, reason: "This team has no legs yet." };
   const { moment, waiting } = timeline.team(team, time);

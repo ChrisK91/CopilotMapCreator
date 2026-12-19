@@ -278,7 +278,7 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
 
   const details = h("details", { class: "more camera-stops", open: stops.length > 0 },
     h("summary", {}, "Camera detours ", count),
-    h("p", { class: "hint" }, "Moves change how the camera follows; detours take it away and bring it back. A detour flies to a view, stays, and flies back to the route. In the preview, Hold the camera here adds one at the moment you are watching."),
+    h("p", { class: "hint" }, "Moves change how the camera follows; detours take it away and bring it back. In the preview, Hold the camera here adds one."),
     list, add, addNote);
   draw();
   return Object.assign(h("div", { class: "field field-wide" }, details), { refresh: () => { draw(); details.open = stops.length > 0 || details.open; }, refreshNotes });

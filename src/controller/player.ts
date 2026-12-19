@@ -680,7 +680,7 @@ export function setupPlayer() {
         const label = job.name ?? team?.name;
         const what = label ? `${label === "main" ? "the main" : `${label}'s`} video (${n + 1} of ${list.length})` : list.length > 1 ? `part ${n + 1} of ${list.length}` : item ? `part ${item.index + 1}` : "video";
         const result = await exportVideo(stage, (share) => {
-          status.textContent = `Rendering ${what}… ${Math.round(share * 100)}%`;
+          status.textContent = `Rendering ${what}… ${Math.round(share * 100)} %`;
           scrubber.value = String(Math.round(share * 1000));
         }, exporting.signal, item, job.range ?? null);
         const blob = result.blob;
@@ -693,8 +693,8 @@ export function setupPlayer() {
       const seconds = Math.round((performance.now() - started) / 1000);
       const size = files.reduce((sum, file) => sum + file.size, 0);
       status.textContent = (files.length > 1
-        ? `Done in ${seconds}s · ${files.length} MP4s, ${(size / 1e6).toFixed(1)} MB together.`
-        : `Done in ${seconds}s · ${(size / 1e6).toFixed(1)} MB MP4.`)
+        ? `Done in ${seconds} s · ${files.length} MP4s, ${(size / 1e6).toFixed(1)} MB together.`
+        : `Done in ${seconds} s · ${(size / 1e6).toFixed(1)} MB MP4.`)
         // A frame that didn't finish loading may show empty map tiles: say so instead of hiding it.
         + (slowFrames ? ` ${slowFrames} frame${slowFrames === 1 ? "" : "s"} didn't finish loading the map in time (slow connection?) and may show gaps: watch the video, and export again if it does.` : "");
       window.dispatchEvent(new Event(EXPORTED_EVENT));

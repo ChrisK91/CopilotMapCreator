@@ -112,6 +112,8 @@ One icon, one meaning, from Material Icons (outlined) in `view/icons.ts`, in the
 - English, plain and short. Sentence case for everything except labels, which CSS uppercases.
 - Name things the way people talk about trips: *stop*, *leg*, *pause*, *team*, *marker*, *the whole trip*. Avoid *waypoint*, *segment*, *keyframe* in the UI.
 - A hint explains the control above it in one or two sentences and says what happens, not how it works inside.
+- A hint shows only when it applies: one line for the chosen option of a select or segmented control (not every option at once), a warning only while its condition is true (Map credits off, a phone above 720p), nothing when a pressed preset card already says it.
+- A number shows its unit ("2 s", "40 %", "1.5 ×", "45°"), with a space except for degrees. Refer to a control by its words ("Move in the preview"), never by a glyph alone.
 - Buttons say what they do (*Add 3 stops*, *Export part 2*), not *OK* or *Submit*.
 - Free community services are named as such ("community server"); never promise availability.
 - A little cheek is welcome in the tagline and empty states, never in errors.

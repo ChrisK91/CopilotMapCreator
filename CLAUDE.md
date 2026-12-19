@@ -107,7 +107,7 @@ Only the general lessons are here; the area-specific ones (camera, map style and
 - **Browser tests: `tests/e2e/`** (see its README). It is a Playwright (Python) suite with fake servers for vector tiles, routing (BRouter), Overpass (rail stations), Nominatim (search and reverse lookups), adsbdb and terrarium elevation tiles.
   - It covers routing, rendering, camera steadiness, phone layouts and real MP4 exports.
   - It is split into 27 independent suites (`--list`); the long areas are split into parts (`camera_view`, `camera_steady`, `camera_detours`; `creator_camera`, `creator_waits`, `creator_detours`, `creator_circle`, `creator_export`; `shapes_picker`, `shapes_tuning`), and a group name runs all its parts (`--only creator`). They run 4 at a time, longest first.
-  - Last run: 347 checks, all passing (27 suites, about 5 minutes). What each suite covers: `--list` and tests/e2e/README.md.
+  - Last run: 353 checks, all passing (27 suites, about 5 minutes). What each suite covers: `--list` and tests/e2e/README.md.
   - Run after `npm run build`: `python3 -I tests/e2e/e2e.py dist <chrome-executable> <screenshot-dir> [--only a,b]`. In the cloud container, Chrome is `/opt/pw-browsers/chromium`.
 - **Tests** (details: "Writing tests" in tests/e2e/README.md):
   - Run only the suites you touch (`--only a,b` or a group), in parallel by default; everything once before a commit.

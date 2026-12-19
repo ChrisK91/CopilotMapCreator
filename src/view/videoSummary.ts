@@ -4,11 +4,32 @@ import { isStandardFine } from "./markerShape";
 // The collapsed video sections say what they are set to, so nothing hides behind a closed section.
 
 const seconds = (value: number) => (value > 0 ? `${value} s` : "off");
+const INTRO_HOLD: Record<number, string> = { 0: "flies in at once", 0.15: "holds briefly", 0.35: "holds a third", 0.5: "holds half", 0.7: "holds long" };
+const OUTRO_MOVE: Record<number, string> = { 0.3: "flies out quickly", 0.6: "flies out, then holds", 1: "flies out the whole ending" };
+
+/** One line for the chosen "In the video" option (none for everything). */
+const LAYER_HINTS: Record<string, string> = {
+  all: "",
+  map: "No title, caption or other text: map, route and markers only.",
+  plain: "No map: route and markers on a plain ground.",
+  key: "No map: route and markers on the key colour, to key out in your editor. Pick a colour not in your route.",
+  overlay: "Only titles, captions, leaderboard and clock, on the key colour, to lay over another video.",
+};
+const NEWS_HINTS: Record<string, string> = {
+  visit: "The camera visits another team's event or points while its banner shows.",
+  note: "The camera stays; the banner starts with “Meanwhile”. Other teams' photos don't show.",
+  all: "Every team's news and photos show, wherever the camera is.",
+};
+const OVERLAP_HINTS: Record<string, string> = {
+  group: "Markers slide into one with “+1”.",
+  side: "Markers travel next to each other.",
+  combine: "One marker with a slice per team.",
+};
 
 export function renderVideoSummaries(project: Project, photos: boolean) {
   const { video, timing } = project;
   const values: Record<string, string> = {
-    ending: `Start ${seconds(video.intro)}${video.intro > 0 && video.startView ? " on your view" : ""} · end ${seconds(video.outro)}${video.stats && video.outro > 0 ? " · distance card" : ""}${video.endHold !== 1 ? ` · last frame ${video.endHold} s` : ""}`,
+    ending: `Opening ${seconds(video.intro)}${video.intro > 0 && video.startView ? " on your view" : ""} · ending ${seconds(video.outro)}${video.stats && video.outro > 0 ? " · distance card" : ""}${video.endHold !== 1 ? ` · last frame ${video.endHold} s` : ""}`,
     route: [
       { show: "Route shown", faint: "Route faint", hide: "Drawn as it goes" }[video.routeAhead],
       video.traveler.smooth > 0 ? (video.traveler.smooth > 50 ? "marker very smooth" : video.traveler.smooth > 20 ? "marker smooth" : "marker rounded") : "marker exact",
@@ -28,8 +49,9 @@ export function renderVideoSummaries(project: Project, photos: boolean) {
       video.timecode !== "off" ? "timecode" : "",
     ].filter(Boolean).join(" · "),
     endingTiming: [
-      video.introHold ? `holds ${Math.round(video.introHold * 100)} %` : "flies in at once",
-      `flies out in ${Math.round(video.outroMove * 100)} %`,
+      // The words of the options, so the folded line reads like what is chosen.
+      INTRO_HOLD[video.introHold] ?? `holds ${Math.round(video.introHold * 100)} %`,
+      OUTRO_MOVE[video.outroMove] ?? `flies out in ${Math.round(video.outroMove * 100)} %`,
       `last frame ${video.endHold} s`,
     ].join(" · "),
     camera: [
@@ -47,6 +69,18 @@ export function renderVideoSummaries(project: Project, photos: boolean) {
     layersHint.hidden = !textOff;
     layersHint.textContent = textOff ? `The video shows ${{ map: "the map only", plain: "route and markers on a plain ground", key: "route and markers on a key colour" }[video.layers as "map" | "plain" | "key"]} (Fine-tuning → Export), so the title, caption, progress bar and other text stay off.` : "";
   }
+  // Hints that say only what applies: the chosen option, credits while off, the phone note above 720p.
+  const say = (id: string, text: string) => {
+    const element = document.getElementById(id);
+    if (element) { element.textContent = text; element.hidden = !text; }
+  };
+  say("layers-option-hint", LAYER_HINTS[video.layers]);
+  // News and overlap: shown with teams (renderFollow); here only their words.
+  const words = (id: string, text: string) => { const element = document.getElementById(id); if (element) element.textContent = text; };
+  words("news-hint", NEWS_HINTS[video.news] ?? "");
+  words("overlap-hint", `${OVERLAP_HINTS[video.overlap] ?? ""} A leg can choose its own (Style, camera & more → Teams).`);
+  document.getElementById("credits-hint")?.toggleAttribute("hidden", video.credits);
+  document.getElementById("phone-quality-hint")?.toggleAttribute("hidden", video.quality <= 720 || !matchMedia("(max-width: 760px), (pointer: coarse)").matches);
   // The key colour only matters for the keyed grounds.
   const keyField = document.getElementById("key-color-field");
   if (keyField) keyField.hidden = video.layers !== "key" && video.layers !== "overlay";
