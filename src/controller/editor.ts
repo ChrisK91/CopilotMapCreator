@@ -693,6 +693,7 @@ export function setupEditor() {
     findAgain: (stop) => search.replaceStop(stop),
     addAfter: (index) => setInsertAfter(index),
     videoCamera: () => project().video.camera,
+    videoLegDefaults: () => { const { overlap, view3d } = project().video; return { overlap, pitch: view3d.pitch, bearing: view3d.bearing, turn: view3d.turn }; },
     otherTeamsAt(stopId) {
       return project().teams.filter((team) => team !== activeTeam() && team.stopIds.includes(stopId)).map((team) => team.name);
     },
@@ -1244,6 +1245,8 @@ export function setupEditor() {
         drawTimeline();
         renderSummary($("#summary"), project(), activeTeam(), activeSchedule());
         updateLegTimes(list, activeTeam().legs, activeSchedule());
+        // The closed rows' pills (pause, detours, moves, waits, points) follow the change in place.
+        updateLegNotes(list, activeTeam().legs, legStates(activeTeam()));
         $("#clock-settings").hidden = !clockMode();
         $("#pace-section").hidden = clockMode();
         drawCheck();

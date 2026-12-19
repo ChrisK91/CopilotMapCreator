@@ -1219,7 +1219,8 @@ def suite_fixes(browser):
     page.locator('.leg.is-open input[aria-label="Area to show"]').fill("mallorca")
     page.locator('.leg.is-open .shot-field button', has_text="Set").click()
     page.wait_for_function("document.querySelector('.leg [data-leg-flag=\"0\"]')?.textContent.includes('Mallorca')", timeout=8000)
-    ok("Fixes: a camera shot after arriving shows in the leg row, with a pause added", "Mallorca" in page.locator(".leg").nth(0).locator(".leg-flag").inner_text() and page.locator(".leg").nth(0).locator(".leg-flag svg.icon").count() == 1 and "📷" not in page.locator(".leg").nth(0).locator(".leg-flag").inner_text() and "pause 3 s" in (page.locator("#timeline .segment").first.get_attribute("title") or "").replace("\u00a0", " "))
+    step_pill = page.locator(".leg").nth(0).locator(".leg-pill-step")
+    ok("Fixes: a camera shot after arriving shows in the leg row, with a pause added", "Mallorca" in step_pill.inner_text() and step_pill.locator("svg.icon").count() == 1 and "📷" not in page.locator(".leg").nth(0).locator(".leg-flag").inner_text() and "pause 3 s" in (page.locator("#timeline .segment").first.get_attribute("title") or "").replace("\u00a0", " "))
     open_leg(page, 1)
     more = page.locator(".leg").nth(1).locator(".leg-more")
     if not more.evaluate("d => d.open"): more.locator(":scope > summary").click()
@@ -1388,6 +1389,8 @@ def suite_review(browser):
     # The leg emoji now explains what it does, and links to the marker.
     leg = open_leg(page, 0)
     if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more > summary").click()
+    overlap_auto = leg.locator("select:has(option[value=combine]) option[value=auto]").inner_text()
+    ok("Leg: 'Teams close together' says what the video setting is", overlap_auto == "Video setting (Side by side)", overlap_auto)
     ok_step("Review: with its own marker, a leg's emoji says it is the badge", "badge" in leg.locator(".emoji-field").inner_text(), leg.locator(".emoji-field").inner_text())
     page.locator(".team-more summary").click(); page.wait_for_timeout(200)  # close it
     leg.locator(".emoji-field button", has_text="Marker settings").click(); page.wait_for_timeout(500)
@@ -1557,6 +1560,41 @@ def suite_phone(browser):
     page.screenshot(path=f"{OUT}/phone-preview.png")
     ok("Phone: new trips export at 720p", page.evaluate("document.querySelector('select[data-bind=\"video.quality\"]').value") == "720")
     ok("Phone: controls reachable", page.locator("#export-button").is_visible() and page.locator("#close-player").is_visible())
+
+    # Closed leg rows say what each leg has: up to three pills ("+n" for the rest), all of it in words for screen readers;
+    # the open leg's "Style, camera & more" says what the leg sets itself, on its own line.
+    pctx, pp = new_page(browser, viewport={"width": 390, "height": 844}, device_scale_factor=1, is_mobile=True, has_touch=True, accept_downloads=True)
+    pp.locator("text=Start from the demo").tap(); route_ready(pp)
+    demo = save_project(pp, "phone-pills-demo.json")
+    legs = demo["teams"][0]["legs"]
+    legs[0].update({"mode": "flight", "hold": 3, "event": "Challenge", "autoDuration": False, "duration": 12.5,
+                    "keys": [{"at": 0.3, "zoom": 8, "angle": None, "look": None}, {"at": 0.7, "zoom": 6, "angle": None, "look": None}],
+                    "waits": [{"at": 0.5, "seconds": 2, "caption": ""}],
+                    "cameraStops": [{"at": 0.4, "hold": 2, "flyIn": 1, "flyOut": 1, "view": {"look": "marker", "zoomBy": 2}}, {"at": 0.8, "hold": 2, "flyIn": 1, "flyOut": 1, "view": {"look": "marker", "zoomBy": 2}}]})
+    legs[1].update({"hold": 2})
+    load_project(pp, demo, timeout=15000)
+    row = pp.locator(".leg").nth(0)
+    pills = row.locator(".leg-pill").all_inner_texts()
+    said = row.locator(".leg-said").text_content() if row.locator(".leg-said").count() else ""
+    fits = pp.evaluate("""() => [...document.querySelectorAll('.leg-summary')].filter(s => s.scrollWidth > s.clientWidth + 1 || [...s.children].some(c => c.getBoundingClientRect().right > s.getBoundingClientRect().right + 1)).length""")
+    ok_step("Leg pills: a busy leg shows three pills, the last '+2', the rest in words for screen readers",
+       [p.replace("\u00a0", " ") for p in pills] == ["3 s", "2", "+2"] and said == "Pause 3 s at the end, 2 camera detours, 2 camera moves, 1 wait."
+       and row.locator(".leg-flag").get_attribute("aria-hidden") == "true" and row.locator(".leg-summary").get_attribute("aria-describedby") == row.locator(".leg-said").get_attribute("id"), f"{pills} {said!r}")
+    ok_step("Leg pills: a leg with only a pause shows it", pp.locator(".leg").nth(1).locator(".leg-pill").all_inner_texts() == ["2 s"], str(pp.locator(".leg").nth(1).locator(".leg-pill").all_inner_texts()))
+    ok_step("Leg pills: every row fits a 390 px phone (Flight, event, pills, ✎ time)", fits == 0 and pp.evaluate("document.documentElement.scrollWidth <= innerWidth"), str(fits))
+    leg = open_leg(pp, 1)
+    more = leg.locator(".leg-more")
+    if not more.evaluate("d => d.open"): leg.locator(".leg-more > summary").tap(); pp.wait_for_timeout(200)
+    first = leg.locator(".leg-more-value").inner_text() if leg.locator(".leg-more-value").count() else ""
+    leg.locator('input[aria-label="Pause at end"]').fill("0"); leg.locator('input[aria-label="Pause at end"]').dispatch_event("change")
+    pp.wait_for_timeout(300)
+    ok_step("Leg pills: a changed pause redraws the row in place", pp.locator(".leg").nth(1).locator(".leg-pill").count() == 0, str(pp.locator(".leg").nth(1).locator(".leg-pill").all_inner_texts()))
+    ok_all("Leg pills: up to three on a closed row, words for screen readers, they fit a phone and follow changes")
+    value = lambda: leg.locator(".leg-more-value").inner_text() if leg.locator(".leg-more-value").count() else ""
+    leg.locator("select:has(option[value=dashed])").select_option("dashed"); pp.wait_for_timeout(300)
+    box_t = pp.evaluate("() => { const v = document.querySelector('.leg.is-open .leg-more-value'); return v ? v.getBoundingClientRect().top - v.parentElement.getClientRects()[0].top : 0; }")
+    ok("Leg fold: 'Style, camera & more' shows what the leg sets itself, on its own line, and follows a change", first == "video settings" and value() == "dashed line" and box_t > 8, f"{first!r} -> {value()!r} {box_t}")
+    pctx.close()
 
 def suite_design(browser):
     """Design toolkit: the stylesheet keeps to its tokens; text contrast in light and dark; design.html renders."""
@@ -2478,8 +2516,8 @@ def suite_creator_camera(browser):
     moves.locator("text=Add a camera move").click(); page.wait_for_timeout(200)
     keys = save_project(page, "creator-moves2.json")["teams"][0]["legs"][0]["keys"]
     ok_step("Camera moves: a second move doesn't land on the first one", len(keys) == 2 and keys[0]["at"] != keys[1]["at"], json.dumps(keys))
-    flag = leg.locator(".leg-flag").inner_text()
-    ok_step("Camera moves: the leg row says it has moves", "2 moves" in flag and "🎥" not in flag, flag)
+    flag = leg.locator(".leg-pill-moves").inner_text() + " | " + leg.locator(".leg-said").text_content()
+    ok_step("Camera moves: the leg row says it has moves", flag.startswith("2 |") and "2 camera moves" in flag and "🎥" not in flag, flag)
     ticks = page.locator("#timeline .move-tick")
     ok_step("Camera moves: the timeline marks where each move is", ticks.count() == 2 and (ticks.first.get_attribute("aria-label") or "").startswith("Camera move 1"), str(ticks.count()))
     ok_all("Camera moves: the fold adds moves apart from each other, the leg row and the timeline mark them")

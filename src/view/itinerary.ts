@@ -6,7 +6,7 @@ import { editWaits, MAX_WAITS, WAIT_NOTE } from "../model/waits";
 import { cleanMark, MAX_CAMERA_KEYS, MAX_STOP_PHOTOS, MAX_TEAMS, sharedWith, teamStops, type JoinOption } from "../model/project";
 import { formatClock, type LegTimes } from "../model/clock";
 import { projectDuration, totalDuration } from "../model/timeline";
-import type { CameraKey, Leg, LegMode, MapPicture, Project, Stop, Team, VideoCamera } from "../model/types";
+import type { CameraKey, Leg, LegMode, MapPicture, Project, Stop, Team, VideoCamera, VideoSettings } from "../model/types";
 import { h, removeButton, stepper } from "./dom";
 import { icon, type IconName } from "./icons";
 import { stopsField } from "./stopsField";
@@ -34,6 +34,8 @@ export interface ItineraryActions {
   choosePhoto(stop: Stop): void;
   /** The video's camera, which legs use unless they set their own. */
   videoCamera(): VideoCamera;
+  /** The video's settings that legs can override besides the camera: teams close together, the 3D angle. */
+  videoLegDefaults(): { overlap: VideoSettings["overlap"]; pitch: number; bearing: number; turn: "fixed" | "route" };
   /** Leg `index` is part of a longer leg with bend points: its first and last stop names, and whether it ends at a bend point. */
   runOf(index: number): { from: string; to: string; endsAtBend: boolean } | null;
   /** How many legs come after the run of leg `index` (legs joined at bend points). */
@@ -311,8 +313,8 @@ function dragHandle(stop: Stop, index: number, count: number, actions: Itinerary
 
 // --- Legs ----------------------------------------------------------------------------
 
-function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: Leg) {
-  const look = () => actions.legChanged(index, false);
+function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: Leg, drawValue: () => void = () => {}) {
+  const look = () => { drawValue(); actions.legChanged(index, false); };
   const number = (key: "hold" | "width", label: string, min: number, max: number, step = 1, unit?: string) =>
     stepper({ value: leg[key], min, max, step, label, unit, onChange: (value) => { leg[key] = value; look(); } });
   const select = <K extends "line" | "easing" | "camera" | "overlap" | "markerShape">(key: K, options: [Leg[K], string][], after?: () => void) => {
@@ -463,10 +465,10 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
       field("Motion", select("easing", [["ease", "Smooth"], ["linear", "Steady"], ["ease-in", "Speed up"], ["ease-out", "Slow down"]])),
       waits),
     actions.teamsEnabled() ? group("Teams",
-      field("Teams close together", select("overlap", [["auto", "Video setting"], ["group", "Group (+1)"], ["side", "Side by side"], ["combine", "Combined marker"]]), true),
+      field("Teams close together", select("overlap", [["auto", `Video setting (${OVERLAP_NAMES[actions.videoLegDefaults().overlap]})`], ["group", OVERLAP_NAMES.group], ["side", OVERLAP_NAMES.side], ["combine", OVERLAP_NAMES.combine]]), true),
       actions.pointsOn() ? pointsField(leg, index, actions) : null) : null,
   );
-  legRefreshers.add({ root, run: () => { stops.refreshNotes(); waits.refreshNote(); movesOn.hidden = leg.hold > 0; } });
+  legRefreshers.add({ root, run: () => { stops.refreshNotes(); waits.refreshNote(); movesOn.hidden = leg.hold > 0; drawValue(); } });
   return root;
 }
 
@@ -599,11 +601,6 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
     count.textContent = leg.keys.length ? `${leg.keys.length} move${leg.keys.length === 1 ? "" : "s"}` : "none";
     add.hidden = leg.keys.length >= MAX_CAMERA_KEYS;
     list.replaceChildren(...leg.keys.map((key, k) => keyRow(key, k)));
-    // The leg's row shows how many moves it has; keep it in step while the leg is open.
-    const flag = wrapper.closest(".leg")?.querySelector<HTMLElement>(`[data-leg-flag="${index}"]`);
-    if (flag && !flag.classList.contains("is-busy") && !flag.classList.contains("is-warn") && !leg.shot) {
-      flag.replaceChildren(...flagContent(leg.keys.length ? movesText(leg.keys.length) : "", "videocam"));
-    }
   };
   /** Zoom the camera has just before `at` (for a new move's starting values). */
   const zoomBefore = (at: number) => [...leg.keys].reverse().find((key) => key.at <= at && key.zoom !== null)?.zoom ?? leg.zoom ?? video.zoom;
@@ -887,10 +884,16 @@ function shotField(leg: Leg, index: number, lead: Leg, leadIndex: number, action
  * Free 3D: the leg's own tilt and turn, or the video's. While a leg with its own angle is open,
  * the editor map shows it and tilting or turning the map changes it.
  */
+/** The video's tilt and turn in words, for the leg's "Video setting (…)": "tilt 50°, with the route". */
+function videoAngleWords(actions: ItineraryActions) {
+  const { pitch, bearing, turn } = actions.videoLegDefaults();
+  return `tilt ${pitch}°, ${turn === "route" ? "with the route" : `turn ${bearing}°`}`;
+}
+
 function angleFields(leg: Leg, index: number, actions: ItineraryActions) {
   const changed = () => actions.legChanged(index, false);
   const which = h("select", { "aria-label": "Camera angle of this leg" },
-    h("option", { value: "video", selected: !leg.angle }, "Video setting"),
+    h("option", { value: "video", selected: !leg.angle }, `Video setting (${videoAngleWords(actions)})`),
     h("option", { value: "own", selected: Boolean(leg.angle) }, "Own angle"));
   const own = h("div", { class: "angle-fields field-wide", hidden: !leg.angle });
   const draw = () => {
@@ -931,20 +934,91 @@ function legNote(leg: Leg, index: number, states: LegStates): [text: string, kin
   return [MODES[leg.mode].hint, "hint"];
 }
 
-/** The small flag in a closed leg's row: routing, failed, or nothing. */
-function legFlag(leg: Leg, index: number, states: LegStates): [text: string, kind: string, glyph?: IconName] {
-  if (states.pending.has(index)) return ["routing…", "leg-flag is-busy"];
-  if (states.failed.has(index)) return ["straight", "leg-flag is-warn", "warning"];
-  if (leg.mode === "gpx" && !leg.track) return ["no track", "leg-flag is-warn"];
-  // A camera shot after the leg shows in its row, so it isn't hidden in the settings.
-  if (leg.shot) return [leg.shot.kind === "trip" ? "whole trip" : leg.shot.name, "leg-flag", "map"];
-  // Camera moves along the leg, so an expert sees where the camera does something.
-  if (leg.keys.length) return [movesText(leg.keys.length), "leg-flag", "videocam"];
-  return ["", "leg-flag"];
+const OVERLAP_NAMES: Record<VideoSettings["overlap"], string> = { group: "Group (+1)", side: "Side by side", combine: "Combined marker" };
+const CAMERA_WORDS: Record<Exclude<Leg["camera"], "auto">, string> = { follow: "follows the marker", overview: "whole leg", fixed: "fixed place" };
+const EASING_WORDS: Record<string, string> = { linear: "steady pace", "ease-in": "speeds up", "ease-out": "slows down" };
+
+/**
+ * The folded "Style, camera & more" value: what this leg sets itself instead of taking the video's
+ * setting ("zoom 8.5 · dashed line · slows down"), or "video settings". Pause, moves, detours, waits,
+ * points and the camera step are on the row's pills, so they aren't repeated here.
+ */
+function legOwnSettings(leg: Leg, actions: ItineraryActions): string {
+  const own = [
+    leg.camera !== "auto" ? CAMERA_WORDS[leg.camera] : "",
+    leg.zoom !== null ? `zoom ${leg.zoom}` : "",
+    leg.zoomEnd !== null ? `zoom ${leg.zoomEnd} at the end` : "",
+    leg.angle && actions.freeView() ? "own angle" : "",
+    leg.markerShape !== "auto" ? `${SHAPE_NAMES[leg.markerShape].toLowerCase()} marker` : "",
+    leg.line !== "solid" ? `${leg.line} line` : "",
+    EASING_WORDS[leg.easing] ?? "",
+    leg.blend !== null && leg.hold <= 0 ? "own moving on" : "",
+    leg.overlap !== "auto" && actions.teamsEnabled() ? OVERLAP_NAMES[leg.overlap].toLowerCase() : "",
+  ].filter(Boolean);
+  return own.length ? own.join(" · ") : "video settings";
 }
-const movesText = (count: number) => `${count} move${count === 1 ? "" : "s"}`;
-/** A leg flag's words with its icon in front (the icon is decoration: the words say it). */
-const flagContent = (text: string, glyph?: IconName): (Node | string)[] => (text && glyph ? [icon(glyph, 14), text] : [text]);
+
+/** One pill in a closed leg's row: an icon and a short word or number; `said` is the same in words. */
+interface LegPill { kind: string; text: string; said: string; glyph?: IconName; warn?: boolean }
+
+/** At most this many pills in a closed row, then "+n" (trip clock: its times take more of the row). */
+const MAX_PILLS = 3;
+const MAX_PILLS_CLOCK = 2;
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+/**
+ * What a closed leg's row shows about the leg, most important first: its routing state, the camera
+ * step after it, points, the pause, camera detours, camera moves and waits. The ✎ of a duration set
+ * by hand and the event ⚑ have their own places in the row.
+ */
+function legPills(leg: Leg, index: number, states: LegStates, actions: ItineraryActions): { pills: LegPill[]; busy: boolean; warn: boolean } {
+  const pills: LegPill[] = [];
+  const busy = states.pending.has(index);
+  const failed = states.failed.has(index);
+  const noTrack = leg.mode === "gpx" && !leg.track;
+  if (busy) pills.push({ kind: "state", text: "routing…", said: "Waiting for the routing server" });
+  else if (failed) pills.push({ kind: "state", text: "straight", said: "Routing failed, drawn as a straight line", glyph: "warning", warn: true });
+  else if (noTrack) pills.push({ kind: "state", text: "no track", said: "No GPX track loaded", warn: true });
+  if (leg.shot) {
+    const name = leg.shot.kind === "trip" ? "whole trip" : leg.shot.name;
+    pills.push({ kind: "step", text: name, said: `Camera step: ${name}`, glyph: "map" });
+  }
+  if (leg.points.length && actions.pointsOn()) {
+    const total = leg.points.reduce((sum, award) => sum + award.value, 0);
+    const text = `${total > 0 ? "+" : total < 0 ? "−" : "±"}${Math.abs(total)}`;
+    pills.push({ kind: "points", text, said: `${total >= 0 ? "Wins" : "Loses"} ${plural(Math.abs(total), "point")}`, glyph: "emoji_events" });
+  }
+  if (!actions.schedule() && leg.hold > 0 && !actions.runOf(index)?.endsAtBend) {
+    pills.push({ kind: "pause", text: `${leg.hold} s`, said: `Pause ${leg.hold} s at the end`, glyph: "pause" });
+  }
+  if (leg.cameraStops.length) pills.push({ kind: "detours", text: String(leg.cameraStops.length), said: plural(leg.cameraStops.length, "camera detour"), glyph: "alt_route" });
+  if (leg.keys.length) pills.push({ kind: "moves", text: String(leg.keys.length), said: plural(leg.keys.length, "camera move"), glyph: "videocam" });
+  if (leg.waits.length) pills.push({ kind: "waits", text: String(leg.waits.length), said: plural(leg.waits.length, "wait"), glyph: "hourglass_empty" });
+  return { pills, busy, warn: failed || noTrack };
+}
+
+/**
+ * Draws a closed row's pills into its `.leg-flag` (one per row, `data-leg-flag`, is-busy / is-warn for
+ * the routing state) and the sentence a screen reader hears (`.leg-said`, the row's description).
+ * The pills are aria-hidden: the sentence says all of them, the "+n" ones included; so does the title.
+ */
+function drawLegFlag(flag: HTMLElement, leg: Leg, index: number, states: LegStates, actions: ItineraryActions) {
+  const { pills, busy, warn } = legPills(leg, index, states, actions);
+  const most = actions.schedule() ? MAX_PILLS_CLOCK : MAX_PILLS;
+  const shown = pills.length > most ? pills.slice(0, most - 1) : pills;
+  const rest = pills.length - shown.length;
+  flag.className = `leg-flag${busy ? " is-busy" : ""}${warn ? " is-warn" : ""}`;
+  flag.replaceChildren(...shown.map((pill) => h("span", { class: `leg-pill leg-pill-${pill.kind}${pill.warn ? " is-warn" : ""}` },
+    ...(pill.glyph ? [icon(pill.glyph, 14)] : []), pill.text)),
+  ...(rest ? [h("span", { class: "leg-pill leg-pill-more" }, `+${rest}`)] : []));
+  const said = pills.map((pill) => pill.said).join(", ");
+  flag.title = said;
+  const sentence = flag.parentElement?.querySelector<HTMLElement>(".leg-said");
+  if (sentence) sentence.textContent = said ? `${said}.` : "";
+}
+
+/** The actions the list was drawn with: closed rows redraw their pills after small changes (`updateLegNotes`). */
+let listActions: ItineraryActions | null = null;
 
 /** The settings of an open leg: how it travels, how long, and the rest folded away. */
 function legBody(team: Team, leg: Leg, index: number, states: LegStates, actions: ItineraryActions) {
@@ -959,7 +1033,11 @@ function legBody(team: Team, leg: Leg, index: number, states: LegStates, actions
   const [note, noteClass] = legNote(leg, index, states);
   const gpxInput = h("input", { type: "file", accept: ".gpx,application/gpx+xml,application/xml,text/xml", class: "sr-only",
     on: { change: () => { const file = gpxInput.files?.[0]; if (file) actions.loadGpx(index, file); } } });
-  const details = remembered(openLegs, `${team.id}:${index}`, "Style, camera & more", legDetails(leg, index, actions, team.legs[actions.runStart(index)]));
+  const foldValue = h("span", { class: "more-value leg-more-value" });
+  const drawFoldValue = () => { foldValue.textContent = legOwnSettings(leg, actions); };
+  drawFoldValue();
+  const details = remembered(openLegs, `${team.id}:${index}`, h("span", { class: "leg-more-title" }, "Style, camera & more", foldValue),
+    legDetails(leg, index, actions, team.legs[actions.runStart(index)], drawFoldValue));
   details.classList.add("leg-more");
   const run = actions.runOf(index);
   return h("div", { class: "leg-open" },
@@ -975,15 +1053,17 @@ function legBody(team: Team, leg: Leg, index: number, states: LegStates, actions
 function legItem(team: Team, leg: Leg, index: number, states: LegStates, actions: ItineraryActions) {
   const selection: Selection = { kind: "leg", index };
   const times = actions.schedule();
-  const [flag, flagClass, flagIcon] = legFlag(leg, index, states);
+  const flag = h("span", { class: "leg-flag", "data-leg-flag": index, "aria-hidden": "true" });
+  const saidId = `leg-said-${team.id}-${index}`;
   const summary = h("button", {
     type: "button", class: "leg-summary", "aria-expanded": "false",
-    "aria-label": `Leg ${index + 1}: ${MODES[leg.mode].label}. Change how it travels`,
+    "aria-label": `Leg ${index + 1}: ${MODES[leg.mode].label}. Change how it travels`, "aria-describedby": saidId,
   },
   h("span", { class: "leg-icon", "aria-hidden": "true" }, leg.icon),
   h("span", { class: "leg-mode" }, MODES[leg.mode].label),
   leg.event ? h("span", { class: "leg-event", title: `Event: ${leg.event}` }, "⚑") : null,
-  h("span", { class: flagClass, "data-leg-flag": index }, ...flagContent(flag, flagIcon)),
+  flag,
+  h("span", { class: "sr-only leg-said", id: saidId }),
   h("span", { class: "leg-time", "data-clock-summary": times ? index : undefined },
     times ? clockSummary(times[index]) : `${leg.duration} s${leg.autoDuration ? "" : " ✎"}`),
   h("span", { class: "leg-chevron", "aria-hidden": "true" }, "›"));
@@ -991,6 +1071,7 @@ function legItem(team: Team, leg: Leg, index: number, states: LegStates, actions
     h("span", { class: `leg-line leg-line-${leg.line}`, "aria-hidden": "true" }),
     h("div", { class: "leg-body" }, summary, h("div", { class: "item-body" })),
   );
+  drawLegFlag(flag, leg, index, states, actions);
   summary.addEventListener("click", () => toggle(item, selection, actions));
   bodies.set(item, () => legBody(team, leg, index, states, actions));
   return item;
@@ -1018,6 +1099,7 @@ function emptyState(project: Project, team: Team, actions: ItineraryActions) {
 }
 
 export function renderItinerary(list: HTMLElement, project: Project, team: Team, states: LegStates, actions: ItineraryActions, selected: Selection) {
+  listActions = actions;
   const stops = teamStops(project, team);
   list.classList.toggle("is-empty", !stops.length);
   if (!stops.length) {
@@ -1138,10 +1220,8 @@ export function updateLegNotes(list: HTMLElement, legs: Leg[], states: LegStates
   });
   list.querySelectorAll<HTMLElement>("[data-leg-flag]").forEach((element) => {
     const index = Number(element.dataset.legFlag);
-    if (!legs[index]) return;
-    const [text, kind, glyph] = legFlag(legs[index], index, states);
-    element.className = kind;
-    element.replaceChildren(...flagContent(text, glyph));
+    if (!legs[index] || !listActions) return;
+    drawLegFlag(element, legs[index], index, states, listActions);
   });
 }
 

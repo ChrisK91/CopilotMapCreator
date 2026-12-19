@@ -92,6 +92,7 @@ A 2 px rhythm with 4 px steps for most gaps: 4–8 px inside a control group, 10
 | A one-click preset that sets several values | `.preset-button` cards (name and a short line) with `aria-pressed` on the one that matches | A select that hides what it sets |
 | A number | `stepper()`: − [value unit] +, the unit inside the number's box (`.sfield`), right after the digits (the number is as wide as what it shows; the box keeps its width, so − and + don't move); words about the value ("auto", "per trip hour") sit after it | A bare number field, a unit outside the box |
 | A travel mode | `.mode` buttons, coloured with the leg | A select |
+| What a closed row's item has (pause, detours, moves …) | Small `.leg-pill` chips with an icon and a number or a word, at most three (the last "+n"), `aria-hidden`, with one `.sr-only` sentence for screen readers | Buttons inside the row, glyphs without a number |
 | Extras | `details.more-section` with `summary-value` (a value too long for the title's line goes whole to the line under it, broken only between its "·" parts, never cut with "…") | A new tab |
 
 Heights line up: small controls are 34 px (`.button-small`, steppers), normal controls 40 px, main actions 44 px. On phones every main tap target is at least 44 px.

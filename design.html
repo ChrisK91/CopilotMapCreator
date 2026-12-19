@@ -242,8 +242,9 @@
             <div class="ds-row">
               <button class="button trip-check is-warn" type="button">⚠ 2</button>
               <button class="button trip-check" type="button">ⓘ 1</button>
-              <span class="leg-flag is-warn">straight line</span>
-              <span class="leg-flag is-busy">routing</span>
+              <span class="leg-flag is-warn"><span class="leg-pill leg-pill-state is-warn" data-icon="warning" data-icon-size="14">straight</span></span>
+              <span class="leg-flag is-busy"><span class="leg-pill leg-pill-state">routing…</span></span>
+              <span class="leg-flag"><span class="leg-pill" data-icon="pause" data-icon-size="14">3 s</span><span class="leg-pill" data-icon="alt_route" data-icon-size="14">2</span><span class="leg-pill leg-pill-more">+2</span></span>
             </div>
             <div class="insert-chip"><span>New stops go after <b>Berlin</b></span><button class="icon-button" type="button" aria-label="Add at the end instead" data-icon="close" data-icon-size="16"></button></div>
           </div>
@@ -294,9 +295,9 @@
             <h3>Stops and legs</h3>
             <ol class="itinerary">
               <li class="stop"><button class="stop-badge" type="button">1</button><span class="stop-text"><input class="stop-name" value="Amsterdam Centraal" aria-label="Stop name"></span><span class="stop-tools"><button class="icon-button" type="button" aria-label="More actions">⋯</button></span></li>
-              <li class="leg" style="--leg-color: #2563eb"><span class="leg-line"></span><div class="leg-body"><button class="leg-summary" type="button"><span class="leg-icon">🚆</span><span class="leg-mode">Rail</span><span class="leg-flag"></span><span class="leg-time">8.5 s</span><span class="leg-chevron" aria-hidden="true">›</span></button></div></li>
+              <li class="leg" style="--leg-color: #2563eb"><span class="leg-line"></span><div class="leg-body"><button class="leg-summary" type="button"><span class="leg-icon">🚆</span><span class="leg-mode">Rail</span><span class="leg-flag" aria-hidden="true"><span class="leg-pill" data-icon="pause" data-icon-size="14">3 s</span><span class="leg-pill" data-icon="videocam" data-icon-size="14">2</span></span><span class="leg-time">8.5 s</span><span class="leg-chevron" aria-hidden="true">›</span></button></div></li>
               <li class="stop is-open"><button class="stop-badge" type="button">2</button><span class="stop-text"><input class="stop-name" value="Berlin Hbf" aria-label="Stop name"><span class="stop-sub">Day 2</span></span><span class="stop-tools"><button class="icon-button" type="button" aria-label="More actions">⋯</button></span></li>
-              <li class="leg" style="--leg-color: #f59e0b"><span class="leg-line leg-line-dashed"></span><div class="leg-body"><button class="leg-summary" type="button"><span class="leg-icon">✈️</span><span class="leg-mode">Flight</span><span class="leg-flag is-warn">straight</span><span class="leg-time">6 s ✎</span><span class="leg-chevron" aria-hidden="true">›</span></button></div></li>
+              <li class="leg" style="--leg-color: #f59e0b"><span class="leg-line leg-line-dashed"></span><div class="leg-body"><button class="leg-summary" type="button"><span class="leg-icon">✈️</span><span class="leg-mode">Flight</span><span class="leg-flag is-warn" aria-hidden="true"><span class="leg-pill leg-pill-state is-warn" data-icon="warning" data-icon-size="14">straight</span></span><span class="leg-time">6 s ✎</span><span class="leg-chevron" aria-hidden="true">›</span></button></div></li>
               <li class="stop stop-hidden"><button class="stop-badge" type="button" aria-label="Shaping point"></button><span class="stop-text"><input class="stop-name" value="Shaping point" aria-label="Stop name"></span><span class="stop-tools"></span></li>
             </ol>
           </div>

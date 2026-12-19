@@ -334,7 +334,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 /* Icons (view/icons.ts) are decoration beside words or inside an icon-only button with aria-label; never squashed. */
 svg.icon { flex: none; }
 .remove-button:hover:not(:disabled) { color: var(--accent-dark); }
-.leg-flag .icon { vertical-align: -2px; margin-right: 3px; }
+.leg-pill .icon { flex-shrink: 0; }
 
 .leg { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 8px; padding: 4px 0; }
 .leg-line { justify-self: center; width: 6px; border-radius: 3px; background: var(--leg-color); }
@@ -880,10 +880,15 @@ svg.icon { flex: none; }
 .leg.is-open .leg-summary { background: var(--card); border-color: var(--leg-color); border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .leg-icon { font-size: var(--text-xl); }
 .leg-mode { font-weight: 700; font-size: var(--text-md); }
-.leg-flag { font-size: var(--text-xs); font-weight: 700; color: var(--muted); }
+/* What a closed row's leg has (pause, detours, moves, …): up to three small pills, then "+n". Information,
+   not buttons (the row is the button): aria-hidden, a .leg-said sentence says them. */
+.leg-flag { display: inline-flex; align-items: center; gap: 4px; min-width: 0; font-size: var(--text-xs); font-weight: 700; color: var(--muted); }
 .leg-flag:empty { display: none; }
-.leg-flag.is-warn { color: var(--accent-dark); }
-.leg-flag.is-busy { display: inline-flex; align-items: center; gap: 5px; }
+.leg-pill { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; min-height: 20px; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--radius-pill); font: 500 var(--text-xs) var(--mono); white-space: nowrap; }
+.leg-pill-step, .leg-pill-state { font-family: inherit; font-weight: 700; }
+.leg-pill-step { flex-shrink: 1; min-width: 0; max-width: 9em; overflow: hidden; text-overflow: ellipsis; }
+.leg-pill.is-warn { border-color: currentColor; color: var(--accent-dark); }
+.leg-flag.is-busy { gap: 5px; }
 .leg-flag.is-busy::before { content: ""; width: 9px; height: 9px; border: 2px solid var(--field-line); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
 .leg-time { display: flex; flex-shrink: 0; align-items: center; gap: 4px; margin-left: auto; font: 500 var(--text-sm) var(--mono); color: var(--muted); white-space: nowrap; }
 .leg-chevron { font-size: var(--text-2xl); line-height: 1; color: var(--muted); transition: transform var(--quick); }
@@ -894,6 +899,8 @@ svg.icon { flex: none; }
 .leg-open .file-button { margin: 10px 0 0; }
 .leg-open .leg-details { margin-top: 8px; padding: 10px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; }
 .leg-open .leg-more summary { color: var(--muted); }
+/* The fold's value (what the leg sets itself) on its own line under the title, so it never squeezes it. */
+.leg-more > summary .leg-more-value { display: block; margin: 2px 0 0 14px; font-weight: 500; }
 
 /* Empty trip */
 .empty-start { justify-items: stretch; gap: 12px; padding: 16px; color: var(--ink); }

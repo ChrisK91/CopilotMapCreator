@@ -51,7 +51,7 @@ Rough guide: map, camera or export changes → `editor`, `solo`, `view3d`, `mark
 
 - Map fonts are served empty, so map text doesn't render, except in the stop-name check of `camera_view`: it serves `fonts/noto-sans-bold-0-255.pbf`, one glyph range of Noto Sans Bold as OpenFreeMap serves it (SIL Open Font License 1.1).
 
-- A full run takes about 5 minutes on 4 cores (27 suites, 353 checks; it was 6.7 minutes and 542 checks before the trim of Dec 2026). `--jobs N` sets how many suites run at once (default: up to 4). The summary prints each suite's checks in order and the exit code is 1 if any check fails.
+- A full run takes about 5 minutes on 4 cores (27 suites, 362 checks; it was 6.7 minutes and 542 checks before the trim of Dec 2026). `--jobs N` sets how many suites run at once (default: up to 4). The summary prints each suite's checks in order and the exit code is 1 if any check fails.
 - Every suite ends with a check that the browser logged no errors. An exception inside a suite is reported as a failed check, and the other suites still run.
 - Without a GPU, the browser runs with SwiftShader (`--use-angle=swiftshader`). 3D exports with terrain take about 0.9 s per frame there: slow, not hung.
 - Screenshots of each step go to the given folder.
