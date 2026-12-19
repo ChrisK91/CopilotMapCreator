@@ -26,10 +26,11 @@ import { setupPhotos, type PhotoPlan } from "./photos";
 import { ensureSheet, setupSheet } from "./sheet";
 import { setupShortcuts } from "./shortcuts";
 import { setupStyle } from "./style";
-import { $, bindForms, h, isPhone, setStatus, stepper } from "../view/dom";
+import { $, bindForms, h, isPhone, removeButton, setStatus, stepper } from "../view/dom";
+import { icon } from "../view/icons";
 import { EditorMap, type MapTarget } from "../view/EditorMap";
 import { pickImage, pickImages } from "../view/images";
-import { MOVES_EVENT } from "./player";
+import { MOVES_EVENT, WATCH_EVENT } from "./player";
 import { tidySwitches } from "../model/follow";
 import { markerLeaves } from "../model/camera";
 import { hasPicture, markerLook, markerPreview, markerSettings } from "../view/marker";
@@ -294,7 +295,7 @@ function setupTabs() {
 
 /**
  * Who the camera follows later in the video: one row per switch (when, whom, remove). They are
- * added in the preview (🎥), where you see the moment; here they can be checked and adjusted.
+ * added in the preview (Move), where you see the moment; here they can be checked and adjusted.
  */
 function renderSwitches() {
   const { teams, video } = project();
@@ -319,10 +320,10 @@ function renderSwitches() {
       h("span", { class: "keep-together" },
         h("span", { class: "mini-label" }, "follow"),
         target(item.follow, (value) => { item.follow = value; changed(); }, `Who the camera follows from switch ${i + 1}`),
-        h("button", { type: "button", class: "icon-button", "aria-label": `Remove switch ${i + 1}`, on: { click: () => { video.switches.splice(i, 1); changed(); } } }, "×")))),
+        removeButton(`Remove switch ${i + 1}`, () => { video.switches.splice(i, 1); changed(); })))),
     h("p", { class: "hint" }, video.switches.length
       ? "The camera flies over to the new team in 1.5 s. Times are seconds into the video, opening included."
-      : "To switch teams during the video, pause the preview where it should happen and press 🎥."));
+      : "To switch teams during the video, pause the preview where it should happen and press Move."));
 }
 
 /** "Camera follows" in the video tab; only useful with several teams. */
@@ -491,14 +492,14 @@ export function setupEditor() {
     // What the row means right now; tilted styles also say what 3D costs, and with every team in
     // view, that tilt and turn wait for one followed team.
     const tilted = video.view3d.mode !== "2d";
-    $("#camera-preset-hint").textContent = [
-      current ? `${current.name}: sets the camera and its angle at once; fine-tune it below under Camera.`
-        : isStandardCamera(video) ? "The standard camera: it follows the marker at country scale, flat. Pick a style to change it in one go."
-        : "Your own camera (Fine-tuning → Camera). Pick a style to start again from it.",
-      "Legs with their own camera keep it.",
-      tilted && terrainOn(video) ? "Tilted views show terrain, which makes exports several times slower; Map style → 3D view turns it off." : "",
+    // A matching preset needs no words (its card is pressed); "legs keep their own camera" is the cards' title.
+    const presetHint = $("#camera-preset-hint");
+    presetHint.textContent = [
+      current ? "" : isStandardCamera(video) ? "The standard camera: follows the marker at country scale, flat." : "Your own camera (Fine-tuning → Camera).",
+      tilted && terrainOn(video) ? "Terrain makes exports several times slower (Map style → 3D view)." : "",
       tilted && project().teams.length > 1 && video.follow === "all" ? "Tilt and turn apply when the camera follows one team." : "",
     ].filter(Boolean).join(" ");
+    presetHint.hidden = !presetHint.textContent;
     const { mode, pitch, bearing, turn } = video.view3d;
     $("#camera-angle-value").textContent = mode === "2d" ? "flat (2D)" : mode === "tilt" ? `tilted ${TILT_PITCH}°`
       : `free 3D, ${pitch}° tilt, ${turn === "route" ? "turns with the route" : `turned ${bearing}°`}`;
@@ -686,12 +687,13 @@ export function setupEditor() {
       const dropped = removeStopFromTeam(team, index);
       pruneStops(project());
       notify("route");
-      const stopsNote = gone && visible ? ` Its camera stop${gone === 1 ? "" : "s"} went with the leg.` : "";
+      const stopsNote = gone && visible ? ` Its camera detour${gone === 1 ? "" : "s"} went with the leg.` : "";
       setStatus(`Removed ${name}.${dropped ? " The GPX track after it no longer fitted and is now a straight line." : ""}${stopsNote}`, true);
     },
     findAgain: (stop) => search.replaceStop(stop),
     addAfter: (index) => setInsertAfter(index),
     videoCamera: () => project().video.camera,
+    videoLegDefaults: () => { const { overlap, view3d } = project().video; return { overlap, pitch: view3d.pitch, bearing: view3d.bearing, turn: view3d.turn }; },
     otherTeamsAt(stopId) {
       return project().teams.filter((team) => team !== activeTeam() && team.stopIds.includes(stopId)).map((team) => team.name);
     },
@@ -929,7 +931,33 @@ export function setupEditor() {
       drawList();
       notify("look");
     },
+    edit: editFromTimeline,
+    watch: (time) => document.dispatchEvent(new CustomEvent(WATCH_EVENT, { detail: time })),
+    timeline: () => (store.routes.length ? buildTimeline(project(), store.routes, store.paths) : null),
   });
+  const smooth = (): ScrollBehavior => (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
+  /** Edit from a timeline mark: the leg with the right fold open and in view (a follow switch: the Video tab). */
+  function editFromTimeline(teamIndex: number, legIndex: number, kind: string | null) {
+    if (kind === "follow") {
+      showTab(2);
+      const field = $("#follow-field");
+      field.scrollIntoView({ behavior: smooth(), block: "center" });
+      field.querySelector("select")?.focus({ preventScroll: true });
+      return;
+    }
+    const team = project().teams[teamIndex];
+    if (!team) return;
+    const fold = { move: ".camera-moves", hold: ".camera-stops", zoom: ".camera-stops", circle: ".camera-stops", wait: ".leg-waits", pause: "[data-edit='pause']", event: "[data-edit='event']", points: "[data-edit='points']" }[kind ?? ""];
+    if (fold) openLegSettings(team.id, legIndex);
+    openInList(teamIndex, { kind: "leg", index: legIndex });
+    const target = fold ? list.querySelector<HTMLElement>(`.is-open ${fold}`) : null;
+    if (!target) return;
+    for (let node: HTMLElement | null = target; node && node !== list; node = node.parentElement) if (node instanceof HTMLDetailsElement) node.open = true;
+    requestAnimationFrame(() => {
+      target.scrollIntoView({ behavior: smooth(), block: "center" });
+      (target.matches("details") ? target.querySelector("summary") : target.querySelector<HTMLElement>("input, select, button"))?.focus({ preventScroll: true });
+    });
+  }
   const drawRoute = () => editorMap.setData({
     route: routeData(project(), store.routes, null, "show", project().teams.length > 1 ? store.activeTeam : null,
       selected?.kind === "leg" && activeTeam().legs[selected.index] ? legKey(activeTeam(), selected.index) : null),
@@ -1015,7 +1043,7 @@ export function setupEditor() {
       const name = stopById(project(), near.stopId)?.name ?? "Stop";
       if (index >= 0) {
         items.push({ icon: "✎", label: `Open ${name}`, action: () => openInList(store.activeTeam, { kind: "stop", index }) });
-        items.push({ icon: "×", label: `Remove ${name}`, danger: true, action: () => actions.removeStop(index) });
+        items.push({ icon: icon("delete", 18), label: `Remove ${name}`, danger: true, action: () => actions.removeStop(index) });
       } else if (owner !== store.activeTeam) {
         items.push({ icon: "⇄", label: `Send ${team.name} here too`, detail: `${name} becomes ${team.name}'s next stop`, action: () => joinStop(near.stopId) });
       }
@@ -1170,7 +1198,7 @@ export function setupEditor() {
     if (change === "route" || change === "stops" || change === "load") tidyRuns(project());
     if (change === "stops" || change === "route") {
       const dropped = project().teams.reduce((sum, team) => sum + reconcileStops(project(), team, runsSeen.get(team.id) ?? []), 0);
-      if (dropped) window.setTimeout(() => setStatus(`The joined leg had more than ${MAX_CAMERA_STOPS} camera stops: ${dropped} ${dropped === 1 ? "was" : "were"} removed.`, true));
+      if (dropped) window.setTimeout(() => setStatus(`The joined leg had more than ${MAX_CAMERA_STOPS} camera detours: ${dropped} ${dropped === 1 ? "was" : "were"} removed.`, true));
     }
     if (change !== "geometry" && change !== "notes") for (const team of project().teams) runsSeen.set(team.id, legRuns(project(), team).map((run) => ({ ...run })));
     if (change !== "geometry" && change !== "notes") { renderVideoSummaries(project(), photosEnabled()); drawStartView(); }
@@ -1217,6 +1245,8 @@ export function setupEditor() {
         drawTimeline();
         renderSummary($("#summary"), project(), activeTeam(), activeSchedule());
         updateLegTimes(list, activeTeam().legs, activeSchedule());
+        // The closed rows' pills (pause, detours, moves, waits, points) follow the change in place.
+        updateLegNotes(list, activeTeam().legs, legStates(activeTeam()));
         $("#clock-settings").hidden = !clockMode();
         $("#pace-section").hidden = clockMode();
         drawCheck();

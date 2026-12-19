@@ -2,6 +2,7 @@ import type { LatLng, Stop } from "../model/types";
 import { airportPairIn, flightNumberIn, lookupAirport, lookupFlight, type Airport, type Flight } from "../services/flights";
 import { searchPlaces, type Place } from "../services/geocoding";
 import { $, h, setBusy, setStatus } from "../view/dom";
+import { icon } from "../view/icons";
 
 // The search box. It shows a short list whenever there is more than one real choice (entrances
 // and platforms are folded into their station), previews each result on the map while you look
@@ -240,7 +241,7 @@ export function setupSearch(handlers: SearchHandlers) {
       if (!afterName) return;
       chip.replaceChildren(
         h("span", {}, `New stops go after `, h("b", {}, afterName)),
-        h("button", { type: "button", class: "icon-button", "aria-label": "Add at the end instead", title: "Add at the end instead", on: { click: () => handlers.cancelInsert() } }, "×"));
+        h("button", { type: "button", class: "icon-button", "aria-label": "Add at the end instead", title: "Add at the end instead", on: { click: () => handlers.cancelInsert() } }, icon("close", 16)));
       input.focus();
       form.scrollIntoView({ behavior: "smooth", block: "center" });
     },

@@ -1,6 +1,7 @@
 import { onChange, store } from "../model/store";
 import { DEFAULT_PRESET } from "../model/themes";
 import { $, h } from "../view/dom";
+import { icon } from "../view/icons";
 
 // The four steps to a video, shown above the tabs until the first export (or until hidden):
 // places → look → format → export. Each step says whether it is done and takes you there.
@@ -60,7 +61,7 @@ export function setupGuide(go: { tab(index: number): void; search(): void; previ
       h("button", {
         type: "button", class: "icon-button guide-close", title: "Hide the steps", "aria-label": "Hide the steps",
         on: { click: () => set({ hidden: true }) },
-      }, "×"));
+      }, icon("close", 18)));
   }
 
   // Look and Format are done once the person has been to their tab and gone on (to another tab or the

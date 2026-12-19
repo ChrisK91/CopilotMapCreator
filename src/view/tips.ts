@@ -1,5 +1,6 @@
 import type { Project } from "../model/types";
 import { h } from "./dom";
+import { icon } from "./icons";
 
 // Short hints that show once, at the moment they help, instead of a paragraph of tips that is
 // always there. A dismissed hint stays away (remembered in this browser).
@@ -53,5 +54,5 @@ export function renderTip(root: HTMLElement, project: Project) {
     h("button", {
       type: "button", class: "icon-button", title: "Got it", "aria-label": "Dismiss hint",
       on: { click: () => { markTip(tip.id); renderTip(root, project); } },
-    }, "×"));
+    }, icon("close", 18)));
 }

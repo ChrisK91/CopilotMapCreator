@@ -83,23 +83,30 @@ A 2 px rhythm with 4 px steps for most gaps: 4–8 px inside a control group, 10
 | A tool that toggles | `.button.button-light` with `aria-pressed` | A checkbox |
 | A quiet action in a bar | `.button-ghost` | A link |
 | An action inside a sentence | `.link-button` (e.g. Undo) | A button |
-| An icon-only action | `.icon-button` with `aria-label` and `title` | A bare glyph |
+| An icon-only action | `.icon-button` with `aria-label` and `title`, a Material icon from `view/icons.ts` | A bare glyph or an emoji |
+| Delete something (a row, a detour, a photo) | The trash icon (`removeButton`), its `aria-label` saying what ("Remove camera detour 1") | × (that is for close and dismiss) |
 | On/off that applies at once | `.switch` (checkbox), labelled with what is on | A two-option segmented control |
 | 2–4 short options, all worth seeing | `.segmented` (`.segmented-small` in menus) | A select |
 | More options, or long names | `select` | A long segmented control |
 | A choice best shown as a picture | Choice cards (`.formats`, `.style-card`) | Text-only options |
 | A one-click preset that sets several values | `.preset-button` cards (name and a short line) with `aria-pressed` on the one that matches | A select that hides what it sets |
-| A number | `stepper()` (− value +, with unit) | A bare number field |
+| A number | `stepper()`: − [value unit] +, the unit inside the number's box (`.sfield`), right after the digits (the number is as wide as what it shows; the box keeps its width, so − and + don't move); words about the value ("auto", "per trip hour") sit after it | A bare number field, a unit outside the box |
 | A travel mode | `.mode` buttons, coloured with the leg | A select |
-| Extras | `details.more-section` with `summary-value` | A new tab |
+| What a closed row's item has (pause, detours, moves …) | Small `.leg-pill` chips with an icon and a number or a word, at most three (the last "+n"), `aria-hidden`, with one `.sr-only` sentence for screen readers | Buttons inside the row, glyphs without a number |
+| Extras | `details.more-section` with `summary-value` (a value too long for the title's line goes whole to the line under it, broken only between its "·" parts, never cut with "…") | A new tab |
 
 Heights line up: small controls are 34 px (`.button-small`, steppers), normal controls 40 px, main actions 44 px. On phones every main tap target is at least 44 px.
+
+## Icons
+
+One icon, one meaning, from Material Icons (outlined) in `view/icons.ts`, in the text colour. A control icon sits beside its words, or alone in an `.icon-button` with an `aria-label`. Emoji are content: travel modes, markers, flags and what people type, never a control. × closes or dismisses; the trash can deletes.
 
 ## Feedback
 
 - **Status line** (under the search): short, past tense ("Removed Prague."), with Undo after anything destructive. Empty when there is nothing to say.
 - **Busy:** the chip over the map (`.map-busy`) while a server works, and a spinner hint on the leg (`.leg-flag.is-busy`).
-- **Problems:** a `.hint-warn` where it happened, a `.leg-flag.is-warn` on the row, and an item in the trip check (`.trip-check.is-warn`) that jumps to it.
+- **Problems:** a `.hint-warn` where it happened, a `.leg-flag.is-warn` on the row, and an item in the trip check (`.trip-check.is-warn`) that jumps to it. When one change clearly fixes it, the warning ends with that change as a one-tap `.link-button` ("Stay 2 s", "Pause 4.5 s"); when there are several ways, it names them in words.
+- **How-to text is visible:** a step a control needs first ("Move the map there first") is a hint under it, not only its `title` (phones show no tooltips).
 - **Tips** (`.tip`): one at a time, shown once, dismissed for good; doing what it says also dismisses it.
 
 ## Writing
@@ -107,6 +114,8 @@ Heights line up: small controls are 34 px (`.button-small`, steppers), normal co
 - English, plain and short. Sentence case for everything except labels, which CSS uppercases.
 - Name things the way people talk about trips: *stop*, *leg*, *pause*, *team*, *marker*, *the whole trip*. Avoid *waypoint*, *segment*, *keyframe* in the UI.
 - A hint explains the control above it in one or two sentences and says what happens, not how it works inside.
+- A hint shows only when it applies: one line for the chosen option of a select or segmented control (not every option at once), a warning only while its condition is true (Map credits off, a phone above 720p), nothing when a pressed preset card already says it.
+- A number shows its unit ("2 s", "40 %", "1.5 ×", "45°"), with a space except for degrees. Refer to a control by its words ("Move in the preview"), never by a glyph alone.
 - Buttons say what they do (*Add 3 stops*, *Export part 2*), not *OK* or *Submit*.
 - Free community services are named as such ("community server"); never promise availability.
 - A little cheek is welcome in the tagline and empty states, never in errors.

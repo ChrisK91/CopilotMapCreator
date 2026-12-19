@@ -54,7 +54,7 @@ export function checkTrip(
   if (vertical && videoSeconds > SHORT_VIDEO_SECONDS) {
     const whole = Math.round(videoSeconds);
     const length = `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
-    issues.push({ level: "info", text: `The video is ${length} long. Status updates and some short-video apps cut or split videos over a minute; “✂ Parts” in the preview exports it in short parts.`, target: { kind: "video" } });
+    issues.push({ level: "info", text: `The video is ${length} long. Status updates and some short-video apps cut or split videos over a minute; Parts in the preview exports it in short parts.`, target: { kind: "video" } });
   }
   return issues;
 }

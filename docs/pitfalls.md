@@ -1,0 +1,79 @@
+# Pitfalls and lessons learned
+
+Moved from CLAUDE.md section 4 (Dec 2026), which keeps only the general lessons. Not loaded by default: before touching an area, read its section here.
+
+## Map, camera and markers
+
+### Camera
+
+- **Follow → follow blends must keep following the marker.** Blending towards the next leg's start made the camera race ahead. But recompute the follow camera at the blended zoom (smoothing, look-ahead and offset are in screen pixels), or the marker drifts and jumps when the next leg starts.
+- **Blend cameras along the van Wijk path (`mix`), never center and zoom separately.** Linear centers with a changing zoom threw the marker off screen during the opening flight.
+- **Look-ahead must fade in and out at run ends.** Clamping it at the end only made the camera jump ahead by the whole lead when the next leg started.
+- **A blend that turns half a circle must keep its way round.** The short way round flips when a chase view's heading wobbles around the opposite direction, and the whole map spun in one frame (epic video, follow switch to everyone). Blends take the turn as they began (`mix(…, turn)`), and a leg's blend goes to the camera the next run really has when it starts (`moment.nextStart`): worked out with the current motion, that target swung 155° at a U-turn.
+- **A follow switch during another one's fly-over starts from where the camera is** (`followBlends`); starting from the team before cut the half-finished flight in one frame.
+- A chase view's heading needs a window in time as well as in pixels (`moment.sweep`): close in and fast, a pixel window alone swung the camera with every bend.
+- **Screen distances must use the Mercator stretch** (`Route.progressPerPixel`): route progress is in ground degrees, so equator pixels made smoothing and look-ahead twice as large at 60° N.
+- Check camera changes frame by frame (`suite_marker` scrubs the preview and tracks a picture marker): a still frame or a short export hides jumps.
+- **A camera move that looks at a place carries `shot` through the move on to the next leg.** Without it, `keepInView` snapped the zoom out to the marker the moment the move on began (found frame by frame).
+- **A camera detour's flight back goes to the live route camera**, and stops are folded in start order on top of it (each unchanged outside its window), so the picture is continuous even when stops overlap, a leg changes mid-hold or the followed team switches. Their turns are memoised in whole-video time (`zoomMemo.turns`): a part can start in the middle of a stop. A zoom on the marker zooms about the marker's screen point (`zoomAbout`), exact for any route camera; an absolute zoom would dive levels when the route's zoom changes.
+- `keepInView` pulls the camera towards the marker. Camera steps set `camera.shot` so they aren't pulled; without that, an island showed at zoom 2.
+- A fixed camera must be static. It used to zoom out frame by frame (9 → 5.3 → 8 …).
+- **The fast-leg zoom-out wavered across tile levels** (9.02, 8.98, 9.02 … with "Close follow"), switching map detail back and forth. The speed limit now takes the fastest pace within ±2 s (`SPEED_HOLD`), holds a zoom up to 0.2 below a whole number on it (`steadyLevel`), and zooms within 0.001 of a whole number count as it (`wholeZoom`: 5.9999 switched levels too). Close follow on the solo demo: 24 → 12 switches, all of them real zooms.
+
+### Map style and tiles
+
+- `map.setSourceTileLodParams` calls `_update(true)`, which loops if it is triggered from `styledata`. Call it **once per new source object** (a WeakSet).
+- 3D water and label pop-in is reduced (tile detail-level settings) but couldn't be verified with fake tiles. Labels can still switch, because MapLibre re-places symbols every frame.
+- **Tile levels pop at every whole zoom** (vector tiles; hill shading at every half). Measured with real tiles: each level brings whole classes at once (primary roads and woods at 7, rail and villages at 8, secondary roads at 9 …). These groups fade over 0.6 s through `["global-state", "level<n>"]` (`FADE_LEVELS`, `levelFades`). What can't be faded: water and park outlines that change shape, small rivers and lakes (no attribute tells new from old) and labels that collision re-places.
+  - MapLibre accepts only `tileSize: 512` for a vector source (another size left the style empty), so the switch can't be moved to half levels.
+  - A fade must stay **non-data-driven**: a global-state value inside a per-feature expression reloads the tiles on every change. That's why groups are separate layers (`byLevel`), with their opacity transitions set to 0 so exports stay exact.
+  - Place ranks are not stable between levels (about 14 % change). Only rank bands whose members almost all arrive with the level are grouped; the few others fade briefly.
+  - Grouped name layers lie **below** the rest, so the bigger names keep their collision priority.
+  - The fade samples the camera on a 0.1 s grid and keeps those zooms between frames (`zoomMemo`, keyed by everything that moves the camera). Without that, the extra camera calls made a Chase-cam frame 10–28 ms instead of 1–2.
+- **Don't wait on `isStyleLoaded()` to set source data.** It is also false while a source is still processing earlier data, and the `styledata` event it then waited for may never come: after reopening the preview, the travelled route stayed undrawn. `applyData` now sets data on every source that exists and waits only for missing ones. Restyles are skipped when nothing in the style changed (the Follow switch and captions don't change the map).
+
+### Moving marker
+
+- **Don't draw the moving marker as a GeoJSON layer.** MapLibre processes source data in a worker, so the marker trails the camera by a frame or more. It jumped by 33 px per frame at zoom 9 and was mostly off screen at zoom 15. It is now drawn on the overlay canvas (`Stage.placeMarkers`, `map.project` right after `jumpTo`). Syncing the camera to data events made it worse, so that approach was dropped.
+- **The map can't avoid the moving marker** (it is on the overlay): keep stop names clear of it by offset, sized by the marker.
+- **Never hand the moving marker's data to a map style.** `Stage.setLook` used to pass the last frame's `traveler` data into `buildStyle`, which left a frozen copy of the marker on the map (preview, export, mini preview), most visible with a team's own emoji marker.
+
+## 3D and terrain
+
+- MapLibre can't raise lines, so lines are draped on the terrain. Symbols get `symbol-height-offset` (about 14 px). Terrain is off on the globe.
+- **Never trust the map's own camera height on terrain.** MapLibre clamps the camera's target to the loaded terrain at the current tile zoom: it jumped up to 997 m between frames over the Alps. The scene now gives a smoothed `camera.elevation` from its own height tiles.
+- **Without terrain, `map.project` ignores heights:** it projects every place at the camera's height. While the camera is raised (following a plane), ground markers are projected by the app (`onGround`).
+
+## UI
+
+- Re-rendering segmented controls or the bottom sheet made the sheet jump to the top, and moving the sheet made the map flicker. Use `position: relative` containers, keep the scroll position, and don't rebuild whole panels on every change.
+- Phone: the topbar needs a z-index above the sheet, or the ⋯ menu (Save/Load) disappears behind it. `.app` uses `overflow: clip`.
+- Disclosure states are remembered (`remembered()`), so clicking an already-open disclosure closes it. Check `.open` before clicking, in code and in tests.
+- Flag emoji: Windows renders them as letters, in the DOM and on canvas, and therefore in exported videos too.
+- Two places used to decide the marker (leg emoji vs team marker), which confused users. Keep one source of truth and explain the relationship where both appear.
+- The preview's bar didn't wrap on desktop, so a long camera readout (tilt and turn) pushed Export MP4 and Close off the right edge (even at 1440 px). Bars that hold a growing number of controls must wrap or shrink; check them at 1100 px too (`PLAYER_BAR_FITS` in the tests). On the other side, a bar that always wraps wastes a line of video at 1440 px: it is one line when that fits (the readout moves under it), checked by "Preview bar: one line at 1440 px".
+- A select's text is clipped silently on a phone (about 130 px of text in the detour rows): keep option names short and check every option, not just the selected one (`SELECT_FITS`).
+- The video-frame guide dims its surroundings with a huge box-shadow. The map stage must clip it, or it greys the sidebar on desktop.
+
+## Data and services
+
+- When loading a project, cuts (part boundaries) must be remapped through the new ids, or the parts are lost.
+- **Undo restores through `readProject`, which gives stops new ids.** The current snapshot must be taken from the restored project, not the stored text, or every next Undo sees a "change" and gets stuck. Automatic changes after an edit (pace after routing) go into the current step (`absorb`), never a new one.
+- Routing's "Route ready." is added after a note that is showing instead of replacing it (the note may carry an Undo button).
+- The Android system photo picker removes the location from photos (a privacy rule). On iPhone, the user must switch on *Options → Location* in the picker. Without a location, the app says why.
+- adsbdb's route data may not be copied into other databases: only look up what the user asks for.
+- Routed legs are kept in the browser (`services/routeCache.ts`), so tests that count routing requests must use a fresh browser context (each Playwright context has its own IndexedDB).
+- Airport-code detection must not swallow hyphenated place names (Neu-Ulm).
+
+## Testing
+
+- 3D exports in headless software rendering take about 0.9 s per frame with terrain. That is slow, not a hang.
+- Every exported second is 30 rendered frames. A 30-second clock export used to take more than a minute of the test run; keep test exports short.
+- Test locators should match exact labels. "marker" matched a menu item's description; use "Hide marker" or "Show marker".
+- In the Python test harness, never name a variable `box`: it shadows shapely's `box`.
+- Check that a new test fails without the fix. The first frozen-marker check passed on the broken build, because a picture marker is never drawn by the map; it needed an emoji marker and a comparison with a fresh page.
+- A suite that stops early now reports the test line it stopped at.
+- Map fonts are served empty in the tests, so map text never renders. A check about text needs real glyphs: `suite_camera` serves `tests/e2e/fonts/noto-sans-bold-0-255.pbf` for its stop-name check.
+- A marker's ring is about 10 px (1080p) wider than its picture: measure clearances from the ring, not the picture.
+- Hints that show only when they apply stay in the page while hidden (the Video tab's credits warning is a hidden `.hint-warn`): a test that counts warnings must say where it looks (`#itinerary .hint-warn` for routing) or count visible ones.
+- A nested fold inside a leg's "Style, camera & more" (Camera moves) makes `.leg-more summary` match twice: tests use `.leg-more > summary`.

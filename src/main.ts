@@ -9,11 +9,13 @@ import { setupVersions } from "./controller/versions";
 import { setupPlayer } from "./controller/player";
 import { setupMiniPreview } from "./controller/miniPreview";
 import { notify, store } from "./model/store";
-import { isPhone, setStatus } from "./view/dom";
+import { fillIcons, isPhone, setStatus } from "./view/dom";
 
 // MapLibre runs tile decoding in a web worker; Vite copies the worker file and gives us its URL.
 maplibregl.setWorkerUrl(workerUrl);
 
+// Icons of buttons written in index.html (data-icon), before anything reads their words.
+fillIcons();
 setupChrome();
 setupEditor();
 setupPlayer();

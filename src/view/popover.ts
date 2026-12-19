@@ -6,7 +6,12 @@ import { h } from "./dom";
 
 export interface MenuItem {
   label: string;
-  icon?: string;
+  /** An emoji or an icon (`view/icons.ts`). */
+  icon?: string | Node;
+  /** Accessible name when the label alone isn't enough ("Edit in the leg to Praha"). */
+  aria?: string;
+  /** Buttons with `row` sit side by side in one line (Edit · Watch). */
+  row?: boolean;
   /** A second, quieter line under the label. */
   detail?: string;
   danger?: boolean;
@@ -23,21 +28,27 @@ export const menuIsOpen = () => Boolean(open);
  * Opens a menu next to `anchor` (an element, or a point on the screen, e.g. a right-click).
  * `title` is a short heading above the items.
  */
-export function showMenu(anchor: HTMLElement | { x: number; y: number }, items: MenuItem[], title?: string) {
+export function showMenu(anchor: HTMLElement | { x: number; y: number }, items: MenuItem[], title?: string, options: { className?: string } = {}) {
   closeMenu();
   const returnFocus = anchor instanceof HTMLElement ? anchor : (document.activeElement as HTMLElement | null);
   const buttons: HTMLButtonElement[] = [];
-  const element = h("div", { class: "popover", role: "menu", "aria-label": title ?? "Menu" },
-    title ? h("p", { class: "popover-title" }, title) : null,
-    ...items.map((item) => {
-      if (!item.action) return h("p", { class: "popover-text" }, item.icon ? h("span", { class: "popover-icon", "aria-hidden": "true" }, item.icon) : null, h("span", {}, item.label, item.detail ? h("small", {}, item.detail) : null));
-      const button = h("button", {
-        type: "button", role: "menuitem", class: item.danger ? "popover-item danger" : "popover-item",
-        on: { click: () => { close(); item.action!(); } },
-      }, h("span", { class: "popover-icon", "aria-hidden": "true" }, item.icon ?? ""), h("span", {}, item.label, item.detail ? h("small", {}, item.detail) : null));
-      buttons.push(button);
-      return button;
-    }));
+  const children: HTMLElement[] = [];
+  for (const item of items) {
+    if (!item.action) {
+      children.push(h("p", { class: "popover-text" }, item.icon ? h("span", { class: "popover-icon", "aria-hidden": "true" }, item.icon) : null, h("span", {}, item.label, item.detail ? h("small", {}, item.detail) : null)));
+      continue;
+    }
+    const button = h("button", {
+      type: "button", role: "menuitem", class: `${item.danger ? "popover-item danger" : "popover-item"}${item.row ? " popover-pill" : ""}`, "aria-label": item.aria,
+      on: { click: () => { close(); item.action!(); } },
+    }, h("span", { class: "popover-icon", "aria-hidden": "true" }, item.icon ?? ""), h("span", {}, item.label, item.detail ? h("small", {}, item.detail) : null));
+    buttons.push(button);
+    const last = children.at(-1);
+    if (item.row && last?.classList.contains("popover-row")) last.append(button);
+    else children.push(item.row ? h("div", { class: "popover-row" }, button) : button);
+  }
+  const element = h("div", { class: `popover${options.className ? ` ${options.className}` : ""}`, role: "menu", "aria-label": title ?? "Menu" },
+    title ? h("p", { class: "popover-title" }, title) : null, ...children);
   document.body.append(element);
 
   // Below the anchor if there is room, otherwise above; always inside the window.
@@ -51,7 +62,7 @@ export function showMenu(anchor: HTMLElement | { x: number; y: number }, items: 
 
   const onKey = (event: KeyboardEvent) => {
     if (event.key === "Escape") { event.preventDefault(); close(); returnFocus?.focus(); return; }
-    const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+    const step = event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : event.key === "ArrowUp" || event.key === "ArrowLeft" ? -1 : 0;
     if (!step || !buttons.length) return;
     event.preventDefault();
     const index = buttons.indexOf(document.activeElement as HTMLButtonElement);

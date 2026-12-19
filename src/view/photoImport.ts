@@ -2,6 +2,7 @@ import { MODES, MODE_ORDER } from "../model/modes";
 import type { PhotoStop } from "../model/photoTrip";
 import type { LegMode } from "../model/types";
 import { h } from "./dom";
+import { icon } from "./icons";
 
 // The review of a trip read from photos: proposed stops with a photo, name and time, how the
 // trip went on between them, and a few options. Nothing is added before "Add".
@@ -105,7 +106,7 @@ export function renderPhotoReview(root: HTMLElement, state: ReviewState, actions
   const content: (HTMLElement | null)[] = [
     h("div", { class: "dialog-head" },
       h("h2", { id: "photos-title" }, "Trip from your photos"),
-      h("button", { type: "button", class: "icon-button", "data-close": "", "aria-label": "Close" }, "×")),
+      h("button", { type: "button", class: "icon-button", "data-close": "", "aria-label": "Close" }, icon("close", 18))),
     h("p", { class: "hint" }, `${state.used} photo${state.used === 1 ? "" : "s"} grouped into ${state.stops.length} place${state.stops.length === 1 ? "" : "s"}${state.days > 1 ? ` over ${state.days} days` : ""}.${state.skipped ? ` ${state.skipped} without location or time were left out (messengers and some cloud services remove them; originals from the camera roll keep them).` : ""} Untick places you don't want; “on the way?” marks photos probably taken while travelling. Tap a photo to pick another one.`),
     h("ol", { class: "photo-stops" }, ...items),
     h("div", { class: "photo-options" },
@@ -166,7 +167,7 @@ export function renderPhotoProblem(root: HTMLElement, problem: PhotoProblem, pic
   root.replaceChildren(
     h("div", { class: "dialog-head" },
       h("h2", { id: "photos-title" }, problem.error ? "Photos couldn't be read" : "No locations in these photos"),
-      h("button", { type: "button", class: "icon-button", "data-close": "", "aria-label": "Close" }, "×")),
+      h("button", { type: "button", class: "icon-button", "data-close": "", "aria-label": "Close" }, icon("close", 18))),
     h("p", { class: "photo-found" }, found),
     h("p", { class: "hint" }, why),
     h("div", { class: "parts-actions" },

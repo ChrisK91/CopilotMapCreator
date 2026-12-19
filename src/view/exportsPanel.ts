@@ -1,5 +1,6 @@
 import type { Project } from "../model/types";
 import { h } from "./dom";
+import { icon } from "./icons";
 
 /** One perspective of the same video: as set (with its follow switches), one team, or everyone. */
 export interface Perspective { id: string; label: string; follow: string | null }
@@ -49,7 +50,7 @@ export function renderExportsPanel(panel: HTMLDialogElement, project: Project, a
   panel.replaceChildren(...[
     h("div", { class: "dialog-head" },
       h("h2", { id: "exports-title" }, "More exports"),
-      h("button", { type: "button", class: "icon-button", "data-close": "", "aria-label": "Close" }, "×")),
+      h("button", { type: "button", class: "icon-button", "data-close": "", "aria-label": "Close" }, icon("close", 18))),
     h("p", { class: "hint" }, `For: ${actions.scope}. Export settings (frame rate, quality, what the video shows, timecode) are in the Video tab under Fine-tuning → Export.`),
     options.length ? h("section", { class: "exports-section" },
       h("h3", {}, "Perspectives"),

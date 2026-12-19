@@ -2,6 +2,7 @@ import { LABEL_LANGUAGES, LAYERS, LAYER_IDS, PRESETS, languageName, swatchOf, th
 import type { MapTheme, VideoSettings } from "../model/types";
 import { EXAGGERATION_RANGE, HEIGHT_SMOOTHING, MAX_ARC, MAX_PITCH, TILT_PITCH, type View3DMode } from "../model/view3d";
 import { h } from "./dom";
+import { icon } from "./icons";
 
 // The Map style tab. Up top: a gallery of styles, a detail level and the label language, enough
 // for most people. Below, folded away: every layer with its switch, color, strength and a zoom
@@ -72,7 +73,7 @@ function gallery(theme: MapTheme, saved: SavedStyle[], actions: StylePanelAction
         thumbnail(look),
         h("span", { class: "style-name" }, name),
         h("span", { class: "style-use" }, use)),
-      onDelete ? h("button", { type: "button", class: "icon-button style-delete", title: `Delete ${name}`, "aria-label": `Delete saved style ${name}`, on: { click: onDelete } }, "×") : null,
+      onDelete ? h("button", { type: "button", class: "icon-button style-delete", title: `Delete ${name}`, "aria-label": `Delete saved style ${name}`, on: { click: onDelete } }, icon("delete", 18)) : null,
       onExport ? h("button", { type: "button", class: "icon-button style-export", title: `Export ${name} as a file`, "aria-label": `Export saved style ${name}`, on: { click: onExport } }, "↓") : null);
   const presets = Object.entries(PRESETS).map(([id, preset]) =>
     card(id, themeFromPreset(id), preset.label, preset.use, theme.preset === id, () => actions.choosePreset(id)));
@@ -128,7 +129,7 @@ function layerRow(theme: MapTheme, id: LayerId, actions: StylePanelActions) {
     h("div", { class: "layer-more-body", id: `more-${id}`, hidden: !openRows.has(id) },
         h("label", { class: "mini-field" }, "Strength",
           h("input", { type: "range", min: 0.1, max: 1, step: 0.05, value: setting.opacity, "data-bind": bind("opacity") })),
-        h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => actions.showLayer(id) } }, "⌖ Zoom map here"),
+        h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => actions.showLayer(id) } }, icon("my_location", 16), "Zoom map here"),
         info.hint ? h("span", { class: "hint" }, info.hint) : null));
 }
 /** Rows whose extra settings are open (kept across redraws). */
@@ -234,14 +235,14 @@ function view3dSection(video: VideoSettings) {
         h("span", {}, MODE_NAMES[mode])))),
     h("p", { class: "hint", "data-show": "2d" }, "Flat and north up, like a paper map."),
     h("p", { class: "hint", "data-show": "tilt" }, `Leans the map back by ${TILT_PITCH}°, north up. Pan and zoom as usual.`),
-    h("p", { class: "hint", "data-show": "free" }, "Tilt and turn freely: with the sliders, or on the map itself (two fingers, the compass, or Shift + arrow keys). The video uses the angle the map shows. Opening and ending tilt less, so the whole trip stays readable."),
+    h("p", { class: "hint", "data-show": "free" }, "Tilt and turn with the sliders or on the map (two fingers, the compass, Shift + arrows). Opening and ending tilt less."),
     slider("pitch", "Tilt", 0, MAX_PITCH, 1, "°"),
     h("div", { class: "segmented segmented-small", role: "radiogroup", "aria-label": "Camera turn", "data-show": "free" },
       ...([["fixed", "Fixed turn"], ["route", "Turn with the route"]] as const).map(([value, label]) => h("label", {},
         h("input", { type: "radio", name: "view3d-turn", value, checked: v.turn === value, "data-bind": "video.view3d.turn" }),
         h("span", {}, label)))),
     slider("bearing", "Turn", -180, 180, 1, "°"),
-    h("p", { class: "hint", "data-show": "route" }, "The camera faces the way the marker travels on legs that follow it. The turn above is used for the opening, the ending, whole-leg and fixed views. Each leg can also have its own angle (Style, camera & more)."),
+    h("p", { class: "hint", "data-show": "route" }, "Faces the way the marker travels. Turn sets the opening, ending, whole-leg and fixed views; a leg can have its own angle."),
     h("div", { class: "switches", "data-show": "3d" },
       h("label", { class: "switch" }, h("input", { type: "checkbox", checked: v.terrain, "data-bind": "video.view3d.terrain" }), h("span", {}, "Terrain")),
       h("label", { class: "switch" }, h("input", { type: "checkbox", checked: v.buildings, "data-bind": "video.view3d.buildings" }), h("span", {}, "3D buildings"))),
@@ -251,10 +252,10 @@ function view3dSection(video: VideoSettings) {
         ...HEIGHT_SMOOTHING.map(([value, label]) => h("label", {},
           h("input", { type: "radio", name: "view3d-smoothing", value, checked: v.smoothing === value, "data-bind": "video.view3d.smoothing", "data-type": "number" }),
           h("span", {}, label))))),
-    h("p", { class: "hint", "data-show": "terrain" }, "Smooth and Smoother: the camera and the marker glide over ridges and valleys instead of following every bump. Ground: the camera sits on the ground under the middle of the frame at every moment."),
+    h("p", { class: "hint", "data-show": "terrain" }, "Smooth and Smoother glide over ridges and valleys; Ground follows every bump."),
     arcSlider,
     h("p", { class: "hint", "data-show": "globe-terrain" }, "Terrain shows on the flat map only, not on the globe."),
-    h("p", { class: "hint", "data-show": "3d" }, "The route lies on the ground like paint; markers and names float just above it. Planes fly in an arc as high as the share of the flight's length set above (Flat: on the ground); their line on the map stays as a faint shadow. Steep tilts let mountains hide parts of the route. Terrain and buildings take longer to draw and export, especially on phones."));
+    h("p", { class: "hint", "data-show": "3d" }, "Flight arc: how high planes fly (Flat: on the ground). Terrain and buildings make exports slower, especially on phones."));
   // Shows the controls of the chosen step (after the form binding has stored the change).
   const update = () => {
     const mode = video.view3d.mode;

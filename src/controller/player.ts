@@ -1,10 +1,11 @@
 import { notify, onChange, store } from "../model/store";
 import { buildTimeline } from "../model/clock";
-import { $, download, h, isPhone, setStatus, stepper } from "../view/dom";
+import { $, download, h, isPhone, removeButton, setStatus, stepper } from "../view/dom";
+import { icon } from "../view/icons";
 import { cameraTeam, insertKey, moveSpot, waitSpot } from "../model/cameraKeys";
 import { editWaits, WAIT_NOTE, waitTimes } from "../model/waits";
-import { fitOrbitBack, insertStop, newOrbit, ORBIT_TURN, orbitBackText, orbitCapText, orbitMotion, orbitNeed, replaceShot, STOP_FLY, STOP_HOLD, stopSpot, timedStops, turnWords, ZOOM_STOP, type TimedStop } from "../model/cameraStops";
-import type { CameraStop } from "../model/types";
+import { fitOrbitBack, insertStop, newOrbit, ORBIT_TURN, orbitBackText, orbitMotion, orbitNeed, replaceShot, STOP_FLY, STOP_HOLD, stopSpot, timedStops, turnSide, mapTurnWords, ZOOM_STOP, type TimedStop } from "../model/cameraStops";
+import { capNote } from "../view/stopsField";
 import type { Camera } from "../model/camera";
 import { zoomName } from "../model/cameraPresets";
 import { syncRun } from "../model/runs";
@@ -24,6 +25,8 @@ import { renderExportsPanel } from "../view/exportsPanel";
 
 /** Camera moves changed in the preview: the editor redraws its list. */
 export const MOVES_EVENT = "camera-moves-changed";
+/** The timeline's Watch: open the preview at a moment (whole-video seconds in `detail`). */
+export const WATCH_EVENT = "timeline-watch";
 import { heavy3d } from "../model/view3d";
 import { autoCuts, partDuration, videoParts, type Part } from "../model/parts";
 import { renderPartsPanel } from "../view/partsPanel";
@@ -146,7 +149,7 @@ export function setupPlayer() {
   function drawMove() {
     if (moveBar.hidden) return;
     if (playing) {
-      moveBar.replaceChildren(h("span", { class: "range-text" }, "Pause where the camera should change or the marker should stop, then add a move, a wait, a camera stop or a switch there."));
+      moveBar.replaceChildren(h("span", { class: "range-text" }, "Pause where the camera should change or the marker should stop, then add a move, a wait, a camera detour or a switch there."));
       return;
     }
     moveBar.replaceChildren(...moveControls(), ...waitControls(), ...stopControls(), ...followControls(), ...pointsControls());
@@ -176,11 +179,11 @@ export function setupPlayer() {
       h("span", { class: "bar-break", "aria-hidden": "true" }),
       h("span", { class: "mini-label" }, here ? `Switch at ${exact(here.at)}: follow` : "Follow from here"),
       select,
-      ...(here ? [h("button", { type: "button", class: "link-button", on: { click: () => {
+      ...(here ? [removeButton("Remove switch", () => {
         video.switches.splice(video.switches.indexOf(here), 1);
         tidySwitches(video);
         followChanged();
-      } } }, "Remove switch")] : []),
+      })] : []),
     ];
   }
   /**
@@ -220,12 +223,12 @@ export function setupPlayer() {
       stepper({ value: pointsValue, min: -99, max: 99, label: "Points to give", skipZero: true, onChange: (value) => { pointsValue = value; } }),
       note,
       h("button", { type: "button", class: "button button-light button-small", disabled: leg.points.length >= MAX_AWARDS, on: { click: give } }, "＋ Give points here"),
-      ...here.map((award) => h("button", { type: "button", class: "link-button", title: award.note, on: { click: () => {
+      ...here.map((award) => removeButton(`Remove ${signed(award.value)}${award.note ? `: ${award.note}` : ""}`, () => {
         const list = teams[t].legs[award.leg].points;
         const index = list.findIndex((item) => item.at === award.at && item.value === award.value && item.note === award.note);
         if (index >= 0) list.splice(index, 1);
         followChanged();
-      } } }, `Remove ${signed(award.value)}`))];
+      }))];
   }
 
   /**
@@ -283,15 +286,15 @@ export function setupPlayer() {
         if (span && (videoTime() < span.start || videoTime() > span.end)) show((part ? span.start - part.start + part.intro : span.start) + 0.02);
       } }),
       caption,
-      h("button", { type: "button", class: "link-button", on: { click: () => {
+      removeButton(`Remove wait ${index + 1}`, () => {
         edit((waits) => { waits.splice(index, 1); });
         drawMove();
-      } } }, "Remove wait"),
+      }),
       ...note];
   }
 
   /**
-   * Camera stops at the moment on screen: "📌 Hold the camera here" (this view, 3 s) and "🔍 Zoom in
+   * Camera stops at the moment on screen: "Hold the camera here" (this view, 3 s) and "Zoom in
    * for a moment" (+2, 2 s); inside a stop, how long it stays, how fast it flies back, and Remove.
    * With several teams the stop goes on the leg of the team the camera shows.
    */
@@ -301,7 +304,7 @@ export function setupPlayer() {
     const timeline = buildTimeline(project, store.routes, store.paths);
     const now = videoTime();
     const spot = stopSpot(project, timeline, time, part, cameraTeam(project, store.activeTeam, now));
-    const head = [h("span", { class: "bar-break", "aria-hidden": "true" }), h("span", { class: "mini-label" }, "Camera stop")];
+    const head = [h("span", { class: "bar-break", "aria-hidden": "true" }), h("span", { class: "mini-label" }, "Camera detour")];
     if (!spot.ok) return [...head, h("span", { class: "range-text", role: "status" }, spot.reason)];
     const team = project.teams[spot.team];
     const leg = team.legs[spot.leg];
@@ -332,10 +335,10 @@ export function setupPlayer() {
           const round = (value: number, digits: number) => Math.round(value * 10 ** digits) / 10 ** digits;
           add({ at: spot.at, hold: STOP_HOLD, flyIn: STOP_FLY, flyOut: STOP_FLY,
             view: { look: "place", center: [round(camera.center[0], 6), round(camera.center[1], 6)], zoom: round(camera.zoom, 2), pitch: round(camera.pitch, 1), bearing: round(camera.bearing, 1) } });
-        } } }, "📌 Hold the camera here"),
+        } } }, icon("alt_route", 18), "Hold the camera here"),
         h("button", { type: "button", class: "button button-light button-small stop-zoom", disabled: !followsOne,
           title: followsOne ? "" : "Zooming in needs the camera on one team: switch Follow to a team first.",
-          on: { click: () => add({ at: spot.at, hold: ZOOM_STOP.hold, flyIn: STOP_FLY, flyOut: STOP_FLY, view: { look: "marker", zoomBy: ZOOM_STOP.by } }) } }, "🔍 Zoom in for a moment"),
+          on: { click: () => add({ at: spot.at, hold: ZOOM_STOP.hold, flyIn: STOP_FLY, flyOut: STOP_FLY, view: { look: "marker", zoomBy: ZOOM_STOP.by } }) } }, icon("zoom_in", 18), "Zoom in for a moment"),
         // Only while the marker waits at a stop: the camera circles it, starting on arrival.
         ...(spot.pause !== null ? [h("button", { type: "button", class: "button button-light button-small stop-orbit", disabled: !followsOne,
           title: followsOne ? "The camera circles the stop while the marker waits, then flies back" : "Circling the stop needs the camera on one team: switch Follow to a team first.",
@@ -344,7 +347,7 @@ export function setupPlayer() {
             const replaced = replaceShot(project, team, spot.leg);
             add(newOrbit(project.video.view3d.mode, spot.pause, spot.endsVideo));
             if (replaced) setStatus(`The camera now circles the stop: it replaced the camera step (${replaced}).`, true);
-          } } }, "🔄 Circle this stop"),
+          } } }, icon("360", 18), "Circle this stop"),
           ...(followsOne && project.video.view3d.mode === "2d" ? [h("span", { class: "range-text" }, "Flat video: the camera pushes in instead of circling.")] : [])] : []),
         ...(followsOne ? [] : [h("span", { class: "range-text" }, spot.pause !== null ? "Zooming in and circling need the camera on one team." : "Zooming in needs the camera on one team.")])];
     }
@@ -357,14 +360,13 @@ export function setupPlayer() {
     const mode = project.video.view3d.mode;
     /** A circle can't come back faster than it turns: that is the least the way back can be. */
     const backMin = () => (stop.view.look === "stop" ? Math.max(0.5, orbitNeed(mode, stop)) : 0.5);
-    const backStepper = stepper({ value: stop.flyOut, min: backMin, max: 5, step: 0.5, unit: "s", label: `How long camera stop ${on.index + 1} takes back to the route`, onChange: (value) => edit(() => { stop.flyOut = value; }) });
-    /** The note that a short stay turns less than asked: redrawn after every change, shown exactly while it is true. */
+    const backStepper = stepper({ value: stop.flyOut, min: backMin, max: 5, step: 0.5, unit: "s", label: `How long camera detour ${on.index + 1} takes back to the route`, onChange: (value) => edit(() => { stop.flyOut = value; }) });
+    /** The note that a short stay turns less than asked, with "Stay 2 s" as a one-tap fix: redrawn after every change, shown exactly while it is true. */
     const orbitNote = h("span", { class: "range-text orbit-note", role: "status" });
-    const drawOrbit = () => {
-      const motion = orbitMotion(mode, stop.view, stop.hold);
-      orbitNote.textContent = stop.view.look === "stop" && motion.capped ? orbitCapText(motion.turn, stop.hold, stop.view.turnBy ?? ORBIT_TURN) : "";
-      orbitNote.hidden = !orbitNote.textContent;
-    };
+    const drawOrbit = () => capNote(orbitNote, mode, stop, (hold) => {
+      edit((need) => { stop.hold = hold; fitOrbitBack(mode, stop, need); });
+      holdStepper.setValue(stop.hold);
+    });
     /** A circle's way back as it plays, when it is longer than the stepper says. */
     const backNote = h("span", { class: "range-text orbit-back", role: "status" });
     const edit = (mutate: (need: number) => void) => {
@@ -380,38 +382,38 @@ export function setupPlayer() {
       if (timed && (videoTime() < timed.start || videoTime() >= timed.end)) seek(timed.start + timed.flyIn);
       else show(time);
     };
-    return [head[0],
-      h("span", { class: "range-text", role: "status" }, `Camera stop ${on.index + 1} · ${several ? `${team.name} · ` : ""}leg ${on.leg + 1} · ${what}`),
-      h("span", { class: "mini-label" }, "Stays"),
-      stepper({ value: stop.hold, min: 0, max: 30, step: 0.5, unit: "s", label: `How long camera stop ${on.index + 1} stays`, onChange: (value) => edit((need) => { stop.hold = value; fitOrbitBack(mode, stop, need); }) }),
-      h("span", { class: "mini-label" }, "Back to the route in"),
-      backStepper,
-      ...(stop.view.look === "marker" ? [h("span", { class: "mini-label" }, "Zoom"),
-        stepper({ value: stop.view.zoomBy ?? ZOOM_STOP.by, min: -4, max: 6, step: 0.5, label: `How much closer camera stop ${on.index + 1} zooms`, describe: (value) => `${value > 0 ? "+" : ""}${value}`,
-          // Zooming by nothing does nothing: the stepper steps over zero.
-          skipZero: true,
-          onChange: (value) => edit(() => { stop.view.zoomBy = value; }) })] : []),
-      ...(stop.view.look === "stop" ? [...orbitControls(stop, on.index, edit, orbitNote), Object.assign(backNote, { textContent: orbitBackText(mode, stop), hidden: !orbitBackText(mode, stop) })] : []),
-      h("button", { type: "button", class: "link-button", on: { click: () => {
-        leg.cameraStops.splice(on.index, 1);
-        changed();
-        drawMove();
-      } } }, "Remove camera stop")];
-  }
-
-  /** A circle's turn (or, in a flat video, that it pushes in instead), with the note (`note`) when a short stay turns less. */
-  function orbitControls(stop: CameraStop, index: number, edit: (mutate: (need: number) => void) => void, note: HTMLElement): HTMLElement[] {
-    const mode = store.project.video.view3d.mode;
-    const motion = orbitMotion(mode, stop.view, stop.hold);
-    if (motion.flat) return [h("span", { class: "range-text" }, "pushes in (flat video)")];
-    note.textContent = motion.capped ? orbitCapText(motion.turn, stop.hold, stop.view.turnBy ?? ORBIT_TURN) : "";
-    note.hidden = !note.textContent;
-    return [h("span", { class: "mini-label" }, "Turns"),
-      stepper({ value: stop.view.turnBy ?? ORBIT_TURN, min: -360, max: 360, step: 15, label: `How far camera stop ${index + 1} circles`, describe: turnWords,
+    const holdStepper = stepper({ value: stop.hold, min: 0, max: 30, step: 0.5, unit: "s", label: `How long camera detour ${on.index + 1} stays`, onChange: (value) => edit((need) => { stop.hold = value; fitOrbitBack(mode, stop, need); }) });
+    /** A label and its stepper, kept together on one line; the pairs wrap as wholes. */
+    const pair = (label: string, ...controls: HTMLElement[]) => h("span", { class: "stop-pair" }, h("span", { class: "mini-label" }, label), ...controls);
+    const pairs: HTMLElement[] = [pair("Stays", holdStepper), pair("Back in", backStepper)];
+    if (stop.view.look === "marker") pairs.push(pair("Zoom",
+      stepper({ value: stop.view.zoomBy ?? ZOOM_STOP.by, min: -4, max: 6, step: 0.5, label: `How much closer camera detour ${on.index + 1} zooms`, describe: (value) => `${value > 0 ? "+" : ""}${value}`,
+        // Zooming by nothing does nothing: the stepper steps over zero.
+        skipZero: true,
+        onChange: (value) => edit(() => { stop.view.zoomBy = value; }) })));
+    if (stop.view.look === "stop") {
+      if (orbitMotion(mode, stop.view, stop.hold).flat) pairs.push(h("span", { class: "range-text" }, "pushes in (flat video)"));
+      else pairs.push(pair("Turns", stepper({ value: stop.view.turnBy ?? ORBIT_TURN, min: -360, max: 360, step: 15, unit: "°", label: `How far camera detour ${on.index + 1} circles`,
+        // The degrees sit in the field, as in the leg's fold; beside it, which way round and how the map turns.
+        describe: (value) => `${turnSide(value)} ${mapTurnWords(value)}`,
         // Turning by nothing does nothing: the stepper steps over zero.
         skipZero: true,
-        onChange: (value) => edit((need) => { stop.view.turnBy = value; fitOrbitBack(mode, stop, need); }) }),
-      note];
+        onChange: (value) => edit((need) => { stop.view.turnBy = value; fitOrbitBack(mode, stop, need); }) })));
+    }
+    drawOrbit();
+    backNote.textContent = stop.view.look === "stop" ? orbitBackText(mode, stop) : "";
+    backNote.hidden = !backNote.textContent;
+    // A title line (which detour, and the trash at its end), then the label and stepper pairs, then the notes.
+    return [head[0], h("div", { class: "stop-panel" },
+      h("div", { class: "stop-title" },
+        h("span", { class: "range-text stop-chip", role: "status" }, icon("alt_route", 16), `Camera detour ${on.index + 1} · ${several ? `${team.name} · ` : ""}leg ${on.leg + 1} · ${what}`),
+        removeButton(`Remove camera detour ${on.index + 1}`, () => {
+          leg.cameraStops.splice(on.index, 1);
+          changed();
+          drawMove();
+        })),
+      h("div", { class: "stop-pairs" }, ...pairs),
+      orbitNote, backNote)];
   }
 
   /** Follow switches changed in the preview: redraw the frame, the bar and the editor. */
@@ -451,11 +453,11 @@ export function setupPlayer() {
       h("span", { class: "mini-label" }, "Zoom"),
       stepper({ value: key.zoom ?? Math.round(spot.zoom * 2) / 2, min: 1, max: 18, step: 0.5, label: `Zoom of move ${index + 1}`, describe: zoomName,
         onChange: (value) => { key.zoom = value; movesChanged(spot.team, spot.leg); } }),
-      h("button", { type: "button", class: "link-button", on: { click: () => {
+      removeButton(`Remove move ${index + 1}`, () => {
         leg.keys.splice(leg.keys.indexOf(key), 1);
         movesChanged(spot.team, spot.leg);
         drawMove();
-      } } }, "Remove"),
+      }),
       ...(key.look || key.angle ? [h("span", { class: "range-text" }, [key.look ? `looks at ${key.look.name}` : "", key.angle ? `${key.angle.pitch}° tilt` : ""].filter(Boolean).join(" · ") + " (in the leg's settings)")] : [])];
   }
   function toggleMoves(open = moveBar.hidden) {
@@ -486,7 +488,9 @@ export function setupPlayer() {
       scrubber.setAttribute("aria-valuetext", `${exact(time)}, frame ${Math.round(time * fps()) + 1} of ${lastFrame() + 1}`);
     }
     $("#time").textContent = `${formatTime(time)} / ${formatTime(duration())}`;
-    $("#camera-zoom").textContent = cameraLabel(frame.camera.zoom, frame.camera.pitch, frame.camera.bearing);
+    const readout = cameraLabel(frame.camera.zoom, frame.camera.pitch, frame.camera.bearing);
+    // The bar's readout and its copy on the info line (which one shows depends on the bar's room).
+    document.querySelectorAll<HTMLElement>(".camera-zoom").forEach((element) => { element.textContent = readout; });
   }
 
   let spokenAt = 0;
@@ -505,7 +509,7 @@ export function setupPlayer() {
   function pause() {
     playing = false;
     cancelAnimationFrame(frameRequest);
-    playButton.textContent = "▶\uFE0E";
+    playButton.replaceChildren(icon("play_arrow", 24));
     playButton.setAttribute("aria-label", "Play");
     drawMove();
   }
@@ -516,7 +520,7 @@ export function setupPlayer() {
     if (time >= end - 0.01 || (range && time < range.from)) time = range ? range.from : 0;
     playing = true;
     drawMove();
-    playButton.textContent = "❚❚";
+    playButton.replaceChildren(icon("pause", 24));
     playButton.setAttribute("aria-label", "Pause");
     const startedAt = performance.now() - time * 1000;
     const tick = (now: number) => {
@@ -595,7 +599,11 @@ export function setupPlayer() {
     if (event.target === panel || (event.target as HTMLElement).closest("[data-close]")) panel.close();
   });
 
-  function open() {
+  /** Opens the preview; with `at` (whole-video seconds, from the timeline's Watch) it plays from there. */
+  function open(at?: unknown) {
+    const from = typeof at === "number" ? at : null;
+    // A moment outside the previewed part shows in the whole video.
+    if (from !== null && part && (from < part.start || from > part.end)) { part = null; range = null; }
     player.hidden = false;
     updateParts();
     rangeBar.hidden = !range;
@@ -603,7 +611,7 @@ export function setupPlayer() {
     renderFollow();
     stage.setLook(store.project.theme, store.project.video);
     layout();
-    show(0);
+    show(from === null ? 0 : part ? from - part.start + part.intro : from);
     play();
     playButton.focus();
     // Phones often run out of graphics memory at high resolutions and record a gray video.
@@ -674,7 +682,7 @@ export function setupPlayer() {
         const label = job.name ?? team?.name;
         const what = label ? `${label === "main" ? "the main" : `${label}'s`} video (${n + 1} of ${list.length})` : list.length > 1 ? `part ${n + 1} of ${list.length}` : item ? `part ${item.index + 1}` : "video";
         const result = await exportVideo(stage, (share) => {
-          status.textContent = `Rendering ${what}… ${Math.round(share * 100)}%`;
+          status.textContent = `Rendering ${what}… ${Math.round(share * 100)} %`;
           scrubber.value = String(Math.round(share * 1000));
         }, exporting.signal, item, job.range ?? null);
         const blob = result.blob;
@@ -687,8 +695,8 @@ export function setupPlayer() {
       const seconds = Math.round((performance.now() - started) / 1000);
       const size = files.reduce((sum, file) => sum + file.size, 0);
       status.textContent = (files.length > 1
-        ? `Done in ${seconds}s · ${files.length} MP4s, ${(size / 1e6).toFixed(1)} MB together.`
-        : `Done in ${seconds}s · ${(size / 1e6).toFixed(1)} MB MP4.`)
+        ? `Done in ${seconds} s · ${files.length} MP4s, ${(size / 1e6).toFixed(1)} MB together.`
+        : `Done in ${seconds} s · ${(size / 1e6).toFixed(1)} MB MP4.`)
         // A frame that didn't finish loading may show empty map tiles: say so instead of hiding it.
         + (slowFrames ? ` ${slowFrames} frame${slowFrames === 1 ? "" : "s"} didn't finish loading the map in time (slow connection?) and may show gaps: watch the video, and export again if it does.` : "");
       window.dispatchEvent(new Event(EXPORTED_EVENT));
@@ -711,6 +719,10 @@ export function setupPlayer() {
   }
 
   $("#preview-button").addEventListener("click", open);
+  document.addEventListener(WATCH_EVENT, (event) => {
+    if ($<HTMLButtonElement>("#preview-button").disabled || !player.hidden) return;
+    open((event as CustomEvent<number>).detail);
+  });
   $("#close-player").addEventListener("click", close);
   playButton.addEventListener("click", () => (playing ? pause() : play()));
   scrubber.addEventListener("input", () => {

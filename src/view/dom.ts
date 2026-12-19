@@ -1,4 +1,5 @@
 import { zoomName } from "../model/cameraPresets";
+import { icon, type IconName } from "./icons";
 /** Finds an element that must exist in index.html. */
 export function $<T extends HTMLElement = HTMLElement>(selector: string, root: ParentNode = document): T {
   const element = root.querySelector<T>(selector);
@@ -53,6 +54,7 @@ export function stepper(options: { value: number; min: number | (() => number); 
     if (min !== undefined) input.min = String(min);
     input.value = value.toFixed(decimals).replace(/\.0$/, "");
     if (words) words.value = describe!(value);
+    fit();
   };
   const set = (value: number) => {
     let next = clamp(value);
@@ -62,11 +64,24 @@ export function stepper(options: { value: number; min: number | (() => number); 
     onChange(next);
   };
   input.addEventListener("change", () => set(skipZero ? (input.value === "" || !Number.isFinite(Number(input.value)) ? previous : Number(input.value)) : Number(input.value) || minOf()));
-  const button = (text: string, delta: number, name: string) => h("button", {
+  // − and + are drawn, not typed: font glyphs sit low in the box (Archivo's by about 1.4 px).
+  const button = (glyph: IconName, delta: number, name: string) => h("button", {
     type: "button", class: "stepper-button", "aria-label": `${name} ${label}`,
     on: { click: () => set((Number(input.value) || 0) + delta) },
-  }, text);
-  const control = h("span", { class: "stepper" }, button("−", -step, "Less"), input, unit ? h("span", { class: "stepper-unit" }, unit) : null, button("+", step, "More"));
+  }, icon(glyph, 20));
+  // The unit sits inside the number's box ("80 s"), so value and unit read as one. The box is as
+  // wide as the longest value (mono digits: 1ch each), so − and + never move; the number is only as
+  // wide as what it shows and sits right against its unit, the pair centred in the box.
+  const field = h("span", { class: "sfield", on: { click: (event: MouseEvent) => { if (event.target !== input) input.focus(); } } }, input, unit ? h("span", { class: "stepper-unit" }, unit) : null);
+  let fit = () => {};
+  if (unit) {
+    const longest = Math.min(5, Math.max(String(minOf()).length, String(max).length, String(options.value).length) + (decimals ? 2 : 0));
+    field.style.width = `calc(${longest + unit.length}ch + 20px)`;
+    fit = () => { input.style.width = `${Math.max(1, Math.min(longest, input.value.length))}ch`; };
+    input.addEventListener("input", fit);
+    fit();
+  }
+  const control = h("span", { class: "stepper" }, button("remove", -step, "Less"), field, button("add", step, "More"));
   return Object.assign(words ? h("span", { class: "stepper-with-words" }, control, words) : control, { setValue });
 }
 
@@ -168,4 +183,17 @@ export function bindForms(root: ParentNode, getTarget: () => object, onChange: (
       showReadout(input);
     }
   };
+}
+
+/** Puts the icon named by `data-icon` in front of each element's words (buttons written in index.html). */
+export function fillIcons(root: ParentNode = document) {
+  root.querySelectorAll<HTMLElement>("[data-icon]").forEach((element) => {
+    if (element.querySelector(":scope > svg.icon")) return;
+    element.prepend(icon(element.dataset.icon as IconName, Number(element.dataset.iconSize) || 18));
+  });
+}
+
+/** A trash-can button that deletes something; `label` says what ("Remove camera detour 1"). */
+export function removeButton(label: string, onClick: () => void, extra = "") {
+  return h("button", { type: "button", class: `icon-button remove-button${extra ? ` ${extra}` : ""}`, "aria-label": label, title: label, on: { click: onClick } }, icon("delete", 18));
 }

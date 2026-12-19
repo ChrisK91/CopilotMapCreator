@@ -1,6 +1,7 @@
 import { cutCandidates, partDuration, type Part } from "../model/parts";
 import type { Project } from "../model/types";
 import { h, stepper } from "./dom";
+import { icon } from "./icons";
 import { formatTime } from "./itinerary";
 
 // "Export in parts": cut the trip at stops into short clips. A flyout in the preview, so the
@@ -52,7 +53,7 @@ export function renderPartsPanel(root: HTMLElement, project: Project, parts: Par
   const content: (HTMLElement | null)[] = [
     h("div", { class: "dialog-head" },
       h("h2", { id: "parts-title" }, "Export in parts"),
-      h("button", { type: "button", class: "icon-button", "data-close": "", "aria-label": "Close" }, "×")),
+      h("button", { type: "button", class: "icon-button", "data-close": "", "aria-label": "Close" }, icon("close", 18))),
     h("p", { class: "hint" }, "Cut the trip at stops into short clips, e.g. one per day or for a WhatsApp Status. Each part can start and end on an overview of its own stretch."),
     h("div", { class: "auto-split" },
       h("span", { class: "field-label" }, "At most"),
