@@ -126,7 +126,7 @@ export function waitSpot(project: Project, timeline: Timeline, at: number, part:
   if (share < 0.05) return { ok: false, reason: `${who} has only just set off: waits go between 5 % and 95 % of the way.` };
   if (share > 0.95) return { ok: false, reason: `${who} is nearly there: waits go between 5 % and 95 % of the way.` };
   if (waits.length >= MAX_WAITS) return { ok: false, reason: `Leg ${run.first + 1} already has ${MAX_WAITS} waits.` };
-  const near = waits.findIndex((wait) => Math.abs(wait.at - share) < 0.05);
+  const near = waits.findIndex((wait) => Math.abs(wait.at - share) < 0.049);
   if (near >= 0) return { ok: false, reason: `Too close to wait ${near + 1}: waits are at least 5 % of the way apart.` };
   return { ok: true, team, leg: run.first, at: share, seconds, inWait: null };
 }

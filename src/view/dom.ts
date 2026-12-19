@@ -35,26 +35,39 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = 
  * A number field with − and + buttons, easier to use on phones than typing.
  * `onChange` gets the clamped value after every step or edit.
  */
-export function stepper(options: { value: number; min: number; max: number; step?: number; label: string; unit?: string; onChange(value: number): void; describe?: (value: number) => string }) {
-  const { min, max, step = 1, label, unit, onChange, describe } = options;
+export function stepper(options: { value: number; min: number | (() => number); max: number; step?: number; label: string; unit?: string; onChange(value: number): void; describe?: (value: number) => string;
+  /** Zero means "nothing": stepping or typing onto it goes on to the next value on the other side (±step). */
+  skipZero?: boolean }) {
+  const { max, step = 1, label, unit, onChange, describe, skipZero } = options;
+  const minOf = () => (typeof options.min === "function" ? options.min() : options.min);
   // A word for the value next to it (e.g. a zoom's "City").
   const words = describe ? h("output", { class: "stepper-words", "aria-hidden": "true" }, describe(options.value)) : null;
   const decimals = step < 1 ? 1 : 0;
-  const clamp = (value: number) => Math.max(min, Math.min(max, Math.round(value / step) * step));
-  const input = h("input", { type: "number", inputMode: "decimal", min, max, step, value: options.value, "aria-label": label, class: "stepper-input" });
+  const clamp = (value: number) => Math.max(minOf(), Math.min(max, Math.round(value / step) * step));
+  const input = h("input", { type: "number", inputMode: "decimal", min: minOf(), max, step, value: options.value, "aria-label": label, class: "stepper-input" });
+  /** The last value the stepper gave out: the side of zero that a skipped zero goes on to. */
+  let previous = options.value;
+  /** Shows a value that was set from outside (e.g. a stored value that followed another setting), and a new minimum. */
+  const setValue = (value: number, min?: number) => {
+    previous = value;
+    if (min !== undefined) input.min = String(min);
+    input.value = value.toFixed(decimals).replace(/\.0$/, "");
+    if (words) words.value = describe!(value);
+  };
   const set = (value: number) => {
-    const next = clamp(value);
-    input.value = next.toFixed(decimals).replace(/\.0$/, "");
-    if (words) words.value = describe!(next);
+    let next = clamp(value);
+    if (skipZero && next === 0) next = previous > 0 ? -step : step;
+    input.min = String(minOf());
+    setValue(next);
     onChange(next);
   };
-  input.addEventListener("change", () => set(Number(input.value) || min));
+  input.addEventListener("change", () => set(skipZero ? (input.value === "" || !Number.isFinite(Number(input.value)) ? previous : Number(input.value)) : Number(input.value) || minOf()));
   const button = (text: string, delta: number, name: string) => h("button", {
     type: "button", class: "stepper-button", "aria-label": `${name} ${label}`,
     on: { click: () => set((Number(input.value) || 0) + delta) },
   }, text);
   const control = h("span", { class: "stepper" }, button("−", -step, "Less"), input, unit ? h("span", { class: "stepper-unit" }, unit) : null, button("+", step, "More"));
-  return words ? h("span", { class: "stepper-with-words" }, control, words) : control;
+  return Object.assign(words ? h("span", { class: "stepper-with-words" }, control, words) : control, { setValue });
 }
 
 /** A phone or small tablet (touch, small screen): export defaults to 720p there. */
@@ -68,6 +81,10 @@ export const setUndoHandler = (handler: () => void) => { undoHandler = handler; 
 export function setStatus(message: string, undoable = false) {
   const status = $("#status");
   status.replaceChildren(message);
+  // The full text, in case the line is cut short on a small sheet.
+  status.title = message;
+  // The Route tab's first hint gives way to the first message.
+  document.getElementById("start-hint")?.remove();
   if (undoable && undoHandler) {
     const run = undoHandler;
     status.append(" ", h("button", { type: "button", class: "link-button", on: { click: () => run() } }, "Undo"));

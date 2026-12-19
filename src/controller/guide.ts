@@ -63,11 +63,18 @@ export function setupGuide(go: { tab(index: number): void; search(): void; previ
       }, "×"));
   }
 
+  // Look and Format are done once the person has been to their tab and gone on (to another tab or the
+  // preview), not as soon as the tab opens: looking at a tab isn't choosing a style or a format.
+  let current = document.body.dataset.tab ?? "route";
+  const leave = () => {
+    if (current === "style" && !state.look) set({ look: true });
+    if (current === "video" && !state.format) set({ format: true });
+  };
   window.addEventListener("tabchange", () => {
-    const tab = document.body.dataset.tab;
-    if (tab === "style" && !state.look) set({ look: true });
-    if (tab === "video" && !state.format) set({ format: true });
+    leave();
+    current = document.body.dataset.tab ?? "route";
   });
+  $("#preview-button").addEventListener("click", leave);
   window.addEventListener(EXPORTED_EVENT, () => { if (!state.exported) set({ exported: true }); });
   onChange((change) => { if (change !== "geometry" && change !== "notes") draw(); });
   draw();

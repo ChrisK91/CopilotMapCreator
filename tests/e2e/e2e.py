@@ -1460,7 +1460,11 @@ def suite_features(browser):
     steps = lambda: page.locator("#guide .guide-step").evaluate_all("bs => bs.map(b => b.dataset.step + (b.classList.contains('is-done') ? '+' : '-'))")
     ok("Guide: four steps on an empty trip, none done", steps() == ["places-", "look-", "format-", "export-"], str(steps()))
     three_stops(page)
-    page.click("#tab-style"); page.click("#tab-video"); page.click("#tab-route")
+    page.click("#tab-style")
+    ok("Guide: only opening the Map style tab doesn't tick Look yet", steps() == ["places+", "look-", "format-", "export-"], str(steps()))
+    page.click("#tab-video")
+    ok("Guide: going on from the Map style tab ticks Look, and the open Video tab not yet Format", steps() == ["places+", "look+", "format-", "export-"], str(steps()))
+    page.click("#tab-route")
     ok("Guide: places, look and format are ticked off", steps() == ["places+", "look+", "format+", "export-"], str(steps()))
 
     # Undo goes all the way back after routing (restored snapshots used to look like new edits).
@@ -2182,15 +2186,24 @@ def suite_creator(browser):
     ctx, page = new_page(browser, **DESKTOP)
     page.locator("text=Start from the demo").click(); route_ready(page, 20000)
     ok("Zoom names: the map's zoom readout says what it shows", "(" in page.inner_text("#zoom-readout"), page.inner_text("#zoom-readout"))
-    page.click("#tab-video")
+    page.click("#tab-video"); page.set_viewport_size({"width": 1000, "height": 600}); page.wait_for_timeout(700)
+    box0 = page.evaluate("(() => { const r = document.querySelector('#frame-box').getBoundingClientRect(); return Math.min(r.width, r.height); })()")
+    shown0 = float(page.inner_text("#zoom-readout").split("Zoom ")[1].split(" ")[0])
+    page.evaluate("document.querySelector('#camera-map-zoom').click()"); page.wait_for_timeout(200)
+    z0 = save_project(page, "creator-map-zoom.json")["video"]["camera"]["zoom"]
+    ok("Use map zoom: the video's zoom is what the frame guide shows (the map's zoom raised to the frame's size, in half steps)", math.log2(540 / box0) > 0.4 and z0 * 2 == round(z0 * 2) and abs(z0 - (shown0 + math.log2(540 / box0))) < 0.35, f"{z0} vs {shown0} + log2(540/{box0})")
+    set_bound(page, "video.camera.zoom", 6); page.set_viewport_size({"width": 1440, "height": 900}); page.wait_for_timeout(500)
     presets = page.locator("#camera-presets .preset-button")
     ok("Camera presets: four camera styles in view in the Video tab", presets.count() == 4 and presets.nth(0).is_visible(), str(presets.count()))
     hint = page.inner_text("#camera-preset-hint")
     ok("Camera presets: the standard camera is named, not called your own", "standard camera" in hint and "Your own" not in hint, hint)
     presets.filter(has_text="Chase cam").click(); page.wait_for_timeout(300)
+    status_now, status_box = page.inner_text("#status"), page.locator("#status").bounding_box()
+    status_seen = page.locator("#status").is_visible()
     data = save_project(page, "creator-chase.json")
     ok("Camera presets: one click sets the camera and the 3D angle", data["video"]["view3d"]["mode"] == "free" and data["video"]["view3d"]["turn"] == "route" and data["video"]["camera"]["zoom"] == 13,
        json.dumps({"view3d": data["video"]["view3d"], "zoom": data["video"]["camera"]["zoom"]}))
+    ok("Status: a message shows on the Video tab too, inside the screen", status_seen and "Camera: Chase cam" in status_now and 0 <= status_box["y"] < 900, status_now)
     ok("Camera presets: the chosen style is marked", presets.filter(has_text="Chase cam").get_attribute("aria-pressed") == "true" and presets.filter(has_text="Cinematic").get_attribute("aria-pressed") == "false")
     section = page.locator("#camera-section")
     if not section.evaluate("d => d.open"): section.locator("summary").click()
@@ -2622,7 +2635,7 @@ def suite_creator(browser):
     if not ofold.evaluate("d => d.open"): ofold.locator(":scope > summary").click()
     ofold.locator(".camera-stop").scroll_into_view_if_needed()
     page.screenshot(path=f"{OUT}/creator-orbit-fold-desktop.png")
-    ok("Circling: in Free 3D the fold has the turn stepper and says a short stay turns less", ofold.locator('input[aria-label="How far camera stop 1 circles"]').input_value() == "90" and "turns 45° in 1 s" in ofold.inner_text() and "sets off before the circle ends" in ofold.inner_text(), ofold.inner_text()[:400])
+    ok("Circling: in Free 3D the fold has the turn stepper and says a short stay turns less", ofold.locator('input[aria-label="How far camera stop 1 circles"]').input_value() == "90" and "Turns 45° in 1 s: at most 45°/s. Stay 2 s for the full 90°." in ofold.inner_text() and "sets off before the circle ends" in ofold.inner_text(), ofold.inner_text()[:400])
 
     # A half circle whose way back is set shorter than it needs: the row says how long it really takes.
     hf = json.loads(json.dumps(zf)); hf["teams"][0]["legs"][0]["hold"] = 10
@@ -2663,6 +2676,140 @@ def suite_creator(browser):
     end_circle = save_project(page, "creator-orbit-end.json")["teams"][0]["legs"][last_leg]["cameraStops"]
     ok("Circling: one click in the video's last pause leaves time for the way back (6 s pause: stays 3.5 s)",
        len(end_circle) == 1 and end_circle[0]["hold"] == 3.5 and end_circle[0]["flyIn"] == 0.5 and end_circle[0]["flyOut"] == 2, json.dumps(end_circle))
+
+    # UI bug fixes: the preview bar's circle note and steppers (E1, E2, A3, A5), notes of an open leg (E3, A1, A6, A7, E4).
+    def orbit_note():
+        if not bar.locator(".orbit-note").count(): return ""
+        return bar.locator(".orbit-note").evaluate("e => e.hidden ? '' : e.textContent")
+    stays = lambda: bar.locator('input[aria-label="How long camera stop 1 stays"]')
+    turns = lambda: bar.locator('input[aria-label="How far camera stop 1 circles"]')
+    back = lambda: bar.locator('input[aria-label="How long camera stop 1 takes back to the route"]')
+    def set_in(box, value):
+        box.fill(str(value)); box.dispatch_event("change")
+    load(page, co)
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    scrub(page, 7.0, ototal)
+    if not bar.is_visible(): page.click("#move-button")
+    page.wait_for_timeout(200)
+    bar.locator(".stop-orbit").click(); page.wait_for_timeout(300)
+    ok("Circle note (bar): a long enough stay shows no note", orbit_note() == "", orbit_note())
+    set_in(stays(), 1)
+    ok("Circle note (bar): shortening the stay shows the note at once, saying what to do", orbit_note() == "Turns 45° in 1 s: at most 45°/s. Stay 2 s for the full 90°.", orbit_note())
+    set_in(stays(), 4)
+    ok("Circle note (bar): a long enough stay again hides it", orbit_note() == "", orbit_note())
+    set_in(turns(), 180)
+    ok("Circle note (bar): the way back follows a half circle up to 4 s, and cannot be set lower", back().input_value() == "4" and back().get_attribute("min") == "4", f"{back().input_value()} min {back().get_attribute('min')}")
+    set_in(turns(), 90)
+    ok("Circle note (bar): and back down to 2 s when the turn is 90° again", back().input_value() == "2" and back().get_attribute("min") == "2", f"{back().input_value()} min {back().get_attribute('min')}")
+    page.click("#close-player"); page.wait_for_timeout(700)
+    saved = save_project(page, "creator-orbit-follow.json")["teams"][0]["legs"][0]["cameraStops"]
+    ok("Circle note (bar): the stored way back is the one shown", len(saved) == 1 and saved[0]["flyOut"] == 2 and saved[0]["hold"] == 4, json.dumps(saved))
+    load(page, co)
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    scrub(page, 3.0, ototal)
+    if not bar.is_visible(): page.click("#move-button")
+    page.wait_for_timeout(200)
+    bar.locator(".stop-zoom").click(); page.wait_for_timeout(300)
+    zoom_in = bar.locator('input[aria-label="How much closer camera stop 1 zooms"]')
+    less = bar.locator('button[aria-label="Less How much closer camera stop 1 zooms"]')
+    for _ in range(3): less.click()
+    at_half = zoom_in.input_value()
+    less.click()
+    below = zoom_in.input_value()
+    page.click("#close-player"); page.wait_for_timeout(700)
+    zoomed = save_project(page, "creator-zoom-negative.json")["teams"][0]["legs"][0]["cameraStops"]
+    ok("Zoom stepper (bar): steps over 0 to -0.5 and shows the stored value", at_half == "0.5" and below == "-0.5" and zoomed[0]["view"]["zoomBy"] == -0.5, f"{at_half} {below} {json.dumps(zoomed)}")
+
+    def open_fold(i=0):
+        leg = open_leg(page, i)
+        if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more > summary").click()
+        fold = leg.locator("details.camera-stops")
+        if not fold.evaluate("d => d.open"): fold.locator(":scope > summary").click()
+        return leg, fold
+    # A circle's stored way back follows the turn down as well as up, unless it was set by hand.
+    fo = json.loads(json.dumps(zf)); fo["teams"][0]["legs"][0]["hold"] = 10
+    fo["teams"][0]["legs"][0]["cameraStops"] = [{"at": 1, "hold": 4, "flyIn": 0.5, "flyOut": 4, "view": {"look": "stop", "turnBy": 180}}]
+    load(page, fo); page.click("#tab-route")
+    leg, fold = open_fold()
+    back_in = fold.locator('input[aria-label="How long camera stop 1 takes back to the route"]')
+    ok("Circle way back (list): a half circle's back stepper cannot go below the 4 s it needs", back_in.get_attribute("min") == "4", back_in.get_attribute("min"))
+    set_in(fold.locator('input[aria-label="How far camera stop 1 circles"]'), 90)
+    stored = save_project(page, "creator-orbit-down.json")["teams"][0]["legs"][0]["cameraStops"][0]
+    ok("Circle way back (list): turning it down to 90° takes the stored way back down to 2 s", stored["flyOut"] == 2 and back_in.input_value() == "2" and back_in.get_attribute("min") == "2", f"{json.dumps(stored)} {back_in.input_value()}")
+    set_in(back_in, 3)
+    set_in(fold.locator('input[aria-label="How far camera stop 1 circles"]'), 75)
+    ok("Circle way back (list): a value set by hand is kept when the turn changes", save_project(page, "creator-orbit-kept.json")["teams"][0]["legs"][0]["cameraStops"][0]["flyOut"] == 3)
+
+    # Notes of an open leg follow Pause and Duration (they used to stay as they were built).
+    load(page, zf); page.click("#tab-route")
+    leg, fold = open_fold()
+    gone = "() => !document.querySelector('.leg.is-open details.camera-stops').innerText.includes('sets off before the circle ends')"
+    shown = "() => document.querySelector('.leg.is-open details.camera-stops').innerText.includes('sets off before the circle ends')"
+    moves_on = leg.locator(".field", has_text="Moves on")
+    ok("Open leg notes: the circle's pause warning shows with a short pause, and Moves on is hidden by a pause", "sets off before the circle ends" in fold.inner_text() and not moves_on.is_visible(), fold.inner_text()[:200])
+    set_in(leg.locator('input[aria-label="Pause at end"]'), 6)
+    try: page.wait_for_function(gone, timeout=3000)
+    except Exception: pass
+    ok("Open leg notes: a longer pause takes the warning away without reopening the leg", "sets off before the circle ends" not in fold.inner_text())
+    set_in(leg.locator('input[aria-label="Pause at end"]'), 0)
+    try: page.wait_for_function(shown, timeout=3000)
+    except Exception: pass
+    ok("Open leg notes: no pause brings the warning back, and shows Moves on", moves_on.is_visible(), fold.inner_text()[:200])
+    wl = json.loads(json.dumps(cs)); wl["teams"][0]["legs"][0]["waits"] = [{"at": 0.5, "seconds": 2, "note": ""}]
+    load(page, wl); page.click("#tab-route")
+    leg = open_leg(page, 0)
+    if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more > summary").click()
+    waits = leg.locator("details.leg-waits")
+    ok("Open leg notes: the waits note says how long the leg lasts", "The leg still lasts 4 s" in waits.inner_text(), waits.inner_text()[:200])
+    set_in(leg.locator('input[aria-label="Duration of leg 1 in seconds"]'), 10)
+    try: page.wait_for_function("() => document.querySelector('.leg.is-open details.leg-waits').innerText.includes('lasts 10 s')", timeout=3000)
+    except Exception: pass
+    ok("Open leg notes: a new Duration is in the waits note at once", "lasts 10 s" in waits.inner_text(), waits.inner_text()[:200])
+    # The 3D mode decides what an open leg offers: Turns, and the flat-video advice.
+    load(page, zf); page.click("#tab-route")
+    leg, fold = open_fold()
+    ok("3D mode: in Free 3D the fold has a Turns stepper", fold.locator('input[aria-label="How far camera stop 1 circles"]').count() == 1)
+    page.click("#tab-style")
+    page.locator('input[name="view3d"][value="2d"]').check(force=True); page.wait_for_timeout(300)
+    page.click("#tab-route")
+    leg, fold = open_fold()
+    ok("3D mode: switched to flat, the open leg says the camera pushes in and has no Turns stepper", fold.locator('input[aria-label="How far camera stop 1 circles"]').count() == 0 and "pushes in instead of turning" in fold.inner_text(), fold.inner_text()[:300])
+    page.click("#tab-style")
+    page.locator('input[name="view3d"][value="free"]').check(force=True); page.wait_for_timeout(300)
+    page.click("#tab-route")
+    leg, fold = open_fold()
+    ok("3D mode: back in Free 3D the Turns stepper is there again", fold.locator('input[aria-label="How far camera stop 1 circles"]').count() == 1)
+
+    # The wait spacing check in the preview accepts a gap of exactly 5 % (0.30 after 0.25 used to read "too close").
+    ws = json.loads(json.dumps(cs)); ws["teams"][0]["legs"][0]["waits"] = [{"at": 0.25, "seconds": 0.5, "note": ""}]
+    load(page, ws)
+    page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
+    placed = False
+    for k in range(60):
+        scrub(page, 2.0 + k * 0.02, ctotal)
+        if not bar.is_visible(): page.click("#move-button")
+        if bar.locator(".wait-add").count() and "Too close" not in bar.inner_text() and "Wait 1 ·" not in bar.inner_text() and "Wait 2 ·" not in bar.inner_text():
+            bar.locator(".wait-add").click(); placed = True; break
+    page.click("#close-player"); page.wait_for_timeout(700)
+    waits_now = save_project(page, "creator-wait-gap.json")["teams"][0]["legs"][0]["waits"]
+    ok("Preview waits: a wait exactly 5 % after another is accepted", placed and len(waits_now) == 2 and abs(waits_now[1]["at"] - 0.30) < 0.001, json.dumps(waits_now))
+
+    # Folded summaries tell the truth: whole legs have no off-centre or look-ahead; no ending, no distance card.
+    sm = json.loads(json.dumps(cs)); sm["video"]["camera"].update({"mode": "overview", "lookAhead": 0.2, "offsetX": 0.1, "offsetY": 0.1}); sm["video"].update({"outro": 0, "stats": True})
+    load(page, sm); page.click("#tab-video")
+    ok("Summary: whole legs don't claim off-centre or looking ahead", page.locator('[data-summary="camera"]').inner_text() == "Whole legs", page.locator('[data-summary="camera"]').inner_text())
+    ok("Summary: with no ending the opening & ending line has no distance card", "distance card" not in page.locator('[data-summary="ending"]').inner_text(), page.locator('[data-summary="ending"]').inner_text())
+    sm["video"]["outro"] = 3
+    load(page, sm); page.click("#tab-video")
+    ok("Summary: with an ending the distance card is named", "distance card" in page.locator('[data-summary="ending"]').inner_text(), page.locator('[data-summary="ending"]').inner_text())
+    # The trip check never says 1:60.
+    tc = json.loads(json.dumps(cs)); tc["video"].update({"aspect": "9:16", "intro": 1, "outro": 1})
+    legs_n = len(tc["teams"][0]["legs"])
+    for l in tc["teams"][0]["legs"]: l["duration"] = round((119.6 - 2) / legs_n, 4)
+    load(page, tc); page.click("#tab-route")
+    page.click("#trip-check"); page.wait_for_timeout(200)
+    ok("Trip check: a 119.6 s video is 2:00 long, not 1:60", "The video is 2:00 long" in page.inner_text(".popover"), page.inner_text(".popover")[:200])
+    page.keyboard.press("Escape")
 
     # Camera stops in the leg list (C2): the fold in the leg row.
     def stops_fold(i=0):
@@ -3027,6 +3174,18 @@ def suite_editing(browser):
     row.locator('input[aria-label="Points of award 1"]').fill("5"); row.locator('input[aria-label="Points of award 1"]').dispatch_event("change")
     row.locator('input[type=text]').fill("Challenge won"); row.locator('input[type=text]').dispatch_event("change")
     page.wait_for_timeout(300)
+    # Points: stepping down from +1 gives a penalty (not a deleted row); × removes the award on its own row after a re-sort.
+    leg.locator("button", has_text="Add points").click(); page.wait_for_timeout(200)
+    second = leg.locator(".award-row").nth(1)
+    second.locator('button[aria-label="Less Points of award 2"]').click(); page.wait_for_timeout(200)
+    ok("Points: stepping down from +1 gives -1 and keeps the row", leg.locator(".award-row").count() == 2 and second.locator('input[aria-label="Points of award 2"]').input_value() == "-1",
+       f"{leg.locator('.award-row').count()} rows")
+    note2 = second.locator('input[type=text]'); note2.fill("B"); note2.dispatch_event("change")
+    when2 = second.locator('input[aria-label^="When award 2"]'); when2.fill("50"); when2.dispatch_event("change"); page.wait_for_timeout(300)
+    row_b = page.evaluate("[...document.querySelectorAll('.leg.is-open .award-row')].findIndex(r => r.querySelector('input[type=text]').value === 'B')")
+    leg.locator(".award-row").nth(row_b).locator('button[aria-label^="Remove award"]').click(); page.wait_for_timeout(300)
+    left = page.evaluate("[...document.querySelectorAll('.leg.is-open .award-row input[type=text]')].map(i => i.value)")
+    ok("Points: × removes the award on its own row, also after the rows were sorted by when", left == ["Challenge won"], str(left))
     leg.screenshot(path=f"{OUT}/editing-leg-points.png")
     page.click("#preview-button"); page.wait_for_timeout(800); page.click("#play-button")
     scrub(page, 4.3); page.screenshot(path=f"{OUT}/editing-points-video.png")
@@ -3037,7 +3196,10 @@ def suite_editing(browser):
     page.click("#move-button"); page.wait_for_timeout(200)
     ok("Points: the camera bar gives points at this moment", "Give points here" in bar.inner_text(), bar.inner_text())
     bar.locator('select[aria-label="Team that gets the points"]').select_option(label="Team A"); page.wait_for_timeout(200)
-    step = bar.locator('input[aria-label="Points to give"]'); step.fill("7"); step.dispatch_event("change")
+    step = bar.locator('input[aria-label="Points to give"]')
+    bar.locator('button[aria-label="Less Points to give"]').click()
+    ok("Points: the bar's stepper steps over 0 (a 0 award would do nothing)", step.input_value() == "-1", step.input_value())
+    step.fill("7"); step.dispatch_event("change")
     bar.locator("button", has_text="Give points here").click(); page.wait_for_timeout(300)
     page.screenshot(path=f"{OUT}/editing-bar.png")
     ok("Points: an award at this moment can be removed again", "Remove +7" in bar.inner_text(), bar.inner_text())
@@ -3053,6 +3215,24 @@ def suite_editing(browser):
     board = page.locator("#stage").get_attribute("data-board")
     ok("Points: switched off, the leaderboard shows progress again", "%" in board, board)
     page.click("#close-player"); page.wait_for_timeout(300)
+
+    # Who the camera follows decides whether an open leg's camera stops play: the open leg says so after the change.
+    fl = json.loads(json.dumps(pts))
+    fl["teams"][0]["legs"][0]["cameraStops"] = [{"at": 0.5, "hold": 2, "flyIn": 1.5, "flyOut": 1.5, "view": {"look": "marker", "zoomBy": 2}}]
+    fl["video"]["follow"] = fl["teams"][0]["id"]
+    load(page, fl); page.click("#tab-route")
+    page.locator(".team-chip", has_text="Team A").first.click(); page.wait_for_timeout(300)
+    def follow_fold():
+        leg = open_leg(page, 0)
+        if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more > summary").click()
+        fold = leg.locator("details.camera-stops")
+        if not fold.evaluate("d => d.open"): fold.locator(":scope > summary").click()
+        return fold
+    before_follow = follow_fold().inner_text()
+    page.click("#tab-video"); page.locator("#follow-select").select_option(label="Team B"); page.wait_for_timeout(300)
+    page.click("#tab-route")
+    after_follow = follow_fold().inner_text()
+    ok("Follow: the open leg says its camera stop doesn't play once another team is followed", "Doesn't play" not in before_follow and "Doesn't play: the camera follows Team B" in after_follow, after_follow[:300])
 
     # News belongs to the team on screen: the camera flies to Team B for its event and back.
     news = json.loads(json.dumps(trip))

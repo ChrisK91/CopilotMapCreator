@@ -34,7 +34,7 @@ import { tidySwitches } from "../model/follow";
 import { markerLeaves } from "../model/camera";
 import { hasPicture, markerLook, markerPreview, markerSettings } from "../view/marker";
 import { SHAPES, SHAPE_HINTS, SHAPE_NAMES } from "../view/markerShape";
-import { openLegSettings, openTeamSettings, renderItinerary, renderPictures, renderSummary, renderTeams, updateLegNotes, updateLegTimes, type ItineraryActions, type PictureActions, type Selection, type TeamActions } from "../view/itinerary";
+import { openLegSettings, openTeamSettings, refreshOpenLegs, renderItinerary, renderPictures, renderSummary, renderTeams, updateLegNotes, updateLegTimes, type ItineraryActions, type PictureActions, type Selection, type TeamActions } from "../view/itinerary";
 import { showMenu, type MenuItem } from "../view/popover";
 import { markTip, renderTip } from "../view/tips";
 import { routeData } from "../view/mapStyle";
@@ -406,6 +406,8 @@ export function setupEditor() {
     if (path === "video.view") document.dispatchEvent(new Event(VIEW3D_EVENT));
     // Open legs say what the video's camera is ("Video setting: 6").
     if (path.startsWith("video.camera")) drawList();
+    // The 3D mode and who the camera follows decide what an open leg offers and says (Turns, "doesn't play").
+    if (path === "video.view3d.mode" || path === "video.follow") drawList();
     // Team chips and leg previews show the marker as the video draws it.
     if (path.startsWith("video.traveler.")) { drawList(); drawTeams(); }
     // Switching timing changes what the itinerary shows (seconds or times).
@@ -413,7 +415,7 @@ export function setupEditor() {
   });
 
   $("#camera-map-zoom").addEventListener("click", () => {
-    project().video.camera.zoom = editorMap.zoom;
+    project().video.camera.zoom = frameZoom();
     refreshForms();
     drawList();
     notify("look");
@@ -445,6 +447,11 @@ export function setupEditor() {
       pitch: Math.max(0, Math.min(MAX_PITCH, map.getPitch())),
       bearing: normalizeBearing(map.getBearing()),
     };
+  }
+  /** The zoom the video shows where the frame guide is (the map's, raised by the frame's size), to 0.5 like the zoom steppers. */
+  function frameZoom() {
+    const view = mapFrameView();
+    return view ? Math.max(1, Math.min(18, Math.round(view.zoom * 2) / 2)) : editorMap.zoom;
   }
   $("#start-view-set").addEventListener("click", () => {
     const view = mapFrameView();
@@ -765,7 +772,7 @@ export function setupEditor() {
       const { name, lat, lng } = await lookupPlace(query);
       return { name, lat, lng };
     },
-    mapZoom: () => editorMap.zoom,
+    mapZoom: frameZoom,
     freeView: () => isFree(project().video),
     mapAngle: () => editorMap.angle,
     mapView: mapFrameView,
@@ -1214,6 +1221,8 @@ export function setupEditor() {
         $("#pace-section").hidden = clockMode();
         drawCheck();
         drawFrame();
+        // Open legs' notes (camera stops, waits, "Moves on") follow Pause, Duration, the ending ...
+        refreshOpenLegs();
         break;
       case "geometry": {
         // Automatic durations follow the routed distances.
@@ -1230,6 +1239,7 @@ export function setupEditor() {
           updateLegTimes(list, activeTeam().legs, activeSchedule());
         }
         drawCheck();
+        refreshOpenLegs();
         const points = allRoutePoints();
         if (fitNext && points.length) {
           editorMap.fit(points);
