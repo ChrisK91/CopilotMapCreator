@@ -18,7 +18,8 @@ Rules: read `CLAUDE.md`, `DESIGN.md`, the area docs and the UI section of `docs/
 - [x] **C8a** Step badges on the tabs; the guide row goes. Use `data-guide-step`, not `button[data-step]` (the stepper listener in `controller/chrome.ts` picks that up). Narrow-phone fallback (below 370 px only the current step keeps its number). Update the features tests (~1635–1646). Medium. Suites: features, editor, phone, screens, design.
 - [x] **C8b** ⋯ menu groups (Trip, Extras, Appearance, Keyboard shortcuts), a "Steps to a video" switch replacing the guide item and its ×, Material icons for undo, redo and ⋯. Low-medium. Suites: solo, teams, features, editor, phone, screens.
 - [x] **C8c** Every `.switch` drawn as a toggle (track and knob, `appearance: none`, same DOM and keyboard), light and dark; design.html and DESIGN.md updated. Only real `.switch` controls; plain checkboxes stay. Keep focus rings, disabled states, 44 px on phones. Suites: design, screens, solo, teams, editor, phone, features.
-- [ ] **Last:** one full run, docs updated (CLAUDE.md figures, docs/areas, DESIGN.md), PR description drafted (do not create the PR unless the owner asks).
+- [x] **Last:** full run 369/369 passing (27 suites, 334 s); CLAUDE.md figures and status updated. The PR (#27, draft) was opened by the coordinator; its description is theirs to write.
+  Originally: one full run, docs updated (CLAUDE.md figures, docs/areas, DESIGN.md), PR description drafted (do not create the PR unless the owner asks).
 
 ## Test strings that change in C7c (tests/e2e/e2e.py)
 "＋ Add a camera move here" -> "Camera move"; `.wait-add` "＋ Stop the marker here for" -> "Wait 2 s"; `.stop-zoom is_enabled()` while every team is in view -> not present; "Follow from here" -> "From here"; "Give points here" only after tapping Points. Kept ids: `#move-bar`, `#move-button`, `#teams-switch`, `#photos-switch`, `#undo-button`, `#redo-button` and the menu items.

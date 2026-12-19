@@ -107,7 +107,7 @@ Only the general lessons are here; the area-specific ones (camera, map style and
 - **Browser tests: `tests/e2e/`** (see its README). It is a Playwright (Python) suite with fake servers for vector tiles, routing (BRouter), Overpass (rail stations), Nominatim (search and reverse lookups), adsbdb and terrarium elevation tiles.
   - It covers routing, rendering, camera steadiness, phone layouts and real MP4 exports.
   - It is split into 27 independent suites (`--list`); the long areas are split into parts (`camera_view`, `camera_steady`, `camera_detours`; `creator_camera`, `creator_waits`, `creator_detours`, `creator_circle`, `creator_export`; `shapes_picker`, `shapes_tuning`), and a group name runs all its parts (`--only creator`). They run 4 at a time, longest first.
-  - Last run: 362 checks, all passing (27 suites, about 5 minutes). What each suite covers: `--list` and tests/e2e/README.md.
+  - Last run: 369 checks, all passing (27 suites, about 5.5 minutes). What each suite covers: `--list` and tests/e2e/README.md.
   - Run after `npm run build`: `python3 -I tests/e2e/e2e.py dist <chrome-executable> <screenshot-dir> [--only a,b]`. In the cloud container, Chrome is `/opt/pw-browsers/chromium`.
 - **Tests** (details: "Writing tests" in tests/e2e/README.md):
   - Run only the suites you touch (`--only a,b` or a group), in parallel by default; everything once before a commit.
@@ -121,6 +121,6 @@ Only the general lessons are here; the area-specific ones (camera, map style and
 ## 6. Status and backlog (as of 19 Dec 2026)
 
 - **Merged:** everything up to PR #25. What each batch built: `docs/history.md`.
-- **Open:** PR #26 (branch `ui-improvements`): timeline marks (camera lane, strip, key, Edit and Watch), icons instead of control emoji, units inside the steppers, "Camera detours", and this split of the docs into `docs/areas/`.
+- **Open:** PR #26 (branch `ui-improvements`): timeline marks (camera lane, strip, key, Edit and Watch), icons instead of control emoji, units inside the steppers, "Camera detours", and this split of the docs into `docs/areas/`. PR #27 (branch `ui-batch-c`, on top of #26): the preview's Moment bar (heading, icon-and-word buttons, one reason line, the item in a card), step badges on the tabs, the grouped ⋯ menu and switches drawn as toggles (`docs/plans/ui-batch-c.md`).
 - The owner did **not** want a music track: don't add features that weren't asked for.
 - **Open ideas and checks on real devices:** see `TODO.md` (by area). Remove an item there when it is built.
