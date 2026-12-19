@@ -4380,7 +4380,9 @@ def run_all(names):
     srv, port = serve(DIST)
     learned = learned_costs()
     cost = lambda n: learned.get(n, COST.get(n, 30))
-    limit = lambda n: SLOW * max(60, 2 * max(cost(n), COST.get(n, 0)))
+    # A guard against a hung suite, not a speed check: on CI (four browsers sharing a runner without a GPU) suites
+    # took 3 to 5 times their local time, so 2x local times E2E_SLOW was too close.
+    limit = lambda n: SLOW * max(60, 3 * max(cost(n), COST.get(n, 0)))
     logs = tempfile.TemporaryDirectory()
     started, queue, running, done, killed = time.time(), sorted(names, key=lambda n: -cost(n)), {}, {}, set()
     try:
