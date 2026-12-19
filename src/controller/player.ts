@@ -3,7 +3,7 @@ import { buildTimeline } from "../model/clock";
 import { $, download, h, isPhone, setStatus, stepper } from "../view/dom";
 import { cameraTeam, insertKey, moveSpot, waitSpot } from "../model/cameraKeys";
 import { editWaits, WAIT_NOTE, waitTimes } from "../model/waits";
-import { fitOrbitBack, insertStop, newOrbit, ORBIT_TURN, orbitBackText, orbitMotion, orbitTurnText, replaceShot, STOP_FLY, STOP_HOLD, stopSpot, timedStops, turnWords, ZOOM_STOP, type TimedStop } from "../model/cameraStops";
+import { fitOrbitBack, insertStop, newOrbit, ORBIT_TURN, orbitBackText, orbitCapText, orbitMotion, orbitNeed, replaceShot, STOP_FLY, STOP_HOLD, stopSpot, timedStops, turnWords, ZOOM_STOP, type TimedStop } from "../model/cameraStops";
 import type { CameraStop } from "../model/types";
 import type { Camera } from "../model/camera";
 import { zoomName } from "../model/cameraPresets";
@@ -217,7 +217,7 @@ export function setupPlayer() {
     };
     note.addEventListener("keydown", (event) => { if (event.key === "Enter") give(); });
     return [...head, teamSelect,
-      stepper({ value: pointsValue, min: -99, max: 99, label: "Points to give", onChange: (value) => { pointsValue = value; } }),
+      stepper({ value: pointsValue, min: -99, max: 99, label: "Points to give", skipZero: true, onChange: (value) => { pointsValue = value; } }),
       note,
       h("button", { type: "button", class: "button button-light button-small", disabled: leg.points.length >= MAX_AWARDS, on: { click: give } }, "＋ Give points here"),
       ...here.map((award) => h("button", { type: "button", class: "link-button", title: award.note, on: { click: () => {
@@ -354,16 +354,28 @@ export function setupPlayer() {
     const several = project.teams.length > 1;
     const what = stop.view.look === "marker" ? `zooms in by ${stop.view.zoomBy ?? 0}` : stop.view.look === "stop" ? "circles the stop" : stop.view.name ? `looks at ${stop.view.name}` : "holds this view";
     /** Changes the stop; the moment on screen stays in it (back to where it holds, if it moved out). */
-    const backStepper = stepper({ value: stop.flyOut, min: 0.5, max: 5, step: 0.5, unit: "s", label: `How long camera stop ${on.index + 1} takes back to the route`, onChange: (value) => edit(() => { stop.flyOut = value; }) });
+    const mode = project.video.view3d.mode;
+    /** A circle can't come back faster than it turns: that is the least the way back can be. */
+    const backMin = () => (stop.view.look === "stop" ? Math.max(0.5, orbitNeed(mode, stop)) : 0.5);
+    const backStepper = stepper({ value: stop.flyOut, min: backMin, max: 5, step: 0.5, unit: "s", label: `How long camera stop ${on.index + 1} takes back to the route`, onChange: (value) => edit(() => { stop.flyOut = value; }) });
+    /** The note that a short stay turns less than asked: redrawn after every change, shown exactly while it is true. */
+    const orbitNote = h("span", { class: "range-text orbit-note", role: "status" });
+    const drawOrbit = () => {
+      const motion = orbitMotion(mode, stop.view, stop.hold);
+      orbitNote.textContent = stop.view.look === "stop" && motion.capped ? orbitCapText(motion.turn, stop.hold, stop.view.turnBy ?? ORBIT_TURN) : "";
+      orbitNote.hidden = !orbitNote.textContent;
+    };
     /** A circle's way back as it plays, when it is longer than the stepper says. */
     const backNote = h("span", { class: "range-text orbit-back", role: "status" });
-    const edit = (mutate: () => void) => {
-      mutate();
+    const edit = (mutate: (need: number) => void) => {
+      const need = orbitNeed(mode, stop);
+      mutate(need);
       changed();
       // A circle's stored way back follows its turn and stay (`fitOrbitBack`): keep the bar in step without rebuilding it.
-      (backStepper.querySelector("input") as HTMLInputElement).value = String(stop.flyOut);
-      backNote.textContent = orbitBackText(project.video.view3d.mode, stop);
+      backStepper.setValue(stop.flyOut, backMin());
+      backNote.textContent = orbitBackText(mode, stop);
       backNote.hidden = !backNote.textContent;
+      drawOrbit();
       const timed = timedAgain(on.index);
       if (timed && (videoTime() < timed.start || videoTime() >= timed.end)) seek(timed.start + timed.flyIn);
       else show(time);
@@ -371,13 +383,15 @@ export function setupPlayer() {
     return [head[0],
       h("span", { class: "range-text", role: "status" }, `Camera stop ${on.index + 1} · ${several ? `${team.name} · ` : ""}leg ${on.leg + 1} · ${what}`),
       h("span", { class: "mini-label" }, "Stays"),
-      stepper({ value: stop.hold, min: 0, max: 30, step: 0.5, unit: "s", label: `How long camera stop ${on.index + 1} stays`, onChange: (value) => edit(() => { stop.hold = value; fitOrbitBack(project.video.view3d.mode, stop); }) }),
+      stepper({ value: stop.hold, min: 0, max: 30, step: 0.5, unit: "s", label: `How long camera stop ${on.index + 1} stays`, onChange: (value) => edit((need) => { stop.hold = value; fitOrbitBack(mode, stop, need); }) }),
       h("span", { class: "mini-label" }, "Back to the route in"),
       backStepper,
       ...(stop.view.look === "marker" ? [h("span", { class: "mini-label" }, "Zoom"),
         stepper({ value: stop.view.zoomBy ?? ZOOM_STOP.by, min: -4, max: 6, step: 0.5, label: `How much closer camera stop ${on.index + 1} zooms`, describe: (value) => `${value > 0 ? "+" : ""}${value}`,
-          onChange: (value) => edit(() => { stop.view.zoomBy = value || 0.5; }) })] : []),
-      ...(stop.view.look === "stop" ? [...orbitControls(stop, on.index, edit), Object.assign(backNote, { textContent: orbitBackText(project.video.view3d.mode, stop), hidden: !orbitBackText(project.video.view3d.mode, stop) })] : []),
+          // Zooming by nothing does nothing: the stepper steps over zero.
+          skipZero: true,
+          onChange: (value) => edit(() => { stop.view.zoomBy = value; }) })] : []),
+      ...(stop.view.look === "stop" ? [...orbitControls(stop, on.index, edit, orbitNote), Object.assign(backNote, { textContent: orbitBackText(mode, stop), hidden: !orbitBackText(mode, stop) })] : []),
       h("button", { type: "button", class: "link-button", on: { click: () => {
         leg.cameraStops.splice(on.index, 1);
         changed();
@@ -385,15 +399,19 @@ export function setupPlayer() {
       } } }, "Remove camera stop")];
   }
 
-  /** A circle's turn (or, in a flat video, that it pushes in instead), with the note when a short stay turns less. */
-  function orbitControls(stop: CameraStop, index: number, edit: (mutate: () => void) => void): HTMLElement[] {
-    const motion = orbitMotion(store.project.video.view3d.mode, stop.view, stop.hold);
+  /** A circle's turn (or, in a flat video, that it pushes in instead), with the note (`note`) when a short stay turns less. */
+  function orbitControls(stop: CameraStop, index: number, edit: (mutate: (need: number) => void) => void, note: HTMLElement): HTMLElement[] {
+    const mode = store.project.video.view3d.mode;
+    const motion = orbitMotion(mode, stop.view, stop.hold);
     if (motion.flat) return [h("span", { class: "range-text" }, "pushes in (flat video)")];
+    note.textContent = motion.capped ? orbitCapText(motion.turn, stop.hold, stop.view.turnBy ?? ORBIT_TURN) : "";
+    note.hidden = !note.textContent;
     return [h("span", { class: "mini-label" }, "Turns"),
       stepper({ value: stop.view.turnBy ?? ORBIT_TURN, min: -360, max: 360, step: 15, label: `How far camera stop ${index + 1} circles`, describe: turnWords,
-        // Turning by nothing does nothing: step over zero.
-        onChange: (value) => edit(() => { stop.view.turnBy = value || ((stop.view.turnBy ?? 0) > 0 ? -15 : 15); fitOrbitBack(store.project.video.view3d.mode, stop); }) }),
-      ...(motion.capped ? [h("span", { class: "range-text orbit-note", role: "status" }, orbitTurnText(motion.turn, stop.hold))] : [])];
+        // Turning by nothing does nothing: the stepper steps over zero.
+        skipZero: true,
+        onChange: (value) => edit((need) => { stop.view.turnBy = value; fitOrbitBack(mode, stop, need); }) }),
+      note];
   }
 
   /** Follow switches changed in the preview: redraw the frame, the bar and the editor. */

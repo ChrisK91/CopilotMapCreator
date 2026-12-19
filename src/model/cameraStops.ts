@@ -51,8 +51,12 @@ export function orbitMotion(mode: VideoSettings["view3d"]["mode"], view: Pick<St
   return { turn: Math.round(turn * 10) / 10, capped: Math.abs(turn) < Math.abs(wanted) - 1e-9, push: 0, flat: false };
 }
 
-/** "turns 54° in 0.9 s": the turn a short hold really makes. */
-export const orbitTurnText = (turn: number, hold: number) => `turns ${Math.round(Math.abs(turn))}° in ${Math.round(hold * 10) / 10} s (the most for this stay)`;
+/** The shortest stay (video seconds, in half seconds) in which a circle of `turnBy` degrees turns all the way. */
+export const orbitStayFor = (turnBy: number) => Math.ceil((Math.abs(turnBy) / ORBIT_SPEED) * 2 - 1e-9) / 2;
+
+/** "Turns 45° in 1 s: at most 45°/s. Stay 2 s for the full 90°.": said exactly when a short stay turns less than asked. */
+export const orbitCapText = (turn: number, hold: number, turnBy: number) =>
+  `Turns ${Math.round(Math.abs(turn))}° in ${Math.round(hold * 10) / 10} s: at most ${ORBIT_SPEED}°/s. Stay ${orbitStayFor(turnBy)} s for the full ${Math.abs(turnBy)}°.`;
 
 /** A turn in words: + circles the camera clockwise seen from above, so the map turns the other way on screen. */
 export const turnWords = (value: number) => (value ? `${Math.abs(value)}° ${value > 0 ? "clockwise (the map turns anticlockwise)" : "anticlockwise (the map turns clockwise)"}` : "0°");
@@ -130,9 +134,21 @@ export function newOrbit(mode: VideoSettings["view3d"]["mode"], pause: number | 
   return { at: 1, hold, flyIn: ORBIT_FLY_IN, flyOut: stopFlyOut(mode, { flyOut: ORBIT_FLY_OUT, hold, view }), view };
 }
 
-/** After a circle's turn or stay changed: its stored way back is at least what the turn needs. */
-export function fitOrbitBack(mode: VideoSettings["view3d"]["mode"], stop: CameraStop) {
-  if (stop.view.look === "stop") stop.flyOut = Math.min(5, stopFlyOut(mode, stop));
+/** What a circle's turn and stay ask of its way back (video seconds, 0 for a circle that ends where it began), without its stored value. */
+export const orbitNeed = (mode: VideoSettings["view3d"]["mode"], stop: Pick<CameraStop, "hold" | "view">) => stopFlyOut(mode, { flyOut: 0, hold: stop.hold, view: stop.view });
+
+/**
+ * After a circle's turn or stay changed: its stored way back (`flyOut`) is a minimum that is at least
+ * what the turn needs. `before` is `orbitNeed` taken before the change. A stored value that is still
+ * the default for the old need (`max(ORBIT_FLY_OUT, before)`) was never chosen by hand, so it follows
+ * the new need down as well as up; any other value (set by hand) only grows to the new need. Someone
+ * who picks exactly the default is treated as not having chosen. Capped at 5 s (the stepper's maximum).
+ */
+export function fitOrbitBack(mode: VideoSettings["view3d"]["mode"], stop: CameraStop, before?: number) {
+  if (stop.view.look !== "stop") return;
+  const need = orbitNeed(mode, stop);
+  const followed = before !== undefined && stop.flyOut === Math.max(ORBIT_FLY_OUT, before);
+  stop.flyOut = Math.min(5, followed ? Math.max(ORBIT_FLY_OUT, need) : Math.max(stop.flyOut, need));
 }
 
 /** A camera stop placed in video time (whole video, with the opening). */
