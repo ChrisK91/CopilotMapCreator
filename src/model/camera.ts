@@ -1,3 +1,4 @@
+import { ease } from "./easing";
 import { normalizeLongitude, wrappedLongitudeDelta } from "./geo";
 import type { Route } from "./Route";
 import type { Moment } from "./timeline";
@@ -541,10 +542,7 @@ export function mix(a: Camera, b: Camera, t: number, frame: FrameSize, turn?: nu
   };
 }
 
-const smoothStep = (t: number) => {
-  const x = Math.max(0, Math.min(1, t));
-  return x * x * (3 - 2 * x);
-};
+const smoothStep = (t: number) => ease("ease", t);
 
 /** Share of a pause used to move to a camera shot, and again to move on from it. */
 export const SHOT_MOVE = 0.3;

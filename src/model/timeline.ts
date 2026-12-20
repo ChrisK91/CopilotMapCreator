@@ -1,3 +1,4 @@
+import { ease } from "./easing";
 import { easedProgress } from "./geo";
 import type { Route } from "./Route";
 import type { Easing, Leg, Project, VideoCamera } from "./types";
@@ -44,10 +45,7 @@ const BLEND_SHARE = 0.2;
 /** The camera's move on to the next leg, shaped by the chosen curve. */
 export const blendCurve = (t: number, curve: Easing) => easedProgress(Math.max(0, Math.min(1, t)), curve);
 
-const smooth = (t: number) => {
-  const x = Math.max(0, Math.min(1, t));
-  return x * x * (3 - 2 * x);
-};
+const smooth = (t: number) => ease("ease", t);
 
 export const totalDuration = (legs: Leg[]) => legs.reduce((sum, leg) => sum + leg.duration + leg.hold, 0);
 

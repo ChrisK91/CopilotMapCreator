@@ -6,6 +6,7 @@ import { MAX_WAITS, WAIT_NOTE } from "./waits";
 /** Grounds that key out cleanly: keying green, keying blue, magenta and black. */
 export const KEY_COLORS = ["#00b140", "#0047bb", "#ff00ff", "#000000"] as const;
 import { defaultView3D, EXAGGERATION_RANGE, MAX_ARC, MAX_PITCH, normalizeBearing, type View3D } from "./view3d";
+import { readCurve } from "./easing";
 import { validPoint } from "./geo";
 import { MODES, defaultLeg } from "./modes";
 import { LAYERS, LAYER_IDS, PRESETS, defaultTheme, themeFromPreset, type LayerId, LABEL_LANGUAGES } from "./themes";
@@ -179,7 +180,7 @@ function readLeg(raw: any): Leg {
     overlap: oneOf(raw.overlap, ["auto", "group", "side", "combine"] as const, "auto"),
     markerShape: oneOf(raw.markerShape, ["auto", ...MARKER_SHAPES] as const, "auto"),
     hold: number(raw.hold, 0, 30, 0),
-    easing: oneOf(raw.easing, ["ease", "linear", "ease-in", "ease-out"] as const, "ease"),
+    easing: readCurve(raw.easing, "ease"),
     // Files from before the video-wide camera kept the camera and zoom on every leg.
     camera: oneOf(raw.camera, ["auto", "follow", "overview", "fixed"] as const, raw.camera === undefined ? "auto" : "follow"),
     zoom: raw.zoom === null ? null : typeof raw.zoom === "number" ? number(raw.zoom, 1, 18, 6) : null,
@@ -445,7 +446,7 @@ function readVideoCamera(raw: any = {}): VideoCamera {
     offsetY: number(raw?.offsetY, -0.35, 0.35, 0),
     lookAhead: number(raw?.lookAhead, 0, 0.35, 0),
     blend: number(raw?.blend, 0.05, 0.5, base.blend),
-    blendCurve: oneOf(raw?.blendCurve, ["ease", "linear", "ease-in", "ease-out"] as const, base.blendCurve),
+    blendCurve: readCurve(raw?.blendCurve, base.blendCurve),
     // Files from before the speed limit keep their zoom on fast legs.
     maxSpeed: number(raw?.maxSpeed, 0, 4000, 0),
     damping: number(raw?.damping, 0, 3, 0),

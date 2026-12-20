@@ -54,3 +54,8 @@ Smoothing, look-ahead, the chase view's heading window and the speed limit are s
 ### Camera presets and zoom names
 
 Four presets (`model/cameraPresets.ts`) set the video camera and the 3D angle together: *Calm overview* (whole legs, flat), *Close follow* (zoom 11, flat), *Chase cam* (Free 3D, 60° tilt, turning with the route, marker low in the frame) and *Cinematic* (tilted, zoom 9, look-ahead, long slow moves, early speed limit). They sit in view in the Video tab; the one the settings match is marked, so after fine-tuning the row says "Your own camera". Legs with their own camera keep it. Every zoom in the editor (camera, legs, map readout, preview) carries a name from World to Street (`zoomName`). The Camera section links to Map style → 3D view, where tilt and "Turn with the route" live, and says what they are set to. While it is open, the frame guide shows a dot where a following camera keeps the marker and a circle as wide as the look-ahead.
+
+### Easing curves
+
+- All curves live in `model/easing.ts` (`ease`, `unease`, `readCurve`, `EASING_IDS`): Smooth (`ease`), Gentle, Snappy, Steady (`linear`), Slow start (`ease-in`), Slow end (`ease-out`). The first four old ids are bit-exact; Gentle (sine) and Snappy (smootherstep) are new and not yet in the UI. `geo.easedProgress` / `uneasedProgress` delegate to it, and the former smoothstep copies (camera, follow, scene, timeline, orbit) call `ease("ease", t)`.
+- Curves must start at 0, end at 1 and only rise (`unease` bisects). Ease one progress value, then `mix`; never ease centre, zoom, tilt and turn separately.

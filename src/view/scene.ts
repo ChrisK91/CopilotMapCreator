@@ -17,6 +17,7 @@ import { followAt, followBlends, withVisits } from "../model/follow";
 import { groundAt } from "../services/elevation";
 import { AWARD_SECONDS, scoresAt, signed, timedAwards } from "../model/points";
 import { timedWaits } from "../model/waits";
+import { ease as easeCurve } from "../model/easing";
 import { orbitBearing, orbitEase, orbitMotion, orbitTurnBack, playingStops, stopPlaceCamera, type TimedStop } from "../model/cameraStops";
 import type { StopView } from "../model/types";
 
@@ -341,7 +342,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     return { ...state, moment: { ...state.moment, legIndex: part.lastLeg, legT: beyond ? 1 : state.moment.legT, blend: 0, pause, ...(beyond ? { run: undefined } : {}) } };
   };
   // Opening: the whole trip (or part), then the camera flies to the first leg. Ending: back out to it.
-  const ease = (t: number) => { const x = Math.max(0, Math.min(1, t)); return x * x * (3 - 2 * x); };
+  const ease = (t: number) => easeCurve("ease", t);
   // With every team in view, the zoom limit is averaged over the surrounding two seconds,
   // so a team starting a leg with a different zoom doesn't make the whole view lurch.
   const followsAll = (follow: string) => teams.length > 1 && !teams.some((team) => team.id === follow);

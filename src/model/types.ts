@@ -7,7 +7,7 @@ export interface StartView { name: string; center: LatLng; zoom: number; pitch: 
 /** How a leg's path is made. See `MODES` in modes.ts. */
 export type LegMode = "road" | "bike" | "walk" | "rail" | "flight" | "boat" | "line" | "gpx";
 export type LineStyle = "solid" | "dashed" | "dotted";
-export type Easing = "ease" | "linear" | "ease-in" | "ease-out";
+export type Easing = "ease" | "gentle" | "snappy" | "linear" | "ease-in" | "ease-out";
 export type CameraMode = "follow" | "overview" | "fixed";
 
 export interface Stop {

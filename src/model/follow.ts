@@ -1,3 +1,4 @@
+import { ease as easeCurve } from "./easing";
 import type { FollowSwitch, VideoSettings as Video } from "./types";
 
 // Who the camera follows can change during the video: "from 0:12 follow Team Bear". Switches are
@@ -10,10 +11,7 @@ export const FOLLOW_BLEND = 1.5;
 /** Most switches a video keeps. */
 export const MAX_SWITCHES = 40;
 
-const ease = (t: number) => {
-  const x = Math.max(0, Math.min(1, t));
-  return x * x * (3 - 2 * x);
-};
+const ease = (t: number) => easeCurve("ease", t);
 
 /**
  * Who the camera follows at `time` (a team id or "all"): `to` is the current target; while the
