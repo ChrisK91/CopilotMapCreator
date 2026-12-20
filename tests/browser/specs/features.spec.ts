@@ -166,3 +166,12 @@ test("a stop inside a shared stretch says the route splits there", async ({ app:
   await page.click("#undo-button");
   await routeReady(page);
 });
+
+test("the ⋯ menu links to OpenStreetMap's donation page, in a new tab", async ({ app: page }) => {
+  await page.click("#menu summary");
+  const link = page.locator("#donate-osm");
+  await expect(link).toBeVisible();
+  await expect(link).toHaveAttribute("href", "https://supporting.openstreetmap.org/donate/");
+  await expect(link).toHaveAttribute("target", "_blank");
+  expect(await link.getAttribute("rel")).toContain("noopener");
+});
