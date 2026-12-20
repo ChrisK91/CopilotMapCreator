@@ -1,94 +1,59 @@
 # Waypoint Slop: notes for Claude Code
 
-@AGENTS.md
-@ARCHITECTURE.md
+Waypoint Slop (repo `ChrisK91/CopilotMapCreator`) creates animated travel-map videos. Simple videos can be the route someone has travelled on their holiday, complex videos can show multiple players like in the show Jetlag The Game.
 
-Waypoint Slop (repo `ChrisK91/CopilotMapCreator`) makes animated travel-map videos in the style of Jet Lag: The Game, exported as MP4. It is a static single-page app built with Vite 6, strict TypeScript, MapLibre GL JS 6.20 (OpenFreeMap vector tiles), mediabunny (MP4 export), exifr (photo locations) and country-flag-icons (flag markers). There is no backend. The project lives in memory, and users save it as a JSON file themselves.
+It is a static single-page app built with Vite 6, strict TypeScript, MapLibre GL JS 6.20 (OpenFreeMap vector tiles), mediabunny (MP4 export), exifr (photo locations) and country-flag-icons (flag markers). There is no backend. The project lives in memory, and users save it as a JSON file themselves.
 
-AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions, layers and files; both are imported above. The full write-up of each area is in `docs/areas/` (not imported: read it when you work there). DESIGN.md has the visual and UX rules of the editor (tokens, which control when, writing). This file adds how to work with the owner, what drives the design, what exists, and the general pitfalls (area-specific ones: `docs/pitfalls.md`).
+ARCHITECTURE.md has the design decisions, layers and data flow; DESIGN.md the users, the design principles and the editor's UI rules; `docs/areas/` the full write-up of each area. None of them is imported: read what the task needs. This file adds how to work with the owner, where each area lives, the general pitfalls and how to test.
 
 ## Which doc to read
 
-Only this file, AGENTS.md and ARCHITECTURE.md load by default. The full write-ups per area are in `docs/areas/` (index: `docs/areas/README.md`). **Before changing an area, read its docs/areas file and its section in `docs/pitfalls.md`; subagent briefs must name both.** Briefs for visual work must also require before and after screenshots (section 1). When something is built, describe it there and add a line to section 3 below if it is a new feature.
+**Before changing an area, read its `docs/areas` file and its section in `docs/pitfalls.md`; subagent briefs must name both.** Briefs for visual work must also require before and after screenshots (section 1). When something is built, describe it in its `docs/areas` file (*Requirements*: what the user can do, one short line each; *Design*: how and why), and name a new feature and its key code in the table below.
 
-| Change | Read |
-|---|---|
-| Video camera, leg cameras, camera steps, presets, start view, steadiness, follow switches, fast legs | `docs/areas/camera.md` |
-| Camera moves along a leg, waits along a leg | `docs/areas/camera-moves.md` |
-| Camera detours (camera stops), circling a stop (orbit) | `docs/areas/camera-detours.md` |
-| Timeline under the map | `docs/areas/timeline.md` |
-| Moving marker, marker shapes, team markers, flags, captions, stop names | `docs/areas/markers.md` |
-| Export, formats, parts, timecode, markers CSV, chapters, in/out | `docs/areas/export.md` |
-| Teams, leaderboard, events, points, news, trip clock | `docs/areas/teams.md` |
-| 3D, terrain heights, flight arcs | `docs/areas/3d.md` |
-| Routing, search, flights, trip from photos | `docs/areas/services.md` |
-| Itinerary, bend points, selection, map menu, status line, phones, undo and versions, Style tab | `docs/areas/editor.md` |
-| Before touching an area, also read its section in docs/pitfalls.md | `docs/pitfalls.md` |
-| Visual and UX rules | `DESIGN.md` |
-| Open ideas | `TODO.md` |
-| Earlier batches and what they built | `docs/history.md` |
+| Change | Key code | Read |
+|---|---|---|
+| Itinerary: stops and legs, bend points and runs, selection, map menu, up to six arrival photos per stop, status line, getting started, mini preview, phones, undo and versions, map labels, Style tab | `view/itinerary.ts`, `controller/editor.ts`, `model/runs.ts` (`syncRun`), `#status` / `setStatus`, `controller/guide.ts`, `controller/miniPreview.ts` | `docs/areas/editor.md` |
+| Video camera, leg cameras, camera steps, presets, start view, steadiness, follow switches, fast legs | `model/camera.ts`, `view/scene.ts`, `model/cameraPresets.ts`, `model/follow.ts`; `video.camera`, `leg.shot`, `video.startView`, `damping`, `video.switches`, `maxSpeed` | `docs/areas/camera.md` |
+| Camera moves along a leg (preview **Moment**, key M), waits along a leg (up to four, with captions) | `leg.keys`, `model/cameraKeys.ts`; `leg.waits`, `model/waits.ts` (`waitedProgress`, `editWaits`, `timedWaits`, `waitSpot`) | `docs/areas/camera-moves.md` |
+| Camera detours (camera stops): fly to a place, zoom on the marker, circle the stop (orbit), always back to the live route camera | `leg.cameraStops`, `model/cameraStops.ts` (`ORBIT_SPEED`, `stopFlyOut`), `view/stopsField.ts`, `applyStops` | `docs/areas/camera-detours.md` |
+| Timeline under the map: journey bar, camera lane, strip of marks, Edit and Watch | `view/timelineBar.ts`, `view/timelineMarks.ts`, `view/icons.ts`, `WATCH_EVENT` | `docs/areas/timeline.md` |
+| Moving marker, marker shapes and fine-tuning, team markers, flags, marker path, size by perspective, captions, credits, stop names | `view/overlay.ts`, `view/marker.ts`, `view/markerShape.ts`, `video.traveler` | `docs/areas/markers.md` |
+| Export, formats, fps, quality, layers and key colours, timecode, More exports (perspectives, CSV, chapters, ZIP), in/out, frame steps, parts | `controller/exporter.ts`, `model/timecode.ts`, `model/parts.ts` | `docs/areas/export.md` |
+| Teams (⋯ menu): shared stops and stretches, overlap, leaderboard, events, points, news; trip clock (times of day, meet-ups, up to 31 days) | `legKey` / `syncSharedLeg`, `video.points` / `model/points.ts`, `video.news` / `withVisits`, `model/clock.ts` | `docs/areas/teams.md` |
+| 3D (behind Projection): Tilted, Free 3D, terrain, buildings, turn with the route, per-leg angles, smoothed heights, flight arcs | `model/view3d.ts`, `services/elevation.ts`, `view3d.smoothing`, `view3d.arc` | `docs/areas/3d.md` |
+| Routing, search (places, flight numbers, airport codes), trip from photos | `services/routing.ts`, `controller/search.ts`, `services/geocoding.ts`, `services/flights.ts`, `services/photos.ts`, `model/photoTrip.ts` | `docs/areas/services.md` |
+| Map looks (styles, layers, fades) | `model/themes.ts`, `view/mapStyle.ts` | ARCHITECTURE.md |
+| Visual and UX rules | `styles.css`, `design.html` | `DESIGN.md` |
+| Open ideas | | `TODO.md` |
 
 ---
 
 ## 1. Working with the owner
 
-- Reply in English. Everything in the repository is in English: identifiers, comments, UI text, docs, commit messages and test names. The first Copilot-built version was German; that is gone from the code (checked Dec 2026) and only survives in old git history. Real place names stay as they are (München, Wien), and old file formats keep their original keys so older project files still open.
 - **Simple first.** The default app must be very easy to use. Advanced features are hidden but easy to find: in a disclosure, a menu, a flyout or a page of their own. They should be intuitive and give fine-grained control.
 - **Check before building.** Before implementing a feature (or adding one to `TODO.md`), check that it isn't already possible with what the app has, e.g. a leg's pause, camera steps or camera moves. If it is, say how, and build or list only the part that is missing.
 - Ask when a request is genuinely ambiguous. Before building something big (3D, camera steps), think through the pitfalls and inconsistencies first, and write code after that.
-- **Visual changes need before and after screenshots.** Any change that alters what the app looks like (editor, preview, timeline, video frames) must show before and after screenshots, same viewport and state (desktop 1440×900 and phone 390×844 where relevant, light/dark where relevant), in the final report. Take the "before" from the previous commit's build (or main) before changing anything. Subagent briefs for visual work must require this.
+- **Visual changes need before and after screenshots.** Since images have large token cost, limit them to one side-by-side image.
 - **One PR per feature batch**, unless the owner says to keep things in the same PR. When asked to stop after creating a PR for review, stop.
 - Make commits as `Claude <noreply@anthropic.com>`. Run `npm run build` before every commit.
 - The owner reviews on a phone and on a computer (sometimes Windows). Bugs often come from real use: photos from Android and iPhone, the bottom sheet on a phone, exports.
-- After a batch, the owner likes an **expert UX review**: look for junk, inconsistencies and regressions, think about features users can't achieve yet, and fix what is clear. Review for two people:
-  - **the amateur** who wants to show a holiday, and
-  - **the expert** who tracks several travellers or teams at once.
+- After a batch, the owner likes an **expert UX review**: look for junk, inconsistencies and regressions, think about features users can't achieve yet, and fix what is clear. Review for each user in DESIGN.md → Target group (amateur, intermediate, expert).
 
 ## 2. What drives the design
 
-1. **The video is the product.** The editor exists to make a good video. Anything the editor shows (markers, team identity, camera) must look exactly as it will in the video. One module decides each look, for example `view/marker.ts` for markers.
-2. **Progressive disclosure.**
-   - Each stop and leg in the list is one short row, and only one is open at a time.
-   - Leg extras sit under "Style, camera & more", grouped as Look, Camera, Timing and Teams.
-   - In the Video tab, format, text, on-screen options and pace stay in view. "Fine-tuning" folds away Camera, Opening & ending, Route & photos and Timing.
-   - A folded section always **shows its current value**, so nothing hides behind a closed row.
-3. **Automatic by default, manual when the user says so.**
-   - Leg durations are automatic ("auto") until the user changes one. A changed leg is marked with the edit icon in the timeline (✎ in the leg row), and ↺ makes it automatic again.
-   - A pace factor scales only the automatic legs.
-   - Camera, zoom and overlap settings work the same way: "Video setting" is the default for each leg, and a leg can override it.
-4. **Never lose user work silently.** Show which legs fell back to straight lines. Validate imports. Remap ids when loading, for example the cuts that split the video into parts.
-5. **Phones are first-class.**
-   - Phones use a bottom sheet with a fixed map.
-   - Controls must be keyboard accessible and usable on narrow screens.
-   - The preview must work full screen.
-6. **Privacy and modest network use.** Every request is started by the user. Photos never leave the browser. No API keys. Don't present community endpoints as production services.
+The users and the design principles (the video is the product, simple first, automatic until touched, phones first-class, keyboard access) are in DESIGN.md. Two more rules hold for all code:
 
-## 3. What exists, by area
+1. **Never lose user work silently.** Show which legs fell back to straight lines. Validate imports. Remap ids when loading, for example the cuts that split the video into parts.
+2. **Privacy and modest network use.** Every request is started by the user. Photos never leave the browser. No API keys. Don't present community endpoints as production services.
 
-One line per area; the requirements and design of each are in its `docs/areas` file.
+## 3. Pitfalls and lessons learned
 
-- **Itinerary** (`view/itinerary.ts`, `controller/editor.ts`): stops and legs alternate; each leg has mode, emoji, colour, line, camera, zoom, pause, motion curve and optional GPX. Hidden stops (`showMarker: false`) are bend points; a run plays as one leg (`model/runs.ts`, `syncRun`). Right-click / long-press adds a stop; up to six arrival photos per stop. Details: `docs/areas/editor.md`.
-- **Waits along a leg** (`leg.waits`, `model/waits.ts`, `waitedProgress`, `editWaits`, `timedWaits`): up to four stops on the way with optional captions, also added from the preview's camera bar (`waitSpot`). Details: `docs/areas/camera-moves.md`.
-- **Search** (`controller/search.ts`, `services/geocoding.ts`, `services/flights.ts`): Nominatim places, flight numbers and airport-code pairs ("Neu-Ulm" is a place first). Details: `docs/areas/services.md`.
-- **Camera** (`model/camera.ts`, `view/scene.ts`): `video.camera` is the default for legs ("auto"); leg cameras follow / whole leg / fixed, camera steps (`leg.shot`), presets (`model/cameraPresets.ts`), start view (`video.startView`), steadiness (`damping`), follow switches (`video.switches`, `model/follow.ts`), fast-leg limit (`maxSpeed`). Details: `docs/areas/camera.md`.
-- **Camera moves** (`leg.keys`, `model/cameraKeys.ts`, preview **Moment**, key M). Details: `docs/areas/camera-moves.md`.
-- **Camera detours** (`leg.cameraStops`, `model/cameraStops.ts`, `view/stopsField.ts`, `applyStops`): fly to a place, zoom on the marker or circle the stop (orbit, `ORBIT_SPEED`, `stopFlyOut`), always back to the live route camera. Details: `docs/areas/camera-detours.md`.
-- **3D** (`model/view3d.ts`, behind Projection): 2D default, Tilted, Free 3D; terrain, buildings, turn with the route, per-leg angles, smoothed heights (`view3d.smoothing`, `services/elevation.ts`), flight arcs (`view3d.arc`). Details: `docs/areas/3d.md`.
-- **Teams** (⋯ menu): shared stops and stretches (`legKey`, `syncSharedLeg`), overlap modes, team markers, leaderboard, events, points (`video.points`, `model/points.ts`), news (`video.news`, `withVisits`). **Trip clock** (`model/clock.ts`): times of day, meet-ups, up to 31 days. Details: `docs/areas/teams.md`.
-- **Export** (`controller/exporter.ts`, mediabunny, WebCodecs): 16:9, 9:16, 1:1, 4:5 at 720p/1080p/4K; fps, quality, layers and key colours, timecode (`model/timecode.ts`), More exports (perspectives, CSV, chapters, ZIP), in/out, frame steps, parts (`model/parts.ts`). Details: `docs/areas/export.md`.
-- **On screen and markers** (`view/overlay.ts`, `view/marker.ts`, `view/markerShape.ts`): caption, progress, credits, stop names, marker shapes and fine-tuning, marker path (`video.traveler.smooth`), size by perspective. Details: `docs/areas/markers.md`.
-- **Photos** (`services/photos.ts`, `model/photoTrip.ts`): a trip from photo locations and times, arrival slideshows. Details: `docs/areas/services.md`.
-- **Timeline** (`view/timelineBar.ts`, `view/timelineMarks.ts`, `view/icons.ts`): the journey bar, camera lane, strip of marks with Edit and Watch (`WATCH_EVENT`). Details: `docs/areas/timeline.md`.
-- **Status line, getting started, map labels, Style** (`#status`, `setStatus`, `controller/guide.ts`, mini preview, History & versions). Details: `docs/areas/editor.md`; map looks in ARCHITECTURE.md.
-
-## 4. Pitfalls and lessons learned
-
-Only the general lessons are here; the area-specific ones (camera, map style and tiles, markers, 3D, UI, data, testing) are in `docs/pitfalls.md`.
+Only the general lessons are here; the area-specific ones (camera, map style and tiles, markers, 3D, UI, data) are in `docs/pitfalls.md`.
 
 - **Don't draw the moving marker as a GeoJSON layer** (it trails the camera; it is on the overlay canvas, `Stage.placeMarkers`), and never hand its data to a map style (frozen copy) (details: docs/pitfalls.md)
 - **Blend cameras along the van Wijk path (`mix`), never center and zoom separately**, and a blend keeps the way round it began (`mix(…, turn)`) (details: docs/pitfalls.md)
 - **Screen distances must use the Mercator stretch** (`Route.progressPerPixel`), not equator pixels (details: docs/pitfalls.md)
-- **Check camera changes frame by frame** (`suite_marker` scrubs the preview): a still frame or a short export hides jumps (details: docs/pitfalls.md)
+- **Check camera changes frame by frame** (`suite_marker` scrubs the preview): a still frame or a short export hides jumps (details: docs/pitfalls.md, Camera)
 - **Never trust the map's own camera height on terrain**: the scene gives a smoothed `camera.elevation` (details: docs/pitfalls.md)
 - **Don't wait on `isStyleLoaded()` to set source data** (`applyData` sets data on every source that exists) (details: docs/pitfalls.md)
 - Level fades must stay **non-data-driven** (a global-state value in a per-feature expression reloads the tiles) (details: docs/pitfalls.md)
@@ -96,31 +61,13 @@ Only the general lessons are here; the area-specific ones (camera, map style and
 - When loading a project, remap ids (cuts) or user work is lost (details: docs/pitfalls.md)
 - Don't rebuild whole panels or the bottom sheet on every change: the sheet jumps and the map flickers (details: docs/pitfalls.md)
 - Disclosure states are remembered (`remembered()`): check `.open` before clicking, in code and in tests (details: docs/pitfalls.md)
-- Map fonts are served empty in the tests, so map text never renders; a text check needs real glyphs (details: docs/pitfalls.md)
-- **Check that a new test fails without the fix** (details: docs/pitfalls.md)
-- Keep test exports short: every exported second is 30 rendered frames (3D with terrain about 0.9 s per frame) (details: docs/pitfalls.md)
-- Routed legs are cached in IndexedDB: tests that count routing requests need a fresh browser context (details: docs/pitfalls.md)
 
-## 5. Testing
+## 4. Testing
 
-- `npm run build` runs the type check and the build. `npm run dev` is for manual checks.
-- **Browser tests: `tests/e2e/`** (see its README). It is a Playwright (Python) suite with fake servers for vector tiles, routing (BRouter), Overpass (rail stations), Nominatim (search and reverse lookups), adsbdb and terrarium elevation tiles.
-  - It covers routing, rendering, camera steadiness, phone layouts and real MP4 exports.
-  - It is split into 27 independent suites (`--list`); the long areas are split into parts (`camera_view`, `camera_steady`, `camera_detours`; `creator_camera`, `creator_waits`, `creator_detours`, `creator_circle`, `creator_export`; `shapes_picker`, `shapes_tuning`), and a group name runs all its parts (`--only creator`). They run 4 at a time, longest first.
-  - Last run: 369 checks, all passing (27 suites, about 5.5 minutes). What each suite covers: `--list` and tests/e2e/README.md.
-  - Run after `npm run build`: `python3 -I tests/e2e/e2e.py dist <chrome-executable> <screenshot-dir> [--only a,b]`. In the cloud container, Chrome is `/opt/pw-browsers/chromium`.
-- **Tests** (details: "Writing tests" in tests/e2e/README.md):
-  - Run only the suites you touch (`--only a,b` or a group), in parallel by default; everything once before a commit.
-  - Wait for conditions, not sleeps: `load_project`, `route_ready` (8 s, routing 20 s), `open_preview`, `stage_idle` (before a screenshot or pixel read), `wait_ok`, `export_timeout(seconds)`. Default timeouts are 10 s (20 s for a page load); a suite that takes over twice its measured cost is killed.
-  - Add a check for every fix or feature, in the suite for its area, and see it fail without the fix. One result per behaviour: `ok(name, condition, detail)`, or `ok_step` for each step and then `ok_all(name)`, whose detail names the failing step. Pitfall fixes are in `GUARDS`; the runner fails if one goes missing.
-  - Keep exports to a few seconds or an In/out range, and export once per file you check.
-- When changing the map, camera or export, check route creation, rendering, camera movement and an MP4 export in a real browser, as AGENTS.md requires.
-- For UX work, run the `screens` suite: it saves desktop (1440×900) and phone (390×844) screenshots, light and dark, of the empty start, the demo, an open leg, the Style and Video tabs, the preview, the preview with its Moment bar open and the team race demo. Look at them before calling the work done.
-- **Design:** follow DESIGN.md. Colours, font sizes, radii, shadows and timings are tokens at the top of `styles.css`; `design.html` shows them all with every control, in light and dark. The `design` suite fails on a raw colour or font size outside the token block.
-
-## 6. Status and backlog (as of 19 Dec 2026)
-
-- **Merged:** everything up to PR #25. What each batch built: `docs/history.md`.
-- **Open:** PR #26 (branch `ui-improvements`): timeline marks (camera lane, strip, key, Edit and Watch), icons instead of control emoji, units inside the steppers, "Camera detours", and this split of the docs into `docs/areas/`. PR #27 (branch `ui-batch-c`, on top of #26): the preview's Moment bar (heading, icon-and-word buttons, one reason line, the item in a card), step badges on the tabs, the grouped ⋯ menu and switches drawn as toggles (`docs/plans/ui-batch-c.md`).
-- The owner did **not** want a music track: don't add features that weren't asked for.
-- **Open ideas and checks on real devices:** see `TODO.md` (by area). Remove an item there when it is built.
+- See `tests/README.md` (which kind of test) and `tests/e2e/README.md` (running and writing browser tests). Long test output costs tokens: run only what you need and keep output short.
+- Prefer Vitest unit tests where they fit; use the browser tests for what needs a real page, map or export. **Vitest is not set up yet:** `tests/README.md` says what the first unit test must add.
+- Run only the tests for the code you touch, also before a commit; don't run the whole suite. CI runs every browser suite on a pull request that changes the app or the tests.
+- **Browser tests:** `npm run build`, then `python3 -I tests/e2e/e2e.py dist <chrome> <screenshot-dir> --only <suites>`. In the cloud container, Chrome is `/opt/pw-browsers/chromium`.
+- **Cover everything with as few checks as possible.** New checks may overlap old ones: extend or adapt an existing check before adding one, and remove checks that became obsolete. Check that a new or changed check fails without the fix. Checks named in `GUARDS` (`tests/e2e/e2e.py`) guard the pitfalls above: never remove or rename them.
+- When changing the map, camera or export, check route creation, rendering, camera movement and an MP4 export in a real browser (the browser suites do this).
+- Test pitfalls (empty map fonts, short exports, the route cache in IndexedDB): `tests/e2e/README.md` → Notes.

@@ -4,12 +4,20 @@ How the editor looks and reads, and why. The tokens live at the top of `styles.c
 
 The video is styled elsewhere (`view/overlay.ts`, `view/mapStyle.ts`, `view/marker.ts`). This file is about the editor around it.
 
+## Target group
+
+This app is intended for users, that want to display routes on a map. This might be someone wanting to show their holiday trip on a WhatsApp-status or Instagram-Reel (an "amateur" user). Or it could be someone wanting to create a personal video in an external software. This person might want short sections to show a route taken, or a hike or cycling trip ("intermediate" user). An "expert" user might want to show multiple persons traveling at the same time. Their route on a map is animated with respect to their real travel times. Events and photos might be needed on the map as sort of "announcement". An expert could even create intricate graphics and animations for a game show using this software.
+
+The features are on a spectrum - the base functionality is used by everyone (map - routing - export), while advanced features are used by more advanced users.
+
+While an amateur might use this app on a phone, an expert is more likely to use it on a PC with a larger screen.
+
 ## Principles
 
-1. **The video is the product.** The editor is a workbench for it. Things that end up in the video (markers, leg colours, the frame) look in the editor exactly as they will in the video, and only one module decides each look.
-2. **Simple first, everything findable.** The default view is what a holiday maker needs. Anything else sits one tap away in a disclosure, the ⋯ menu, a leg's "Style, camera & more" or a dialog. A folded section **always shows its current value** (`summary-value`), so nothing hides behind a closed row.
+1. **The video is the product.** The editor is a workbench for it. Things that end up in the video (markers, leg colours, the frame) look in the editor exactly as they will in the video, and only one module decides each look (for markers, `view/marker.ts`).
+2. **Simple first, everything findable.** The default view is what a holiday maker needs. Anything else sits one tap away in a disclosure, the ⋯ menu, a leg's "Style, camera & more" or a dialog. Leg extras sit under "Style, camera & more", grouped as Look, Camera, Timing and Teams. In the Video tab, format, text, on-screen options and pace stay in view; "Fine-tuning" folds away Camera, Opening & ending, Route & photos and Timing. A folded section **always shows its current value** (`summary-value`), so nothing hides behind a closed row.
 3. **One thing open, one main action.** Only one stop or leg row is open at a time. At most one primary (accent) button is in view: *Preview & export*, *Add* in the search, *Export* in the preview.
-4. **Automatic until touched.** Values start automatic ("auto"). A value set by hand is marked ✎ and gets ↺ to make it automatic again. Per-leg settings default to "Video setting".
+4. **Automatic until touched.** Values start automatic ("auto"). A value set by hand is marked ✎ (a leg's duration also on the timeline) and gets ↺ to make it automatic again. The pace factor scales only automatic durations. Per-leg settings (camera, zoom, overlap …) default to "Video setting", and a leg can override them.
 5. **Say what happened, where it happened.** A routing failure is flagged on the leg row, in the trip check and in the status line, not only as a colour. Anything destructive offers Undo in the status line.
 6. **Phones are first-class.** The map stays above a sheet; the main actions are 44 px; the preview is full screen. Nothing may scroll sideways.
 
@@ -23,23 +31,6 @@ The editor is bold and editorial: warm paper, ink outlines, hard offset shadows,
 
 ### Colour
 
-| Token | Use |
-|---|---|
-| `--paper` | The page and panels |
-| `--card` | Anything raised: rows, cards, fields, menus |
-| `--ink` | Text, strong outlines, hard shadows |
-| `--muted` | Hints, secondary lines, labels |
-| `--line` | Quiet outlines and dividers |
-| `--field-line` | Input borders |
-| `--dash` | Dashed outlines for "add" and drop targets |
-| `--accent` | The one call to action, the open row, selection, progress |
-| `--accent-dark` | Accent as text: warnings, links, "danger" menu items |
-| `--on-accent` | Text on an accent fill |
-| `--focus` | The keyboard focus ring (3 px) |
-| `--warn-bg`, `--warn-line`, `--warn-ink` | The trip check when it has something to say |
-| `--on-map`, `--scrim*` | Things over the map; dimming around the video frame and behind dialogs |
-| `--stage-*` | The preview player, which is always dark |
-
 Leg, team and pin colours come from the project (`--leg-color`, `--team-color`, `--pin-color`) and are set inline by the views. A selected mode button, an open leg and a timeline bar take the leg's own colour, so the editor and the map agree.
 
 **Dark appearance** changes the surface and text tokens only. The accent stays, and `--accent-dark` becomes a lighter orange so it reads on dark cards. Things over the map stay light in both appearances, like the map's own labels.
@@ -49,18 +40,6 @@ Leg, team and pin colours come from the project (`--leg-color`, `--team-color`, 
 ### Type
 
 Archivo for words, with `font-stretch` 75–85 % and uppercase for labels and headings. IBM Plex Mono (500) for numbers, times, codes and the zoom readout, so digits don't jump.
-
-| Token | Size | Use |
-|---|---|---|
-| `--text-2xs` | 10.5 px | Ruler scales, tiny badges |
-| `--text-xs` | 11.5 px | Section labels (`h3`), chips, mode names |
-| `--text-sm` | 12 px | Hints, secondary lines, mono values |
-| `--text-md` | 13 px | Small controls, status line, `h2` |
-| `--text-base` | 14 px | Body, buttons, inputs, menu items |
-| `--text-lg` | 15 px | Row titles (stop names) |
-| `--text-xl` | 16 px | Icon buttons |
-| `--text-2xl` | 18 px | Emoji, round buttons, start title |
-| `--text-display` | 22 px | The logo |
 
 Weights: 500 for body and mono, 700 for controls, 800 for titles and labels, 900 for the logo. Labels (`h2`, `.field-label`, `h3`) are uppercase with 0.04–0.08 em letter spacing.
 
@@ -130,7 +109,7 @@ One icon, one meaning, from Material Icons (outlined) in `view/icons.ts`, in the
 ## Phone layout
 
 - All phone layout sits in one `@media (max-width: 760px)` block ("Phones: map above a sheet"). Small phone tweaks of a single component sit next to that component.
-- The layout container uses `overflow: clip`, the top bar sits above the sheet (z-index 20), and the preview is fixed full screen. See CLAUDE.md for why.
+- The layout container uses `overflow: clip`, the top bar sits above the sheet (z-index 20), and the preview is fixed full screen. See docs/pitfalls.md (UI) for why.
 
 ## Changing the design
 
