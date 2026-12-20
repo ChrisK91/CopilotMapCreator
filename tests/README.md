@@ -4,15 +4,15 @@ Long test output costs tokens: run only the tests for the code you change (also 
 
 ## Kinds of tests
 
-- **Browser tests** (`tests/e2e/`, Playwright in Python): the built app in a real browser with fake map, routing and search servers. Use them for what needs a real page, map, camera or export. How to run and write them: [e2e/README.md](e2e/README.md).
-- **Unit tests** (Vitest, `tests/vitest/`): preferred for pure logic and utilities (for example `src/model/`), because they are fast and print little.
+- **Unit tests** (Vitest, `tests/unit/`, mirroring `src/`): the default for logic. Fast and quiet. `npm test` runs all, `npm test -- tests/unit/model/camera.test.ts` one file, `npm run test:watch` while developing, `npm run test:coverage` for a coverage summary. They run in plain Node; a file that needs a DOM starts with `// @vitest-environment happy-dom`. Import `describe`, `it`, `expect` and `vi` from `vitest` (no globals). Shared builders go in `tests/fixtures/` (for example `stableIds`: ids are new on every read). `npm run typecheck:tests` type-checks them.
+- **Browser tests** (`tests/e2e/`, Playwright in Python): the built app in a real browser with fake map, routing and search servers. Use them for what needs a real page, map, camera, layout or export. How to run and write them: [e2e/README.md](e2e/README.md).
 
-**Vitest is not set up yet.** The first change that needs a unit test adds `vitest` to the dev dependencies, an `npm test` script, the `tests/vitest/` folder and a step that runs it in CI.
+Which one? If the behaviour is a function of data (camera maths, timing, project files, text, parsing, requests with a stubbed `fetch`), write a unit test. Only MapLibre, canvas pixels, layout, the phone sheet, MP4 and ZIP files, and IndexedDB need the browser.
 
 ## Fewer, better checks
 
-Testing must cover every fix and feature, with as few checks as possible. New checks may overlap old ones: extend or adapt an existing check before adding one, and remove checks that became obsolete. Checks named in `GUARDS` (`tests/e2e/e2e.py`) guard known pitfalls: the runner fails if one is missing, so never remove or rename them.
+Testing must cover every fix and feature, with as few checks as possible. New checks may overlap old ones: extend or adapt an existing check before adding one, and remove checks that became obsolete. A check that guards a known pitfall is listed in `guards.json` (layer `e2e`: suite and check name; layer `unit`: file and test title). The unit test `tests/unit/guards.test.ts` and the e2e runner fail if one is missing, so never remove or rename them; when a check moves to another layer, move its entry in the same commit, after checking that the new test fails without the fix.
 
 ## CI
 
-`.github/workflows/e2e.yml` runs every browser suite on a pull request that changes the app or the tests (`src/`, `tests/`, the HTML pages, `styles.css`, `package*.json`, the Vite config); a pull request that only changes docs runs none. New kinds of tests (such as Vitest) need their own step there.
+`.github/workflows/e2e.yml` (named Tests) runs on a pull request that changes the app or the tests (`src/`, `tests/`, the HTML pages, `styles.css`, `package*.json`, the Vite and Vitest configs); a pull request that only changes docs runs none. The `unit` job (type check of the tests and Vitest) runs first; the browser suites (every suite except the on-demand `screens`) wait for it.

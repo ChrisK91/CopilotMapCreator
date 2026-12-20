@@ -1,0 +1,77 @@
+{
+  "_about": "Fixes of the pitfalls in CLAUDE.md and docs/pitfalls.md and the check that guards each. layer 'e2e': suite + check name (as the runner prints it, or a step of a merged check); layer 'unit': file + test title. tests/unit/guards.test.ts checks every entry exists; a full e2e run fails if an e2e entry is not reported. Never remove or rename a guarded check: move the entry when the check moves.",
+  "guards": [
+    {
+      "pitfall": "The moving marker as a GeoJSON layer lags the camera",
+      "layer": "e2e",
+      "suite": "marker",
+      "check": "Fixes: at zoom 15 the marker stays in view and steady in the preview"
+    },
+    {
+      "pitfall": "A frozen marker copy, the route undrawn after reopening (isStyleLoaded)",
+      "layer": "e2e",
+      "suite": "marker",
+      "check": "Fixes: reopening the preview leaves no frozen marker and draws the travelled route"
+    },
+    {
+      "pitfall": "The opening flight along the van Wijk path (mix)",
+      "layer": "e2e",
+      "suite": "marker",
+      "check": "Camera: the opening flight keeps the marker on screen and steady"
+    },
+    {
+      "pitfall": "A half-circle blend keeps its way round",
+      "layer": "e2e",
+      "suite": "camera_steady",
+      "check": "Turning with the route: a half-circle blend to the next leg turns smoothly"
+    },
+    {
+      "pitfall": "A follow switch during a fly-over starts from the camera",
+      "layer": "e2e",
+      "suite": "editing",
+      "check": "Follow switches: a switch during a fly-over doesn't jump"
+    },
+    {
+      "pitfall": "A fast leg's zoom wavering across a tile level",
+      "layer": "e2e",
+      "suite": "camera_steady",
+      "check": "Fast legs: the zoom doesn't waver across a tile level"
+    },
+    {
+      "pitfall": "Stuck Undo (readProject gives stops new ids)",
+      "layer": "e2e",
+      "suite": "features",
+      "check": "Undo after routing steps back through every added stop"
+    },
+    {
+      "pitfall": "Neu-Ulm is a place, not two airport codes",
+      "layer": "e2e",
+      "suite": "search",
+      "check": "A town like Neu-Ulm is a place, not two airport codes (one search)"
+    },
+    {
+      "pitfall": "A camera step in a part's last pause",
+      "layer": "e2e",
+      "suite": "camera_detours",
+      "check": "Parts: a camera step in a part's last pause holds to the end of the part"
+    },
+    {
+      "pitfall": "A look-at-place move carried into the move after it",
+      "layer": "e2e",
+      "suite": "creator_camera",
+      "check": "Camera moves: looking at a place lets the marker leave the frame"
+    },
+    {
+      "pitfall": "The phone sheet jumping (overflow: clip)",
+      "layer": "e2e",
+      "suite": "phone",
+      "check": "Phone: Detail, Place names, Projection and 'Draw as it goes' keep the sheet in place"
+    },
+    {
+      "pitfall": "Routed legs cached in the browser (fresh context)",
+      "layer": "e2e",
+      "suite": "routing",
+      "check": "Routed legs are kept in the browser: a reload asks no router"
+    }
+  ]
+}

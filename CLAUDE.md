@@ -65,9 +65,9 @@ Only the general lessons are here; the area-specific ones (camera, map style and
 ## 4. Testing
 
 - See `tests/README.md` (which kind of test) and `tests/e2e/README.md` (running and writing browser tests). Long test output costs tokens: run only what you need and keep output short.
-- Prefer Vitest unit tests where they fit; use the browser tests for what needs a real page, map or export. **Vitest is not set up yet:** `tests/README.md` says what the first unit test must add.
+- Prefer Vitest unit tests where they fit (`npm test -- <file>`, in `tests/unit/`, mirrors `src/`); use the browser tests for what needs a real page, map or export.
 - Run only the tests for the code you touch, also before a commit; don't run the whole suite. CI runs every browser suite on a pull request that changes the app or the tests.
 - **Browser tests:** `npm run build`, then `python3 -I tests/e2e/e2e.py dist <chrome> <screenshot-dir> --only <suites>`. In the cloud container, Chrome is `/opt/pw-browsers/chromium`.
-- **Cover everything with as few checks as possible.** New checks may overlap old ones: extend or adapt an existing check before adding one, and remove checks that became obsolete. Check that a new or changed check fails without the fix. Checks named in `GUARDS` (`tests/e2e/e2e.py`) guard the pitfalls above: never remove or rename them.
+- **Cover everything with as few checks as possible.** New checks may overlap old ones: extend or adapt an existing check before adding one, and remove checks that became obsolete. Check that a new or changed check fails without the fix. Checks listed in `tests/guards.json` guard the pitfalls above (a unit test and the e2e runner fail if one is missing): never remove or rename them; when a check moves, move its entry.
 - When changing the map, camera or export, check route creation, rendering, camera movement and an MP4 export in a real browser (the browser suites do this).
 - Test pitfalls (empty map fonts, short exports, the route cache in IndexedDB): `tests/e2e/README.md` → Notes.

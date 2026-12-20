@@ -121,22 +121,9 @@ def wait_ok(page, condition, timeout=int(5000 * SLOW)):
     except Exception:
         return False
 
-# Fixes of the pitfalls in CLAUDE.md and docs/pitfalls.md, and the check that guards each (suite, check name).
+# Fixes of the pitfalls in CLAUDE.md and docs/pitfalls.md, and the check that guards each (suite, check name): tests/guards.json.
 # A full run fails if one of them is no longer reported, also as a step of a merged check (ok_all).
-GUARDS = {
-    "The moving marker as a GeoJSON layer lags the camera": ("marker", "Fixes: at zoom 15 the marker stays in view and steady in the preview"),
-    "A frozen marker copy, the route undrawn after reopening (isStyleLoaded)": ("marker", "Fixes: reopening the preview leaves no frozen marker and draws the travelled route"),
-    "The opening flight along the van Wijk path (mix)": ("marker", "Camera: the opening flight keeps the marker on screen and steady"),
-    "A half-circle blend keeps its way round": ("camera_steady", "Turning with the route: a half-circle blend to the next leg turns smoothly"),
-    "A follow switch during a fly-over starts from the camera": ("editing", "Follow switches: a switch during a fly-over doesn't jump"),
-    "A fast leg's zoom wavering across a tile level": ("camera_steady", "Fast legs: the zoom doesn't waver across a tile level"),
-    "Stuck Undo (readProject gives stops new ids)": ("features", "Undo after routing steps back through every added stop"),
-    "Neu-Ulm is a place, not two airport codes": ("search", "A town like Neu-Ulm is a place, not two airport codes (one search)"),
-    "A camera step in a part's last pause": ("camera_detours", "Parts: a camera step in a part's last pause holds to the end of the part"),
-    "A look-at-place move carried into the move after it": ("creator_camera", "Camera moves: looking at a place lets the marker leave the frame"),
-    "The phone sheet jumping (overflow: clip)": ("phone", "Phone: Detail, Place names, Projection and 'Draw as it goes' keep the sheet in place"),
-    "Routed legs cached in the browser (fresh context)": ("routing", "Routed legs are kept in the browser: a reload asks no router"),
-}
+GUARDS = {g["pitfall"]: (g["suite"], g["check"]) for g in json.load(open(os.path.join(HERE, "..", "guards.json")))["guards"] if g["layer"] == "e2e"}
 
 def zigzag(a, b, n=120):
     (x1, y1), (x2, y2) = a, b
