@@ -1,14 +1,14 @@
 # Waypoint Slop: notes for Claude Code
 
-Waypoint Slop (repo `ChrisK91/CopilotMapCreator`) creates animated travel-map videos. Simple videos can be the route some has traveled on their holiday, complex videos can show multiple players like in the show Jetlag The Game.
+Waypoint Slop (repo `ChrisK91/CopilotMapCreator`) creates animated travel-map videos. Simple videos can be the route someone has travelled on their holiday, complex videos can show multiple players like in the show Jetlag The Game.
 
 It is a static single-page app built with Vite 6, strict TypeScript, MapLibre GL JS 6.20 (OpenFreeMap vector tiles), mediabunny (MP4 export), exifr (photo locations) and country-flag-icons (flag markers). There is no backend. The project lives in memory, and users save it as a JSON file themselves.
 
-ARCHITECTURE.md has the design decisions, layers and files; both are imported above. The full write-up of each area is in `docs/areas/` (not imported: read it when you work there). DESIGN.md has the visual and UX rules of the editor (tokens, which control when, writing). This file adds how to work with the owner, what drives the design, what exists, and the general pitfalls (area-specific ones: `docs/pitfalls.md`).
+ARCHITECTURE.md has the design decisions, layers and data flow (not imported: read it before structural changes). The full write-up of each area is in `docs/areas/` (not imported: read it when you work there). DESIGN.md has the visual and UX rules of the editor (tokens, which control when, writing). This file adds how to work with the owner, what drives the design, what exists, and the general pitfalls (area-specific ones: `docs/pitfalls.md`).
 
 ## Which doc to read
 
-Architecture guidance is in Architecture.md. The full write-ups per area are in `docs/areas/`. **Before changing an area, read its docs/areas file and its section in `docs/pitfalls.md`; subagent briefs must name both.** Briefs for visual work must also require before and after screenshots (section 1). When something is built, describe it there and add a line to section 3 below if it is a new feature.
+Architecture guidance is in ARCHITECTURE.md. The full write-ups per area are in `docs/areas/`. **Before changing an area, read its docs/areas file and its section in `docs/pitfalls.md`; subagent briefs must name both.** Briefs for visual work must also require before and after screenshots (section 1). When something is built, describe it there and add a line to section 3 below if it is a new feature.
 
 | Change | Read |
 |---|---|
@@ -25,7 +25,6 @@ Architecture guidance is in Architecture.md. The full write-ups per area are in 
 | Before touching an area, also read its section in docs/pitfalls.md | `docs/pitfalls.md` |
 | Visual and UX rules | `DESIGN.md` |
 | Open ideas | `TODO.md` |
-| Earlier batches and what they built | `docs/history.md` |
 
 ---
 
@@ -86,7 +85,7 @@ Only the general lessons are here; the area-specific ones (camera, map style and
 - **Don't draw the moving marker as a GeoJSON layer** (it trails the camera; it is on the overlay canvas, `Stage.placeMarkers`), and never hand its data to a map style (frozen copy) (details: docs/pitfalls.md)
 - **Blend cameras along the van Wijk path (`mix`), never center and zoom separately**, and a blend keeps the way round it began (`mix(…, turn)`) (details: docs/pitfalls.md)
 - **Screen distances must use the Mercator stretch** (`Route.progressPerPixel`), not equator pixels (details: docs/pitfalls.md)
-- **Check camera changes frame by frame** (`suite_marker` scrubs the preview): a still frame or a short export hides jumps (details: docs/pitfalls.md)
+- **Check camera changes frame by frame** (`suite_marker` scrubs the preview): a still frame or a short export hides jumps (details: docs/pitfalls.md, Camera)
 - **Never trust the map's own camera height on terrain**: the scene gives a smoothed `camera.elevation` (details: docs/pitfalls.md)
 - **Don't wait on `isStyleLoaded()` to set source data** (`applyData` sets data on every source that exists) (details: docs/pitfalls.md)
 - Level fades must stay **non-data-driven** (a global-state value in a per-feature expression reloads the tiles) (details: docs/pitfalls.md)
@@ -94,9 +93,9 @@ Only the general lessons are here; the area-specific ones (camera, map style and
 - When loading a project, remap ids (cuts) or user work is lost (details: docs/pitfalls.md)
 - Don't rebuild whole panels or the bottom sheet on every change: the sheet jumps and the map flickers (details: docs/pitfalls.md)
 - Disclosure states are remembered (`remembered()`): check `.open` before clicking, in code and in tests (details: docs/pitfalls.md)
-- Map fonts are served empty in the tests, so map text never renders; a text check needs real glyphs (details: docs/pitfalls.md)
-- **Check that a new test fails without the fix** (details: docs/pitfalls.md)
-- Keep test exports short: every exported second is 30 rendered frames (3D with terrain about 0.9 s per frame) (details: docs/pitfalls.md)
+- Map fonts are served empty in the tests, so map text never renders; a text check needs real glyphs (details: tests/e2e/README.md, Notes)
+- **Check that a new test fails without the fix** (details: tests/e2e/README.md, Writing tests)
+- Keep test exports short: every exported second is 30 rendered frames (3D with terrain about 0.9 s per frame) (details: tests/e2e/README.md)
 - Routed legs are cached in IndexedDB: tests that count routing requests need a fresh browser context (details: docs/pitfalls.md)
 
 ## 5. Testing
@@ -111,6 +110,6 @@ Only the general lessons are here; the area-specific ones (camera, map style and
   - Wait for conditions, not sleeps: `load_project`, `route_ready` (8 s, routing 20 s), `open_preview`, `stage_idle` (before a screenshot or pixel read), `wait_ok`, `export_timeout(seconds)`. Default timeouts are 10 s (20 s for a page load); a suite that takes over twice its measured cost is killed.
   - Add a check for every fix or feature, in the suite for its area, and see it fail without the fix. One result per behaviour: `ok(name, condition, detail)`, or `ok_step` for each step and then `ok_all(name)`, whose detail names the failing step. Pitfall fixes are in `GUARDS`; the runner fails if one goes missing.
   - Keep exports to a few seconds or an In/out range, and export once per file you check.
-- When changing the map, camera or export, check route creation, rendering, camera movement and an MP4 export in a real browser, as AGENTS.md requires.
+- When changing the map, camera or export, check route creation, rendering, camera movement and an MP4 export in a real browser.
 - For UX work, run the `screens` suite: it saves desktop (1440×900) and phone (390×844) screenshots, light and dark, of the empty start, the demo, an open leg, the Style and Video tabs, the preview, the preview with its Moment bar open and the team race demo. Look at them before calling the work done.
 - **Design:** follow DESIGN.md. Colours, font sizes, radii, shadows and timings are tokens at the top of `styles.css`; `design.html` shows them all with every control, in light and dark. The `design` suite fails on a raw colour or font size outside the token block.

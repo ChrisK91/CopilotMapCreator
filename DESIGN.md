@@ -101,7 +101,7 @@ One icon, one meaning, from Material Icons (outlined) in `view/icons.ts`, in the
 ## Phone layout
 
 - All phone layout sits in one `@media (max-width: 760px)` block ("Phones: map above a sheet"). Small phone tweaks of a single component sit next to that component.
-- The layout container uses `overflow: clip`, the top bar sits above the sheet (z-index 20), and the preview is fixed full screen. See CLAUDE.md for why.
+- The layout container uses `overflow: clip`, the top bar sits above the sheet (z-index 20), and the preview is fixed full screen. See docs/pitfalls.md (UI) for why.
 
 ## Changing the design
 

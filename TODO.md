@@ -28,6 +28,9 @@ Feature ideas and open work, roughly by area. Nothing here is promised; the owne
 ## Map
 
 - **Remaining pop-in at tile levels.** Water and park outlines that change shape, small rivers and lakes, and labels that collision re-places still switch at whole zooms; hill shading switches at every half zoom.
+
+## README
+
 - Real photos for the epic README video at Innsbruck, Marienplatz and Cortina (Unsplash blocked automated downloads).
 
 ## To verify on real devices
