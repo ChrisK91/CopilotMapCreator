@@ -11,6 +11,7 @@ export default mergeConfig(
       environment: "node",
       globals: false, // import { describe, it, expect } from "vitest"
       restoreMocks: true,
+      reporters: ["dot"], // a few lines when everything passes; failures are listed in full
       coverage: { provider: "v8", include: ["src/**"], reporter: ["text-summary"] },
     },
   }),

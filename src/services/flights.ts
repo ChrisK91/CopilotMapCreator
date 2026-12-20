@@ -34,6 +34,13 @@ export const airportPairIn = (query: string) => {
   return match ? [match[1].toUpperCase(), match[2].toUpperCase()] as const : null;
 };
 
+/**
+ * Whether a query that looks like an airport pair is clearly one. "Neu-Ulm" looks like two codes (NEU-ULM), so only
+ * clear code input counts as airports at once: capitals, spaces around the dash, an arrow or "to". Otherwise places come first.
+ */
+export const clearlyAirportCodes = (query: string) =>
+  airportPairIn(query) !== null && (query.trim() === query.trim().toUpperCase() || /\s(?:-|–|—|→|>|to)\s|→|>|\sto\s/i.test(query));
+
 const airportOf = (raw: any): Airport | null => {
   const lat = Number(raw?.latitude);
   const lng = Number(raw?.longitude);

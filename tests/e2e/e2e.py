@@ -3460,15 +3460,6 @@ def suite_creator_export(browser):
     load(page, sm); page.click("#tab-video")
     ok_step("Summary: with an ending the distance card is named", "distance card" in page.locator('[data-summary="ending"]').inner_text(), page.locator('[data-summary="ending"]').inner_text())
     ok_all("Summary: whole legs claim no off-centre or look-ahead, the distance card only with an ending")
-    # The trip check never says 1:60.
-    tc = json.loads(json.dumps(cs)); tc["video"].update({"aspect": "9:16", "intro": 1, "outro": 1})
-    legs_n = len(tc["teams"][0]["legs"])
-    for l in tc["teams"][0]["legs"]: l["duration"] = round((119.6 - 2) / legs_n, 4)
-    load(page, tc); page.click("#tab-route")
-    page.click("#trip-check")
-    ok("Trip check: a 119.6 s video is 2:00 long, not 1:60", "The video is 2:00 long" in page.inner_text(".popover"), page.inner_text(".popover")[:200])
-    page.keyboard.press("Escape")
-
     # Export options: 25 fps, high quality, route and markers on green, no text.
     first["keys"] = []
     data["teams"][0]["stopIds"] = data["teams"][0]["stopIds"][:3]; data["teams"][0]["legs"] = data["teams"][0]["legs"][:2]

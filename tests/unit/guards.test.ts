@@ -8,7 +8,7 @@ const e2e = readFileSync("tests/e2e/e2e.py", "utf8");
 // Every pitfall's check must still exist where guards.json says it is: a renamed or deleted check fails here, before CI.
 describe("guards of the pitfalls", () => {
   for (const g of guards) {
-    it(g.pitfall, () => {
+    it(`${g.pitfall} (${g.layer})`, () => {
       if (g.layer === "e2e") {
         expect(e2e, `suite ${g.suite}`).toContain(`def suite_${g.suite}(`);
         expect(e2e, `check ${g.check}`).toContain(g.check!);
