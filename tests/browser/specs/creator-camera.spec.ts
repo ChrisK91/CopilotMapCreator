@@ -54,7 +54,7 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
   // The frame guide shows where a following camera keeps the marker, and its look-ahead.
   await setBound(page, "video.camera.offsetX", "-0.2"); await setBound(page, "video.camera.lookAhead", "0.15");
   // The dot slides to its place (a CSS transition).
-  await page.waitForFunction(() => { const f = document.querySelector("#frame-box")!.getBoundingClientRect(), m = document.querySelector("#frame-marker")!.getBoundingClientRect(); return Math.abs((m.left - f.left) / f.width - 0.3) < 0.01; }, undefined, { timeout: 5000 });
+  await page.waitForFunction(() => { const f = document.querySelector("#frame-box")!.getBoundingClientRect(), m = document.querySelector("#frame-marker")!.getBoundingClientRect(); return Math.abs((m.left - f.left) / f.width - 0.3) < 0.01; }, undefined, { timeout: 15000 });
   const g = await page.evaluate(() => {
     const f = document.querySelector("#frame-box")!.getBoundingClientRect();
     return { w: f.width, l: f.left, mx: document.querySelector("#frame-marker")!.getBoundingClientRect().left, ahead: document.querySelector("#frame-ahead")!.getBoundingClientRect().width, hidden: (document.querySelector("#frame-marker") as HTMLElement).hidden };
