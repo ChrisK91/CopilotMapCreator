@@ -10,6 +10,15 @@ export const test = base.extend<{ fakes: Fakes; app: Page; errors: string[] }>({
   /** The app, open on an empty project, with the fake servers behind it. */
   app: async ({ context, page, baseURL, fakes, errors }, use) => {
     await installFakes(context, fakes, baseURL!);
+    // The chip over the map: what it said while the page waited for a server (window.__busySeen).
+    await context.addInitScript(() => {
+      (window as any).__busySeen = [];
+      document.addEventListener("DOMContentLoaded", () => {
+        const chip = document.querySelector("#map-busy");
+        if (!chip) return; // not the app (design.html)
+        new MutationObserver(() => { if (!(chip as HTMLElement).hidden) (window as any).__busySeen.push(chip.textContent); }).observe(chip, { attributes: true, childList: true, subtree: true });
+      });
+    });
     page.on("pageerror", (e) => errors.push(`pageerror: ${e}`));
     page.on("console", (m) => { if (m.type() === "error" && !harmless(m.text())) errors.push(`console: ${m.text()}`); });
     await page.goto("/");

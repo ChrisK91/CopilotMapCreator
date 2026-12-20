@@ -1,0 +1,146 @@
+import { expect, test } from "../fixtures";
+import { addStop, loadProject, openLeg, routeReady, saveProject, setBound, setMode, settle, stageIdle } from "../helpers";
+
+// Phone layout: sheet, tabs, menu above the sheet, full-screen preview, the leg row's pills.
+test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+test("sheet, tabs, menu, preview and notes on a phone", async ({ app: page }) => {
+  for (const [i, name] of ["paris", "berlin", "prague"].entries()) await addStop(page, name, i + 1);
+  await routeReady(page);
+  await setMode(page, 0, "Flight", true);
+  await settle(page);
+  expect(await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "no sideways scrolling").toBe(true);
+
+  // The steps to a video are badges on the tabs; every tab's name fits, at 390 px and on a 360 px phone.
+  const tabFit = () => page.evaluate(() => ({
+    clipped: Array.from(document.querySelectorAll(".tab")).filter((t) => t.scrollWidth > t.clientWidth + 1).map((t) => t.id),
+    numbers: Array.from(document.querySelectorAll(".tab .tab-step")).filter((b) => b.getBoundingClientRect().width > 10).length,
+    badges: document.querySelectorAll(".tab .tab-step").length,
+    page: document.documentElement.scrollWidth > innerWidth,
+  }));
+  const at390 = await tabFit();
+  await page.setViewportSize({ width: 360, height: 780 });
+  const at360 = await tabFit();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(at390).toMatchObject({ badges: 3, numbers: 3, clipped: [], page: false });
+  expect(at360).toMatchObject({ numbers: 1, clipped: [], page: false }); // only the next step keeps its number
+  await expect(page.locator("#timeline")).toBeVisible();
+
+  const sheet = await page.locator(".panel").boundingBox();
+  const map = await page.locator("#editor-map").boundingBox();
+  expect(await page.evaluate("document.querySelector('.app').dataset.sheet")).toBe("half");
+  expect(map!.height).toBeGreaterThan(250);
+  expect(sheet!.y).toBeGreaterThan(380);
+  const hb = (await page.locator("#sheet-handle").boundingBox())!;
+  await page.mouse.move(hb.x + hb.width / 2, hb.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(hb.x + hb.width / 2, hb.y + 320, { steps: 8 });
+  await page.mouse.up();
+  await settle(page);
+  expect(await page.evaluate("document.querySelector('.app').dataset.sheet")).toBe("peek");
+  expect((await page.locator("#editor-map").boundingBox())!.height).toBeGreaterThan(map!.height + 200);
+  await page.locator("#sheet-handle").tap();
+  await settle(page);
+
+  // Choosing Detail, Place names or Projection must not slide the sheet away.
+  await page.locator("#tab-style").tap();
+  await page.evaluate("document.querySelector('#panel-style').scrollTop = 1000");
+  const top = (await page.locator(".panel").boundingBox())!.y;
+  const moved: number[] = [];
+  for (const [name, value] of [["detail", "minimal"], ["language", "both"], ["view", "globe"], ["view", "flat"]]) {
+    await page.locator(`input[name="${name}"][value="${value}"] + span`).tap();
+    await page.evaluate(`document.querySelector('input[name="${name}"][value="${value}"]').scrollIntoView({block: 'nearest'})`);
+    moved.push(Math.round((await page.locator(".panel").boundingBox())!.y - top));
+  }
+  await page.locator("#tab-video").tap();
+  await setBound(page, "video.quality", 1080);
+  await expect(page.locator("#phone-quality-hint")).toBeVisible();
+  await setBound(page, "video.quality", 720);
+  await expect(page.locator("#phone-quality-hint")).toBeHidden();
+
+  // A folded section's value that is too long for its title's line goes whole to the next line.
+  await setBound(page, "video.outro", 3);
+  await setBound(page, "video.endHold", 2);
+  const fold = await page.evaluate(() => {
+    const v = document.querySelector("#ending-section .summary-value") as HTMLElement, t = document.querySelector("#ending-section .summary-title") as HTMLElement;
+    const parts = Array.from(v.querySelectorAll(".summary-part"));
+    return { clipped: v.scrollWidth > v.clientWidth + 1, parts: parts.length, split: parts.filter((p) => p.getClientRects().length > 1).map((p) => p.textContent), below: v.getBoundingClientRect().top > t.getBoundingClientRect().bottom - 2, text: v.textContent };
+  });
+  expect(fold).toMatchObject({ clipped: false, split: [], below: true });
+  expect(fold.parts).toBeGreaterThanOrEqual(4);
+  expect(fold.text).toContain("last frame 2 s");
+  await page.evaluate("document.getElementById('route-section').open = true");
+  await page.evaluate("document.querySelector('#panel-video').scrollTop = 5000");
+  await page.locator('input[name="ahead"][value="hide"] + span').tap();
+  await page.evaluate("document.querySelector('input[name=\"ahead\"][value=\"hide\"]').scrollIntoView({block: 'nearest'})");
+  moved.push(Math.round((await page.locator(".panel").boundingBox())!.y - top));
+  await page.locator('input[name="ahead"][value="faint"] + span').tap();
+  expect(moved, "Phone: Detail, Place names, Projection and 'Draw as it goes' keep the sheet in place").toEqual([0, 0, 0, 0, 0]);
+
+  // The ⋯ menu opens above the editor sheet (Save is reachable).
+  await page.locator("#tab-route").tap();
+  await page.locator("#menu summary").tap();
+  const save = (await page.locator("#save-project").boundingBox())!;
+  expect(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.id, [save.x + 20, save.y + save.height / 2])).toBe("save-project");
+  await page.keyboard.press("Escape");
+  if (await page.evaluate("document.querySelector('#menu').open")) await page.locator("#menu summary").tap();
+  expect(await page.evaluate("document.querySelector('.app').dataset.sheet")).toBe("half");
+  await page.locator(".maplibregl-marker.pin").nth(1).tap();
+  await settle(page);
+  await expect(page.locator(".stop.is-open")).toBeVisible();
+
+  // Preview: fills the screen, 9:16 uses most of it, exports at 720p, controls reachable.
+  await page.tap("#tab-video");
+  await page.locator('input[value="9:16"]').check({ force: true });
+  await page.tap("#preview-button");
+  await settle(page);
+  expect(await page.evaluate(() => { const r = document.querySelector("#player")!.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })).toEqual([0, 0, 390, 844]);
+  expect((await page.locator("#stage").boundingBox())!.height).toBeGreaterThan(600);
+  await stageIdle(page, () => page.locator("#scrubber").fill("500"));
+  expect(await page.evaluate("document.querySelector('select[data-bind=\"video.quality\"]').value")).toBe("720");
+  await expect(page.locator("#export-button")).toBeVisible();
+  await expect(page.locator("#close-player")).toBeVisible();
+});
+
+// Closed leg rows say what each leg has: up to three pills ("+n" for the rest), all of it in words for screen readers;
+// the open leg's "Style, camera & more" says what the leg sets itself, on its own line.
+test.describe("leg rows", () => {
+  test.use({ deviceScaleFactor: 1 });
+  test("pills on a closed row, words for screen readers, the fold's value", async ({ app: page }) => {
+    await page.locator("text=Start from the demo").tap();
+    await routeReady(page);
+    const demo = await saveProject(page);
+    const legs = demo.teams[0].legs;
+    Object.assign(legs[0], { mode: "flight", hold: 3, event: "Challenge", autoDuration: false, duration: 12.5,
+      keys: [{ at: 0.3, zoom: 8, angle: null, look: null }, { at: 0.7, zoom: 6, angle: null, look: null }],
+      waits: [{ at: 0.5, seconds: 2, caption: "" }],
+      cameraStops: [{ at: 0.4, hold: 2, flyIn: 1, flyOut: 1, view: { look: "marker", zoomBy: 2 } }, { at: 0.8, hold: 2, flyIn: 1, flyOut: 1, view: { look: "marker", zoomBy: 2 } }] });
+    Object.assign(legs[1], { hold: 2 });
+    await loadProject(page, demo, 15000);
+    const row = page.locator(".leg").nth(0);
+    const pills = (await row.locator(".leg-pill").allInnerTexts()).map((p) => p.replace(/\u00a0/g, " "));
+    expect(pills).toEqual(["3 s", "2", "+2"]);
+    expect(await row.locator(".leg-said").textContent()).toBe("Pause 3 s at the end, 2 camera detours, 2 camera moves, 1 wait.");
+    await expect(row.locator(".leg-flag")).toHaveAttribute("aria-hidden", "true");
+    expect(await row.locator(".leg-summary").getAttribute("aria-describedby")).toBe(await row.locator(".leg-said").getAttribute("id"));
+    expect(await page.locator(".leg").nth(1).locator(".leg-pill").allInnerTexts()).toEqual(["2 s"]);
+    const overflowing = await page.evaluate(() => Array.from(document.querySelectorAll(".leg-summary")).filter((s) => s.scrollWidth > s.clientWidth + 1 || Array.from(s.children).some((c) => c.getBoundingClientRect().right > s.getBoundingClientRect().right + 1)).length);
+    expect(overflowing).toBe(0);
+    expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
+
+    const leg = await openLeg(page, 1);
+    if (!(await leg.locator(".leg-more").evaluate((d: HTMLDetailsElement) => d.open))) await leg.locator(".leg-more > summary").tap();
+    const first = await leg.locator(".leg-more-value").innerText();
+    const pause = leg.locator('input[aria-label="Pause at end"]');
+    await pause.fill("0");
+    await pause.dispatchEvent("change");
+    await settle(page);
+    await expect(page.locator(".leg").nth(1).locator(".leg-pill")).toHaveCount(0); // a changed pause redraws the row in place
+    await leg.locator("select:has(option[value=dashed])").selectOption("dashed");
+    await settle(page);
+    const offset = await page.evaluate(() => { const v = document.querySelector(".leg.is-open .leg-more-value") as HTMLElement | null; return v ? v.getBoundingClientRect().top - v.parentElement!.getClientRects()[0].top : 0; });
+    expect(first).toBe("video settings");
+    await expect(leg.locator(".leg-more-value")).toHaveText("dashed line");
+    expect(offset, "on its own line").toBeGreaterThan(8);
+  });
+});

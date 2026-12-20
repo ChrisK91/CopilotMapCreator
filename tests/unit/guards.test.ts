@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-type Guard = { pitfall: string; layer: "e2e" | "unit"; suite?: string; check?: string; file?: string; title?: string };
+type Guard = { pitfall: string; layer: "e2e" | "unit" | "browser"; suite?: string; check?: string; file?: string; title?: string };
 const guards: Guard[] = JSON.parse(readFileSync("tests/guards.json", "utf8")).guards;
 const e2e = readFileSync("tests/e2e/e2e.py", "utf8");
 

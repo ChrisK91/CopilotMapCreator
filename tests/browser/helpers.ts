@@ -74,3 +74,65 @@ export async function loadProject(page: Page, data: unknown, timeout = 5000) {
   const routed = (data as any).teams?.some((t: any) => t.legs?.length) ?? false;
   await page.waitForFunction((r) => { const s = document.querySelector("#status")!.textContent!; return ((s.includes("Opened") && (!r || s.includes("Route ready"))) || s.includes("Routing failed")) && (document.querySelector("#map-busy") as HTMLElement).hidden; }, routed, { timeout });
 }
+
+/** Searches for a place and waits until the list has `count` stops. */
+export async function addStop(page: Page, name: string, count: number) {
+  await page.fill("#search-input", name);
+  await page.press("#search-input", "Enter");
+  await page.waitForFunction((n) => document.querySelectorAll(".stop").length === n, count, { timeout: 8000 });
+}
+
+/** Picks a travel mode on leg `i`. */
+export async function setMode(page: Page, i: number, mode: string, tap = false) {
+  const leg = await openLeg(page, i);
+  const button = leg.locator(`.mode[aria-label="${mode}"]`);
+  await (tap ? button.tap() : button.click());
+}
+
+/** A solid magenta picture as a data URL: the marker the pixel checks look for. */
+export const MAGENTA_MARKER = () => {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#ff00ff";
+  ctx.fillRect(0, 0, 64, 64);
+  return canvas.toDataURL("image/png");
+};
+
+/** How many pixels of two PNG pictures differ by more than `threshold` (0–255) in lightness. */
+export function differingPixels(page: Page, a: Buffer, b: Buffer, threshold = 40): Promise<number> {
+  return page.evaluate(async ([x, y, limit]) => {
+    const load = (data: string) => new Promise<ImageData>((resolve) => {
+      const img = new Image();
+      img.onload = () => { const c = document.createElement("canvas"); c.width = img.width; c.height = img.height; const ctx = c.getContext("2d")!; ctx.drawImage(img, 0, 0); resolve(ctx.getImageData(0, 0, img.width, img.height)); };
+      img.src = `data:image/png;base64,${data}`;
+    });
+    const [p, q] = await Promise.all([load(x as string), load(y as string)]);
+    if (p.width !== q.width || p.height !== q.height) return p.width * p.height;
+    let n = 0;
+    for (let i = 0; i < p.data.length; i += 4) {
+      const lp = 0.299 * p.data[i] + 0.587 * p.data[i + 1] + 0.114 * p.data[i + 2], lq = 0.299 * q.data[i] + 0.587 * q.data[i + 1] + 0.114 * q.data[i + 2];
+      if (Math.abs(lp - lq) > (limit as number)) n += 1;
+    }
+    return n;
+  }, [a.toString("base64"), b.toString("base64"), threshold] as const);
+}
+
+/** Berlin, Prague and Vienna as three stops, routed. */
+export async function threeStops(page: Page) {
+  for (const [i, name] of ["berlin", "prague", "vienna"].entries()) await addStop(page, name, i + 1);
+  await routeReady(page);
+}
+
+/** Picks an item of stop `i`'s "More actions" menu. */
+export async function stopMenu(page: Page, i: number, label: string) {
+  await page.locator(".stop").nth(i).locator('button[title="More actions"]').click();
+  await page.locator(".popover-item", { hasText: label }).first().click();
+}
+
+/** Waits for the status line to say the route is ready (or, with `orFailed`, that it failed). */
+export const statusSays = (page: Page, text: string, timeout = 10000) => page.waitForFunction((t) => document.querySelector("#status")!.textContent!.includes(t), text, { timeout });
+
+export const legSeconds = async (page: Page, i: number) => Number((await page.locator(".leg").nth(i).locator(".leg-time").innerText()).split(" s")[0]);
+export const legAuto = async (page: Page, i: number) => !(await page.locator(".leg").nth(i).locator(".leg-time").innerText()).includes("✎");
+export const stopNames = (page: Page) => page.locator(".stop-name").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
