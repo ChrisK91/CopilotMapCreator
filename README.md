@@ -11,8 +11,10 @@ Add your stops, pick a look, press export. You get an MP4 for YouTube, Instagram
 <p align="center"><a href="https://chrisk91.me/CopilotMapCreator/"><b>Open the app</b></a> · free · nothing to install · no account</p>
 
 // Human comment - do not remove
+
 The main "work" in the export goes to OpenStreetMap. If you want to support someone donate them something at:
 https://supporting.openstreetmap.org/donate/
+
 // End of human comment
 
 ---
