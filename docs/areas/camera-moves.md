@@ -6,6 +6,7 @@ Keyframed camera moves on a following leg (`leg.keys`) and waits along a leg (`l
 
 - **Camera moves** (a following leg's "Camera moves" fold): at a point of the leg the camera eases to a new zoom, angle (Free 3D) or place to look at, from the move before, and holds after the last. Looking at a place lets the marker leave the frame.
 - Camera moves show as ticks on the timeline.
+- **Use this view** (Moment bar, on a move): sets the move to the view on screen, its zoom and, in Free 3D, tilt and turn. **Follows marker | Looks here** switches whether the move looks at the middle of that view (a place) or stays on the marker. Tilt, turn and zoom ease together.
 - **Moment** in the preview (key M) adds or edits a move, a wait, a camera detour, a follow switch or points at the moment on screen. A new move keeps the zoom you see, and its zoom changes live.
 - The Moment bar names the moment, shows only what can be added there, and says once, in words, why the rest can't.
 - **Waits along a leg** (Timing → "Waits along the leg", expert): up to four stops on the way (5–95 % of the way) while the video and the camera go on. The leg keeps its length; the marker slows in and out.
@@ -29,6 +30,8 @@ Keyframed camera moves on a following leg (`leg.keys`) and waits along a leg (`l
 - **The item here** (a camera move, a wait, a detour, a follow switch, awards) is edited in one card above the buttons (`.moment-item`, also `.stop-panel`; `itemCard` in `controller/player.ts`): a title line naming it ("Move 1 · leg 1 at 50 %", "Wait 1 · …", "Camera detour 1 · …", "Switch at 0:12.0") with the trash at its end, then label + control pairs (Zoom; Stays and Caption; Follows).
 - **Why not:** what can't be here (opening, ending, pauses, legs that don't follow, a wait too near a leg's start) is said once, on one reason line under the controls (`.moment-why`, info icon, `role=status`): the opening and ending give one sentence for every kind, and a camera move and a wait that can't be here for the same reason share it.
 - **Phones:** the pairs line up in a 64 px label column and every button, select, stepper and trash in the bar is 44 px; with nothing here the video keeps at least 40 % of the height (checked in `creator_detours`).
+
+**Using the view on screen.** `takeView` (`model/cameraKeys.ts`) writes the shown camera into a move: zoom in half steps, tilt and turn (Free 3D only; null otherwise), and with "Looks here" the centre as a look place named "this view". Zoom, tilt and turn are separate tracks that share the smooth step, so they ease over one span as long as the moves around it set the same properties; "Use this view" always sets all of them. "Camera move" in the bar still adds a zoom-only move, because an angle key would stop a "turn with the route" chase view.
 
 ### Waits along a leg
 

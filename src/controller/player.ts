@@ -2,7 +2,7 @@ import { notify, onChange, store } from "../model/store";
 import { buildTimeline } from "../model/clock";
 import { $, download, h, isPhone, removeButton, setStatus, stepper } from "../view/dom";
 import { icon } from "../view/icons";
-import { cameraTeam, insertKey, moveSpot, waitSpot } from "../model/cameraKeys";
+import { cameraTeam, insertKey, moveSpot, takeView, waitSpot } from "../model/cameraKeys";
 import { editWaits, WAIT_NOTE, waitTimes } from "../model/waits";
 import { fitOrbitBack, insertStop, newOrbit, ORBIT_TURN, orbitBackText, orbitMotion, orbitNeed, replaceShot, STOP_FLY, STOP_HOLD, stopSpot, timedStops, turnSide, mapTurnWords, ZOOM_STOP, type TimedStop } from "../model/cameraStops";
 import { capNote } from "../view/stopsField";
@@ -517,13 +517,35 @@ export function setupPlayer() {
       })] };
     }
     const index = leg.keys.indexOf(key);
+    const free = store.project.video.view3d.mode === "free";
+    const looksSwitch = h("div", { class: "segmented segmented-small", role: "radiogroup", "aria-label": `What move ${index + 1} looks at` },
+      ...(["Follows marker", "Looks here"] as const).map((text, i) => {
+        const looks = i === 1;
+        const radio = h("input", { type: "radio", name: "move-look", checked: !!key.look === looks, on: { change: () => {
+          if (!looks) key.look = null;
+          else if (shownCamera) takeView(key, shownCamera, { free, looks: true });
+          movesChanged(spot.team, spot.leg);
+          drawMove();
+        } } });
+        return h("label", {}, radio, h("span", {}, text));
+      }));
+    const useView = h("button", { type: "button", class: "button button-light button-small move-view", title: "Set this move to the view on screen: zoom, and in Free 3D tilt and turn", on: { click: () => {
+      if (!shownCamera) return;
+      takeView(key, shownCamera, { free, looks: !!key.look });
+      movesChanged(spot.team, spot.leg);
+      drawMove();
+    } } }, icon("my_location", 18), "Use this view");
+    const taken = [key.angle ? `${key.angle.pitch}° tilt, turn ${key.angle.bearing}°` : "", key.look ? `looks at ${key.look.name}` : ""].filter(Boolean).join(" · ");
     return { item: [itemCard("videocam", `Move ${index + 1} · ${where}`, removeButton(`Remove move ${index + 1}`, () => {
       leg.keys.splice(leg.keys.indexOf(key), 1);
       movesChanged(spot.team, spot.leg);
       drawMove();
-    }), [pair("Zoom", stepper({ value: key.zoom ?? Math.round(spot.zoom * 2) / 2, min: 1, max: 18, step: 0.5, label: `Zoom of move ${index + 1}`, describe: zoomName,
-      onChange: (value) => { key.zoom = value; movesChanged(spot.team, spot.leg); } }))],
-    ...(key.look || key.angle ? [h("span", { class: "range-text" }, [key.look ? `looks at ${key.look.name}` : "", key.angle ? `${key.angle.pitch}° tilt` : ""].filter(Boolean).join(" · ") + " (in the leg's settings)")] : []))] };
+    }), [
+      pair("Zoom", stepper({ value: key.zoom ?? Math.round(spot.zoom * 2) / 2, min: 1, max: 18, step: 0.5, label: `Zoom of move ${index + 1}`, describe: zoomName,
+        onChange: (value) => { key.zoom = value; movesChanged(spot.team, spot.leg); } })),
+      pair("Camera", looksSwitch),
+      pair("View", useView, ...(taken ? [h("span", { class: "range-text" }, taken)] : [])),
+    ])] };
   }
   function toggleMoves(open = moveBar.hidden) {
     pause();

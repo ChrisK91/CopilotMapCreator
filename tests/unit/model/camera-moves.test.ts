@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_CAMERA_KEYS, MAX_CAMERA_STOPS } from "../../../src/model/project";
-import { freeKeyAt, insertKey } from "../../../src/model/cameraKeys";
+import { freeKeyAt, insertKey, takeView } from "../../../src/model/cameraKeys";
 import {
   ORBIT_FLY_IN, ORBIT_SPEED, ORBIT_TURN, fitOrbitBack, freeStopAt, insertStop, mapTurnWords, newOrbit, orbitBearing, orbitCapText, orbitEase,
   orbitMotion, orbitNeed, orbitStayFor, orbitTurnBack, orbitUnwind, stopFlyOut, turnSide,
@@ -125,5 +125,26 @@ describe("circling a stop (orbit)", () => {
     fitOrbitBack("free", grows, 2);
     expect(grows.flyOut).toBe(4); // only grows to the need
     expect(orbitNeed("free", own)).toBe(2);
+  });
+});
+
+describe("takeView", () => {
+  const view = { center: [47.123456789, 13.987654321] as [number, number], zoom: 9.26, pitch: 52.4, bearing: 190.2 };
+  it("takes zoom, tilt and turn in Free 3D and follows the marker", () => {
+    const move = { at: 0.5, zoom: null, angle: null, look: null } as CameraKey;
+    takeView(move, view, { free: true, looks: false });
+    expect(move).toEqual({ at: 0.5, zoom: 9.5, angle: { pitch: 52, bearing: -170 }, look: null });
+  });
+  it("takes no angle in a flat video, and the place when it looks there", () => {
+    const move = { at: 0.5, zoom: null, angle: { pitch: 30, bearing: 5 }, look: null } as CameraKey;
+    takeView(move, view, { free: false, looks: true });
+    expect(move.angle).toBeNull();
+    expect(move.look).toEqual({ name: "this view", lat: 47.123457, lng: 13.987654 });
+  });
+  it("keeps tilt and zoom inside their limits", () => {
+    const move = { at: 0.5, zoom: null, angle: null, look: null } as CameraKey;
+    takeView(move, { ...view, zoom: 30, pitch: 85 }, { free: true, looks: false });
+    expect(move.zoom).toBe(18);
+    expect(move.angle?.pitch).toBe(70);
   });
 });

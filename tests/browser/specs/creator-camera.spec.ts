@@ -179,6 +179,13 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
   expect(Math.abs(zoomAdded - zoomBefore), `${zoomBefore} → ${zoomAdded}`).toBeLessThan(0.3);
   for (let i = 0; i < 4; i++) await bar.locator('button[aria-label="Less Zoom of move 1"]').click();
   await expect.poll(() => cameraZoom(page), { message: "changing its zoom shows at once" }).toBeLessThan(zoomAdded - 1);
+  // "Looks here" takes the view on screen as the place to look at; "Follows marker" gives it back.
+  await bar.getByText("Looks here", { exact: true }).click();
+  await expect(bar).toContainText("looks at this view");
+  await bar.getByText("Follows marker", { exact: true }).click();
+  await expect(bar).not.toContainText("looks at");
+  await bar.getByRole("button", { name: "Use this view" }).click();
+  await expect(bar.getByRole("button", { name: "Use this view" })).toBeVisible();
   await page.click("#close-player");
   keys = (await saveProject(page)).teams[0].legs[0].keys;
   expect(keys).toHaveLength(1);
