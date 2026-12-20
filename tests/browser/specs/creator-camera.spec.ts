@@ -187,6 +187,7 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
   await bar.getByRole("button", { name: "Use this view" }).click();
   await expect(bar.getByRole("button", { name: "Use this view" })).toBeVisible();
   // Takes: the move's own length, and where it sits around its point.
+  await bar.locator("details.stop-more > summary").click();
   const takes = bar.locator('input[aria-label="How long move 1 takes"]');
   await expect(bar.getByText("Ends here", { exact: true })).toBeHidden();
   await takes.fill("2"); await takes.press("Tab");
@@ -196,7 +197,7 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
   await expect(motion).toContainText("Video setting");
   await motion.click();
   await page.getByRole("menuitemradio", { name: /Gentle/ }).click();
-  await expect(bar).toContainText("Gentle · this leg");
+  await expect(motion).toContainText("Gentle");
   await bar.getByRole("button", { name: "Play this move" }).click();
   await expect(page.locator("#play-button")).toHaveAttribute("aria-label", "Pause");
   await expect(page.locator("#play-button")).toHaveAttribute("aria-label", "Play", { timeout: 8000 });

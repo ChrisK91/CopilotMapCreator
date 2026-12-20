@@ -47,6 +47,8 @@ export function setupPlayer() {
 
   let time = 0;
   let playing = false;
+  /** The move card's "More" fold stays as it was left when the card is redrawn. */
+  let momentMoreOpen = false;
   /** Plays and pauses at this time ("Play this move"). */
   let stopAt: number | null = null;
   let frameRequest = 0;
@@ -540,7 +542,7 @@ export function setupPlayer() {
       movesChanged(spot.team, spot.leg);
       drawMove();
     } } }, icon("my_location", 18), "Use this view");
-    const timing = moveTiming(key, `move ${index + 1}`, () => movesChanged(spot.team, spot.leg));
+    const timing = moveTiming(key, `move ${index + 1}`, () => { syncTiming(); movesChanged(spot.team, spot.leg); });
     const playMove = h("button", { type: "button", class: "button button-light button-small move-play", title: "Play the 3 seconds up to this move", on: { click: () => {
       const target = time;
       pause();
@@ -548,6 +550,18 @@ export function setupPlayer() {
       stopAt = target + 0.5;
       play();
     } } }, icon("play_arrow", 18), "Play this move");
+    const motionChip = curveChip({
+      label: "Camera motion for this leg", title: "How the camera speeds up and slows down in this leg (moves, detours, camera step, moving on)",
+      get: () => leg.curve, set: (curve) => { leg.curve = curve; movesChanged(spot.team, spot.leg); drawMove(); },
+      inherit: () => { const video = store.project.video.camera.curve; return { label: `Video setting (${CURVE_INFO[video].label})`, curve: video }; },
+    });
+    const takesPair = pair("Takes", timing.takes);
+    const timingPair = pair("Timing", timing.anchors);
+    function syncTiming() { timingPair.hidden = !key!.seconds; }
+    syncTiming();
+    // Expert: how long the move takes and how it eases, folded with what it is now.
+    const more = h("details", { class: "more stop-more", open: momentMoreOpen, on: { toggle: () => { momentMoreOpen = more.open; } } }, h("summary", {}, "More ", h("span", { class: "more-value" }, `${key.seconds ? `${key.seconds} s` : "length auto"} · ${CURVE_INFO[cameraCurve(leg, store.project.video.camera)].label.toLowerCase()}`)),
+      h("div", { class: "stop-pairs" }, takesPair, timingPair, pair("Motion", motionChip), pair("Preview", playMove)));
     const taken = [key.angle ? `${key.angle.pitch}° tilt, turn ${key.angle.bearing}°` : "", key.look ? `looks at ${key.look.name}` : ""].filter(Boolean).join(" · ");
     return { item: [itemCard("videocam", `Move ${index + 1} · ${where}`, removeButton(`Remove move ${index + 1}`, () => {
       leg.keys.splice(leg.keys.indexOf(key), 1);
@@ -558,15 +572,7 @@ export function setupPlayer() {
         onChange: (value) => { key.zoom = value; movesChanged(spot.team, spot.leg); } })),
       pair("Camera", looksSwitch),
       pair("View", useView, ...(taken ? [h("span", { class: "range-text" }, taken)] : [])),
-      pair("Takes", timing.takes),
-      pair("Timing", timing.anchors),
-      pair("Motion", curveChip({
-        label: "Camera motion for this leg", title: "How the camera speeds up and slows down in this leg (moves, detours, camera step, moving on)",
-        get: () => leg.curve, set: (curve) => { leg.curve = curve; movesChanged(spot.team, spot.leg); drawMove(); },
-        inherit: () => { const video = store.project.video.camera.curve; return { label: `Video setting (${CURVE_INFO[video].label})`, curve: video }; },
-      }), h("span", { class: "range-text" }, `${CURVE_INFO[cameraCurve(leg, store.project.video.camera)].label}${leg.curve ? " · this leg" : " · video setting"}`)),
-      pair("Preview", playMove),
-    ])] };
+    ], more)] };
   }
   function toggleMoves(open = moveBar.hidden) {
     pause();

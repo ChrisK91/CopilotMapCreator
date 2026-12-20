@@ -3,6 +3,7 @@ import { zoomName } from "../model/cameraPresets";
 import { fitPoints, type Camera } from "../model/camera";
 import type { LatLng, MapPicture, MapTheme, Project, VideoSettings } from "../model/types";
 import { MAX_PITCH, styleExtras, type View3DMode } from "../model/view3d";
+import { icon, type IconName } from "./icons";
 import { enableMapImages } from "./images";
 import { ATTRIBUTION, buildStyle, steadyTilt, type TripData } from "./mapStyle";
 
@@ -73,6 +74,10 @@ export class EditorMap {
     this.map.on("zoom", showZoom);
     this.map.on("pitch", showZoom);
     this.map.on("rotate", showZoom);
+    // On phones the control bar is hidden, but a turned or tilted map still needs a way back: the compass shows then.
+    const level = () => container.classList.toggle("map-level", this.map.getPitch() < 0.5 && Math.abs(this.map.getBearing()) < 0.5);
+    this.map.on("move", level);
+    level();
     showZoom();
     this.map.on("click", (event) => {
       const { lat, lng } = event.lngLat.wrap();
@@ -381,20 +386,20 @@ class TiltControl implements maplibregl.IControl {
   private box = document.createElement("div");
   constructor(private readonly map: maplibregl.Map) {
     this.box.className = "maplibregl-ctrl maplibregl-ctrl-group map-angle-bar";
-    const button = (label: string, icon: string, move: () => maplibregl.EaseToOptions) => {
+    const button = (label: string, name: IconName, move: () => maplibregl.EaseToOptions) => {
       const element = document.createElement("button");
       element.type = "button";
       element.title = element.ariaLabel = label;
-      element.textContent = icon;
+      element.append(icon(name, 20));
       element.addEventListener("click", () => this.map.easeTo({ ...move(), duration: 250 }, { byHand: true }));
       this.box.append(element);
     };
     const tilt = (delta: number) => () => ({ pitch: Math.max(0, Math.min(MAX_PITCH, this.map.getPitch() + delta)) });
     const turn = (delta: number) => () => ({ bearing: this.map.getBearing() + delta });
-    button("Tilt up", "⤒", tilt(10));
-    button("Tilt down", "⤓", tilt(-10));
-    button("Turn left", "↺", turn(-15));
-    button("Turn right", "↻", turn(15));
+    button("Tilt up", "expand_less", tilt(10));
+    button("Tilt down", "expand_more", tilt(-10));
+    button("Turn left", "rotate_left", turn(-15));
+    button("Turn right", "rotate_right", turn(15));
   }
   onAdd() { return this.box; }
   onRemove() { this.box.remove(); }

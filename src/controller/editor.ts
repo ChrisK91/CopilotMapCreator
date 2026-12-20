@@ -370,6 +370,7 @@ export function setupEditor() {
       // A hand-made tilt or turn in 2D or Tilted switches the video to Free 3D.
       const switching = view3d.mode !== "free";
       if (!switching && view3d.pitch === pitch && view3d.bearing === bearing) return;
+      if (switching) setStatus("Tilted or turned by hand: the video is now Free 3D, at this angle (Video tab to change it).", true);
       view3d.mode = "free";
       view3d.pitch = Math.min(MAX_PITCH, pitch);
       view3d.bearing = normalizeBearing(bearing);

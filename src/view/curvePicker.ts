@@ -82,7 +82,7 @@ export function curveChip(options: CurveChipOptions) {
   const sync = () => {
     const current = options.get();
     const shown: Easing = current ?? options.inherit?.().curve ?? "ease";
-    const name = current ? CURVE_INFO[current].label : options.inherit ? "Video setting" : CURVE_INFO[shown].label;
+    const name = current ? CURVE_INFO[current].label : options.inherit ? options.inherit().label : CURVE_INFO[shown].label;
     button.replaceChildren(curveThumb(shown), h("span", { class: "curve-name" }, name), h("span", { class: "curve-caret", "aria-hidden": "true" }, "▾"));
     button.setAttribute("aria-label", `${options.label}: ${name}${current ? `, ${CURVE_INFO[current].detail}` : ""}`);
     button.title = options.title ?? `${options.label}: ${name}`;
