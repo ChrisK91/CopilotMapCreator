@@ -5,6 +5,7 @@ import { MAX_CAMERA_STOPS } from "./project";
 import { legRuns } from "./runs";
 import type { CameraStop, Leg, Project, StopView, VideoSettings } from "./types";
 import { runSeconds, waitedProgress } from "./waits";
+import { ease } from "./easing";
 import { uneasedProgress } from "./geo";
 import { project as projectPoint, type Camera, type FrameSize } from "./camera";
 import { cameraAngle, isFree, MAX_PITCH } from "./view3d";
@@ -78,7 +79,7 @@ export function replaceShot(project: Pick<Project, "stops">, team: Project["team
 }
 
 /** Smooth step, 0..1. */
-export const orbitEase = (s: number) => { const x = Math.max(0, Math.min(1, s)); return x * x * (3 - 2 * x); };
+export const orbitEase = (s: number) => ease("ease", s);
 
 /**
  * The bearing of a circle `s` (0..1) through its hold: worked out from where it starts, never by

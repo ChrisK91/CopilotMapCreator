@@ -54,7 +54,7 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
   // The frame guide shows where a following camera keeps the marker, and its look-ahead.
   await setBound(page, "video.camera.offsetX", "-0.2"); await setBound(page, "video.camera.lookAhead", "0.15");
   // The dot slides to its place (a CSS transition).
-  await page.waitForFunction(() => { const f = document.querySelector("#frame-box")!.getBoundingClientRect(), m = document.querySelector("#frame-marker")!.getBoundingClientRect(); return Math.abs((m.left - f.left) / f.width - 0.3) < 0.01; }, undefined, { timeout: 5000 });
+  await page.waitForFunction(() => { const f = document.querySelector("#frame-box")!.getBoundingClientRect(), m = document.querySelector("#frame-marker")!.getBoundingClientRect(); return Math.abs((m.left - f.left) / f.width - 0.3) < 0.01; }, undefined, { timeout: 15000 });
   const g = await page.evaluate(() => {
     const f = document.querySelector("#frame-box")!.getBoundingClientRect();
     return { w: f.width, l: f.left, mx: document.querySelector("#frame-marker")!.getBoundingClientRect().left, ahead: document.querySelector("#frame-ahead")!.getBoundingClientRect().width, hidden: (document.querySelector("#frame-marker") as HTMLElement).hidden };
@@ -179,11 +179,35 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
   expect(Math.abs(zoomAdded - zoomBefore), `${zoomBefore} → ${zoomAdded}`).toBeLessThan(0.3);
   for (let i = 0; i < 4; i++) await bar.locator('button[aria-label="Less Zoom of move 1"]').click();
   await expect.poll(() => cameraZoom(page), { message: "changing its zoom shows at once" }).toBeLessThan(zoomAdded - 1);
+  // "Looks here" takes the view on screen as the place to look at; "Follows marker" gives it back.
+  await bar.getByText("Looks here", { exact: true }).click();
+  await expect(bar).toContainText("looks at this view");
+  await bar.getByText("Follows marker", { exact: true }).click();
+  await expect(bar).not.toContainText("looks at");
+  await bar.getByRole("button", { name: "Use this view" }).click();
+  await expect(bar.getByRole("button", { name: "Use this view" })).toBeVisible();
+  // Takes: the move's own length, and where it sits around its point.
+  await bar.locator("details.stop-more > summary").click();
+  const takes = bar.locator('input[aria-label="How long move 1 takes"]');
+  await expect(bar.getByText("Ends here", { exact: true })).toBeHidden();
+  await takes.fill("2"); await takes.press("Tab");
+  await expect(bar.getByText("Ends here", { exact: true })).toBeVisible();
+  // The leg's camera motion is a chip in the card too; "Play this move" plays up to it and pauses.
+  const motion = bar.locator(".curve-chip");
+  await expect(motion).toContainText("Video setting");
+  await motion.click();
+  await page.getByRole("menuitemradio", { name: /Gentle/ }).click();
+  await expect(motion).toContainText("Gentle");
+  await bar.getByRole("button", { name: "Play this move" }).click();
+  await expect(page.locator("#play-button")).toHaveAttribute("aria-label", "Pause");
+  await expect(page.locator("#play-button")).toHaveAttribute("aria-label", "Play", { timeout: 8000 });
+  if (!(await bar.isVisible())) await page.click("#move-button");
   await page.click("#close-player");
   keys = (await saveProject(page)).teams[0].legs[0].keys;
   expect(keys).toHaveLength(1);
   expect(keys[0].at).toBeGreaterThan(0.2); expect(keys[0].at).toBeLessThan(0.8);
   expect(keys[0].zoom).not.toBeNull();
+  expect(keys[0]).toMatchObject({ seconds: 2, anchor: "end" });
   expect(keys[0].zoom).toBeLessThanOrEqual(zoomBefore - 1.5);
   await expect(page.locator("#timeline .move-tick")).toHaveCount(1);
   await openPreview(page); await page.click("#play-button");

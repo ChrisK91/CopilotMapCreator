@@ -15,6 +15,8 @@ export interface MenuItem {
   /** A second, quieter line under the label. */
   detail?: string;
   danger?: boolean;
+  /** The current choice of a list of options (`menuitemradio`). */
+  checked?: boolean;
   /** Without an action the item is shown as plain text (e.g. "All good"). */
   action?: () => void;
 }
@@ -39,7 +41,7 @@ export function showMenu(anchor: HTMLElement | { x: number; y: number }, items: 
       continue;
     }
     const button = h("button", {
-      type: "button", role: "menuitem", class: `${item.danger ? "popover-item danger" : "popover-item"}${item.row ? " popover-pill" : ""}`, "aria-label": item.aria,
+      type: "button", role: item.checked === undefined ? "menuitem" : "menuitemradio", "aria-checked": item.checked === undefined ? undefined : String(item.checked), class: `${item.danger ? "popover-item danger" : "popover-item"}${item.row ? " popover-pill" : ""}${item.checked ? " is-checked" : ""}`, "aria-label": item.aria,
       on: { click: () => { close(); item.action!(); } },
     }, h("span", { class: "popover-icon", "aria-hidden": "true" }, item.icon ?? ""), h("span", {}, item.label, item.detail ? h("small", {}, item.detail) : null));
     buttons.push(button);

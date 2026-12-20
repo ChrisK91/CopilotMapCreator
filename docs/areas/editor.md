@@ -18,6 +18,10 @@ The editing side of the app: stops and legs in the list, bend points and runs, t
 - **Map labels:** *Local*, *Translated* (22 Latin, Greek and Cyrillic languages, via `name:xx` with a fallback) or *Both*. The app itself stays in English.
 - **Style:** presets, place-name size and detail level, projection (including globe), hill shading, and pictures placed on the map.
 
+- Map gestures on touch screens (MapLibre built-ins, always on): double tap zooms in, two-finger tap zooms out (double tap is off while adding stops, where it adds stops; the two-finger tap still zooms out via `EditorMap`), pinch, double tap and slide with one finger, drag to pan, two fingers up or down to tilt, two fingers twisting to turn.
+- Map control bar on computers: zoom, compass (click: north and level), tilt and turn buttons. Hidden on phones.
+- A tilt or turn by hand in 2D or Tilted switches the video to Free 3D at that angle.
+
 ## Design
 
 ### Easy start, extras on demand (editor parts)
@@ -66,3 +70,10 @@ Each undo step carries a label from `describeChange` ("Added a stop", "Changed a
 ### Reordering stops
 
 A moved stop brings the leg that leads to it (`moveStopInTeam`); removing a stop keeps the leg into the next one (`removeStopFromTeam`). A leg whose start changed loses its clock times, and a GPX leg whose ends changed falls back to a straight line, because its track no longer fits; the status says so and offers Undo.
+
+### Map gestures and the control bar
+
+- All touch gestures are MapLibre handlers (`tapZoom`, `tapDragZoom`, `touchZoom`, `touchRotate`, `touchPitch`, `touchPan`); `EditorMap` enables tilt and turn in every 3D mode. Right-drag rotation stays off (right-click is the map menu).
+- `moveend` with a hand-made cause (`originalEvent`, or `byHand` from the `TiltControl` buttons) goes to `angleChanged`; in 2D or Tilted it switches `view3d.mode` to `free` so the map and video agree. A pan or zoom at 0°/0° doesn't.
+- While editing (`setEditing`), `doubleClickZoom` (double tap, double click) is off so a double tap adds stops and never zooms; MapLibre ties the two-finger tap to that handler, so `EditorMap` does its own two-finger-tap zoom-out then; pinch and double-tap-slide still work.
+- On phones the map has no zoom or tilt buttons (fingers do it); the compass shows only while the map is turned or tilted (`map-level` class on the map) and resets it. A hand tilt or turn that switches the video to Free 3D says so in the status line.

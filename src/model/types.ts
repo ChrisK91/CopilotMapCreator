@@ -7,7 +7,7 @@ export interface StartView { name: string; center: LatLng; zoom: number; pitch: 
 /** How a leg's path is made. See `MODES` in modes.ts. */
 export type LegMode = "road" | "bike" | "walk" | "rail" | "flight" | "boat" | "line" | "gpx";
 export type LineStyle = "solid" | "dashed" | "dotted";
-export type Easing = "ease" | "linear" | "ease-in" | "ease-out";
+export type Easing = "ease" | "gentle" | "snappy" | "linear" | "ease-in" | "ease-out";
 export type CameraMode = "follow" | "overview" | "fixed";
 
 export interface Stop {
@@ -46,6 +46,10 @@ export interface Leg {
   zoom: number | null;
   /** Share of the leg (0.05..0.5) in which the camera moves on to the next leg; null = the video's. */
   blend: number | null;
+  /** This leg's camera motion curve (moves, detours, camera step, move on); null = the video's. */
+  curve: Easing | null;
+  /** Flowing camera moves for this leg: true/false, or null = the video's. */
+  flowing: boolean | null;
   /** Camera target for `camera: "fixed"`; null means the middle of the leg. */
   fixed: { name: string; lat: number; lng: number } | null;
   /** Track for `mode: "gpx"`. */
@@ -143,6 +147,10 @@ export interface CameraKey {
   angle: { pitch: number; bearing: number } | null;
   /** Look at this place instead of following the marker; null = follow the marker. */
   look: { name: string; lat: number; lng: number } | null;
+  /** How long the move takes, in video seconds (0.5-10). Absent: the whole stretch since the move before. */
+  seconds?: number;
+  /** With `seconds`: the move ends at its point (default), is centred on it, or starts there. */
+  anchor?: "end" | "centre" | "start";
 }
 
 /** From `at` seconds into the video (the whole video, opening included) the camera follows `follow` (a team id or "all"). */
@@ -163,8 +171,12 @@ export interface VideoCamera {
   lookAhead: number;
   /** Share of each leg (0.05..0.5) in which the camera moves on to the next leg's view. */
   blend: number;
-  /** How that move speeds up and slows down. */
+  /** How the move on to the next leg speeds up and slows down (the chip sets it with `curve`). */
   blendCurve: Easing;
+  /** Camera motion: how camera moves, detours and camera steps speed up and slow down. Legs can have their own. */
+  curve: Easing;
+  /** Flowing camera moves: zoom, tilt and turn glide through a leg's moves without settling at each one. */
+  flowing: boolean;
   /**
    * Speed limit: a following camera zooms out when the map would scroll faster than this
    * (CSS pixels of the frame per second, short side 540); 0 = off, the zoom is kept.

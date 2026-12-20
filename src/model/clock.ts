@@ -266,9 +266,9 @@ function buildMainTimeline(project: Project, routes: Route[], paths: LatLng[][][
         const legT = Math.max(0, Math.min(1, (reached - times[k].depart) / Math.max(1e-6, times[k].arrive - times[k].depart)));
         // Without a wait at the next stop, the camera moves on during the last part of the leg.
         const share = legs[run.last].blend ?? project.video.camera.blend;
-        const blend = next && next.depart <= arrive ? blendCurve((raw - (1 - share)) / share, project.video.camera.blendCurve) : 0;
+        const blend = next && next.depart <= arrive ? blendCurve((raw - (1 - share)) / share, legs[run.last].curve ?? project.video.camera.blendCurve) : 0;
         return {
-          moment: { time, legIndex: k, legT, progress: at(k) + (at(k + 1) - at(k)) * legT, blend, elapsed: time - map.toVideo(depart), run: { first: run.first, last: run.last, t: lead.waits.length ? Math.max(0, raw) : eased, next: nextRun } },
+          moment: { time, legIndex: k, legT, progress: at(k) + (at(k + 1) - at(k)) * legT, blend, elapsed: time - map.toVideo(depart), run: { first: run.first, last: run.last, t: lead.waits.length ? Math.max(0, raw) : eased, next: nextRun, raw: Math.max(0, raw), seconds: map.toVideo(arrive) - map.toVideo(depart) } },
           waiting: null,
         };
       }
@@ -277,7 +277,7 @@ function buildMainTimeline(project: Project, routes: Route[], paths: LatLng[][][
         // Waiting at the stop between leg i and i + 1; the camera moves on during the wait.
         const from = map.toVideo(arrive);
         const until = map.toVideo(next.depart);
-        const blend = blendCurve((time - from) / Math.max(1e-6, until - from), project.video.camera.blendCurve);
+        const blend = blendCurve((time - from) / Math.max(1e-6, until - from), legs[run.last].curve ?? project.video.camera.blendCurve);
         return {
           moment: { time, legIndex: i, legT: 1, progress: at(i + 1), blend, pause: Math.min(1, (time - from) / Math.max(1e-6, until - from)), run: { first: run.first, last: run.last, t: 1, next: nextRun } },
           waiting: next.depart - trip,

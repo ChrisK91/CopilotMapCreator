@@ -40,6 +40,8 @@ export function defaultLeg(mode: LegMode = "road", duration = 6): Leg {
     camera: "auto",
     zoom: null,
     blend: null,
+    curve: null,
+    flowing: null,
     fixed: null,
     track: null,
     depart: null,

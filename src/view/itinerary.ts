@@ -13,6 +13,8 @@ import { stopsField } from "./stopsField";
 import { MAX_CAMERA_STOPS, newOrbit } from "../model/cameraStops";
 import { MAX_PITCH } from "../model/view3d";
 import { showMenu } from "./popover";
+import { CURVE_INFO, curveChip } from "./curvePicker";
+import { moveTiming } from "./moveTiming";
 import { SHAPES, SHAPE_NAMES } from "./markerShape";
 import { decodedImage } from "./images";
 import { hasOwnMarker, markerLook, markerPreview, type MarkerSettings } from "./marker";
@@ -419,6 +421,11 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
     // "Whole leg" fits the leg into the frame, so a zoom would do nothing there.
     zoomField.hidden = mode() === "overview";
   });
+  const flowing = h("select", {
+    "aria-label": "Flowing camera moves in this leg",
+    on: { change: () => { leg.flowing = flowing.value === "auto" ? null : flowing.value === "on"; look(); } },
+  }, ...([["auto", `Video setting (${video.flowing ? "on" : "off"})`], ["on", "On: glide through the moves"], ["off", "Off: settle at each move"]] as const)
+    .map(([value, text]) => h("option", { value, selected: value === "auto" ? leg.flowing === null : value === "on" ? leg.flowing === true : leg.flowing === false }, text)));
   const blend = h("select", {
     "aria-label": "When the camera moves on to the next leg",
     on: { change: () => { leg.blend = blend.value === "auto" ? null : Number(blend.value); look(); } },
@@ -450,9 +457,15 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
       field("Width", number("width", "Width", 1, 12))),
     group("Camera",
       field("View", camera, true),
+      field("Camera motion", curveChip({
+        label: "Camera motion for this leg", title: "How the camera speeds up and slows down in this leg: moves, detours, camera step and moving on",
+        get: () => leg.curve, set: (curve) => { leg.curve = curve; look(); },
+        inherit: () => ({ label: `Video setting (${CURVE_INFO[video.curve].label})`, curve: video.curve }),
+      })),
       placeForm,
       zoomField,
       moves,
+      field("Flowing moves", flowing),
       stops,
       endsAtBend ? null : movesOn,
       actions.runOf(index)?.endsAtBend ? null : (shot = shotField(leg, index, lead ?? leg, leadIndex, actions, () => stops.refresh())),
@@ -462,7 +475,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
     group("Timing",
       actions.schedule() || endsAtBend ? null : editTarget("pause", field("Pause at end", holdStepper)),
       endsAtBend ? null : editTarget("event", field("Event at the end", eventInput, true)),
-      field("Motion", select("easing", [["ease", "Smooth"], ["linear", "Steady"], ["ease-in", "Speed up"], ["ease-out", "Slow down"]])),
+      field("Marker motion", curveChip({ label: "Marker motion", title: "How the marker speeds up and slows down along this leg", get: () => leg.easing, set: (curve) => { leg.easing = curve ?? "ease"; look(); } })),
       waits),
     actions.teamsEnabled() ? group("Teams",
       field("Teams close together", select("overlap", [["auto", `Video setting (${OVERLAP_NAMES[actions.videoLegDefaults().overlap]})`], ["group", OVERLAP_NAMES.group], ["side", OVERLAP_NAMES.side], ["combine", OVERLAP_NAMES.combine]]), true),
@@ -666,11 +679,13 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
         changed();
         draw();
       } });
+    const timing = moveTiming(key, `move ${k + 1}`, changed);
     return h("div", { class: "camera-key", "data-key": k },
       h("div", { class: "key-line" }, h("b", {}, `Move ${k + 1} at`), atStepper, leg.waits.length ? h("span", { class: "hint" }, "of the time") : null,
         removeButton(`Remove move ${k + 1}`, () => { leg.keys.splice(k, 1); changed(); draw(); }, "key-remove")),
       h("div", { class: "key-line" }, h("label", { class: "switch" }, zoomBox, h("span", {}, "Zoom")), zoomStepper),
       h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "Looks at"), target),
+      h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "Takes"), timing.takes, timing.anchors),
       placeForm,
       angleRow);
   };
@@ -936,7 +951,7 @@ function legNote(leg: Leg, index: number, states: LegStates): [text: string, kin
 
 const OVERLAP_NAMES: Record<VideoSettings["overlap"], string> = { group: "Group (+1)", side: "Side by side", combine: "Combined marker" };
 const CAMERA_WORDS: Record<Exclude<Leg["camera"], "auto">, string> = { follow: "follows the marker", overview: "whole leg", fixed: "fixed place" };
-const EASING_WORDS: Record<string, string> = { linear: "steady pace", "ease-in": "speeds up", "ease-out": "slows down" };
+const EASING_WORDS: Record<string, string> = { linear: "steady pace", gentle: "gentle motion", snappy: "snappy motion", "ease-in": "slow start", "ease-out": "slow end" };
 
 /**
  * The folded "Style, camera & more" value: what this leg sets itself instead of taking the video's
@@ -952,6 +967,7 @@ function legOwnSettings(leg: Leg, actions: ItineraryActions): string {
     leg.markerShape !== "auto" ? `${SHAPE_NAMES[leg.markerShape].toLowerCase()} marker` : "",
     leg.line !== "solid" ? `${leg.line} line` : "",
     EASING_WORDS[leg.easing] ?? "",
+    leg.curve ? `${CURVE_INFO[leg.curve].label.toLowerCase()} camera` : "",
     leg.blend !== null && leg.hold <= 0 ? "own moving on" : "",
     leg.overlap !== "auto" && actions.teamsEnabled() ? OVERLAP_NAMES[leg.overlap].toLowerCase() : "",
   ].filter(Boolean);

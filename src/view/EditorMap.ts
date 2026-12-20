@@ -3,6 +3,7 @@ import { zoomName } from "../model/cameraPresets";
 import { fitPoints, type Camera } from "../model/camera";
 import type { LatLng, MapPicture, MapTheme, Project, VideoSettings } from "../model/types";
 import { MAX_PITCH, styleExtras, type View3DMode } from "../model/view3d";
+import { icon, type IconName } from "./icons";
 import { enableMapImages } from "./images";
 import { ATTRIBUTION, buildStyle, steadyTilt, type TripData } from "./mapStyle";
 
@@ -48,14 +49,22 @@ export class EditorMap {
       maxPitch: 75,
     });
     // Right mouse button is the "add here" menu, so MapLibre's right-drag (and Ctrl-drag) turning
-    // is off. In free 3D, turning and tilting go through the compass, two fingers, Shift + arrows
-    // and the sliders. Before, the map could be turned here while the video stayed flat.
+    // is off. Turning and tilting go through two fingers, the control bar, Shift + arrows and the
+    // sliders; each of them switches the video to Free 3D, so the map and the video never disagree.
     this.map.dragRotate.disable();
+    this.map.touchPitch.enable();
+    this.map.touchZoomRotate.enableRotation();
+    this.map.keyboard.enableRotation();
     this.applyMode("2d");
     // A tilt or turn made by hand (not by the app) becomes the video's angle.
     this.map.on("moveend", (event) => {
-      if (this.mode !== "free" || !(event as { originalEvent?: Event }).originalEvent) return;
-      this.handlers.angleChanged(Math.round(this.map.getPitch()), Math.round(this.map.getBearing()));
+      const byHand = (event as { originalEvent?: Event; byHand?: boolean }).originalEvent || (event as { byHand?: boolean }).byHand;
+      if (!byHand) return;
+      const pitch = Math.round(this.map.getPitch());
+      const bearing = Math.round(this.map.getBearing());
+      // Flat and north up in 2D or Tilted: a pan or zoom is no reason to leave that mode.
+      if (this.mode !== "free" && pitch === 0 && bearing === 0) return;
+      this.handlers.angleChanged(pitch, bearing);
     });
     enableMapImages(this.map);
     steadyTilt(this.map);
@@ -65,6 +74,10 @@ export class EditorMap {
     this.map.on("zoom", showZoom);
     this.map.on("pitch", showZoom);
     this.map.on("rotate", showZoom);
+    // On phones the control bar is hidden, but a turned or tilted map still needs a way back: the compass shows then.
+    const level = () => container.classList.toggle("map-level", this.map.getPitch() < 0.5 && Math.abs(this.map.getBearing()) < 0.5);
+    this.map.on("move", level);
+    level();
     showZoom();
     this.map.on("click", (event) => {
       const { lat, lng } = event.lngLat.wrap();
@@ -89,6 +102,22 @@ export class EditorMap {
       if (event.originalEvent.touches.length !== 1) return;
       const { lngLat, point } = event;
       pressTimer = window.setTimeout(() => this.openMenu(lngLat, point), LONG_PRESS_MS);
+    });
+    // While adding stops MapLibre's double-tap handler is off (a double tap adds stops), and it also
+    // carried the two-finger tap that zooms out; this puts that tap back.
+    let twoTap: { at: number; zoom: number; center: LatLng } | null = null;
+    this.map.on("touchstart", (event) => {
+      const fingers = event.originalEvent.touches.length;
+      if (fingers === 2) twoTap = { at: performance.now(), zoom: this.map.getZoom(), center: [this.map.getCenter().lat, this.map.getCenter().lng] };
+      else if (fingers > 2) twoTap = null;
+    });
+    this.map.on("touchend", (event) => {
+      if (!twoTap || event.originalEvent.touches.length > 0) return;
+      const tap = twoTap;
+      twoTap = null;
+      const center = this.map.getCenter();
+      const still = Math.abs(this.map.getZoom() - tap.zoom) < 0.02 && Math.abs(center.lat - tap.center[0]) < 1e-6 && Math.abs(center.lng - tap.center[1]) < 1e-6;
+      if (this.editing && still && performance.now() - tap.at < 300) this.map.zoomOut({ duration: 250 });
     });
     this.map.on("touchend", cancelPress);
     this.map.on("touchcancel", cancelPress);
@@ -146,6 +175,7 @@ export class EditorMap {
 
   private mode: View3DMode = "2d";
   private navigation: maplibregl.NavigationControl | null = null;
+  private tiltBar: TiltControl | null = null;
 
   /** The map's tilt and turn right now (for "use the map's angle"). */
   get angle() {
@@ -164,24 +194,17 @@ export class EditorMap {
     this.map.easeTo({ pitch, bearing, duration: modeChanged ? 700 : 250 });
   }
 
-  /** Which gestures may tilt and turn, and whether the compass shows. */
+  /** The control bar: zoom, turn, tilt and the compass (click it to face north and level). */
   private applyMode(mode: View3DMode) {
     this.mode = mode;
-    const free = mode === "free";
-    this.map.setMaxPitch(free ? MAX_PITCH : 75);
-    if (free) {
-      this.map.touchPitch.enable();
-      this.map.touchZoomRotate.enableRotation();
-      this.map.keyboard.enableRotation();
-    } else {
-      this.map.touchPitch.disable();
-      this.map.touchZoomRotate.disableRotation();
-      this.map.keyboard.disableRotation();
-    }
+    this.map.setMaxPitch(MAX_PITCH);
     if (this.navigation) this.map.removeControl(this.navigation);
-    // In free 3D the compass shows the turn; drag it to turn and tilt, click it to face north.
-    this.navigation = new maplibregl.NavigationControl({ showCompass: free, visualizePitch: free });
+    this.navigation = new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true });
     this.map.addControl(this.navigation, "bottom-right");
+    if (!this.tiltBar) {
+      this.tiltBar = new TiltControl(this.map);
+      this.map.addControl(this.tiltBar, "bottom-right");
+    }
   }
 
   /** The camera that shows these points at the map's current angle (the same framing as the video). */
@@ -197,6 +220,9 @@ export class EditorMap {
 
   setEditing(editing: boolean) {
     this.editing = editing;
+    // While placing stops a double tap (or double click) adds stops; it must not zoom as well.
+    if (editing) this.map.doubleClickZoom.disable();
+    else this.map.doubleClickZoom.enable();
     this.map.getCanvasContainer().classList.toggle("is-editing", editing);
     this.markers.forEach((marker) => marker.setDraggable(editing));
   }
@@ -368,4 +394,29 @@ function pictureElement(picture: MapPicture) {
   element.style.setProperty("--size", String(picture.size));
   element.title = picture.label || "Picture";
   return element;
+}
+
+
+/** Control-bar buttons for tilt and turn (desktop; phones use two fingers). Their moves count as made by hand. */
+class TiltControl implements maplibregl.IControl {
+  private box = document.createElement("div");
+  constructor(private readonly map: maplibregl.Map) {
+    this.box.className = "maplibregl-ctrl maplibregl-ctrl-group map-angle-bar";
+    const button = (label: string, name: IconName, move: () => maplibregl.EaseToOptions) => {
+      const element = document.createElement("button");
+      element.type = "button";
+      element.title = element.ariaLabel = label;
+      element.append(icon(name, 20));
+      element.addEventListener("click", () => this.map.easeTo({ ...move(), duration: 250 }, { byHand: true }));
+      this.box.append(element);
+    };
+    const tilt = (delta: number) => () => ({ pitch: Math.max(0, Math.min(MAX_PITCH, this.map.getPitch() + delta)) });
+    const turn = (delta: number) => () => ({ bearing: this.map.getBearing() + delta });
+    button("Tilt up", "expand_less", tilt(10));
+    button("Tilt down", "expand_more", tilt(-10));
+    button("Turn left", "rotate_left", turn(-15));
+    button("Turn right", "rotate_right", turn(15));
+  }
+  onAdd() { return this.box; }
+  onRemove() { this.box.remove(); }
 }

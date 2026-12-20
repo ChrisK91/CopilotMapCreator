@@ -144,3 +144,17 @@ test.describe("leg rows", () => {
     expect(offset, "on its own line").toBeGreaterThan(8);
   });
 });
+
+// Phones turn and tilt the map with two fingers and have no zoom or tilt buttons: the compass appears only while the map is turned or tilted, and puts it back.
+test("compass shows only while the map is turned, and resets it", async ({ app: page }) => {
+  await page.locator("text=Start from the demo").tap();
+  await routeReady(page);
+  const compass = page.locator("#editor-map .maplibregl-ctrl-compass");
+  await expect(compass).toBeHidden();
+  await expect(page.locator("#editor-map .maplibregl-ctrl-zoom-in")).toBeHidden();
+  await page.locator("#editor-map canvas").focus();
+  await page.keyboard.press("Shift+ArrowRight");
+  await expect(compass).toBeVisible({ timeout: 5000 });
+  await compass.tap();
+  await expect(compass).toBeHidden({ timeout: 5000 });
+});

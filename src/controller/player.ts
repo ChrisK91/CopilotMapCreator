@@ -2,8 +2,12 @@ import { notify, onChange, store } from "../model/store";
 import { buildTimeline } from "../model/clock";
 import { $, download, h, isPhone, removeButton, setStatus, stepper } from "../view/dom";
 import { icon } from "../view/icons";
-import { cameraTeam, insertKey, moveSpot, waitSpot } from "../model/cameraKeys";
-import { editWaits, WAIT_NOTE, waitTimes } from "../model/waits";
+import { cameraTeam, insertKey, moveSpan, moveSpot, takeView, waitSpot } from "../model/cameraKeys";
+import { CURVE_INFO, curveChip } from "../view/curvePicker";
+import { moveTiming } from "../view/moveTiming";
+import { moveStrip } from "../view/moveStrip";
+import { cameraCurve } from "../model/easing";
+import { editWaits, runSeconds, WAIT_NOTE, waitTimes } from "../model/waits";
 import { fitOrbitBack, insertStop, newOrbit, ORBIT_TURN, orbitBackText, orbitMotion, orbitNeed, replaceShot, STOP_FLY, STOP_HOLD, stopSpot, timedStops, turnSide, mapTurnWords, ZOOM_STOP, type TimedStop } from "../model/cameraStops";
 import { capNote } from "../view/stopsField";
 import type { Camera } from "../model/camera";
@@ -44,6 +48,10 @@ export function setupPlayer() {
 
   let time = 0;
   let playing = false;
+  /** The move card's "More" fold stays as it was left when the card is redrawn. */
+  let momentMoreOpen = false;
+  /** Plays and pauses at this time ("Play this move"). */
+  let stopAt: number | null = null;
   let frameRequest = 0;
   let exporting: AbortController | null = null;
   // Export in parts: the parts for the current cuts, and the one being previewed (null = whole video).
@@ -517,13 +525,64 @@ export function setupPlayer() {
       })] };
     }
     const index = leg.keys.indexOf(key);
+    const free = store.project.video.view3d.mode === "free";
+    const looksSwitch = h("div", { class: "segmented segmented-small", role: "radiogroup", "aria-label": `What move ${index + 1} looks at` },
+      ...(["Follows marker", "Looks here"] as const).map((text, i) => {
+        const looks = i === 1;
+        const radio = h("input", { type: "radio", name: "move-look", checked: !!key.look === looks, on: { change: () => {
+          if (!looks) key.look = null;
+          else if (shownCamera) takeView(key, shownCamera, { free, looks: true });
+          movesChanged(spot.team, spot.leg);
+          drawMove();
+        } } });
+        return h("label", {}, radio, h("span", {}, text));
+      }));
+    const useView = h("button", { type: "button", class: "button button-light button-small move-view", title: "Set this move to the view on screen: zoom, and in Free 3D tilt and turn", on: { click: () => {
+      if (!shownCamera) return;
+      takeView(key, shownCamera, { free, looks: !!key.look });
+      movesChanged(spot.team, spot.leg);
+      drawMove();
+    } } }, icon("my_location", 18), "Use this view");
+    const timing = moveTiming(key, `move ${index + 1}`, () => { syncTiming(); movesChanged(spot.team, spot.leg); strip.draw(); });
+    const strip = moveStrip(() => {
+      const seconds = runSeconds(store.project, team, null, spot.leg);
+      const anchor = { end: "ends here", centre: "centred here", start: "starts here" }[key.anchor ?? "end"];
+      return { span: moveSpan(leg, key, seconds), curve: cameraCurve(leg, store.project.video.camera),
+        words: key.seconds ? `${key.seconds} s, ${anchor}` : "Takes the stretch since the move before, ends here" };
+    });
+    const playMove = h("button", { type: "button", class: "button button-light button-small move-play", title: "Play this move: the time it takes, up to where it ends", on: { click: () => {
+      const target = time;
+      pause();
+      // The move's real span (its length, or the stretch since the move before), with a beat before.
+      const span = moveSpan(leg, key!, runSeconds(store.project, team, null, spot.leg));
+      const lead = Math.min(10, Math.max(1, (span.at - span.from) * runSeconds(store.project, team, null, spot.leg))) + 0.5;
+      show(Math.max(0, target - lead));
+      stopAt = target + 0.5;
+      play();
+    } } }, icon("play_arrow", 18), "Play this move");
+    const motionChip = curveChip({
+      label: "Camera motion for this leg", title: "How the camera speeds up and slows down in this leg (moves, detours, camera step, moving on)",
+      get: () => leg.curve, set: (curve) => { leg.curve = curve; movesChanged(spot.team, spot.leg); drawMove(); },
+      inherit: () => { const video = store.project.video.camera.curve; return { label: `Video setting (${CURVE_INFO[video].label})`, curve: video }; },
+    });
+    const takesPair = pair("Takes", timing.takes);
+    const timingPair = pair("Timing", timing.anchors);
+    function syncTiming() { timingPair.hidden = !key!.seconds; }
+    syncTiming();
+    // Expert: how long the move takes and how it eases, folded with what it is now.
+    const more = h("details", { class: "more stop-more", open: momentMoreOpen, on: { toggle: () => { momentMoreOpen = more.open; } } }, h("summary", {}, "More ", h("span", { class: "more-value" }, `${key.seconds ? `${key.seconds} s` : "length auto"} · ${CURVE_INFO[cameraCurve(leg, store.project.video.camera)].label.toLowerCase()}`)),
+      h("div", { class: "stop-pairs" }, takesPair, timingPair, pair("Motion", motionChip), pair("Preview", playMove)));
+    const taken = [key.angle ? `${key.angle.pitch}° tilt, turn ${key.angle.bearing}°` : "", key.look ? `looks at ${key.look.name}` : ""].filter(Boolean).join(" · ");
     return { item: [itemCard("videocam", `Move ${index + 1} · ${where}`, removeButton(`Remove move ${index + 1}`, () => {
       leg.keys.splice(leg.keys.indexOf(key), 1);
       movesChanged(spot.team, spot.leg);
       drawMove();
-    }), [pair("Zoom", stepper({ value: key.zoom ?? Math.round(spot.zoom * 2) / 2, min: 1, max: 18, step: 0.5, label: `Zoom of move ${index + 1}`, describe: zoomName,
-      onChange: (value) => { key.zoom = value; movesChanged(spot.team, spot.leg); } }))],
-    ...(key.look || key.angle ? [h("span", { class: "range-text" }, [key.look ? `looks at ${key.look.name}` : "", key.angle ? `${key.angle.pitch}° tilt` : ""].filter(Boolean).join(" · ") + " (in the leg's settings)")] : []))] };
+    }), [
+      pair("Zoom", stepper({ value: key.zoom ?? Math.round(spot.zoom * 2) / 2, min: 1, max: 18, step: 0.5, label: `Zoom of move ${index + 1}`, describe: zoomName,
+        onChange: (value) => { key.zoom = value; movesChanged(spot.team, spot.leg); } })),
+      pair("Camera", looksSwitch),
+      pair("View", useView, ...(taken ? [h("span", { class: "range-text" }, taken)] : [])),
+    ], more, strip)] };
   }
   function toggleMoves(open = moveBar.hidden) {
     pause();
@@ -573,6 +632,7 @@ export function setupPlayer() {
 
   function pause() {
     playing = false;
+    stopAt = null;
     cancelAnimationFrame(frameRequest);
     playButton.replaceChildren(icon("play_arrow", 24));
     playButton.setAttribute("aria-label", "Play");
@@ -590,7 +650,7 @@ export function setupPlayer() {
     const startedAt = performance.now() - time * 1000;
     const tick = (now: number) => {
       show(Math.min(end, (now - startedAt) / 1000));
-      if (time >= end) pause();
+      if (time >= end || (stopAt !== null && time >= stopAt)) pause();
       else frameRequest = requestAnimationFrame(tick);
     };
     frameRequest = requestAnimationFrame(tick);

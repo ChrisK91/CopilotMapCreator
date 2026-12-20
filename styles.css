@@ -1061,7 +1061,10 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1.5px so
   .map-tools .button { width: 40px; min-height: 40px; padding: 0; font-size: var(--text-2xl); }
   .map-tools .trip-check { width: auto; padding: 0 10px; font-size: var(--text-md); }
   .map-tools .preview-button { width: 48px; min-height: 48px; font-size: var(--text-2xl); box-shadow: 0 3px 0 var(--accent-dark), var(--shadow-map); }
-  .map-area .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group { display: none; }
+  /* Phones use fingers to zoom, tilt and turn: only the compass stays, while the map is turned or tilted. */
+  .map-area .maplibregl-ctrl-bottom-right .maplibregl-ctrl-zoom-in, .map-area .maplibregl-ctrl-bottom-right .maplibregl-ctrl-zoom-out, .map-area .map-angle-bar { display: none; }
+  .map-area .map-level .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group { display: none; }
+  .map-area .maplibregl-ctrl-compass { width: 44px; height: 44px; }
   .map-area .maplibregl-ctrl-bottom-right { margin-bottom: 12px; }
   .map-hint { bottom: 22px; left: 8px; right: 80px; }
   .zoom-readout { bottom: 22px; }
@@ -1273,3 +1276,36 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1.5px so
   @container (max-width: 47.9px) { .segment-value { display: none; } }
   @container (max-width: 17.9px) { .segment-num { display: none; } }
 }
+
+/* Curve chip: a motion curve's shape and name; opens the menu of curves (view/curvePicker.ts). */
+.curve-chip { display: inline-flex; align-items: center; gap: 8px; justify-self: start; max-width: 100%; }
+.curve-chip .curve-thumb { flex: none; color: var(--ink); }
+.curve-chip .curve-caret { font-size: var(--text-sm); color: var(--muted); }
+.curve-chip.is-own { border-color: var(--accent); }
+.curve-chip.is-own .curve-name::after { content: " ✎"; color: var(--accent-dark); }
+.popover.curve-menu { width: 320px; max-width: calc(100vw - 16px); }
+.curve-menu .popover-item { grid-template-columns: 46px 1fr; align-items: center; }
+.curve-menu .popover-icon { display: block; }
+.curve-menu .curve-thumb { display: block; width: 40px; height: 28px; padding: 1px; border: 1px solid var(--line); border-radius: var(--radius-sm, 6px); background: var(--card); color: var(--ink); }
+.curve-menu .popover-item.is-checked { background: var(--paper); }
+.curve-menu .popover-item { position: relative; padding-right: 30px; }
+.curve-menu .popover-item.is-checked::after { content: "✓"; position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--accent-dark); font-weight: 800; }
+@media (max-width: 720px) { .curve-menu .popover-item { min-height: 44px; } }
+
+.map-angle-bar button svg { display: block; margin: auto; }
+/* The player's dark bar: pills and chips keep readable colours. */
+.moment-item .segmented span { color: var(--ink); }
+.moment-item .segmented input:checked + span { color: var(--paper); }
+.moment-item .curve-chip .curve-thumb { color: inherit; }
+.curve-chip .curve-thumb { color: inherit; }
+
+/* A stepper at zero with a word ("auto"): the word replaces "0 s". */
+.sfield.is-zero .stepper-unit { display: none; }
+.sfield.is-zero .stepper-input::placeholder { color: var(--ink); opacity: 1; }
+
+.move-strip { grid-column: 1 / -1; color: var(--ink); }
+.move-strip-svg { display: block; width: 100%; height: 34px; }
+.move-strip-words { margin: 2px 0 0; }
+.curve-chip { min-width: 0; }
+.curve-chip .curve-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.detour-field > * { min-width: 0; }

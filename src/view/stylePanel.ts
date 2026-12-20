@@ -172,6 +172,8 @@ export function renderStylePanel(root: HTMLElement, theme: MapTheme, video: Vide
       h("button", { type: "button", class: "button button-small", on: { click: actions.saveStyle } }, "☆ Save as my style"),
       customized ? h("button", { type: "button", class: "button button-small button-ghost", on: { click: actions.reset } }, "↺ Back to the style") : null));
   fineTune.addEventListener("toggle", () => { fineTuneOpen = fineTune.open; });
+  // The toggle event comes later than the click: a redraw in between would shut the fold again.
+  fineTune.querySelector("summary")?.addEventListener("click", () => { fineTuneOpen = !fineTune.open; });
 
   root.replaceChildren(
     h("h2", {}, "Style"),

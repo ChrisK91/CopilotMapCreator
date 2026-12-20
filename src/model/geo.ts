@@ -1,3 +1,4 @@
+import { ease, unease } from "./easing";
 import type { LatLng } from "./types";
 
 export function validPoint(lat: number, lng: number): boolean {
@@ -61,26 +62,10 @@ export function sampleCoordinates(coordinates: LatLng[], limit: number): LatLng[
   return sampled;
 }
 
-export function easedProgress(progress: number, easing = "ease"): number {
-  const value = Math.max(0, Math.min(1, progress));
-  if (easing === "linear") return value;
-  if (easing === "ease-in") return value * value;
-  if (easing === "ease-out") return 1 - (1 - value) * (1 - value);
-  return value * value * (3 - 2 * value);
-}
+export const easedProgress = (progress: number, easing = "ease"): number => ease(easing, progress);
 
-/** The share of time at which an eased motion reaches `value` (bisection; the curves only rise). */
-export function uneasedProgress(value: number, easing = "ease"): number {
-  let low = 0;
-  let high = 1;
-  for (let step = 0; step < 30; step += 1) {
-    const middle = (low + high) / 2;
-    if (easedProgress(middle, easing) < value) low = middle;
-    else high = middle;
-  }
-  return (low + high) / 2;
-}
-
+/** The share of time at which an eased motion reaches `value`. */
+export const uneasedProgress = (value: number, easing = "ease"): number => unease(easing, value);
 
 /** Rough squared distance, good enough to compare nearby points. */
 function nearness([lat1, lng1]: LatLng, [lat2, lng2]: LatLng): number {

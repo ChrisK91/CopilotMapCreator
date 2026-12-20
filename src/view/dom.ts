@@ -38,8 +38,10 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = 
  */
 export function stepper(options: { value: number; min: number | (() => number); max: number; step?: number; label: string; unit?: string; onChange(value: number): void; describe?: (value: number) => string;
   /** Zero means "nothing": stepping or typing onto it goes on to the next value on the other side (±step). */
-  skipZero?: boolean }) {
-  const { max, step = 1, label, unit, onChange, describe, skipZero } = options;
+  skipZero?: boolean;
+  /** Shown instead of "0 s" when the value is zero (e.g. "auto"). */
+  zeroLabel?: string }) {
+  const { max, step = 1, label, unit, onChange, describe, skipZero, zeroLabel } = options;
   const minOf = () => (typeof options.min === "function" ? options.min() : options.min);
   // A word for the value next to it (e.g. a zoom's "City").
   const words = describe ? h("output", { class: "stepper-words", "aria-hidden": "true" }, describe(options.value)) : null;
@@ -53,6 +55,12 @@ export function stepper(options: { value: number; min: number | (() => number); 
     previous = value;
     if (min !== undefined) input.min = String(min);
     input.value = value.toFixed(decimals).replace(/\.0$/, "");
+    if (zeroLabel) {
+      // "auto" in place of "0 s".
+      input.placeholder = zeroLabel;
+      if (value === 0) input.value = "";
+      field.classList.toggle("is-zero", value === 0);
+    }
     if (words) words.value = describe!(value);
     fit();
   };
@@ -77,10 +85,11 @@ export function stepper(options: { value: number; min: number | (() => number); 
   if (unit) {
     const longest = Math.min(5, Math.max(String(minOf()).length, String(max).length, String(options.value).length) + (decimals ? 2 : 0));
     field.style.width = `calc(${longest + unit.length}ch + 20px)`;
-    fit = () => { input.style.width = `${Math.max(1, Math.min(longest, input.value.length))}ch`; };
+    fit = () => { input.style.width = `${Math.max(1, Math.min(Math.max(longest, zeroLabel?.length ?? 0), input.value.length || (zeroLabel?.length ?? 1)))}ch`; };
     input.addEventListener("input", fit);
     fit();
   }
+  if (zeroLabel && options.value === 0) { input.value = ""; input.placeholder = zeroLabel; field.classList.add("is-zero"); }
   const control = h("span", { class: "stepper" }, button("remove", -step, "Less"), field, button("add", step, "More"));
   return Object.assign(words ? h("span", { class: "stepper-with-words" }, control, words) : control, { setValue });
 }
@@ -196,6 +205,8 @@ export function bindForms(root: ParentNode, getTarget: () => object, onChange: (
       else if (input instanceof HTMLInputElement && input.type === "radio") input.checked = String(value) === input.value;
       else input.value = String(value ?? "");
       showReadout(input);
+      // Custom controls (the curve chip) show the new value.
+      input.dispatchEvent(new Event("bindsync"));
     }
   };
 }

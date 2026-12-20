@@ -1,12 +1,15 @@
+import { pace, track } from "./cameraTracks";
 import { followAt } from "./follow";
 import { legMode, legZoom, zoomAlong } from "./camera";
+import { unease } from "./easing";
 import { uneasedProgress } from "./geo";
 import type { Timeline } from "./clock";
 import type { Part } from "./parts";
 import { MAX_CAMERA_KEYS } from "./project";
 import { legRuns } from "./runs";
 import { MAX_WAITS, runSeconds, waitedProgress, waitSpans } from "./waits";
-import type { CameraKey, Leg, Project, Team } from "./types";
+import { MAX_PITCH, normalizeBearing } from "./view3d";
+import type { CameraKey, LatLng, Leg, Project, Team } from "./types";
 
 /**
  * Two moves at the same point would be a hard cut: the nearest free step of `grid` instead,
@@ -23,6 +26,20 @@ export function freeKeyAt(keys: CameraKey[], wanted: number, grid = 0.05, except
     }
   }
   return null;
+}
+
+/** What "Use this view" takes from the camera on screen. `looks`: look at its centre instead of following the marker. */
+export interface ViewTaken { center: LatLng; zoom: number; pitch: number; bearing: number }
+
+/**
+ * Sets a move to the view on screen: its zoom (half steps), in Free 3D its tilt and turn, and
+ * with `looks` the place in the middle (else the marker is followed). Tilt and turn go in with
+ * the zoom so the move eases all of them over one span (they share the smooth step).
+ */
+export function takeView(key: CameraKey, view: ViewTaken, options: { free: boolean; looks: boolean }) {
+  key.zoom = Math.max(1, Math.min(18, Math.round(view.zoom * 2) / 2));
+  key.angle = options.free ? { pitch: Math.max(0, Math.min(MAX_PITCH, Math.round(view.pitch))), bearing: normalizeBearing(Math.round(view.bearing)) } : null;
+  key.look = options.looks ? { name: "this view", lat: Math.round(view.center[0] * 1e6) / 1e6, lng: Math.round(view.center[1] * 1e6) / 1e6 } : null;
 }
 
 /** Adds a move to a leg, in order; null when the leg already has the most moves or no room. */
@@ -95,7 +112,7 @@ export function moveSpot(project: Project, timeline: Timeline, at: number, part:
   const share = Math.max(0.01, Math.min(0.99, run.t));
   // An existing move at (about) this point is edited instead of adding a second one.
   const key = leg.keys.find((candidate) => Math.abs(candidate.at - share) < 0.006) ?? null;
-  return { ok: true, team, leg: run.first, at: key?.at ?? share, zoom: key?.zoom ?? zoomAlong(leg, share, legZoom(leg, { camera: project.video.camera })), key };
+  return { ok: true, team, leg: run.first, at: key?.at ?? share, zoom: key?.zoom ?? zoomAlong(leg, share, legZoom(leg, { camera: project.video.camera }), pace(leg, project.video.camera)), key };
 }
 
 /** Where a preview moment falls for waits along a leg: a new wait's place, the wait that is here, or why not. */
@@ -151,3 +168,19 @@ export function moveTimes(project: Project, team: Team) {
   });
   return result;
 }
+
+/**
+ * Where a move happens on its run's time line (shares 0..1 of the run's travel time): the span it
+ * eases over, its point, and every move's point (for a strip showing them). `seconds` is the run's
+ * video seconds (moves with a length are measured in it).
+ */
+export function moveSpan(leg: Pick<Leg, "keys" | "waits" | "easing">, key: CameraKey, seconds: number) {
+  const timed = seconds > 0 && leg.keys.some((other) => other.seconds);
+  const how = { curve: "ease", flowing: false, ...(timed ? { raw: 0, seconds } : {}) };
+  const points = track(leg, how, 0, leg.keys.map((other) => ({ key: other, value: 0 })));
+  // Without lengths the track is in eased progress: undo the motion curve for a time line.
+  const time = (x: number) => (timed || leg.waits.length ? x : unease(leg.easing, x));
+  const own = points[leg.keys.indexOf(key) + 1];
+  return { from: time(own.from), to: time(own.to), at: time(own.at), points: points.slice(1).map((point) => time(point.at)) };
+}
+

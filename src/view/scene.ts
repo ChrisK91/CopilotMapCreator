@@ -17,6 +17,7 @@ import { followAt, followBlends, withVisits } from "../model/follow";
 import { groundAt } from "../services/elevation";
 import { AWARD_SECONDS, scoresAt, signed, timedAwards } from "../model/points";
 import { timedWaits } from "../model/waits";
+import { cameraCurve, ease as easeCurve } from "../model/easing";
 import { orbitBearing, orbitEase, orbitMotion, orbitTurnBack, playingStops, stopPlaceCamera, type TimedStop } from "../model/cameraStops";
 import type { StopView } from "../model/types";
 
@@ -341,7 +342,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     return { ...state, moment: { ...state.moment, legIndex: part.lastLeg, legT: beyond ? 1 : state.moment.legT, blend: 0, pause, ...(beyond ? { run: undefined } : {}) } };
   };
   // Opening: the whole trip (or part), then the camera flies to the first leg. Ending: back out to it.
-  const ease = (t: number) => { const x = Math.max(0, Math.min(1, t)); return x * x * (3 - 2 * x); };
+  const ease = (t: number) => easeCurve("ease", t);
   // With every team in view, the zoom limit is averaged over the surrounding two seconds,
   // so a team starting a leg with a different zoom doesn't make the whole view lurch.
   const followsAll = (follow: string) => teams.length > 1 && !teams.some((team) => team.id === follow);
@@ -372,8 +373,8 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       return sceneCamera(states.map(forCamera), follow, frame, zoomLimit);
     };
     // Who the camera follows can change during the video: it flies over to the new team.
-    const target = followAt(followPlan, time);
-    const blends = followBlends(followPlan, time);
+    const target = followAt(followPlan, time, video.camera.curve);
+    const blends = followBlends(followPlan, time, video.camera.curve);
     const route = blends.steps.reduce((from, step) => mix(from, following(step.to), step.blend, frame, switchTurn(step)), following(blends.base));
     return { states, following, target, route };
   };
@@ -395,7 +396,8 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       if (time >= stop.end) continue;
       const local = time - stop.start;
       const holdEnd = stop.flyIn + stop.hold;
-      const share = local < stop.flyIn ? ease(local / stop.flyIn) : local < holdEnd ? 1 : 1 - ease((local - holdEnd) / stop.flyOut);
+      const curve = cameraCurve(teams[stop.team]?.legs[stop.leg], video.camera);
+      const share = local < stop.flyIn ? easeCurve(curve, local / stop.flyIn) : local < holdEnd ? 1 : 1 - easeCurve(curve, (local - holdEnd) / stop.flyOut);
       if (stop.view.look === "marker") {
         const point = states[stop.team]?.point;
         if (point) camera = zoomAbout(camera, point, (stop.view.zoomBy ?? 0) * share, frame);
@@ -474,9 +476,9 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     // The opening holds the overview for its first share (`introHold`), then flies in; the ending
     // flies out in its first share (`outroMove`), then holds.
     const hold = Math.min(0.8, video.introHold);
-    const camera = phase.intro !== null ? mix(openingView(), tripCamera, ease((phase.intro - hold) / (1 - hold)), frame, introTurn(at))
+    const camera = phase.intro !== null ? mix(openingView(), tripCamera, easeCurve(video.camera.curve, (phase.intro - hold) / (1 - hold)), frame, introTurn(at))
       // The ending keeps the lower part free for the distance card.
-      : phase.outro !== null ? mix(tripCamera, overview(showStats ? 0.24 : 0), ease(phase.outro / Math.max(0.2, video.outroMove)), frame, outroTurn(at, phase.outro))
+      : phase.outro !== null ? mix(tripCamera, overview(showStats ? 0.24 : 0), easeCurve(video.camera.curve, phase.outro / Math.max(0.2, video.outroMove)), frame, outroTurn(at, phase.outro))
       : tripCamera;
     return { time, phase, states, target, route, trip: tripCamera, away, following, camera: { ...camera, zoom: wholeZoom(camera.zoom) } };
   };
@@ -589,7 +591,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       const state = states.find((candidate) => candidate.team.id === follow) ?? (teams.length === 1 ? states[0] : undefined);
       return state ? flying(forCamera(state, teams.indexOf(state.team)))?.lift ?? 0 : 0;
     };
-    const blends = followBlends(followPlan, time);
+    const blends = followBlends(followPlan, time, video.camera.curve);
     const lift = blends.steps.reduce((from, step) => (1 - step.blend) * from + step.blend * liftOf(step.to), liftOf(blends.base))
       * (phase.intro !== null || phase.outro !== null ? 0 : 1)
       // At a camera stop that looks at a place, the camera comes down from the plane's height.

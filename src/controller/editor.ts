@@ -6,6 +6,7 @@ import { checkTrip, type Issue } from "../model/check";
 import { cameraAngle, isFree, MAX_PITCH, normalizeBearing, terrainOn, TILT_PITCH } from "../model/view3d";
 import { applyPreset, CAMERA_PRESETS, isStandardCamera, matchingPreset } from "../model/cameraPresets";
 import { VIEW3D_EVENT } from "../view/stylePanel";
+import { mountCameraMotion } from "../view/curvePicker";
 import { exampleProject } from "../model/example";
 import { parseGpx, MAX_GPX_BYTES } from "../model/gpx";
 import { changeMode, defaultLeg } from "../model/modes";
@@ -366,7 +367,11 @@ export function setupEditor() {
         return;
       }
       const view3d = project().video.view3d;
-      if (view3d.pitch === pitch && view3d.bearing === bearing) return;
+      // A hand-made tilt or turn in 2D or Tilted switches the video to Free 3D.
+      const switching = view3d.mode !== "free";
+      if (!switching && view3d.pitch === pitch && view3d.bearing === bearing) return;
+      if (switching) setStatus("Tilted or turned by hand: the video is now Free 3D, at this angle (Video tab to change it).", true);
+      view3d.mode = "free";
       view3d.pitch = Math.min(MAX_PITCH, pitch);
       view3d.bearing = normalizeBearing(bearing);
       refreshForms();
@@ -402,6 +407,7 @@ export function setupEditor() {
   const showRouteTab = () => showTab(0);
   setupSheet();
   const style = setupStyle(editorMap);
+  mountCameraMotion($(".panel"));
   const refreshForms = bindForms($(".panel"), project, (path) => {
     if (path.startsWith("theme.")) style.changed();
     if (path === "video.view") document.dispatchEvent(new Event(VIEW3D_EVENT));
