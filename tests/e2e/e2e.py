@@ -1389,66 +1389,6 @@ def suite_marker(browser):
     page.click("#close-player")
     cctx.close()
 
-def suite_review(browser):
-    """One marker identity, team settings, timeline labels, folded video sections."""
-    vctx = browser.new_context(viewport={"width": 1440, "height": 900}, accept_downloads=True)
-    vctx.route("**/*", route)
-    page = vctx.new_page(); watch(page)
-    page.goto(f"http://localhost:{PORT}/")
-    page.wait_for_selector("#editor-map canvas", state="attached")
-    page.click("#menu summary"); page.locator("#teams-switch").check(force=True)
-    if page.evaluate("document.querySelector('#menu').open"): page.click("#menu summary")
-    page.click("#menu summary"); page.click("#new-project"); settle(page)
-    page.locator("text=Or start from the team race demo").click(); route_ready(page)
-    ok_step("Review: team chips show each team's marker", page.locator(".team-chip .marker-preview").count() == 2)
-    ok_step("Review: the settings row names the team and its marker", "Team Red" in page.locator(".team-more summary").inner_text() and "each leg's emoji" in page.locator(".team-more summary").inner_text(), page.locator(".team-more summary").inner_text())
-    settle(page)
-    page.locator('.team-chip[aria-selected="true"]').click()
-    ok_step("Review: tapping the active team opens its settings", wait_ok(page, "document.getElementById('team-settings').open && document.querySelectorAll('.team-chip[aria-expanded=true]').length === 1"))
-    ok_all("Teams: chips show each team's marker, the settings row names it, tapping opens it")
-    mark = page.locator(".mark-input"); mark.fill("🇩🇪"); mark.blur()
-    ok_step("Review: a flag marker is drawn from a picture (same on every device)", wait_ok(page, "document.querySelector('.marker-field .hint')?.textContent.includes('drawn as a picture')", 8000))
-    settle(page)
-    ok_step("Review: the settings row shows the new marker", "🇩🇪" in page.locator(".team-more summary").inner_text())
-    ok_all("Review: a flag marker is drawn from a picture, the row shows it")
-    # The leg emoji now explains what it does, and links to the marker.
-    leg = open_leg(page, 0)
-    if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more > summary").click()
-    overlap_auto = leg.locator("select:has(option[value=combine]) option[value=auto]").inner_text()
-    ok("Leg: 'Teams close together' says what the video setting is", overlap_auto == "Video setting (Side by side)", overlap_auto)
-    ok_step("Review: with its own marker, a leg's emoji says it is the badge", "badge" in leg.locator(".emoji-field").inner_text(), leg.locator(".emoji-field").inner_text())
-    page.locator(".team-more summary").click()  # close it
-    leg.locator(".emoji-field button", has_text="Marker settings").click(); settle(page)
-    ok_step("Review: 'Marker settings' opens the team's marker", page.evaluate("document.getElementById('team-settings').open"))
-    ok_all("Teams: a leg's emoji is the badge, Marker settings opens the team's marker")
-    # Timeline: destinations and team markers.
-    names = page.locator("#timeline .segment-name").all_inner_texts()
-    ok_step("Review: timeline bars name where each leg goes", "Salzburg Hbf" in names, str(names[:4]))
-    ok_step("Review: timeline rows show the team marker", page.locator("#timeline .timeline-marker").count() == 2)
-    ok_all("Timeline: bars name where each leg goes, rows show the team marker")
-    # Legend in the video uses the team markers.
-    open_preview(page)
-    stage_idle(page, lambda: page.locator("#scrubber").fill("450"))
-    snap(page, path=f"{OUT}/review-legend.png")
-    page.click("#close-player")
-    # Video tab: fine-tuning sections are closed and say their values.
-    page.click("#tab-video")
-    closed = page.evaluate("[...document.querySelectorAll('#panel-video details.video-more')].map(d => d.open)")
-    values = page.locator("#panel-video .summary-value").all_inner_texts()
-    ok_step("Review: video fine-tuning is folded away, showing current values", closed == [False] * 5 and values[0].startswith("Follow") and values[1].startswith("Opening") and values[3] in ("Seconds per leg", "Trip clock"), f"{closed} {values}")
-    page.locator("#route-section summary").click()
-    page.locator('input[name="ahead"][value="faint"] + span').click()
-    ok_step("Review: a section's summary follows its setting", "faint" in page.locator('[data-summary="route"]').inner_text())
-    ok_all("Video tab: fine-tuning folded with current values that follow the settings")
-    snap(page.locator("#panel-video"), path=f"{OUT}/review-video.png")
-    # A nested fold's value that doesn't fit beside its title moves whole to its own line (it used to wrap mid-phrase under the title).
-    set_bound(page, "video.endHold", 2)
-    if not page.evaluate("document.getElementById('ending-section').open"): page.locator("#ending-section > summary").click()
-    timing = page.evaluate("""() => { const v = document.querySelector('#ending-timing .more-value'), s = v.parentElement;
-      const title = s.getClientRects()[0]; return [v.getClientRects().length, Math.round(v.getBoundingClientRect().top - title.top), v.textContent]; }""")
-    ok("Fold values: Camera timing's value is one block on its own line, not split under the title", timing[0] == 1 and timing[1] > 8, str(timing))
-    vctx.close()
-
 def suite_photos(browser):
     """Trip from photos, in another time zone, and photos without location (Android)."""
     import glob
@@ -1629,45 +1569,6 @@ def suite_phone(browser):
     box_t = pp.evaluate("() => { const v = document.querySelector('.leg.is-open .leg-more-value'); return v ? v.getBoundingClientRect().top - v.parentElement.getClientRects()[0].top : 0; }")
     ok("Leg fold: 'Style, camera & more' shows what the leg sets itself, on its own line, and follows a change", first == "video settings" and value() == "dashed line" and box_t > 8, f"{first!r} -> {value()!r} {box_t}")
     pctx.close()
-
-def suite_design(browser):
-    """Design toolkit: the stylesheet keeps to its tokens; text contrast in light and dark; design.html renders."""
-    import re, glob
-    root = os.path.dirname(os.path.dirname(HERE))
-    css = open(os.path.join(root, "styles.css")).read()
-    tokens_end = css.index("* { box-sizing: border-box; }")
-    rest = css[tokens_end:]
-    raw = [m.group(0) for m in re.finditer(r"#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)|font-size: [0-9.]+px|font: [0-9]{3} [0-9.]+px", rest)]
-    ok("Design: colours and font sizes outside the token block are tokens", not raw, str(raw[:5]))
-    dark = re.findall(r'(?:prefers-color-scheme: dark\) \{\s*:root:not\(\[data-theme="light"\]\)|:root\[data-theme="dark"\]) \{([^}]*)\}', css)
-    norm = [sorted(l.strip() for l in block.strip().splitlines()) for block in dark]
-    ok("Design: the two dark blocks are the same", len(norm) == 2 and norm[0] == norm[1], str(len(norm)))
-    sources = [css] + [open(f).read() for f in glob.glob(os.path.join(root, "src", "**", "*.ts"), recursive=True)] + [open(os.path.join(root, n)).read() for n in ("index.html", "design.html")]
-    defined = set()
-    for text in sources:
-        defined |= set(re.findall(r"(--[a-z0-9-]+)\s*:", text)) | set(re.findall(r"setProperty\(\s*[\"'`](--[a-z0-9-]+)", text))
-    used = set()
-    for text in sources:
-        used |= set(re.findall(r"var\((--[a-z0-9-]+)\)", text))  # var(--x) without a fallback
-    ok("Design: every token used is defined", not (used - defined), str(sorted(used - defined)))
-
-    ctx, page = new_page(browser, viewport={"width": 1280, "height": 900})
-    page.goto(URL + "design.html"); page.wait_for_selector("#ds-contrast .ds-pair")
-    ok("Design: the toolkit lists the tokens", page.locator("#ds-colours .ds-swatch").count() >= 25 and page.locator("#ds-type .ds-type").count() == 9,
-       f"{page.locator('#ds-colours .ds-swatch').count()} colours, {page.locator('#ds-type .ds-type').count()} sizes")
-    for theme in ("light", "dark"):
-        page.locator(f'input[name="ds-theme"][value="{theme}"] + span').click()
-        pairs = page.eval_on_selector_all("#ds-contrast .ds-pair", "els => els.map(e => [e.dataset.pair, +e.dataset.ratio, +e.dataset.need])")
-        low = [f"{p} {r}:1 (needs {n})" for p, r, n in pairs if r < n]
-        ok(f"Design: text contrast meets WCAG AA ({theme})", len(pairs) >= 10 and not low, "; ".join(low) or " ".join(f"{r}" for _, r, _ in pairs))
-        snap(page, path=f"{OUT}/design-{theme}.png", full_page=True)
-    # Every switch is a toggle (track and knob) that still works as a checkbox: a click turns it on, the knob moves, the track darkens.
-    sw = page.locator(".switch input").first
-    def look(): return sw.evaluate("i => { const c = getComputedStyle(i), k = getComputedStyle(i, '::before'); return [c.appearance, i.getBoundingClientRect().width, i.getBoundingClientRect().height, c.backgroundColor, k.transform, i.checked]; }")
-    before = look(); sw.click(); settle(page); after = look(); sw.click()
-    ok("Design: a switch is drawn as a toggle, its knob and track change when it is switched",
-       before[0] == "none" and before[1] > before[2] + 8 and before[3] != after[3] and before[4] != after[4] and before[5] != after[5], json.dumps([before, after]))
-    ctx.close()
 
 def suite_features(browser):
     """Guided start, mini preview, history and versions, bend-point legs, video camera, teams extras."""
@@ -4022,7 +3923,7 @@ SUITES = {name[len("suite_"):]: fn for name, fn in list(globals().items()) if na
 COST = {"creator_circle": 147, "camera_detours": 126, "camera_steady": 92, "camera_view": 70, "shapes_picker": 68,
         "creator_detours": 67, "editing": 61, "view3d": 61, "editor": 50, "solo": 45, "shapes_tuning": 44, "creator_waits": 43,
         "creator_camera": 39, "screens": 37, "routing": 33, "features": 30, "teams": 27, "clock": 24, "search": 24,
-        "creator_export": 24, "marker": 20, "phone": 16, "timeline": 16, "review": 10, "photos": 9, "fixes": 8, "design": 3}
+        "creator_export": 24, "marker": 20, "phone": 16, "timeline": 16, "photos": 9, "fixes": 8}
 ON_DEMAND = {"screens"}  # not in a run without --only: it asserts almost nothing; run it for a UX review (--only screens)
 COSTS_FILE = os.path.join(HERE, ".costs.json")
 

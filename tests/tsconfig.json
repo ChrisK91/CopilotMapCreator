@@ -1,5 +1,5 @@
 {
   "extends": "../tsconfig.json",
   "compilerOptions": {},
-  "include": ["../src/**/*.ts", "unit/**/*.ts", "../vitest.config.ts"]
+  "include": ["../src/**/*.ts", "unit/**/*.ts", "browser/**/*.ts", "../vitest.config.ts"]
 }

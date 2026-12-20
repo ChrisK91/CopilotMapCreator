@@ -111,3 +111,33 @@ jobs:
           name: shots-${{ matrix.shard }}
           path: ${{ runner.temp }}/shots
           retention-days: 3
+
+  browser:
+    # The browser tests written for @playwright/test (tests/browser); the Python suites above are being moved here.
+    needs: [build, unit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v5
+        with:
+          name: dist
+          path: dist
+      - run: npx playwright install --with-deps chromium
+      - name: Browser tests
+        env:
+          E2E_SLOW: "2.5"
+          E2E_WORKERS: "2"
+        run: npm run test:browser
+      - name: Results of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: browser-results
+          path: test-results
+          retention-days: 3

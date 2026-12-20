@@ -1,4 +1,6 @@
-# Browser tests
+# Browser tests (Python, being moved to TypeScript)
+
+**The suites are moving to `tests/browser` (`@playwright/test`, `npm run test:browser`, see tests/browser/README.md).** `design` (now a unit test and `design.spec.ts`) and `review` (`review.spec.ts`) have moved; port a suite when you next change it, then delete it here. The fake servers exist in both languages until the last suite has moved.
 
 Playwright (Python) tests against the built app, with fake local servers for vector tiles, routing (BRouter), Overpass, Nominatim (search and reverse lookups), adsbdb and terrarium elevation tiles. No real map service is contacted. They cover routing, rendering, camera steadiness, phone layouts and real MP4 exports.
 
@@ -39,10 +41,8 @@ Each suite starts from a fresh page and runs in its own browser process, so suit
 | `shapes_tuning` | Arrow heading, pulsing Dot, shape per team, the marker's fine-tuning, perspective size, old files, "From this leg on" | ~60 s |
 | `features` | Guided start, mini preview, history and versions, bend-point legs, the video camera, team extras | ~50 s |
 | `timeline` | The timeline's marks: camera lane, strip, key, Edit and Watch, keyboard, phone detail line, clusters | ~20 s |
-| `review` | One marker identity, team settings, timeline labels, folded video sections | ~10 s |
 | `photos` | Trip from photos, in another time zone, and photos without location (Android) | ~10 s |
 | `phone` | Phone layout: sheet, tabs, menu above the sheet, full-screen preview | ~15 s |
-| `design` | The stylesheet keeps to its tokens, text contrast in light and dark, `design.html` renders | ~5 s |
 | `screens` | Screenshots for UX reviews: desktop and phone, light and dark, from the empty start to the team race. **On demand:** a run without `--only` skips it; run `--only screens` (in CI: start the workflow by hand and list `screens`) | ~40 s |
 
 Rough guide: map, camera or export changes → `editor`, `solo`, `view3d`, `marker`, `camera`, `creator`, `editing`, `shapes`; itinerary and search → `search`, `routing`, `editor`; teams → `teams`, `review`, `clock`; layout and CSS → `design`, `phone`, `review` (and `screens` for a UX review).
