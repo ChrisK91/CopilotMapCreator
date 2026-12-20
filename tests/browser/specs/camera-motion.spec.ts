@@ -53,7 +53,7 @@ test("curve chips: video camera motion, a leg's own, marker motion, undo", async
   if (await movesSummary.evaluate((el) => !(el.parentElement as HTMLDetailsElement).open)) await movesSummary.click();
   await leg.getByRole("button", { name: /Add a camera move/ }).click();
   const takes = leg.locator('input[aria-label="How long move 1 takes"]');
-  await expect(takes).toHaveValue("0");
+  await expect(takes).toHaveValue("");
   await takes.fill("2"); await takes.press("Tab");
   await leg.getByText("Centred", { exact: true }).click();
   saved = await saveProject(page);

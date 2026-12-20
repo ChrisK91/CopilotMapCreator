@@ -129,6 +129,16 @@ export function mountCameraMotion(root: ParentNode) {
       for (const input of [curve, blend]) { input.value = picked ?? "ease"; input.dispatchEvent(new Event("change", { bubbles: true })); }
     },
   });
-  curve.addEventListener("bindsync", chip.sync);
+  // Files from before "Camera motion" can have another curve for moving on to the next leg: say so.
+  const note = h("p", { class: "hint hint-note", role: "status", hidden: true });
+  const syncAll = () => {
+    chip.sync();
+    const differs = (curve.value || "ease") !== (blend.value || "ease");
+    note.hidden = !differs;
+    if (differs) note.textContent = `Moving on to the next leg still uses ${CURVE_INFO[(blend.value || "ease") as Easing].label} (from an older file). Pick a curve to set both.`;
+  };
+  curve.addEventListener("bindsync", syncAll);
+  blend.addEventListener("bindsync", syncAll);
   mount.replaceChildren(chip);
+  mount.closest(".field")?.after(note);
 }

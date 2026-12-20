@@ -2,6 +2,7 @@ import { fitOrbitBack, freeStopAt, mapTurnWords, MAX_CAMERA_STOPS, newOrbit, ORB
 import { zoomName } from "../model/cameraPresets";
 import { MAX_PITCH } from "../model/view3d";
 import type { CameraStop, Leg, VideoSettings } from "../model/types";
+import { CURVE_INFO, curveChip } from "./curvePicker";
 import { h, removeButton, stepper } from "./dom";
 import { icon } from "./icons";
 import type { ItineraryActions } from "./itinerary";
@@ -193,6 +194,12 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
     const flyIn = stepper({ value: stop.flyIn, min: 0.5, max: 5, step: 0.5, unit: "s", label: `How long camera detour ${number} takes to fly there`,
       onChange: (value) => { stop.flyIn = value; (more.querySelector(".more-value") as HTMLElement).textContent = `flies in ${value} s`; changed(); refreshNotes(); } });
     more.append(field("Flies in", flyIn));
+    // How it speeds up and slows down is the leg's camera motion (also in the leg's Camera group and the Moment bar).
+    more.append(field("Motion", curveChip({
+      label: "Camera motion for this leg", title: "How the camera speeds up and slows down in this leg (moves, detours, camera step, moving on)",
+      get: () => lead.curve, set: (curve) => { lead.curve = curve; changed(); },
+      inherit: () => { const video = actions.videoCamera().curve; return { label: `Video setting (${CURVE_INFO[video].label})`, curve: video }; },
+    })));
     if (stop.view.look === "stop") {
       const view = stop.view;
       more.append(field("Zoom in by",

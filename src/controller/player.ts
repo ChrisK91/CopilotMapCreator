@@ -2,11 +2,12 @@ import { notify, onChange, store } from "../model/store";
 import { buildTimeline } from "../model/clock";
 import { $, download, h, isPhone, removeButton, setStatus, stepper } from "../view/dom";
 import { icon } from "../view/icons";
-import { cameraTeam, insertKey, moveSpot, takeView, waitSpot } from "../model/cameraKeys";
+import { cameraTeam, insertKey, moveSpan, moveSpot, takeView, waitSpot } from "../model/cameraKeys";
 import { CURVE_INFO, curveChip } from "../view/curvePicker";
 import { moveTiming } from "../view/moveTiming";
+import { moveStrip } from "../view/moveStrip";
 import { cameraCurve } from "../model/easing";
-import { editWaits, WAIT_NOTE, waitTimes } from "../model/waits";
+import { editWaits, runSeconds, WAIT_NOTE, waitTimes } from "../model/waits";
 import { fitOrbitBack, insertStop, newOrbit, ORBIT_TURN, orbitBackText, orbitMotion, orbitNeed, replaceShot, STOP_FLY, STOP_HOLD, stopSpot, timedStops, turnSide, mapTurnWords, ZOOM_STOP, type TimedStop } from "../model/cameraStops";
 import { capNote } from "../view/stopsField";
 import type { Camera } from "../model/camera";
@@ -542,11 +543,20 @@ export function setupPlayer() {
       movesChanged(spot.team, spot.leg);
       drawMove();
     } } }, icon("my_location", 18), "Use this view");
-    const timing = moveTiming(key, `move ${index + 1}`, () => { syncTiming(); movesChanged(spot.team, spot.leg); });
-    const playMove = h("button", { type: "button", class: "button button-light button-small move-play", title: "Play the 3 seconds up to this move", on: { click: () => {
+    const timing = moveTiming(key, `move ${index + 1}`, () => { syncTiming(); movesChanged(spot.team, spot.leg); strip.draw(); });
+    const strip = moveStrip(() => {
+      const seconds = runSeconds(store.project, team, null, spot.leg);
+      const anchor = { end: "ends here", centre: "centred here", start: "starts here" }[key.anchor ?? "end"];
+      return { span: moveSpan(leg, key, seconds), curve: cameraCurve(leg, store.project.video.camera),
+        words: key.seconds ? `${key.seconds} s, ${anchor}` : "Takes the stretch since the move before, ends here" };
+    });
+    const playMove = h("button", { type: "button", class: "button button-light button-small move-play", title: "Play this move: the time it takes, up to where it ends", on: { click: () => {
       const target = time;
       pause();
-      show(Math.max(0, target - 3));
+      // The move's real span (its length, or the stretch since the move before), with a beat before.
+      const span = moveSpan(leg, key!, runSeconds(store.project, team, null, spot.leg));
+      const lead = Math.min(10, Math.max(1, (span.at - span.from) * runSeconds(store.project, team, null, spot.leg))) + 0.5;
+      show(Math.max(0, target - lead));
       stopAt = target + 0.5;
       play();
     } } }, icon("play_arrow", 18), "Play this move");
@@ -572,7 +582,7 @@ export function setupPlayer() {
         onChange: (value) => { key.zoom = value; movesChanged(spot.team, spot.leg); } })),
       pair("Camera", looksSwitch),
       pair("View", useView, ...(taken ? [h("span", { class: "range-text" }, taken)] : [])),
-    ], more)] };
+    ], more, strip)] };
   }
   function toggleMoves(open = moveBar.hidden) {
     pause();

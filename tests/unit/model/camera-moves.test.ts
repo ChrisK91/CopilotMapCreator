@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_CAMERA_KEYS, MAX_CAMERA_STOPS } from "../../../src/model/project";
-import { freeKeyAt, insertKey, takeView } from "../../../src/model/cameraKeys";
+import { freeKeyAt, insertKey, moveSpan, takeView } from "../../../src/model/cameraKeys";
 import {
   ORBIT_FLY_IN, ORBIT_SPEED, ORBIT_TURN, fitOrbitBack, freeStopAt, insertStop, mapTurnWords, newOrbit, orbitBearing, orbitCapText, orbitEase,
   orbitMotion, orbitNeed, orbitStayFor, orbitTurnBack, orbitUnwind, stopFlyOut, turnSide,
@@ -146,5 +146,22 @@ describe("takeView", () => {
     takeView(move, { ...view, zoom: 30, pitch: 85 }, { free: true, looks: false });
     expect(move.zoom).toBe(18);
     expect(move.angle?.pitch).toBe(70);
+  });
+});
+
+describe("move span", () => {
+  const leg = (keys: CameraKey[]) => ({ keys, waits: [], easing: "linear" } as unknown as Leg);
+  it("a move with a length covers that many seconds of the run, ending at its point", () => {
+    const moving = { at: 0.5, seconds: 2 } as CameraKey;
+    const span = moveSpan(leg([moving]), moving, 10);
+    expect(span.at).toBeCloseTo(0.5);
+    expect(span.to - span.from).toBeCloseTo(0.2);
+  });
+  it("without a length it starts at the move before", () => {
+    const first = key(0.2), second = key(0.6);
+    const span = moveSpan(leg([first, second]), second, 10);
+    expect(span.from).toBeCloseTo(0.2);
+    expect(span.to).toBeCloseTo(0.6);
+    expect(span.points).toHaveLength(2);
   });
 });

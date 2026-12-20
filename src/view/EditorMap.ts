@@ -103,6 +103,22 @@ export class EditorMap {
       const { lngLat, point } = event;
       pressTimer = window.setTimeout(() => this.openMenu(lngLat, point), LONG_PRESS_MS);
     });
+    // While adding stops MapLibre's double-tap handler is off (a double tap adds stops), and it also
+    // carried the two-finger tap that zooms out; this puts that tap back.
+    let twoTap: { at: number; zoom: number; center: LatLng } | null = null;
+    this.map.on("touchstart", (event) => {
+      const fingers = event.originalEvent.touches.length;
+      if (fingers === 2) twoTap = { at: performance.now(), zoom: this.map.getZoom(), center: [this.map.getCenter().lat, this.map.getCenter().lng] };
+      else if (fingers > 2) twoTap = null;
+    });
+    this.map.on("touchend", (event) => {
+      if (!twoTap || event.originalEvent.touches.length > 0) return;
+      const tap = twoTap;
+      twoTap = null;
+      const center = this.map.getCenter();
+      const still = Math.abs(this.map.getZoom() - tap.zoom) < 0.02 && Math.abs(center.lat - tap.center[0]) < 1e-6 && Math.abs(center.lng - tap.center[1]) < 1e-6;
+      if (this.editing && still && performance.now() - tap.at < 300) this.map.zoomOut({ duration: 250 });
+    });
     this.map.on("touchend", cancelPress);
     this.map.on("touchcancel", cancelPress);
     this.map.on("movestart", cancelPress);

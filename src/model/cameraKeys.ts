@@ -1,6 +1,7 @@
-import { pace } from "./cameraTracks";
+import { pace, track } from "./cameraTracks";
 import { followAt } from "./follow";
 import { legMode, legZoom, zoomAlong } from "./camera";
+import { unease } from "./easing";
 import { uneasedProgress } from "./geo";
 import type { Timeline } from "./clock";
 import type { Part } from "./parts";
@@ -167,3 +168,19 @@ export function moveTimes(project: Project, team: Team) {
   });
   return result;
 }
+
+/**
+ * Where a move happens on its run's time line (shares 0..1 of the run's travel time): the span it
+ * eases over, its point, and every move's point (for a strip showing them). `seconds` is the run's
+ * video seconds (moves with a length are measured in it).
+ */
+export function moveSpan(leg: Pick<Leg, "keys" | "waits" | "easing">, key: CameraKey, seconds: number) {
+  const timed = seconds > 0 && leg.keys.some((other) => other.seconds);
+  const how = { curve: "ease", flowing: false, ...(timed ? { raw: 0, seconds } : {}) };
+  const points = track(leg, how, 0, leg.keys.map((other) => ({ key: other, value: 0 })));
+  // Without lengths the track is in eased progress: undo the motion curve for a time line.
+  const time = (x: number) => (timed || leg.waits.length ? x : unease(leg.easing, x));
+  const own = points[leg.keys.indexOf(key) + 1];
+  return { from: time(own.from), to: time(own.to), at: time(own.at), points: points.slice(1).map((point) => time(point.at)) };
+}
+

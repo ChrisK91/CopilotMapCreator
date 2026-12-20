@@ -1298,3 +1298,14 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1.5px so
 .moment-item .segmented input:checked + span { color: var(--paper); }
 .moment-item .curve-chip .curve-thumb { color: inherit; }
 .curve-chip .curve-thumb { color: inherit; }
+
+/* A stepper at zero with a word ("auto"): the word replaces "0 s". */
+.sfield.is-zero .stepper-unit { display: none; }
+.sfield.is-zero .stepper-input::placeholder { color: var(--ink); opacity: 1; }
+
+.move-strip { grid-column: 1 / -1; color: var(--ink); }
+.move-strip-svg { display: block; width: 100%; height: 34px; }
+.move-strip-words { margin: 2px 0 0; }
+.curve-chip { min-width: 0; }
+.curve-chip .curve-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.detour-field > * { min-width: 0; }

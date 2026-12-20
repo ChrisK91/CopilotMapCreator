@@ -14,7 +14,7 @@ Keyframed camera moves on a following leg (`leg.keys`) and waits along a leg (`l
 - Waits are hatched on the timeline (seconds and trip clock) and kept along a run.
 - **Takes** (a move's card and the leg list): how long a move lasts, 0.5–10 s (auto: the whole stretch since the move before, as before). With a length, **Ends here | Centred | Starts here** says how it sits around its point.
 - **Flowing camera moves** (Video tab → Camera; a leg can override): zoom, tilt and turn glide through a leg's moves without settling at each one.
-- A move's card shows the leg's **Motion** (camera motion curve chip, see camera.md) and **Play this move** (the 3 s up to it).
+- A move's card shows the leg's **Motion** (camera motion curve chip, see camera.md) a **span strip** (all moves on the run's time, this one shaded along its curve; `moveSpan`, `view/moveStrip.ts`) and **Play this move** (its real span, then pauses). Takes shows "auto" when 0.
 - **Wait 2 s** in the Moment bar adds a wait where the marker is, on any travelling leg; inside a wait the bar edits its length and caption, or removes it.
 
 ## Design

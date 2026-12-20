@@ -18,7 +18,7 @@ export function moveTiming(key: CameraKey, name: string, changed: () => void) {
     }));
   const takes = stepper({
     value: key.seconds ?? 0, min: 0, max: MAX_MOVE_SECONDS, step: 0.5, unit: "s", label: `How long ${name} takes`,
-    describe: (value) => (value > 0 ? "" : "auto"),
+    zeroLabel: "auto",
     onChange: (value) => {
       if (value > 0) { key.seconds = value; key.anchor ??= "end"; } else { delete key.seconds; delete key.anchor; }
       anchors.hidden = !key.seconds;
