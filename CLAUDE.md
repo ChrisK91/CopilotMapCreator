@@ -4,11 +4,11 @@ Waypoint Slop (repo `ChrisK91/CopilotMapCreator`) creates animated travel-map vi
 
 It is a static single-page app built with Vite 6, strict TypeScript, MapLibre GL JS 6.20 (OpenFreeMap vector tiles), mediabunny (MP4 export), exifr (photo locations) and country-flag-icons (flag markers). There is no backend. The project lives in memory, and users save it as a JSON file themselves.
 
-ARCHITECTURE.md has the design decisions, layers and data flow (not imported: read it before structural changes). The full write-up of each area is in `docs/areas/` (not imported: read it when you work there). DESIGN.md has the visual and UX rules of the editor (tokens, which control when, writing). This file adds how to work with the owner, what drives the design, where each area lives, and the general pitfalls (area-specific ones: `docs/pitfalls.md`).
+ARCHITECTURE.md has the design decisions, layers and data flow; DESIGN.md the users, the design principles and the editor's UI rules; `docs/areas/` the full write-up of each area. None of them is imported: read what the task needs. This file adds how to work with the owner, where each area lives, the general pitfalls and how to test.
 
 ## Which doc to read
 
-Architecture guidance is in ARCHITECTURE.md. The full write-ups per area are in `docs/areas/`. **Before changing an area, read its docs/areas file and its section in `docs/pitfalls.md`; subagent briefs must name both.** Briefs for visual work must also require before and after screenshots (section 1). When something is built, describe it there, and name a new feature and its key code in the table below.
+**Before changing an area, read its `docs/areas` file and its section in `docs/pitfalls.md`; subagent briefs must name both.** Briefs for visual work must also require before and after screenshots (section 1). When something is built, describe it in its `docs/areas` file (*Requirements*: what the user can do, one short line each; *Design*: how and why), and name a new feature and its key code in the table below.
 
 | Change | Key code | Read |
 |---|---|---|
@@ -23,7 +23,6 @@ Architecture guidance is in ARCHITECTURE.md. The full write-ups per area are in 
 | 3D (behind Projection): Tilted, Free 3D, terrain, buildings, turn with the route, per-leg angles, smoothed heights, flight arcs | `model/view3d.ts`, `services/elevation.ts`, `view3d.smoothing`, `view3d.arc` | `docs/areas/3d.md` |
 | Routing, search (places, flight numbers, airport codes), trip from photos | `services/routing.ts`, `controller/search.ts`, `services/geocoding.ts`, `services/flights.ts`, `services/photos.ts`, `model/photoTrip.ts` | `docs/areas/services.md` |
 | Map looks (styles, layers, fades) | `model/themes.ts`, `view/mapStyle.ts` | ARCHITECTURE.md |
-| Before touching an area, also read its section in docs/pitfalls.md | | `docs/pitfalls.md` |
 | Visual and UX rules | `styles.css`, `design.html` | `DESIGN.md` |
 | Open ideas | | `TODO.md` |
 
@@ -42,26 +41,14 @@ Architecture guidance is in ARCHITECTURE.md. The full write-ups per area are in 
 
 ## 2. What drives the design
 
-1. **The video is the product.** The editor exists to make a good video. Anything the editor shows (markers, team identity, camera) must look exactly as it will in the video. One module decides each look, for example `view/marker.ts` for markers.
-2. **Progressive disclosure.**
-   - Each stop and leg in the list is one short row, and only one is open at a time.
-   - Leg extras sit under "Style, camera & more", grouped as Look, Camera, Timing and Teams.
-   - In the Video tab, format, text, on-screen options and pace stay in view. "Fine-tuning" folds away Camera, Opening & ending, Route & photos and Timing.
-   - A folded section always **shows its current value**, so nothing hides behind a closed row.
-3. **Automatic by default, manual when the user says so.**
-   - Leg durations are automatic ("auto") until the user changes one. A changed leg is marked with the edit icon in the timeline (✎ in the leg row), and ↺ makes it automatic again.
-   - A pace factor scales only the automatic legs.
-   - Camera, zoom and overlap settings work the same way: "Video setting" is the default for each leg, and a leg can override it.
-4. **Never lose user work silently.** Show which legs fell back to straight lines. Validate imports. Remap ids when loading, for example the cuts that split the video into parts.
-5. **Phones are first-class.**
-   - Phones use a bottom sheet with a fixed map.
-   - Controls must be keyboard accessible and usable on narrow screens.
-   - The preview must work full screen.
-6. **Privacy and modest network use.** Every request is started by the user. Photos never leave the browser. No API keys. Don't present community endpoints as production services.
+The users and the design principles (the video is the product, simple first, automatic until touched, phones first-class, keyboard access) are in DESIGN.md. Two more rules hold for all code:
+
+1. **Never lose user work silently.** Show which legs fell back to straight lines. Validate imports. Remap ids when loading, for example the cuts that split the video into parts.
+2. **Privacy and modest network use.** Every request is started by the user. Photos never leave the browser. No API keys. Don't present community endpoints as production services.
 
 ## 3. Pitfalls and lessons learned
 
-Only the general lessons are here; the area-specific ones (camera, map style and tiles, markers, 3D, UI, data, testing) are in `docs/pitfalls.md`.
+Only the general lessons are here; the area-specific ones (camera, map style and tiles, markers, 3D, UI, data) are in `docs/pitfalls.md`.
 
 - **Don't draw the moving marker as a GeoJSON layer** (it trails the camera; it is on the overlay canvas, `Stage.placeMarkers`), and never hand its data to a map style (frozen copy) (details: docs/pitfalls.md)
 - **Blend cameras along the van Wijk path (`mix`), never center and zoom separately**, and a blend keeps the way round it began (`mix(…, turn)`) (details: docs/pitfalls.md)
@@ -74,10 +61,6 @@ Only the general lessons are here; the area-specific ones (camera, map style and
 - When loading a project, remap ids (cuts) or user work is lost (details: docs/pitfalls.md)
 - Don't rebuild whole panels or the bottom sheet on every change: the sheet jumps and the map flickers (details: docs/pitfalls.md)
 - Disclosure states are remembered (`remembered()`): check `.open` before clicking, in code and in tests (details: docs/pitfalls.md)
-- Map fonts are served empty in the tests, so map text never renders; a text check needs real glyphs (details: tests/e2e/README.md, Notes)
-- **Check that a new test fails without the fix** (details: tests/e2e/README.md, Writing tests)
-- Keep test exports short: every exported second is 30 rendered frames (3D with terrain about 0.9 s per frame) (details: tests/e2e/README.md)
-- Routed legs are cached in IndexedDB: tests that count routing requests need a fresh browser context (details: docs/pitfalls.md)
 
 ## 4. Testing
 
@@ -85,5 +68,6 @@ Only the general lessons are here; the area-specific ones (camera, map style and
 - Prefer Vitest unit tests where they fit; use the browser tests for what needs a real page, map or export. **Vitest is not set up yet:** `tests/README.md` says what the first unit test must add.
 - While working, run only the tests for the areas you touch. CI runs every browser suite on a pull request that changes the app or the tests.
 - **Browser tests:** `npm run build`, then `python3 -I tests/e2e/e2e.py dist <chrome> <screenshot-dir> --only <suites>`. In the cloud container, Chrome is `/opt/pw-browsers/chromium`.
-- **Cover everything with as few checks as possible.** New checks may overlap old ones: extend or adapt an existing check before adding one, and remove checks that became obsolete. Checks named in `GUARDS` (`tests/e2e/e2e.py`) guard the pitfalls above: never remove or rename them.
+- **Cover everything with as few checks as possible.** New checks may overlap old ones: extend or adapt an existing check before adding one, and remove checks that became obsolete. Check that a new or changed check fails without the fix. Checks named in `GUARDS` (`tests/e2e/e2e.py`) guard the pitfalls above: never remove or rename them.
 - When changing the map, camera or export, check route creation, rendering, camera movement and an MP4 export in a real browser (the browser suites do this).
+- Test pitfalls (empty map fonts, short exports, the route cache in IndexedDB): `tests/e2e/README.md` → Notes.

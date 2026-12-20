@@ -54,6 +54,7 @@ Rough guide: map, camera or export changes → `editor`, `solo`, `view3d`, `mark
 - A full run takes about 5 minutes on 4 cores (27 suites, 362 checks; it was 6.7 minutes and 542 checks before the trim of Dec 2026). `--jobs N` sets how many suites run at once (default: up to 4). The summary prints each suite's checks in order and the exit code is 1 if any check fails.
 - Every suite ends with a check that the browser logged no errors. An exception inside a suite is reported as a failed check, and the other suites still run.
 - Without a GPU, the browser runs with SwiftShader (`--use-angle=swiftshader`). 3D exports with terrain take about 0.9 s per frame there: slow, not hung.
+- Routed legs are cached in the browser's IndexedDB: a test that counts routing requests needs a fresh browser context (each Playwright context has its own).
 - Screenshots of each step go to the given folder.
 - `photos/` and `photos-android/` are test photos with (and without) locations; `make_photos.py` made them.
 - Never name a variable `box` in the test file: it shadows shapely's `box`.
