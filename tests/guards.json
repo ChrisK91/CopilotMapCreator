@@ -45,9 +45,9 @@
     },
     {
       "pitfall": "A camera step in a part's last pause",
-      "layer": "e2e",
-      "suite": "camera_detours",
-      "check": "Parts: a camera step in a part's last pause holds to the end of the part"
+      "layer": "unit",
+      "file": "tests/unit/view/camera-detours.test.ts",
+      "title": "a camera step in a part's last pause holds to the end of the part"
     },
     {
       "pitfall": "A look-at-place move carried into the move after it",

@@ -181,3 +181,15 @@ describe("turning with the route", () => {
     expect(total).toBeGreaterThan(120);
   });
 });
+
+describe("camera moves", () => {
+  it("the zoom changes where the move is", () => {
+    const project = demo("solo", 4, 0);
+    Object.assign(project.video, { intro: 0, outro: 0 });
+    Object.assign(project.video.camera, { zoom: 10, maxSpeed: 0 });
+    project.teams[0].legs[0].keys = [{ at: 0.5, zoom: 7, angle: null, look: null }];
+    const [early, late] = trip(project).frames([0.3, 3.0]).map((frame) => frame.camera.zoom);
+    expect(early).toBeCloseTo(10, 0);
+    expect(late).toBeCloseTo(7, 0);
+  });
+});

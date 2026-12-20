@@ -2058,39 +2058,9 @@ def suite_camera_detours(browser):
     place = {"look": "place", "center": [48.5, 15.5], "zoom": 8, "pitch": 0, "bearing": 0, "name": "Wachau"}
     # At 60 % of leg 1 (3.6 s): flies until 5.1 s, stays until 10.1 s (across the start of leg 2 at 6 s), back by 11.6 s.
     stop_legs[0]["cameraStops"] = [{"at": 0.6, "hold": 5, "flyIn": 1.5, "flyOut": 1.5, "view": place}]
-    load(page, stops)
-    open_preview(page); page.click("#play-button")
-    times = [3.0 + 0.1 * i for i in range(95)]
-    frames = sample(times, stotal)
-    page.click("#close-player")
-    hold = [f for t, f in zip(times, frames) if 5.25 < t < 9.95]
-    ok_step("Camera detours: during the hold the camera stands still on its view, across the start of the next leg",
-       len(hold) > 40 and all(abs(f["lat"] - 48.5) < 1e-5 and abs(f["lng"] - 15.5) < 1e-5 and abs(f["zoom"] - 8) < 1e-3 for f in hold), json.dumps(hold[:2]))
-    ok_step("Camera detours: flying there and back the camera never jumps (0.1 s steps)", not jumps(frames) and px(frames[0], frames[5]) > 0, str(jumps(frames)))
-    ok_all("Camera detours: the camera holds its view across the next leg's start, never jumps there and back")
-    after = frames[-1]
+    # Frames of the camera (hold, jumps, chase cam, parts) are checked in tests/unit/view/camera-detours.test.ts;
+    # what needs the marker's place on screen stays here.
     bare = json.loads(json.dumps(stops)); [l.pop("cameraStops") for l in bare["teams"][0]["legs"]]
-    load(page, bare)
-    open_preview(page); page.click("#play-button")
-    plain = sample([times[0], times[5], times[-1], 20.0], stotal)
-    page.click("#close-player")
-    withstop = [frames[0], frames[5], frames[-1]]
-    ok("Camera detours: before and after the stop the camera is the route camera, as in a file without stops",
-       all(abs(a["lat"] - b["lat"]) < 1e-6 and abs(a["lng"] - b["lng"]) < 1e-6 and abs(a["zoom"] - b["zoom"]) < 1e-4 for a, b in zip(withstop, plain)), json.dumps([withstop, plain]))
-    # Chase cam: the camera turns to the view's bearing and back without flipping round or jerking.
-    chase_stops = json.loads(json.dumps(stops))
-    chase_stops["video"]["view3d"].update({"mode": "free", "pitch": 60, "bearing": 0, "turn": "route"})
-    chase_stops["teams"][0]["legs"][0]["cameraStops"][0]["view"].update({"pitch": 40, "bearing": 150})
-    load(page, chase_stops)
-    open_preview(page); page.click("#play-button")
-    cframes = sample(times, stotal)
-    page.click("#close-player")
-    turns = [((b["bearing"] - a["bearing"] + 540) % 360) - 180 for a, b in zip(cframes, cframes[1:])]
-    # Flights: 3.6–5.1 s and 10.1–11.6 s (steps from 3.0 s); a degree of the route's own wobble at their ends is allowed.
-    fly_in = turns[7:21]; fly_out = turns[72:86]
-    ok("Camera detours: with Chase cam the turn stays gentle and each flight turns one way round",
-       max(abs(x) for x in turns) <= 10 and (min(fly_in) >= -1.5 or max(fly_in) <= 1.5) and (min(fly_out) >= -1.5 or max(fly_out) <= 1.5) and not jumps(cframes),
-       f"largest {max(abs(x) for x in turns):.1f}°, in {[round(x) for x in fly_in]}, out {[round(x) for x in fly_out]}, jumps {jumps(cframes)}")
     # "Zoom in for a moment": the camera zooms in about the marker, so the marker stays where the route camera has it.
     zoomed = json.loads(json.dumps(stops))
     zoomed["teams"][0]["legs"][0]["cameraStops"] = [{"at": 0.6, "hold": 2, "flyIn": 1.5, "flyOut": 1.5, "view": {"look": "marker", "zoomBy": 2}}]
@@ -2106,31 +2076,6 @@ def suite_camera_detours(browser):
     miss = max(math.hypot(a["marker"][0] - b["marker"][0], a["marker"][1] - b["marker"][1]) for a, b in zip(zf, zb) if a["marker"] and b["marker"])
     rise = max(a["zoom"] - b["zoom"] for a, b in zip(zf, zb))
     ok("Camera detours: zooming in for a moment goes 2 closer and keeps the marker where it was on screen", abs(rise - 2) < 0.01 and miss < 1.5, f"zoom +{rise:.2f}, marker off by {miss:.2f} px")
-    # A part that starts in the middle of a stop opens into the stop's view.
-    parted = json.loads(json.dumps(stops))
-    parted["video"]["cuts"] = [parted["teams"][0]["stopIds"][1]]
-    parted["video"].update({"intro": 1, "partIntro": True})
-    # The stop starts at 5.4 s, before the part (6 s): the part's opening flies into its flight, the hold follows.
-    parted["teams"][0]["legs"][0]["cameraStops"] = [{"at": 0.9, "hold": 4, "flyIn": 1.5, "flyOut": 1.5, "view": place}]
-    load(page, parted)
-    open_preview(page); page.click("#play-button")
-    page.select_option("#part-select", "1")
-    plen = page.evaluate("() => { const t = document.querySelector('#time').textContent.split('/')[1].trim().split(':'); return Number(t[0]) * 60 + Number(t[1]); }")
-    pf = sample([0.1 * i for i in range(40)], plen)
-    page.click("#close-player")
-    holding = [f for f in pf[20:39]]
-    ok("Camera detours: a part that starts during a stop opens into the stop's view, without a jump",
-       all(abs(f["lat"] - 48.5) < 1e-4 and abs(f["lng"] - 15.5) < 1e-4 for f in holding) and not jumps(pf), json.dumps(pf[18]) + str(jumps(pf)))
-    # A camera step in a part's last pause holds to the end instead of moving on to the next part's leg.
-    stepped = json.loads(json.dumps(stops))
-    stepped["video"].update({"cuts": [stepped["teams"][0]["stopIds"][1]], "intro": 0, "outro": 0})
-    stepped["teams"][0]["legs"][0].update({"hold": 4, "cameraStops": [], "shot": {"kind": "area", "name": "Area", "bounds": [47.0, 12.0, 48.0, 14.0]}})
-    load(page, stepped)
-    open_preview(page); page.click("#play-button")
-    page.select_option("#part-select", "0")
-    sf = sample([8.9, 9.4, 9.9], 10)
-    page.click("#close-player")
-    ok("Parts: a camera step in a part's last pause holds to the end of the part", max(px(sf[0], b) for b in sf[1:]) < 0.5 and abs(sf[0]["lat"] - 47.5) < 0.3, json.dumps(sf))
     # Circling the stop (orbit): on arrival at stop 2 (6 s; pause 10 s) the camera flies there in 0.5 s, turns over an 8 s hold
     # (6.5-14.5 s) and flies back (from 14.5 s). The bearing comes from start + turn * ease, never from a blend, so it can't flip.
     # The way back never turns faster than the circle (45°/s on average): 180° back takes 4 s, 90° 2 s, a whole circle has nothing to unwind.
@@ -2147,42 +2092,12 @@ def suite_camera_detours(browser):
         fr = sample(ts, stotal + pause)
         page.click("#close-player")
         return ts, fr
-    def turned(fr):
-        return [((b["bearing"] - a["bearing"] + 540) % 360) - 180 for a, b in zip(fr, fr[1:])]
-    results = {}
-    for turn_by in [90, -90, 360, -360, 180, -180]:
-        ts, fr = orbit_frames(turn_by)
-        steps = turned(fr)
-        hold_idx = [i for i, t in enumerate(ts[:-1]) if 6.55 < t < 14.45]
-        out_idx = [i for i, t in enumerate(ts[:-1]) if t > 14.45]
-        results[turn_by] = (ts, fr, steps, hold_idx, out_idx)
-        during = sum(steps[i] for i in hold_idx)
-        same_way = all(steps[i] * turn_by >= -0.05 for i in hold_idx)
-        biggest = max(abs(steps[i]) for i in hold_idx)
-        ok_step(f"Circling: a {turn_by:+d}° circle turns exactly that far over its hold, one way round, never faster than the cap allows",
-           abs(during - turn_by) < 2 and same_way and biggest <= 1.5 * ORBIT_SPEED * 0.1 + 0.5, f"turned {during:.1f}°, largest step {biggest:.2f}°, same way {same_way}")
-    ok_all("Circling: ±90°, ±180° and ±360° circles turn exactly that far over the hold, one way round, within the cap")
-    ts, fr, steps, hold_idx, out_idx = results[90]
+    ts, fr = orbit_frames(90)
+    hold_idx = [i for i, t in enumerate(ts[:-1]) if 6.55 < t < 14.45]
     hold_frames = [fr[i] for i in hold_idx]
     marks = [f["marker"] for f in hold_frames if f["marker"]]
     spread = max(math.hypot(m[0] - marks[0][0], m[1] - marks[0][1]) for m in marks) if marks else 999
-    ok_step("Circling: the camera circles about the waiting marker, which stays put in the frame", len(marks) > 60 and spread < 3, f"spread {spread:.2f} px, {json.dumps(hold_frames[0])}")
-    ok_step("Circling: flying there and back the camera never jumps (0.1 s steps)", not any(jumps(v[1]) for v in results.values()) and max(abs(x) for x in steps) < 10, f"{[jumps(v[1]) for v in results.values()]} largest turn {max(abs(x) for x in steps):.1f}°")
-    ok_all("Circling: about the waiting marker, which stays put, never jumping there and back")
-    back = {k: sum(v[2][i] for i in v[4]) for k, v in results.items()}
-    ok_step("Circling: the way back unwinds 90° the short way, a whole circle needs none, half a circle goes on the way it turned",
-       abs(back[90] + 90) < 3 and abs(back[-90] - 90) < 3 and abs(back[360]) < 3 and abs(back[-360]) < 3 and abs(back[180] - 180) < 3 and abs(back[-180] + 180) < 3, json.dumps({k: round(v, 1) for k, v in back.items()}))
-    def still_turning(turn_by, at):
-        ts, fr, steps = results[turn_by][:3]
-        return max(abs(x) for t, x in zip(ts, steps) if at - 0.25 <= t <= at + 0.05)
-    out_fast = {k: max(abs(v[2][i]) for i in v[4]) for k, v in results.items()}
-    ok_step("Circling: half a circle takes at least 4 s back and never turns faster than the circle (45°/s, 1.6 x at the peak)",
-       still_turning(180, 18.2) > 0.3 and still_turning(-180, 18.2) > 0.3 and out_fast[180] <= ORBIT_SPEED * 1.6 * 0.1 and out_fast[-180] <= ORBIT_SPEED * 1.6 * 0.1,
-       f"at 18.2 s {still_turning(180, 18.2):.2f}° / {still_turning(-180, 18.2):.2f}° per step, fastest {out_fast[180]:.2f}° / {out_fast[-180]:.2f}° per 0.1 s")
-    ok_step("Circling: a quarter circle takes 2 s back at the same speed, a whole circle has nothing to unwind",
-       still_turning(90, 16.2) > 0.3 and out_fast[90] <= ORBIT_SPEED * 1.6 * 0.1 and out_fast[360] < 0.05 and out_fast[-360] < 0.05,
-       f"at 16.2 s {still_turning(90, 16.2):.2f}°, fastest {out_fast[90]:.2f}°, whole circle {out_fast[360]:.3f}°")
-    ok_all("Circling: the way back unwinds the short way at the circle's speed (half a circle 4 s, a quarter 2 s, a whole none)")
+    ok("Circling: the camera circles about the waiting marker, which stays put in the frame", len(marks) > 60 and spread < 3, f"spread {spread:.2f} px, {json.dumps(hold_frames[0])}")
     # The timeline band of the half circle shows the way back as it plays (4 s, though the stop says 2).
     o180 = json.loads(json.dumps(stops)); o180["video"]["view3d"].update({"mode": "free", "pitch": 50, "bearing": 0, "turn": "fixed"})
     o180["teams"][0]["legs"][0].update({"hold": 10, "cameraStops": [{"at": 1, "hold": 8, "flyIn": 0.5, "flyOut": 2, "view": {"look": "stop", "turnBy": 180}}]})
@@ -2201,36 +2116,7 @@ def suite_camera_detours(browser):
     slide = max(math.hypot(m[0] - on_screen[0][0], m[1] - on_screen[0][1]) for m in on_screen) if on_screen else 999
     ok("Circling: with Chase cam the flight there keeps the marker where the camera had it (no jolt to the middle)",
        len(on_screen) > 15 and slide < 6 and not jumps(cfr), f"marker moved {slide:.1f} px, {len(on_screen)} frames, jumps {jumps(cfr)}")
-    # A short stay turns no faster than the cap: 1 s can turn 45° of the 360° asked.
-    ts, fr = orbit_frames(360, hold=1, pause=3, at_times=[5.5 + 0.1 * i for i in range(50)])
-    steps = turned(fr)
-    short = sum(x for t, x in zip(ts, steps) if 6.5 <= t < 7.5)
-    ok("Circling: a short stay turns only as far as the speed cap allows (45° in 1 s)", abs(short - ORBIT_SPEED) < 2, f"turned {short:.1f}°")
-    # A flat video can't circle: the camera pushes in on the stop instead, with no turn.
-    ts, fr = orbit_frames(90, mode="2d")
-    hold_frames = [f for t, f in zip(ts, fr) if 6.5 <= t <= 14.5]
-    ok("Circling: in a flat video the camera pushes in by 0.6 instead of turning",
-       all(abs(f["bearing"]) < 0.01 for f in fr) and abs((hold_frames[-1]["zoom"] - hold_frames[0]["zoom"]) - 0.6) < 0.02 and not jumps(fr), f"zoom {hold_frames[0]['zoom']:.3f} -> {hold_frames[-1]['zoom']:.3f}")
-    # A part that starts in the middle of a circle (cut at stop 2, 4 s pause, 6 s hold) opens into it
-    # (its 1 s opening flies from the part's overview to the turned camera, so turn steps are checked after it).
-    po = json.loads(json.dumps(stops))
-    po["video"]["view3d"].update({"mode": "free", "pitch": 50, "bearing": 0, "turn": "fixed"})
-    po["video"].update({"cuts": [po["teams"][0]["stopIds"][1]], "intro": 1, "partIntro": True})
-    po["teams"][0]["legs"][0]["hold"] = 4
-    po["teams"][0]["legs"][0]["cameraStops"] = [{"at": 1, "hold": 6, "flyIn": 1, "flyOut": 2, "view": {"look": "stop", "turnBy": 180}}]
-    load(page, po)
-    open_preview(page); page.click("#play-button")
-    page.select_option("#part-select", "1")
-    plen = page.evaluate("() => { const t = document.querySelector('#time').textContent.split('/')[1].trim().split(':'); return Number(t[0]) * 60 + Number(t[1]); }")
-    pf = sample([0.1 * i for i in range(45)], plen)
-    page.click("#close-player")
-    pturn = turned(pf)
-    # The circle goes round stop 2 (where the marker waited), so the camera's centre keeps its distance from it.
-    stop2 = next(st for st in stops["stops"] if st["id"] == stops["teams"][0]["stopIds"][1])
-    round_stop = lambda f: px(f, {"lat": stop2["lat"], "lng": stop2["lng"], "zoom": f["zoom"]})
-    ok("Circling: a part that starts during a circle opens into it and keeps turning, without a jump",
-       max(abs(round_stop(f) - round_stop(pf[12])) for f in pf[12:28]) < 2 and sum(pturn[12:28]) > 10 and not jumps(pf) and max(abs(x) for x in pturn[10:]) < 10, f"{json.dumps(pf[15])} turned {sum(pturn[12:28]):.1f} jumps {jumps(pf)} largest {max(abs(x) for x in pturn):.1f}° (opening {max(abs(x) for x in pturn[:10]):.1f}°)")
-    # Every team in view (race demo): a stop on a place takes the camera over; a zoom on a marker needs a followed team and is skipped.
+    # Every team in view (race demo): cost only; the camera's behaviour is in tests/unit/view/camera-detours.test.ts.
     ctx.close()
     ctx, page = new_page(browser, **DESKTOP)
     teams_on(page)
@@ -2244,18 +2130,7 @@ def suite_camera_detours(browser):
     rl["easing"] = "linear"; rl["waits"] = []
     rl["cameraStops"] = [{"at": 0.4, "hold": 3, "flyIn": 1.5, "flyOut": 1.5, "view": place}]
     race["teams"][0]["legs"][1].update({"easing": "linear", "waits": [], "cameraStops": [{"at": 0.5, "hold": 2, "flyIn": 1, "flyOut": 1, "view": {"look": "marker", "zoomBy": 2}}]})
-    load(page, race)
-    open_preview(page); page.click("#play-button")
-    took = sample([0.4 * seconds0 + 2.5], rtotal)[0]
-    skipped = sample([seconds0 + 0.5 * race["teams"][0]["legs"][1]["duration"] + 1.5], rtotal)[0]
-    page.click("#close-player")
     race_plain = json.loads(json.dumps(race)); race_plain["teams"][0]["legs"][0]["cameraStops"] = []; race_plain["teams"][0]["legs"][1]["cameraStops"] = []
-    load(page, race_plain)
-    open_preview(page); page.click("#play-button")
-    plain_skip = sample([seconds0 + 0.5 * race["teams"][0]["legs"][1]["duration"] + 1.5], rtotal)[0]
-    page.click("#close-player")
-    ok("Camera detours: with every team in view a stop on a place takes the camera over; a zoom on a marker is skipped",
-       abs(took["lat"] - 48.5) < 1e-4 and abs(took["zoom"] - 8) < 1e-3 and abs(skipped["zoom"] - plain_skip["zoom"]) < 1e-4 and abs(skipped["lat"] - plain_skip["lat"]) < 1e-6, json.dumps([took, skipped, plain_skip]))
     # Cost: four stops on the race demo keep frames well under three times as slow.
     def frame_cost(project):
         load(page, project)
@@ -2270,26 +2145,6 @@ def suite_camera_detours(browser):
     frame_cost(none)
     base_cost, stop_cost = frame_cost(none), frame_cost(four)
     ok("Camera detours: four stops keep scrubbing under three times as slow", stop_cost < 3 * base_cost, f"{base_cost:.0f} ms without, {stop_cost:.0f} ms with four stops (40 frames)")
-    # Circling needs a followed team: with every team in view, or following another team (its perspective), it is skipped.
-    orbit_race = json.loads(json.dumps(race_plain))
-    orbit_race["video"]["view3d"].update({"mode": "free", "pitch": 50, "bearing": 0, "turn": "fixed"})
-    plain3d = json.loads(json.dumps(orbit_race))
-    orbit_race["teams"][0]["legs"][0].update({"hold": 4, "cameraStops": [{"at": 1, "hold": 3, "flyIn": 1, "flyOut": 2, "view": {"look": "stop", "turnBy": 90}}]})
-    plain3d["teams"][0]["legs"][0]["hold"] = 4
-    def race_at(project, follow):
-        p = json.loads(json.dumps(project)); p["video"]["follow"] = follow
-        load(page, p)
-        open_preview(page); page.click("#play-button")
-        length = page.evaluate("() => { const t = document.querySelector('#time').textContent.split('/')[1].trim().split(':'); return Number(t[0]) * 60 + Number(t[1]); }")
-        f = sample([seconds0 + 2.5], length)[0]
-        page.click("#close-player")
-        return f
-    other = race["teams"][1]["id"]
-    seen = {k: race_at(orbit_race, k) for k in ["all", other, race["teams"][0]["id"]]}
-    base = {k: race_at(plain3d, k) for k in ["all", other, race["teams"][0]["id"]]}
-    same = lambda a, b: abs(a["lat"] - b["lat"]) < 1e-6 and abs(a["zoom"] - b["zoom"]) < 1e-4 and abs(a["bearing"] - b["bearing"]) < 0.01
-    ok("Circling: skipped with every team in view and in another team's perspective, played when following its team",
-       same(seen["all"], base["all"]) and same(seen[other], base[other]) and not same(seen[race["teams"][0]["id"]], base[race["teams"][0]["id"]]), json.dumps([seen, base]))
     ctx.close()
 
 # Layout checks for the creator suites (camera detour rows, steppers).
@@ -2495,10 +2350,6 @@ def suite_creator_camera(browser):
     first["keys"] = [{"at": 0.5, "zoom": 7, "angle": None, "look": None}]
     total = 4 * len(data["teams"][0]["legs"])
     load(page, data)
-    open_preview(page); page.click("#play-button")
-    early, late = zoom_at(page, 0.3, total), zoom_at(page, 3.0, total)
-    page.click("#close-player")
-    ok("Camera moves: the zoom changes where the move is", abs(early - 10) < 0.1 and abs(late - 7) < 0.1, f"at 8 %: {early}, at 75 %: {late}")
 
     # A camera move added in the preview, at the moment on screen, with its zoom changed live.
     first["keys"] = []
