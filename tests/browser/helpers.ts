@@ -1,3 +1,5 @@
+import { png } from "./fakes/dem";
+import { execFileSync } from "node:child_process";
 import type { Page } from "@playwright/test";
 
 /** Waits until the page has nothing left to do: no routing or search under way, no debounce before an undo step
@@ -136,3 +138,38 @@ export const statusSays = (page: Page, text: string, timeout = 10000) => page.wa
 export const legSeconds = async (page: Page, i: number) => Number((await page.locator(".leg").nth(i).locator(".leg-time").innerText()).split(" s")[0]);
 export const legAuto = async (page: Page, i: number) => !(await page.locator(".leg").nth(i).locator(".leg-time").innerText()).includes("✎");
 export const stopNames = (page: Page) => page.locator(".stop-name").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
+
+const SLOW = Number(process.env.E2E_SLOW ?? 1);
+/** Milliseconds to wait for an export of this many seconds of video: 10 s plus a quarter second a frame
+ *  (perFrame 0.9 for 3D with terrain). A hang then fails in a minute, not in five. */
+export const exportTimeout = (seconds: number, fps = 30, perFrame = 0.25) => Math.round((10 + seconds * fps * perFrame) * 1000 * SLOW);
+
+/** Codec, size, duration and frame count of a video file (needs ffprobe). */
+export function ffprobe(path: string) {
+  const out = execFileSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,width,height,nb_frames:format=duration", "-of", "json", path], { encoding: "utf8" });
+  const data = JSON.parse(out);
+  const s = data.streams[0];
+  return { codec: s.codec_name as string, width: s.width as number, height: s.height as number, duration: Number(data.format.duration), frames: Number(s.nb_frames ?? 0) };
+}
+
+/** Moves the preview's position slider (0–1000) as a drag would. */
+export const scrubTo = (page: Page, value: number) =>
+  page.evaluate((v) => { const s = document.querySelector("#scrubber") as HTMLInputElement; s.value = String(v); s.dispatchEvent(new Event("input")); }, value);
+
+/** Clicks Export and saves the download to the test's output folder; returns its path. */
+export async function exportTo(page: Page, path: string, timeout: number, button = "#export-button") {
+  const download = page.waitForEvent("download", { timeout });
+  await page.click(button);
+  await (await download).saveAs(path);
+  return path;
+}
+
+/** A 400 × 300 picture of one colour, as a PNG file's bytes (for photo uploads). */
+export function solidPng(r: number, g: number, b: number): Buffer {
+  const rgb = new Uint8Array(400 * 300 * 3);
+  for (let i = 0; i < rgb.length; i += 3) { rgb[i] = r; rgb[i + 1] = g; rgb[i + 2] = b; }
+  return png(400, 300, rgb);
+}
+
+/** A GPX track of 80 points winding north-east through the Alps. */
+export const GPX = `<gpx><trk><name>Alpine hike</name><trkseg>${Array.from({ length: 80 }, (_, i) => `<trkpt lat="${47.3 + i * 0.004}" lon="${11.4 + i * 0.006 + 0.01 * Math.sin(i / 4)}"/>`).join("")}</trkseg></trk></gpx>`;

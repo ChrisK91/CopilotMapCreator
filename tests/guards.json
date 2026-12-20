@@ -33,9 +33,9 @@
     },
     {
       "pitfall": "Stuck Undo (readProject gives stops new ids)",
-      "layer": "e2e",
-      "suite": "features",
-      "check": "Undo after routing steps back through every added stop"
+      "layer": "browser",
+      "file": "tests/browser/specs/features.spec.ts",
+      "title": "Undo after routing steps back through every added stop"
     },
     {
       "pitfall": "Neu-Ulm is a place, not two airport codes",

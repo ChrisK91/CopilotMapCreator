@@ -1,7 +1,7 @@
 import { crc32, deflateSync } from "node:zlib";
 
 /** A grey-free RGB PNG from raw pixels (no dependency: 8-bit truecolour, no filtering). */
-function png(width: number, height: number, rgb: Uint8Array): Buffer {
+export function png(width: number, height: number, rgb: Uint8Array): Buffer {
   const rows = Buffer.alloc((width * 3 + 1) * height);
   for (let y = 0; y < height; y += 1) {
     rows[y * (width * 3 + 1)] = 0;

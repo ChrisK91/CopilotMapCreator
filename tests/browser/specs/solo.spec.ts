@@ -1,0 +1,108 @@
+import { expect, test } from "../fixtures";
+import { exportTimeout, ffprobe, GPX, legAuto, legMode, legSeconds, openPreview, openStop, routeReady, seconds, setBound, settle, solidPng, stageIdle } from "../helpers";
+
+// Solo demo: opening, ending, arrival photo, export in parts, pace, credits, GPX, old and invalid files, globe.
+test("demo, arrival photo, opening and ending, parts export, even pace, GPX, old and invalid files, globe", async ({ app: page }, info) => {
+  await page.click("#menu summary");
+  await page.click("#new-project");
+  await page.click("#tab-route");
+  await page.click("text=Start from the demo");
+  await routeReady(page);
+  await settle(page);
+  await expect(page.locator(".stop")).toHaveCount(5);
+  expect(await page.locator(".team-chip:not(.team-add)").count()).toBeLessThanOrEqual(1);
+  expect(await legAuto(page, 0), "auto pace").toBe(true);
+
+  await page.click("#menu summary");
+  await page.locator("#photos-switch").check();
+  await page.keyboard.press("Escape");
+  await openStop(page, 1);
+  const chooser = page.waitForEvent("filechooser");
+  await page.locator(".stop").nth(1).getByRole("button", { name: "Add photos" }).click();
+  await (await chooser).setFiles([{ name: "berlin.png", mimeType: "image/png", buffer: solidPng(0xdd, 0x55, 0xaa) }]);
+  await expect(page.locator(".photo-thumb")).toHaveCount(1);
+
+  const leg0 = await legSeconds(page, 0);
+  let legsTotal = 0;
+  for (let i = 0; i < 4; i += 1) legsTotal += await legSeconds(page, i);
+  await openPreview(page);
+  const total = 2 + legsTotal + 3;
+  const shown = (await page.innerText("#time")).split("/")[1].trim();
+  expect(shown, "video includes opening and ending").toBe(`${Math.floor(total / 60)}:${String(Math.round(total % 60)).padStart(2, "0")}`);
+  await stageIdle(page, () => page.locator("#scrubber").fill(String(Math.floor((1000 * 0.3) / total))));
+  await page.locator("#scrubber").fill(String(Math.floor((1000 * (2 + leg0 + 0.8)) / total)));
+  await settle(page);
+  await stageIdle(page, () => page.locator("#scrubber").fill("995"));
+  await expect(page.locator("#share-video")).toBeHidden(); // no share button without phone sharing
+
+  // Export in parts.
+  await page.evaluate(() => { const s = document.querySelector('select[data-bind="video.quality"]') as HTMLSelectElement; s.value = "720"; s.dispatchEvent(new Event("change", { bubbles: true })); });
+  await setBound(page, "timing.paceFactor", 0.5); // shorter legs: shorter parts to export
+  await page.click("#parts-button");
+  const length = page.locator("#parts-panel .stepper-input");
+  await length.fill("10");
+  await length.blur();
+  await page.locator("#parts-panel button", { hasText: "Split automatically" }).click();
+  await settle(page);
+  const lengths = (await page.locator(".part-row").allInnerTexts()).map((r) => r.split("\n")[2]);
+  expect(lengths.length).toBeGreaterThanOrEqual(3);
+  expect(lengths.every((l) => seconds(l) <= 10), `none too long: ${lengths}`).toBe(true);
+  const download = page.waitForEvent("download", { timeout: exportTimeout(11) });
+  await page.locator(".part-row").first().locator("button", { hasText: "Export" }).click();
+  const dl = await download;
+  const file = info.outputPath("part1.mp4");
+  await dl.saveAs(file);
+  const video = ffprobe(file);
+  expect(dl.suggestedFilename()).toContain("part-1-of-");
+  expect(Math.abs(video.duration - seconds(lengths[0]) - 1), "a part exports as its own short MP4").toBeLessThan(1.2);
+  await page.waitForFunction("document.querySelector('#export-status').textContent.startsWith('Done')", undefined, { timeout: 10000 });
+  await page.selectOption("#part-select", "1");
+  expect((await page.innerText("#time")).endsWith(lengths[1])).toBe(true);
+  await expect(page.locator("#export-button")).toContainText("Export part 2");
+  await stageIdle(page, () => page.locator("#scrubber").fill("60"));
+  await page.click("#parts-button");
+  await page.locator("#parts-panel button", { hasText: "One video again" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#part-select")).toBeHidden();
+  await expect(page.locator("#export-button")).toHaveText("Export MP4");
+  await page.click("#close-player");
+  await setBound(page, "timing.paceFactor", 1);
+  await page.click("#tab-video");
+  await page.locator('input[name="pace"][value="even"]').check({ force: true });
+  await page.click("#tab-route");
+  const times = new Set<number>();
+  for (let i = 0; i < 4; i += 1) times.add(await legSeconds(page, i));
+  expect(times.size, "even pace gives every auto leg the same time").toBe(1);
+  await page.click("#menu summary");
+  await page.locator("#photos-switch").uncheck();
+  await page.keyboard.press("Escape");
+
+  // A GPX trip appends stops and a GPX leg.
+  await page.setInputFiles("#gpx-trip", { name: "hike.gpx", mimeType: "application/gpx+xml", buffer: Buffer.from(GPX) });
+  await expect(page.locator(".stop")).toHaveCount(7);
+  await expect(page.locator(".leg-mode").last()).toHaveText("GPX");
+
+  // A version 1 project opens (mode, timing, style kept).
+  const v1 = {
+    format: "waypoint-slop-project", version: 1,
+    stops: [{ id: "a", name: "Paris", lat: 48.857, lng: 2.352, icon: "🚆", label: "", color: "#a9ecce" }, { id: "b", name: "Berlin", lat: 52.52, lng: 13.405, icon: "🚆", label: "Night train", color: "#a9ecce" }],
+    newStop: { icon: "🚆", label: "" }, routeMode: "rail", importedTrack: null,
+    segments: [{ from: "a", to: "b", settings: { mode: "follow", place: "", lat: null, lng: null, duration: 9, defaultDuration: false, zoom: 5, easing: "linear", freezeMode: "hold", freezeDuration: 3, color: "#123456", lineStyle: "dashed", weight: 6 } }],
+    video: { resolution: "1920x1080", duration: 15, mapView: "3d", showExportHeadline: true, exportHeadline: "Old project", followStopMarkers: false, showFollowMarker: true, followMarkerIcon: "✦", followMarkerColor: "#ffc38f", followMarkerSize: 38, terrain: false },
+  };
+  await page.setInputFiles("#project-file", { name: "old.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(v1)) });
+  await expect(page.locator(".stop")).toHaveCount(2);
+  await settle(page);
+  expect(await legMode(page, 0)).toBe("Rail");
+  expect(await legSeconds(page, 0)).toBe(9);
+  await expect(page.locator('input[value="globe"]')).toBeChecked();
+  await expect(page.locator('input[data-bind="video.headline"]')).toHaveValue("Old project");
+
+  // An invalid project is rejected.
+  await page.setInputFiles("#project-file", { name: "bad.json", mimeType: "application/json", buffer: Buffer.from('{"format":"other"}') });
+  await expect(page.locator("#status")).toContainText("not a valid");
+  await settle(page);
+  await openPreview(page);
+  await stageIdle(page, () => page.locator("#scrubber").fill("300"));
+  await page.click("#close-player");
+});

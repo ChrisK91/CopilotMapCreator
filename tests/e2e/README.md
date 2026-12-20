@@ -1,6 +1,6 @@
 # Browser tests (Python, being moved to TypeScript)
 
-**The suites are moving to `tests/browser` (`@playwright/test`, `npm run test:browser`, see tests/browser/README.md).** `design` (a unit test and `design.spec.ts`), `review`, `fixes`, `photos`, `timeline`, `phone`, `marker`, `routing` and `search` have moved; port a suite when you next change it, then delete it here. The fake servers exist in both languages until the last suite has moved.
+**The suites are moving to `tests/browser` (`@playwright/test`, `npm run test:browser`, see tests/browser/README.md).** `design` (a unit test and `design.spec.ts`), `review`, `fixes`, `photos`, `timeline`, `phone`, `marker`, `routing`, `search`, `clock`, `teams`, `features` and `solo` have moved; port a suite when you next change it, then delete it here. The fake servers exist in both languages until the last suite has moved.
 
 Playwright (Python) tests against the built app, with fake local servers for vector tiles, routing (BRouter), Overpass, Nominatim (search and reverse lookups), adsbdb and terrarium elevation tiles. No real map service is contacted. They cover routing, rendering, camera steadiness, phone layouts and real MP4 exports.
 
@@ -20,9 +20,6 @@ Each suite starts from a fresh page and runs in its own browser process, so suit
 | Suite | Covers | Time alone |
 |---|---|---|
 | `editor` | Selection, map menu, shortcuts, leg details, undo, timeline, pictures, map styles, preview, still image, MP4 export, saving | ~60 s |
-| `teams` | Request batching, share links, teams (split, ride along, meet, delete), autosave, dark mode | ~25 s |
-| `clock` | Trip clock: estimates, waits, conflicts, leaving together, clock video export | ~60 s |
-| `solo` | Solo demo: opening, ending, arrival photo, export in parts, pace, credits, GPX, old and invalid files, globe | ~60 s |
 | `view3d` | 3D: tilted and free views, angles in the video, turning with the route, per-leg angles, smoothed camera heights on terrain, flight arcs | ~65 s |
 | `camera_view` | Video camera: slider readouts, speed limit on fast legs, the opening's hold, start view, the still end, stop names clear of the marker, layer order | ~75 s |
 | `camera_steady` | Every team in view with camera steps, tile levels fading in as the camera zooms, no wavering across a tile level on fast legs, damping, marker path, turning with the route | ~85 s |
@@ -35,7 +32,6 @@ Each suite starts from a fresh page and runs in its own browser process, so suit
 | `editing` | For video editors: follow switches (preview bar, Video tab, timeline), perspectives, timecode tracks, markers CSV, YouTube chapters, pictures at every arrival, text-only video on a key colour, points scoring, news from other teams (camera visits, notes, banner length) | ~55 s |
 | `shapes_picker` | Marker shapes: the picker, where each shape stands on the map, a leg's own shape, the ring switch, the picture section | ~90 s |
 | `shapes_tuning` | Arrow heading, pulsing Dot, shape per team, the marker's fine-tuning, perspective size, old files, "From this leg on" | ~60 s |
-| `features` | Guided start, mini preview, history and versions, bend-point legs, the video camera, team extras | ~50 s |
 | `screens` | Screenshots for UX reviews: desktop and phone, light and dark, from the empty start to the team race. **On demand:** a run without `--only` skips it; run `--only screens` (in CI: start the workflow by hand and list `screens`) | ~40 s |
 
 Rough guide: map, camera or export changes → `editor`, `solo`, `view3d`, `marker`, `camera`, `creator`, `editing`, `shapes`; itinerary and search → `search`, `routing`, `editor`; teams → `teams`, `review`, `clock`; layout and CSS → `design`, `phone`, `review` (and `screens` for a UX review).
