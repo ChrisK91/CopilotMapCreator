@@ -66,7 +66,7 @@ Only the general lessons are here; the area-specific ones (camera, map style and
 
 - See `tests/README.md` (which kind of test) and `tests/e2e/README.md` (running and writing browser tests). Long test output costs tokens: run only what you need and keep output short.
 - Prefer Vitest unit tests where they fit; use the browser tests for what needs a real page, map or export. **Vitest is not set up yet:** `tests/README.md` says what the first unit test must add.
-- While working, run only the tests for the areas you touch. CI runs every browser suite on a pull request that changes the app or the tests.
+- Run only the tests for the code you touch, also before a commit; don't run the whole suite. CI runs every browser suite on a pull request that changes the app or the tests.
 - **Browser tests:** `npm run build`, then `python3 -I tests/e2e/e2e.py dist <chrome> <screenshot-dir> --only <suites>`. In the cloud container, Chrome is `/opt/pw-browsers/chromium`.
 - **Cover everything with as few checks as possible.** New checks may overlap old ones: extend or adapt an existing check before adding one, and remove checks that became obsolete. Check that a new or changed check fails without the fix. Checks named in `GUARDS` (`tests/e2e/e2e.py`) guard the pitfalls above: never remove or rename them.
 - When changing the map, camera or export, check route creation, rendering, camera movement and an MP4 export in a real browser (the browser suites do this).

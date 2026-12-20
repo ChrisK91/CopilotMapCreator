@@ -1,6 +1,6 @@
 # Testing
 
-Long test output costs tokens: run only the tests for the areas you change, and keep output short.
+Long test output costs tokens: run only the tests for the code you change (also before a commit), and keep output short. CI runs the rest.
 
 ## Kinds of tests
 
