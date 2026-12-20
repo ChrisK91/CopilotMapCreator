@@ -4,27 +4,28 @@ Waypoint Slop (repo `ChrisK91/CopilotMapCreator`) creates animated travel-map vi
 
 It is a static single-page app built with Vite 6, strict TypeScript, MapLibre GL JS 6.20 (OpenFreeMap vector tiles), mediabunny (MP4 export), exifr (photo locations) and country-flag-icons (flag markers). There is no backend. The project lives in memory, and users save it as a JSON file themselves.
 
-ARCHITECTURE.md has the design decisions, layers and data flow (not imported: read it before structural changes). The full write-up of each area is in `docs/areas/` (not imported: read it when you work there). DESIGN.md has the visual and UX rules of the editor (tokens, which control when, writing). This file adds how to work with the owner, what drives the design, what exists, and the general pitfalls (area-specific ones: `docs/pitfalls.md`).
+ARCHITECTURE.md has the design decisions, layers and data flow (not imported: read it before structural changes). The full write-up of each area is in `docs/areas/` (not imported: read it when you work there). DESIGN.md has the visual and UX rules of the editor (tokens, which control when, writing). This file adds how to work with the owner, what drives the design, where each area lives, and the general pitfalls (area-specific ones: `docs/pitfalls.md`).
 
 ## Which doc to read
 
-Architecture guidance is in ARCHITECTURE.md. The full write-ups per area are in `docs/areas/`. **Before changing an area, read its docs/areas file and its section in `docs/pitfalls.md`; subagent briefs must name both.** Briefs for visual work must also require before and after screenshots (section 1). When something is built, describe it there and add a line to section 3 below if it is a new feature.
+Architecture guidance is in ARCHITECTURE.md. The full write-ups per area are in `docs/areas/`. **Before changing an area, read its docs/areas file and its section in `docs/pitfalls.md`; subagent briefs must name both.** Briefs for visual work must also require before and after screenshots (section 1). When something is built, describe it there, and name a new feature and its key code in the table below.
 
-| Change | Read |
-|---|---|
-| Video camera, leg cameras, camera steps, presets, start view, steadiness, follow switches, fast legs | `docs/areas/camera.md` |
-| Camera moves along a leg, waits along a leg | `docs/areas/camera-moves.md` |
-| Camera detours (camera stops), circling a stop (orbit) | `docs/areas/camera-detours.md` |
-| Timeline under the map | `docs/areas/timeline.md` |
-| Moving marker, marker shapes, team markers, flags, captions, stop names | `docs/areas/markers.md` |
-| Export, formats, parts, timecode, markers CSV, chapters, in/out | `docs/areas/export.md` |
-| Teams, leaderboard, events, points, news, trip clock | `docs/areas/teams.md` |
-| 3D, terrain heights, flight arcs | `docs/areas/3d.md` |
-| Routing, search, flights, trip from photos | `docs/areas/services.md` |
-| Itinerary, bend points, selection, map menu, status line, phones, undo and versions, Style tab | `docs/areas/editor.md` |
-| Before touching an area, also read its section in docs/pitfalls.md | `docs/pitfalls.md` |
-| Visual and UX rules | `DESIGN.md` |
-| Open ideas | `TODO.md` |
+| Change | Key code | Read |
+|---|---|---|
+| Itinerary: stops and legs, bend points and runs, selection, map menu, up to six arrival photos per stop, status line, getting started, mini preview, phones, undo and versions, map labels, Style tab | `view/itinerary.ts`, `controller/editor.ts`, `model/runs.ts` (`syncRun`), `#status` / `setStatus`, `controller/guide.ts`, `controller/miniPreview.ts` | `docs/areas/editor.md` |
+| Video camera, leg cameras, camera steps, presets, start view, steadiness, follow switches, fast legs | `model/camera.ts`, `view/scene.ts`, `model/cameraPresets.ts`, `model/follow.ts`; `video.camera`, `leg.shot`, `video.startView`, `damping`, `video.switches`, `maxSpeed` | `docs/areas/camera.md` |
+| Camera moves along a leg (preview **Moment**, key M), waits along a leg (up to four, with captions) | `leg.keys`, `model/cameraKeys.ts`; `leg.waits`, `model/waits.ts` (`waitedProgress`, `editWaits`, `timedWaits`, `waitSpot`) | `docs/areas/camera-moves.md` |
+| Camera detours (camera stops): fly to a place, zoom on the marker, circle the stop (orbit), always back to the live route camera | `leg.cameraStops`, `model/cameraStops.ts` (`ORBIT_SPEED`, `stopFlyOut`), `view/stopsField.ts`, `applyStops` | `docs/areas/camera-detours.md` |
+| Timeline under the map: journey bar, camera lane, strip of marks, Edit and Watch | `view/timelineBar.ts`, `view/timelineMarks.ts`, `view/icons.ts`, `WATCH_EVENT` | `docs/areas/timeline.md` |
+| Moving marker, marker shapes and fine-tuning, team markers, flags, marker path, size by perspective, captions, credits, stop names | `view/overlay.ts`, `view/marker.ts`, `view/markerShape.ts`, `video.traveler` | `docs/areas/markers.md` |
+| Export, formats, fps, quality, layers and key colours, timecode, More exports (perspectives, CSV, chapters, ZIP), in/out, frame steps, parts | `controller/exporter.ts`, `model/timecode.ts`, `model/parts.ts` | `docs/areas/export.md` |
+| Teams (⋯ menu): shared stops and stretches, overlap, leaderboard, events, points, news; trip clock (times of day, meet-ups, up to 31 days) | `legKey` / `syncSharedLeg`, `video.points` / `model/points.ts`, `video.news` / `withVisits`, `model/clock.ts` | `docs/areas/teams.md` |
+| 3D (behind Projection): Tilted, Free 3D, terrain, buildings, turn with the route, per-leg angles, smoothed heights, flight arcs | `model/view3d.ts`, `services/elevation.ts`, `view3d.smoothing`, `view3d.arc` | `docs/areas/3d.md` |
+| Routing, search (places, flight numbers, airport codes), trip from photos | `services/routing.ts`, `controller/search.ts`, `services/geocoding.ts`, `services/flights.ts`, `services/photos.ts`, `model/photoTrip.ts` | `docs/areas/services.md` |
+| Map looks (styles, layers, fades) | `model/themes.ts`, `view/mapStyle.ts` | ARCHITECTURE.md |
+| Before touching an area, also read its section in docs/pitfalls.md | | `docs/pitfalls.md` |
+| Visual and UX rules | `styles.css`, `design.html` | `DESIGN.md` |
+| Open ideas | | `TODO.md` |
 
 ---
 
@@ -37,9 +38,7 @@ Architecture guidance is in ARCHITECTURE.md. The full write-ups per area are in 
 - **One PR per feature batch**, unless the owner says to keep things in the same PR. When asked to stop after creating a PR for review, stop.
 - Make commits as `Claude <noreply@anthropic.com>`. Run `npm run build` before every commit.
 - The owner reviews on a phone and on a computer (sometimes Windows). Bugs often come from real use: photos from Android and iPhone, the bottom sheet on a phone, exports.
-- After a batch, the owner likes an **expert UX review**: look for junk, inconsistencies and regressions, think about features users can't achieve yet, and fix what is clear. Review for two people:
-  - **the amateur** who wants to show a holiday, and
-  - **the expert** who tracks several travellers or teams at once.
+- After a batch, the owner likes an **expert UX review**: look for junk, inconsistencies and regressions, think about features users can't achieve yet, and fix what is clear. Review for each user in DESIGN.md → Target group (amateur, intermediate, expert).
 
 ## 2. What drives the design
 
@@ -60,25 +59,7 @@ Architecture guidance is in ARCHITECTURE.md. The full write-ups per area are in 
    - The preview must work full screen.
 6. **Privacy and modest network use.** Every request is started by the user. Photos never leave the browser. No API keys. Don't present community endpoints as production services.
 
-## 3. What exists, by area
-
-One line per area; the requirements and design of each are in its `docs/areas` file.
-
-- **Itinerary** (`view/itinerary.ts`, `controller/editor.ts`): stops and legs alternate; each leg has mode, emoji, colour, line, camera, zoom, pause, motion curve and optional GPX. Hidden stops (`showMarker: false`) are bend points; a run plays as one leg (`model/runs.ts`, `syncRun`). Right-click / long-press adds a stop; up to six arrival photos per stop. Details: `docs/areas/editor.md`.
-- **Waits along a leg** (`leg.waits`, `model/waits.ts`, `waitedProgress`, `editWaits`, `timedWaits`): up to four stops on the way with optional captions, also added from the preview's camera bar (`waitSpot`). Details: `docs/areas/camera-moves.md`.
-- **Search** (`controller/search.ts`, `services/geocoding.ts`, `services/flights.ts`): Nominatim places, flight numbers and airport-code pairs ("Neu-Ulm" is a place first). Details: `docs/areas/services.md`.
-- **Camera** (`model/camera.ts`, `view/scene.ts`): `video.camera` is the default for legs ("auto"); leg cameras follow / whole leg / fixed, camera steps (`leg.shot`), presets (`model/cameraPresets.ts`), start view (`video.startView`), steadiness (`damping`), follow switches (`video.switches`, `model/follow.ts`), fast-leg limit (`maxSpeed`). Details: `docs/areas/camera.md`.
-- **Camera moves** (`leg.keys`, `model/cameraKeys.ts`, preview **Moment**, key M). Details: `docs/areas/camera-moves.md`.
-- **Camera detours** (`leg.cameraStops`, `model/cameraStops.ts`, `view/stopsField.ts`, `applyStops`): fly to a place, zoom on the marker or circle the stop (orbit, `ORBIT_SPEED`, `stopFlyOut`), always back to the live route camera. Details: `docs/areas/camera-detours.md`.
-- **3D** (`model/view3d.ts`, behind Projection): 2D default, Tilted, Free 3D; terrain, buildings, turn with the route, per-leg angles, smoothed heights (`view3d.smoothing`, `services/elevation.ts`), flight arcs (`view3d.arc`). Details: `docs/areas/3d.md`.
-- **Teams** (⋯ menu): shared stops and stretches (`legKey`, `syncSharedLeg`), overlap modes, team markers, leaderboard, events, points (`video.points`, `model/points.ts`), news (`video.news`, `withVisits`). **Trip clock** (`model/clock.ts`): times of day, meet-ups, up to 31 days. Details: `docs/areas/teams.md`.
-- **Export** (`controller/exporter.ts`, mediabunny, WebCodecs): 16:9, 9:16, 1:1, 4:5 at 720p/1080p/4K; fps, quality, layers and key colours, timecode (`model/timecode.ts`), More exports (perspectives, CSV, chapters, ZIP), in/out, frame steps, parts (`model/parts.ts`). Details: `docs/areas/export.md`.
-- **On screen and markers** (`view/overlay.ts`, `view/marker.ts`, `view/markerShape.ts`): caption, progress, credits, stop names, marker shapes and fine-tuning, marker path (`video.traveler.smooth`), size by perspective. Details: `docs/areas/markers.md`.
-- **Photos** (`services/photos.ts`, `model/photoTrip.ts`): a trip from photo locations and times, arrival slideshows. Details: `docs/areas/services.md`.
-- **Timeline** (`view/timelineBar.ts`, `view/timelineMarks.ts`, `view/icons.ts`): the journey bar, camera lane, strip of marks with Edit and Watch (`WATCH_EVENT`). Details: `docs/areas/timeline.md`.
-- **Status line, getting started, map labels, Style** (`#status`, `setStatus`, `controller/guide.ts`, mini preview, History & versions). Details: `docs/areas/editor.md`; map looks in ARCHITECTURE.md.
-
-## 4. Pitfalls and lessons learned
+## 3. Pitfalls and lessons learned
 
 Only the general lessons are here; the area-specific ones (camera, map style and tiles, markers, 3D, UI, data, testing) are in `docs/pitfalls.md`.
 
@@ -98,8 +79,11 @@ Only the general lessons are here; the area-specific ones (camera, map style and
 - Keep test exports short: every exported second is 30 rendered frames (3D with terrain about 0.9 s per frame) (details: tests/e2e/README.md)
 - Routed legs are cached in IndexedDB: tests that count routing requests need a fresh browser context (details: docs/pitfalls.md)
 
-## 5. Testing
+## 4. Testing
 
-- See `tests/README.md` for details. When writing tests, keep in mind that long output will cost tokens.
-- Prefer vitest unit tests if applicable. Stick to e2e-testing for complicated test runs. While working, only run tests that affect the areas you touch. A GitHub action will run the whole testing-suite when you create a pull request.
-- When writing tests, new tests might overlap. It is imperative, that testing covers everything - but the number of tests should stay low. Try to improve or adapt old tests and remove tests that are obsolete.
+- See `tests/README.md` (which kind of test) and `tests/e2e/README.md` (running and writing browser tests). Long test output costs tokens: run only what you need and keep output short.
+- Prefer Vitest unit tests where they fit; use the browser tests for what needs a real page, map or export. **Vitest is not set up yet:** `tests/README.md` says what the first unit test must add.
+- While working, run only the tests for the areas you touch. CI runs every browser suite on a pull request that changes the app or the tests.
+- **Browser tests:** `npm run build`, then `python3 -I tests/e2e/e2e.py dist <chrome> <screenshot-dir> --only <suites>`. In the cloud container, Chrome is `/opt/pw-browsers/chromium`.
+- **Cover everything with as few checks as possible.** New checks may overlap old ones: extend or adapt an existing check before adding one, and remove checks that became obsolete. Checks named in `GUARDS` (`tests/e2e/e2e.py`) guard the pitfalls above: never remove or rename them.
+- When changing the map, camera or export, check route creation, rendering, camera movement and an MP4 export in a real browser (the browser suites do this).

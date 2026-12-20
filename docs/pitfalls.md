@@ -1,6 +1,6 @@
 # Pitfalls and lessons learned
 
-Moved from CLAUDE.md section 4 (Dec 2026), which keeps only the general lessons. Not loaded by default: before touching an area, read its section here.
+CLAUDE.md (section 3) keeps only the general lessons; these are the area-specific ones. Not loaded by default: before touching an area, read its section here.
 
 ## Map, camera and markers
 

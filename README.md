@@ -98,7 +98,7 @@ npm run dev
 
 `npm run build` checks the types and builds the static site into `dist/`. Pushes to `main` publish it to GitHub Pages (set **Settings → Pages → Source** to **GitHub Actions**).
 
-Want to dig into the code? Start with [ARCHITECTURE.md](ARCHITECTURE.md). The design rules are in [DESIGN.md](DESIGN.md), and the browser tests are in [tests/e2e](tests/e2e/README.md).
+Want to dig into the code? Start with [ARCHITECTURE.md](ARCHITECTURE.md). The design rules are in [DESIGN.md](DESIGN.md), and how the app is tested is in [tests/README.md](tests/README.md).
 
 ## Credits
 
