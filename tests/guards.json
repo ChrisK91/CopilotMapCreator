@@ -51,9 +51,9 @@
     },
     {
       "pitfall": "A look-at-place move carried into the move after it",
-      "layer": "e2e",
-      "suite": "creator_camera",
-      "check": "Camera moves: looking at a place lets the marker leave the frame"
+      "layer": "browser",
+      "file": "tests/browser/specs/creator-camera.spec.ts",
+      "title": "looking at a place lets the marker leave the frame"
     },
     {
       "pitfall": "The phone sheet jumping (overflow: clip)",

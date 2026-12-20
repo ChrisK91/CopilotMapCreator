@@ -174,14 +174,14 @@ export function solidPng(r: number, g: number, b: number): Buffer {
 /** A GPX track of 80 points winding north-east through the Alps. */
 export const GPX = `<gpx><trk><name>Alpine hike</name><trkseg>${Array.from({ length: 80 }, (_, i) => `<trkpt lat="${47.3 + i * 0.004}" lon="${11.4 + i * 0.006 + 0.01 * Math.sin(i / 4)}"/>`).join("")}</trkseg></trk></gpx>`;
 
-/** Waits until the editor map has stopped moving: its zoom readout unchanged for about half a second.
+/** Waits until the editor map has stopped moving: its zoom readout unchanged for about a second.
  *  Opening a stop or leg flies the map there; reading or copying its view before it lands gets a half-way value. */
 export async function mapSettled(page: Page, timeout = 10000) {
   await page.evaluate("window.__settle = { t: null, n: 0 }");
   await page.waitForFunction(() => {
     const t = document.querySelector("#zoom-readout")!.textContent, w = (window as any).__settle;
     if (w.t === t) w.n++; else { w.t = t; w.n = 0; }
-    return w.n >= 5;
+    return w.n >= 10;
   }, undefined, { polling: 100, timeout }).catch(() => {});
 }
 

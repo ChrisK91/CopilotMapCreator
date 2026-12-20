@@ -1,6 +1,6 @@
 # Browser tests (Python, being moved to TypeScript)
 
-**The suites are moving to `tests/browser` (`@playwright/test`, `npm run test:browser`, see tests/browser/README.md).** `design` (a unit test and `design.spec.ts`), `review`, `fixes`, `photos`, `timeline`, `phone`, `marker`, `routing`, `search`, `clock`, `teams`, `features`, `solo`, `editor`, `view3d`, `creator_export` and `editing` have moved; port a suite when you next change it, then delete it here. The fake servers exist in both languages until the last suite has moved.
+**The suites are moving to `tests/browser` (`@playwright/test`, `npm run test:browser`, see tests/browser/README.md).** `design` (a unit test and `design.spec.ts`), `review`, `fixes`, `photos`, `timeline`, `phone`, `marker`, `routing`, `search`, `clock`, `teams`, `features`, `solo`, `editor`, `view3d`, `creator_export` and `editing`, `camera_view`, `camera_steady`, `camera_detours` and `creator_camera` have moved; port a suite when you next change it, then delete it here. The fake servers exist in both languages until the last suite has moved.
 
 Playwright (Python) tests against the built app, with fake local servers for vector tiles, routing (BRouter), Overpass, Nominatim (search and reverse lookups), adsbdb and terrarium elevation tiles. No real map service is contacted. They cover routing, rendering, camera steadiness, phone layouts and real MP4 exports.
 
@@ -19,10 +19,6 @@ Each suite starts from a fresh page and runs in its own browser process, so suit
 
 | Suite | Covers | Time alone |
 |---|---|---|
-| `camera_view` | Video camera: slider readouts, speed limit on fast legs, the opening's hold, start view, the still end, stop names clear of the marker, layer order | ~75 s |
-| `camera_steady` | Every team in view with camera steps, tile levels fading in as the camera zooms, no wavering across a tile level on fast legs, damping, marker path, turning with the route | ~85 s |
-| `camera_detours` | Camera detours frame by frame (fly to a view, zoom on the marker, Chase cam, parts) and circling a stop (turn, cap, way back, flat push-in, every team in view, cost) | ~130 s |
-| `creator_camera` | For amateurs and creators: camera presets, zoom names, the marker dot and look-ahead in the frame guide, the out-of-frame warning, camera moves along a leg and from the preview, the waits fold | ~45 s |
 | `creator_waits` | Waits along a leg: the marker stands still, captions, markers CSV, the trip clock, adding, editing and removing a wait from the preview | ~55 s |
 | `creator_detours` | Camera detours from the preview's bar and in the leg list, control icons, steppers (unit inside, digits centred), the fold and bar on a phone | ~60 s |
 | `creator_circle` | Circling a stop from the preview and the leg row, its notes and one-tap fix, the way back, notes of an open leg, the 3D mode | ~125 s |
@@ -34,7 +30,7 @@ Rough guide: map, camera or export changes → `camera`, `creator`, `shapes`; it
 
 ## Notes
 
-- Map fonts are served empty, so map text doesn't render, except in the stop-name check of `camera_view`: it serves `fonts/noto-sans-bold-0-255.pbf`, one glyph range of Noto Sans Bold as OpenFreeMap serves it (SIL Open Font License 1.1).
+- Map fonts are served empty, so map text doesn't render, except where a check needs real glyphs (the stop-name check in `tests/browser/specs/camera-view.spec.ts`): it serves `fonts/noto-sans-bold-0-255.pbf`, one glyph range of Noto Sans Bold as OpenFreeMap serves it (SIL Open Font License 1.1).
 
 - `--jobs N` sets how many suites run at once (default: up to 4). The summary prints each suite's checks in order and the exit code is 1 if any check fails.
 - Every suite ends with a check that the browser logged no errors. An exception inside a suite is reported as a failed check, and the other suites still run.
@@ -47,7 +43,7 @@ Rough guide: map, camera or export changes → `camera`, `creator`, `shapes`; it
 
 ## Writing tests
 
-- **Run only the suites you touch** (`--only camera_view,shapes_picker`, or a group such as `--only creator`), also before a commit; CI runs them all on the pull request. Suites run in parallel (up to 4 at once, `--jobs N`), longest first: the `COST` table holds measured times, and times measured on your machine are kept in `.costs.json` (ignored by git). A suite that takes more than twice its cost (at least 60 s) is killed and reported with its last check, so a hang costs a minute, not the whole run. The server listens on a free port.
+- **Run only the suites you touch** (`--only shapes_picker,creator_waits`, or a group such as `--only creator`), also before a commit; CI runs them all on the pull request. Suites run in parallel (up to 4 at once, `--jobs N`), longest first: the `COST` table holds measured times, and times measured on your machine are kept in `.costs.json` (ignored by git). A suite that takes more than twice its cost (at least 60 s) is killed and reported with its last check, so a hang costs a minute, not the whole run. The server listens on a free port.
 - **Wait for conditions, not fixed times.** The helpers:
   - `load_project(page, data)` opens a project file and waits for "Opened …" (and "Route ready.") and the busy chip to go;
   - `route_ready(page)` waits for routing (8 s; the `routing` suite passes 20 s);

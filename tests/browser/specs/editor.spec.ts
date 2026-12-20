@@ -73,7 +73,9 @@ test("editor: selection, menus, leg details, styles, preview, export and saving"
   const mapZoom = Number((await page.innerText("#zoom-readout")).split(/\s+/)[1]);
   await details.locator("text=Use map zoom").click();
   const legZoom = Number(await details.locator('input[aria-label="Zoom"]').inputValue());
-  expect(Math.abs(legZoom - Math.round(mapZoom * 2) / 2), `map ${mapZoom}, leg ${legZoom}`).toBeLessThan(0.01);
+  // The readout is rounded to 0.1, the leg's zoom to half steps: they agree within a quarter step plus the rounding.
+  expect(legZoom * 2, `leg ${legZoom}`).toBe(Math.round(legZoom * 2));
+  expect(Math.abs(legZoom - mapZoom), `map ${mapZoom}, leg ${legZoom}`).toBeLessThanOrEqual(0.3);
   await details.locator('button[aria-label="Use the video\'s zoom"]').click();
   await expect(details.locator('input[aria-label="Zoom"]')).toHaveCount(0);
   await expect(details).toContainText("Video setting");
