@@ -1,5 +1,5 @@
 import type { LatLng, Stop } from "../model/types";
-import { airportPairIn, flightNumberIn, lookupAirport, lookupFlight, type Airport, type Flight } from "../services/flights";
+import { airportPairIn, clearlyAirportCodes, flightNumberIn, lookupAirport, lookupFlight, type Airport, type Flight } from "../services/flights";
 import { searchPlaces, type Place } from "../services/geocoding";
 import { $, h, setBusy, setStatus } from "../view/dom";
 import { icon } from "../view/icons";
@@ -118,10 +118,8 @@ export function setupSearch(handlers: SearchHandlers) {
 
   async function searchFlight(query: string) {
     const pair = airportPairIn(query);
-    // "Neu-Ulm" looks like two codes (NEU-ULM). Only clear code input counts as airports at once:
-    // capitals, spaces around the dash, an arrow or "to". Otherwise places come first.
-    const clearlyCodes = pair && (query.trim() === query.trim().toUpperCase() || /\s(?:-|–|—|→|>|to)\s|→|>|\sto\s/i.test(query));
-    if (pair && !clearlyCodes) {
+    // "Neu-Ulm" looks like two codes (see clearlyAirportCodes): then places come first.
+    if (pair && !clearlyAirportCodes(query)) {
       setBusy("search", `Searching “${query.slice(0, 40)}”…`);
       const places = await searchPlaces(query).catch(() => [] as Place[]);
       setBusy("search", "");

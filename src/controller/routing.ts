@@ -5,7 +5,7 @@ import { Route } from "../model/Route";
 import { notify, store } from "../model/store";
 import type { LatLng, LegMode, Team } from "../model/types";
 import { knownPath, MAX_STOPS_PER_REQUEST, routeLegs } from "../services/routing";
-import { setBusy, setStatus } from "../view/dom";
+import { markPending, setBusy, setStatus } from "../view/dom";
 
 /**
  * Progress messages ("Routing 2 legs…", "Route ready.") replace only earlier routing messages
@@ -51,12 +51,14 @@ function publish(paths: LatLng[][][]) {
 export function scheduleRouting() {
   clearTimeout(timer);
   autoRetries = 1;
-  timer = window.setTimeout(recalculate, 250);
+  markPending("routing", true);
+  timer = window.setTimeout(() => { markPending("routing", false); recalculate(); }, 250);
 }
 
 /** "Try again" on a failed leg: failed legs aren't cached, so they are requested again. */
 export function retryRouting() {
   clearTimeout(timer);
+  markPending("routing", false);
   autoRetries = 0;
   recalculate();
 }

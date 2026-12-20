@@ -1,0 +1,195 @@
+import { describe, expect, it } from "vitest";
+import { applyPreset, CAMERA_PRESETS } from "../../../src/model/cameraPresets";
+import { applyPace } from "../../../src/model/pace";
+import { createStop } from "../../../src/model/project";
+import type { LatLng, Leg, Project } from "../../../src/model/types";
+import { demo } from "../../fixtures/demo";
+import { routed } from "../../fixtures/routed";
+import { scrubTime, trip, turn } from "../helpers/frames";
+
+// The camera, frame by frame. These checks used to scrub the preview in a browser (load the trip, open the preview,
+// move the scrubber, read the stage's zoom, centre and bearing); a frame is a function of the project, so they ask
+// describeFrame directly. the `camera-steady` browser spec still checks that the preview shows what describeFrame says (the contract check).
+
+/** A two-stop trip along 11° E with one GPX leg (a road that swings left and right), the way the browser tests build it. */
+function serpentine(track: LatLng[], extra: Partial<Leg> = {}): Project {
+  const project = demo("solo");
+  const team = project.teams[0];
+  team.stopIds = team.stopIds.slice(0, 2);
+  const [a, b] = team.stopIds.map((id) => project.stops.find((stop) => stop.id === id)!);
+  Object.assign(a, { lat: 47.0, lng: 11.0 });
+  Object.assign(b, { lat: 47.3, lng: 11.0 });
+  team.legs = [Object.assign(team.legs[0], { mode: "gpx", track, duration: 20, autoDuration: false, hold: 0, camera: "auto", zoom: null, keys: [], zoomEnd: null, shot: null, event: "" }, extra)];
+  Object.assign(project.video, { intro: 0, outro: 0 });
+  Object.assign(project.video.camera, { mode: "follow", zoom: 12, lookAhead: 0, offsetX: 0, offsetY: 0, maxSpeed: 0 });
+  return project;
+}
+const wave = (amplitude: number, waves: number) => Array.from({ length: 401 }, (_, i): LatLng => [47.0 + (i * 0.3) / 400, 11.0 + amplitude * Math.sin((i / 400) * 2 * Math.PI * waves)]);
+
+describe("every team in view", () => {
+  it("a camera step shows its area while all teams stay in view", () => {
+    const project = demo("race");
+    Object.assign(project.video, { intro: 0, outro: 0, follow: "all" });
+    Object.assign(project.video.camera, { zoom: 10, maxSpeed: 0 });
+    Object.assign(project.teams[0].legs[0], { hold: 3, shot: { kind: "area", name: "Mallorca", bounds: [39.3, 2.3, 39.95, 3.5] } });
+    const t = trip(project);
+    const [arriving, shot] = t.frames([3.9, 5.5]).map((frame) => frame.camera.zoom);
+    expect(shot).toBeLessThan(arriving - 1);
+  });
+});
+
+describe("tile levels", () => {
+  const project = demo("solo");
+  Object.assign(project.video, { intro: 3, introHold: 0, outro: 0, headline: "", subtitle: "" });
+  Object.assign(project.video.camera, { zoom: 10, maxSpeed: 0 });
+  const samples = trip(project).sweep(0, 3, 0.05).map(({ at, frame }) => ({ at, zoom: frame.camera.zoom, fades: frame.levels }));
+
+  it("new features fade in after the camera zooms into their level", () => {
+    const after = samples.filter((s) => s.zoom >= 9.0 && s.zoom < 9.6).map((s) => s.fades[9] ?? 1);
+    expect(after.length).toBeGreaterThan(0);
+    expect(Math.min(...after)).toBeLessThan(0.5);
+    expect(Math.max(...after)).toBeGreaterThan(Math.min(...after));
+  });
+
+  it("the fade is gradual, not a jump", () => {
+    // Only levels on screen in both frames count: below a level, its features aren't drawn at all.
+    const steps = samples.slice(1).flatMap((b, i) => {
+      const a = samples[i];
+      return Array.from({ length: 8 }, (_, k) => k + 6).filter((level) => level <= Math.min(a.zoom, b.zoom) - 0.05).map((level) => Math.abs((b.fades[level] ?? 1) - (a.fades[level] ?? 1)));
+    });
+    expect(Math.max(...steps)).toBeLessThan(0.6);
+  });
+
+  it("a camera that stays on one level fades nothing", () => {
+    const settled = trip(project).frame(5);
+    expect(settled.camera.zoom).toBeCloseTo(10, 1);
+    expect(settled.levels).toEqual({});
+  });
+});
+
+describe("fast legs", () => {
+  // Guard: "A fast leg's zoom wavering across a tile level". Close follow on the demo used to give 9.02, 8.98, 9.02 …
+  it("the zoom doesn't waver across a tile level", () => {
+    const project = demo("solo");
+    project.teams[0].legs.forEach((leg) => Object.assign(leg, { autoDuration: true, camera: "auto", zoom: null }));
+    applyPreset(project.video, CAMERA_PRESETS.find((preset) => preset.id === "close")!);
+    Object.assign(project.video, { intro: 0, outro: 0 });
+    const { paths } = routed(project);
+    applyPace(project, paths);
+    const t = trip(project);
+    const zooms = Array.from({ length: 251 }, (_, k) => t.frame(scrubTime(k * 4, t.duration)).camera.zoom);
+    // Back and forth: the level changes and changes back within 8 s of video.
+    const changes = zooms.flatMap((zoom, i) => (i > 0 && Math.floor(zoom + 1e-6) !== Math.floor(zooms[i - 1] + 1e-6) ? [i] : []));
+    const step = t.duration / 250;
+    const wavers = changes.slice(1).filter((b, k) => (b - changes[k]) * step < 8 && Math.floor(zooms[changes[k] - 1] + 1e-6) === Math.floor(zooms[b] + 1e-6)).length;
+    expect(wavers, `${changes.length} level changes in ${t.duration.toFixed(0)} s`).toBeLessThanOrEqual(1);
+  });
+
+  it("a close camera zooms out on a fast leg, unless the zoom is kept", () => {
+    const project = demo("solo");
+    Object.assign(project.video, { intro: 0, outro: 0, headline: "", subtitle: "" });
+    Object.assign(project.video.camera, { zoom: 12, maxSpeed: 480 });
+    expect(trip(project).frame(2).camera.zoom).toBeLessThan(9);
+    project.video.camera.maxSpeed = 0;
+    expect(trip(project).frame(2).camera.zoom).toBeCloseTo(12, 1);
+  });
+});
+
+describe("opening", () => {
+  it("the overview holds as long as chosen before the flight in", () => {
+    const project = demo("solo");
+    Object.assign(project.video, { intro: 2, introHold: 0.7, outro: 0, headline: "", subtitle: "" });
+    Object.assign(project.video.camera, { zoom: 12, maxSpeed: 0 });
+    const holding = trip(project).frame(1).camera.zoom;
+    project.video.introHold = 0;
+    const flying = trip(project).frame(1).camera.zoom;
+    expect(flying).toBeGreaterThan(holding + 1);
+  });
+
+  describe("start view", () => {
+    const view = { name: "Your view", center: [47.0, 8.0] as LatLng, zoom: 9, pitch: 0, bearing: 90 };
+    const open = (startView: typeof view | null, extra: (project: Project) => void = () => {}) => {
+      const project = demo("solo");
+      Object.assign(project.video, { intro: 2, introHold: 0.35, outro: 0, startView, headline: "", subtitle: "" });
+      Object.assign(project.video.camera, { zoom: 12, maxSpeed: 0 });
+      extra(project);
+      return trip(project);
+    };
+
+    it("the first frame shows the chosen view (flat video: north up), the whole trip without one", () => {
+      const first = open(view).frame(0).camera;
+      expect(first.center[0]).toBeCloseTo(47, 2);
+      expect(first.center[1]).toBeCloseTo(8, 2);
+      expect(first.zoom).toBeCloseTo(9, 2);
+      expect(Math.abs(first.bearing)).toBeLessThan(1);
+      const whole = open(null).frame(0).camera;
+      expect(Math.abs(whole.zoom - 9)).toBeGreaterThan(0.5);
+      expect(Math.abs(whole.bearing)).toBeLessThan(1);
+    });
+
+    it("turns the start bearing and the fly-in goes one way round (Free 3D, turning with the route)", () => {
+      const t = open({ ...view, bearing: 170, pitch: 50 }, (project) => Object.assign(project.video.view3d, { mode: "free", pitch: 60, bearing: 0, turn: "route", terrain: false }));
+      const bearings = Array.from({ length: 21 }, (_, i) => t.frame(0.1 * i).camera.bearing);
+    const steps = bearings.slice(1).map((b, i) => turn(bearings[i], b));
+      expect(Math.abs(turn(bearings[0], 170))).toBeLessThan(1);
+      expect(Math.max(...steps) * Math.min(...steps)).toBeGreaterThanOrEqual(-1);
+      expect(Math.max(...steps.map(Math.abs))).toBeLessThan(30);
+    });
+
+    it("in a flat video the start view is flat and north up", () => {
+      expect(Math.abs(open({ ...view, bearing: 120 }).frame(0).camera.bearing)).toBeLessThan(1);
+    });
+  });
+});
+
+describe("damping", () => {
+  it("a very steady camera sways far less on a serpentine", () => {
+    const sway = (damping: number) => {
+      const project = serpentine(wave(0.027, 22));
+      project.video.camera.damping = damping;
+      const t = trip(project);
+      const xs = Array.from({ length: 141 }, (_, i) => t.frame(scrubTime(150 + i * 5, t.duration)).camera.center[1]);
+      return xs.slice(1).reduce((sum, x, i) => sum + Math.abs(x - xs[i]), 0);
+    };
+    const [normal, steady] = [sway(0), sway(2.5)];
+    expect(steady, `${normal.toFixed(4)}° normal`).toBeLessThan(normal * 0.35);
+  });
+});
+
+describe("turning with the route", () => {
+  // Guard: "A half-circle blend keeps its way round". A road south that swings a little, then a leg back north: the
+  // blend between them turns half a circle, and the wobbling heading must not flip the way round.
+  it("a half-circle blend to the next leg turns smoothly", () => {
+    const project = serpentine(wave(0.01, 2.5));
+    const team = project.teams[0];
+    const c = createStop("C", 47.3, 11.06);
+    project.stops.push(c);
+    const [a, b] = team.stopIds.map((id) => project.stops.find((stop) => stop.id === id)!);
+    Object.assign(a, { lat: 47.3, lng: 11.0 });
+    Object.assign(b, { lat: 47.0, lng: 11.0 });
+    team.stopIds = [a.id, b.id, c.id];
+    const south = Array.from({ length: 401 }, (_, i): LatLng => [47.3 - (i * 0.3) / 400, 11.0 + 0.01 * Math.sin((i / 400) * 2 * Math.PI * 2.5)]);
+    const north = Array.from({ length: 101 }, (_, i): LatLng => [47.0 + (i * 0.3) / 100, 11.0 + (0.06 * i) / 100]);
+    team.legs = [{ ...team.legs[0], track: south, duration: 10 }, { ...team.legs[0], track: north, duration: 10 }];
+    Object.assign(project.video.camera, { damping: 0, blend: 0.3 });
+    Object.assign(project.video.view3d, { mode: "free", pitch: 50, bearing: 0, turn: "route", terrain: false });
+    const t = trip(project);
+    const bearings = Array.from({ length: 95 }, (_, i) => t.frame(scrubTime(330 + i * 2, t.duration)).camera.bearing);
+    const steps = bearings.slice(1).map((bearing, i) => Math.abs(turn(bearings[i], bearing)));
+    const total = Math.abs(bearings.slice(1).reduce((sum, bearing, i) => sum + turn(bearings[i], bearing), 0));
+    expect(Math.max(...steps), `turned ${total.toFixed(0)}°`).toBeLessThan(25);
+    expect(total).toBeGreaterThan(120);
+  });
+});
+
+describe("camera moves", () => {
+  it("the zoom changes where the move is", () => {
+    const project = demo("solo", 4, 0);
+    Object.assign(project.video, { intro: 0, outro: 0 });
+    Object.assign(project.video.camera, { zoom: 10, maxSpeed: 0 });
+    project.teams[0].legs[0].keys = [{ at: 0.5, zoom: 7, angle: null, look: null }];
+    const [early, late] = trip(project).frames([0.3, 3.0]).map((frame) => frame.camera.zoom);
+    expect(early).toBeCloseTo(10, 0);
+    expect(late).toBeCloseTo(7, 0);
+  });
+});

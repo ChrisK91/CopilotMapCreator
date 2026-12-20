@@ -1,0 +1,107 @@
+{
+  "_about": "Fixes of the pitfalls in CLAUDE.md and docs/pitfalls.md and the check that guards each: layer 'unit' or 'browser', the file and a test title or assertion message (tests/unit, tests/browser/specs). tests/unit/guards.test.ts checks every entry exists. Never remove or rename a guarded check: move the entry when the check moves. A pitfall may be guarded in both layers: the unit test covers the logic, the browser check the wiring (camera, scene, UI).",
+  "guards": [
+    {
+      "pitfall": "The moving marker as a GeoJSON layer lags the camera",
+      "layer": "browser",
+      "file": "tests/browser/specs/marker.spec.ts",
+      "title": "at zoom 15 the marker stays in view and steady in the preview"
+    },
+    {
+      "pitfall": "A frozen marker copy, the route undrawn after reopening (isStyleLoaded)",
+      "layer": "browser",
+      "file": "tests/browser/specs/marker.spec.ts",
+      "title": "reopening the preview leaves no frozen marker and draws the travelled route"
+    },
+    {
+      "pitfall": "The opening flight along the van Wijk path (mix)",
+      "layer": "browser",
+      "file": "tests/browser/specs/marker.spec.ts",
+      "title": "the opening flight and a new leg keep the marker on screen and steady"
+    },
+    {
+      "pitfall": "A follow switch during a fly-over starts from the camera",
+      "layer": "browser",
+      "file": "tests/browser/specs/editing.spec.ts",
+      "title": "a switch during a fly-over doesn't jump"
+    },
+    {
+      "pitfall": "A fast leg's zoom wavering across a tile level",
+      "layer": "unit",
+      "file": "tests/unit/view/camera-frames.test.ts",
+      "title": "the zoom doesn't waver across a tile level"
+    },
+    {
+      "pitfall": "Stuck Undo (readProject gives stops new ids)",
+      "layer": "browser",
+      "file": "tests/browser/specs/features.spec.ts",
+      "title": "Undo after routing steps back through every added stop"
+    },
+    {
+      "pitfall": "Neu-Ulm is a place, not two airport codes",
+      "layer": "browser",
+      "file": "tests/browser/specs/search.spec.ts",
+      "title": "A town like Neu-Ulm is a place, not two airport codes (one search)"
+    },
+    {
+      "pitfall": "A camera step in a part's last pause",
+      "layer": "unit",
+      "file": "tests/unit/view/camera-detours.test.ts",
+      "title": "a camera step in a part's last pause holds to the end of the part"
+    },
+    {
+      "pitfall": "A look-at-place move carried into the move after it",
+      "layer": "browser",
+      "file": "tests/browser/specs/creator-camera.spec.ts",
+      "title": "looking at a place lets the marker leave the frame"
+    },
+    {
+      "pitfall": "The phone sheet jumping (overflow: clip)",
+      "layer": "browser",
+      "file": "tests/browser/specs/phone.spec.ts",
+      "title": "Phone: Detail, Place names, Projection and 'Draw as it goes' keep the sheet in place"
+    },
+    {
+      "pitfall": "Routed legs cached in the browser (fresh context)",
+      "layer": "browser",
+      "file": "tests/browser/specs/routing.spec.ts",
+      "title": "Routed legs are kept in the browser: a reload asks no router"
+    },
+    {
+      "pitfall": "A half-circle blend keeps its way round",
+      "layer": "unit",
+      "file": "tests/unit/model/camera.test.ts",
+      "title": "a half-circle blend keeps the way it began"
+    },
+    {
+      "pitfall": "A follow switch during a fly-over starts from the camera",
+      "layer": "unit",
+      "file": "tests/unit/model/follow.test.ts",
+      "title": "a switch during a fly-over stacks on the first"
+    },
+    {
+      "pitfall": "A fast leg's zoom wavering across a tile level",
+      "layer": "unit",
+      "file": "tests/unit/model/camera.test.ts",
+      "title": "a zoom wavering around a whole number never crosses it"
+    },
+    {
+      "pitfall": "Stuck Undo (readProject gives stops new ids)",
+      "layer": "unit",
+      "file": "tests/unit/controller/history.test.ts",
+      "title": "undo steps back through every added stop"
+    },
+    {
+      "pitfall": "Neu-Ulm is a place, not two airport codes",
+      "layer": "unit",
+      "file": "tests/unit/services/flights.test.ts",
+      "title": "a town like Neu-Ulm is a place, not two airport codes"
+    },
+    {
+      "pitfall": "When loading a project, remap ids (cuts) or user work is lost",
+      "layer": "unit",
+      "file": "tests/unit/model/project-files.test.ts",
+      "title": "cuts for parts follow the stops' new ids"
+    }
+  ]
+}

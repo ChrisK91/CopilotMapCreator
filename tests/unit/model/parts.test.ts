@@ -1,0 +1,55 @@
+import { describe, expect, it } from "vitest";
+import { autoCuts, cutCandidates, partDuration, videoParts } from "../../../src/model/parts";
+import { straightTrip } from "../../fixtures/trip";
+
+describe("parts", () => {
+  it("without cuts the whole trip is one part, with its opening and ending around it", () => {
+    const { project, routes, paths } = straightTrip([5, 5, 5]);
+    project.video.intro = 2;
+    project.video.outro = 3;
+    const parts = videoParts(project, routes, paths);
+    expect(parts).toHaveLength(1);
+    expect(parts[0]).toMatchObject({ index: 0, count: 1, start: 2, end: 17, from: "Stop 1", to: "Stop 4", lastLeg: null });
+  });
+
+  it("cuts go on the stops in between only, and each part is a window of the timeline", () => {
+    const { project, routes, paths } = straightTrip([5, 5, 5]);
+    expect(cutCandidates(project).map((c) => c.stop.name)).toEqual(["Stop 2", "Stop 3"]);
+    project.video.cuts = [project.stops[1].id, project.stops[2].id, project.stops[0].id /* the first stop: ignored */];
+    const parts = videoParts(project, routes, paths);
+    expect(parts.map((p) => [p.start, p.end].map((x) => Math.round(x * 1000) / 1000))).toEqual([[0, 5], [5, 10], [10, 15]]);
+    expect(parts.map((p) => `${p.from}→${p.to}`)).toEqual(["Stop 1→Stop 2", "Stop 2→Stop 3", "Stop 3→Stop 4"]);
+    expect(parts.map((p) => p.lastLeg)).toEqual([0, 1, null]);
+    expect(parts.every((p) => p.count === 3)).toBe(true);
+  });
+
+  it("a part's own opening and ending count towards its length when they are on", () => {
+    const { project, routes, paths } = straightTrip([5, 5]);
+    project.video.intro = 2;
+    project.video.outro = 2;
+    project.video.cuts = [project.stops[1].id];
+    project.video.partIntro = true;
+    project.video.partOutro = false;
+    const [first] = videoParts(project, routes, paths);
+    expect(partDuration(project, first)).toBeCloseTo(2 + 5, 6);
+  });
+
+  it("a cut at a stop where the marker pauses leaves after the pause (the departure)", () => {
+    const { project, team, routes, paths } = straightTrip([5, 5]);
+    team.legs[0].hold = 3;
+    project.video.cuts = [project.stops[1].id];
+    const parts = videoParts(project, routes, paths);
+    expect(parts[0].end).toBeCloseTo(8, 3);
+  });
+
+  it("splits automatically at the last stop that still fits in a part", () => {
+    const { project, routes, paths } = straightTrip([5, 5, 5]);
+    project.video.intro = 0;
+    project.video.outro = 0;
+    project.video.partIntro = false;
+    project.video.partOutro = false;
+    expect(autoCuts(project, routes, paths, 60)).toEqual([]);
+    expect(autoCuts(project, routes, paths, 10.5)).toEqual([project.stops[2].id]);
+    expect(autoCuts(project, routes, paths, 5.5).length).toBe(2); // one leg per part
+  });
+});

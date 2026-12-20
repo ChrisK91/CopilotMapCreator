@@ -1,0 +1,92 @@
+// @vitest-environment happy-dom
+import { describe, expect, it } from "vitest";
+import { MAX_TRACK_POINTS } from "../../../src/model/project";
+import { parseGpx } from "../../../src/model/gpx";
+import { crc32, zip } from "../../../src/model/zip";
+import { startFrame, timecodeLabel } from "../../../src/model/timecode";
+
+const bytes = (text: string) => new TextEncoder().encode(text);
+
+describe("zip", () => {
+  it("crc32 matches the standard check value", () => {
+    expect(crc32(bytes("123456789"))).toBe(0xcbf43926);
+    expect(crc32(new Uint8Array())).toBe(0);
+  });
+
+  it("writes a stored archive that lists every file with its size and checksum", () => {
+    const files = [{ name: "a.txt", data: bytes("hello") }, { name: "ü/b.csv", data: bytes("x,y\n1,2\n") }];
+    const out = zip(files, new Date(2026, 5, 15, 10, 30, 20));
+    const view = new DataView(out.buffer);
+    // End of central directory: the last 22 bytes.
+    const end = out.length - 22;
+    expect(view.getUint32(end, true)).toBe(0x06054b50);
+    expect(view.getUint16(end + 10, true)).toBe(2);
+    // Walk the central directory.
+    let at = view.getUint32(end + 16, true);
+    const names: string[] = [];
+    files.forEach((file) => {
+      expect(view.getUint32(at, true)).toBe(0x02014b50);
+      expect(view.getUint32(at + 16, true)).toBe(crc32(file.data));
+      expect(view.getUint32(at + 24, true)).toBe(file.data.length);
+      const nameLength = view.getUint16(at + 28, true);
+      names.push(new TextDecoder().decode(out.slice(at + 46, at + 46 + nameLength)));
+      // The file's local header sits at the stored offset, its data right after the name.
+      const local = view.getUint32(at + 42, true);
+      expect(view.getUint32(local, true)).toBe(0x04034b50);
+      expect(out.slice(local + 30 + nameLength, local + 30 + nameLength + file.data.length)).toEqual(file.data);
+      at += 46 + nameLength;
+    });
+    expect(names).toEqual(["a.txt", "ü/b.csv"]);
+    expect(at).toBe(end);
+  });
+
+  it("an empty archive is just the end record", () => {
+    expect(zip([]).length).toBe(22);
+  });
+});
+
+describe("timecode", () => {
+  it("labels frames as HH:MM:SS:FF", () => {
+    expect(timecodeLabel(0, 30)).toBe("00:00:00:00");
+    expect(timecodeLabel(30 * 3600 + 30 * 12 + 15, 30)).toBe("01:00:12:15");
+    expect(timecodeLabel(25 * 61 + 24, 25)).toBe("00:01:01:24");
+  });
+  it("a clip starts at zero, or at one hour, plus where it begins in the whole video", () => {
+    expect(startFrame("zero", 0, 30)).toBe(0);
+    expect(startFrame("zero", 10, 30)).toBe(300);
+    expect(startFrame("hour", 10.5, 25)).toBe(3600 * 25 + 262.5 + 0.5);
+    expect(startFrame("hour", -3, 30)).toBe(108000);
+  });
+});
+
+describe("GPX", () => {
+  const gpx = (inner: string) => `<?xml version="1.0"?><gpx>${inner}</gpx>`;
+  const pts = (tag: string, n: number) => Array.from({ length: n }, (_, i) => `<${tag} lat="${47 + i * 0.001}" lon="${11 + i * 0.001}"/>`).join("");
+
+  it("reads a track with its name", () => {
+    const track = parseGpx(gpx(`<trk><name> Alpine hike </name><trkseg>${pts("trkpt", 5)}</trkseg></trk>`));
+    expect(track.name).toBe("Alpine hike");
+    expect(track.points).toHaveLength(5);
+    expect(track.points[0]).toEqual([47, 11]);
+  });
+  it("falls back to route points, then way points, and to a default name", () => {
+    expect(parseGpx(gpx(`<rte>${pts("rtept", 3)}</rte>`)).points).toHaveLength(3);
+    const waypoints = parseGpx(gpx(pts("wpt", 2)));
+    expect(waypoints.points).toHaveLength(2);
+    expect(waypoints.name).toBe("GPX track");
+  });
+  it("drops invalid points and needs two valid ones", () => {
+    const mixed = gpx(`<trk><trkseg><trkpt lat="95" lon="0"/><trkpt lat="1" lon="1"/><trkpt lat="2" lon="2"/></trkseg></trk>`);
+    expect(parseGpx(mixed).points).toEqual([[1, 1], [2, 2]]);
+    expect(() => parseGpx(gpx(pts("trkpt", 1)))).toThrow(/at least two/);
+  });
+  it("rejects what is not XML", () => {
+    expect(() => parseGpx("<gpx><trk>")).toThrow(/not valid GPX/);
+  });
+  it("thins out long tracks", () => {
+    const long = parseGpx(gpx(`<trk><trkseg>${pts("trkpt", 5000)}</trkseg></trk>`));
+    expect(long.points.length).toBeLessThanOrEqual(2000);
+    expect(long.points.length).toBeLessThan(MAX_TRACK_POINTS);
+    expect(long.points.at(-1)![0]).toBeCloseTo(47 + 4999 * 0.001, 9);
+  });
+});
