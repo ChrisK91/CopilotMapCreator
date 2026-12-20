@@ -1,15 +1,14 @@
 # Waypoint Slop: notes for Claude Code
 
-@AGENTS.md
-@ARCHITECTURE.md
+Waypoint Slop (repo `ChrisK91/CopilotMapCreator`) creates animated travel-map videos. Simple videos can be the route some has traveled on their holiday, complex videos can show multiple players like in the show Jetlag The Game.
 
-Waypoint Slop (repo `ChrisK91/CopilotMapCreator`) makes animated travel-map videos in the style of Jet Lag: The Game, exported as MP4. It is a static single-page app built with Vite 6, strict TypeScript, MapLibre GL JS 6.20 (OpenFreeMap vector tiles), mediabunny (MP4 export), exifr (photo locations) and country-flag-icons (flag markers). There is no backend. The project lives in memory, and users save it as a JSON file themselves.
+It is a static single-page app built with Vite 6, strict TypeScript, MapLibre GL JS 6.20 (OpenFreeMap vector tiles), mediabunny (MP4 export), exifr (photo locations) and country-flag-icons (flag markers). There is no backend. The project lives in memory, and users save it as a JSON file themselves.
 
-AGENTS.md has the hard rules and ARCHITECTURE.md the design decisions, layers and files; both are imported above. The full write-up of each area is in `docs/areas/` (not imported: read it when you work there). DESIGN.md has the visual and UX rules of the editor (tokens, which control when, writing). This file adds how to work with the owner, what drives the design, what exists, and the general pitfalls (area-specific ones: `docs/pitfalls.md`).
+ARCHITECTURE.md has the design decisions, layers and files; both are imported above. The full write-up of each area is in `docs/areas/` (not imported: read it when you work there). DESIGN.md has the visual and UX rules of the editor (tokens, which control when, writing). This file adds how to work with the owner, what drives the design, what exists, and the general pitfalls (area-specific ones: `docs/pitfalls.md`).
 
 ## Which doc to read
 
-Only this file, AGENTS.md and ARCHITECTURE.md load by default. The full write-ups per area are in `docs/areas/` (index: `docs/areas/README.md`). **Before changing an area, read its docs/areas file and its section in `docs/pitfalls.md`; subagent briefs must name both.** Briefs for visual work must also require before and after screenshots (section 1). When something is built, describe it there and add a line to section 3 below if it is a new feature.
+Architecture guidance is in Architecture.md. The full write-ups per area are in `docs/areas/`. **Before changing an area, read its docs/areas file and its section in `docs/pitfalls.md`; subagent briefs must name both.** Briefs for visual work must also require before and after screenshots (section 1). When something is built, describe it there and add a line to section 3 below if it is a new feature.
 
 | Change | Read |
 |---|---|
@@ -32,11 +31,10 @@ Only this file, AGENTS.md and ARCHITECTURE.md load by default. The full write-up
 
 ## 1. Working with the owner
 
-- Reply in English. Everything in the repository is in English: identifiers, comments, UI text, docs, commit messages and test names. The first Copilot-built version was German; that is gone from the code (checked Dec 2026) and only survives in old git history. Real place names stay as they are (München, Wien), and old file formats keep their original keys so older project files still open.
 - **Simple first.** The default app must be very easy to use. Advanced features are hidden but easy to find: in a disclosure, a menu, a flyout or a page of their own. They should be intuitive and give fine-grained control.
 - **Check before building.** Before implementing a feature (or adding one to `TODO.md`), check that it isn't already possible with what the app has, e.g. a leg's pause, camera steps or camera moves. If it is, say how, and build or list only the part that is missing.
 - Ask when a request is genuinely ambiguous. Before building something big (3D, camera steps), think through the pitfalls and inconsistencies first, and write code after that.
-- **Visual changes need before and after screenshots.** Any change that alters what the app looks like (editor, preview, timeline, video frames) must show before and after screenshots, same viewport and state (desktop 1440×900 and phone 390×844 where relevant, light/dark where relevant), in the final report. Take the "before" from the previous commit's build (or main) before changing anything. Subagent briefs for visual work must require this.
+- **Visual changes need before and after screenshots.** Since images have large token cost, limit them to one side-by-side image.
 - **One PR per feature batch**, unless the owner says to keep things in the same PR. When asked to stop after creating a PR for review, stop.
 - Make commits as `Claude <noreply@anthropic.com>`. Run `npm run build` before every commit.
 - The owner reviews on a phone and on a computer (sometimes Windows). Bugs often come from real use: photos from Android and iPhone, the bottom sheet on a phone, exports.
@@ -107,7 +105,6 @@ Only the general lessons are here; the area-specific ones (camera, map style and
 - **Browser tests: `tests/e2e/`** (see its README). It is a Playwright (Python) suite with fake servers for vector tiles, routing (BRouter), Overpass (rail stations), Nominatim (search and reverse lookups), adsbdb and terrarium elevation tiles.
   - It covers routing, rendering, camera steadiness, phone layouts and real MP4 exports.
   - It is split into 27 independent suites (`--list`); the long areas are split into parts (`camera_view`, `camera_steady`, `camera_detours`; `creator_camera`, `creator_waits`, `creator_detours`, `creator_circle`, `creator_export`; `shapes_picker`, `shapes_tuning`), and a group name runs all its parts (`--only creator`). They run 4 at a time, longest first.
-  - Last run: 369 checks, all passing (27 suites, about 5.5 minutes). What each suite covers: `--list` and tests/e2e/README.md.
   - Run after `npm run build`: `python3 -I tests/e2e/e2e.py dist <chrome-executable> <screenshot-dir> [--only a,b]`. In the cloud container, Chrome is `/opt/pw-browsers/chromium`.
 - **Tests** (details: "Writing tests" in tests/e2e/README.md):
   - Run only the suites you touch (`--only a,b` or a group), in parallel by default; everything once before a commit.
@@ -117,10 +114,3 @@ Only the general lessons are here; the area-specific ones (camera, map style and
 - When changing the map, camera or export, check route creation, rendering, camera movement and an MP4 export in a real browser, as AGENTS.md requires.
 - For UX work, run the `screens` suite: it saves desktop (1440×900) and phone (390×844) screenshots, light and dark, of the empty start, the demo, an open leg, the Style and Video tabs, the preview, the preview with its Moment bar open and the team race demo. Look at them before calling the work done.
 - **Design:** follow DESIGN.md. Colours, font sizes, radii, shadows and timings are tokens at the top of `styles.css`; `design.html` shows them all with every control, in light and dark. The `design` suite fails on a raw colour or font size outside the token block.
-
-## 6. Status and backlog (as of 19 Dec 2026)
-
-- **Merged:** everything up to PR #25. What each batch built: `docs/history.md`.
-- **Open:** PR #26 (branch `ui-improvements`): timeline marks (camera lane, strip, key, Edit and Watch), icons instead of control emoji, units inside the steppers, "Camera detours", and this split of the docs into `docs/areas/`. PR #27 (branch `ui-batch-c`, on top of #26): the preview's Moment bar (heading, icon-and-word buttons, one reason line, the item in a card), step badges on the tabs, the grouped ⋯ menu and switches drawn as toggles (`docs/plans/ui-batch-c.md`).
-- The owner did **not** want a music track: don't add features that weren't asked for.
-- **Open ideas and checks on real devices:** see `TODO.md` (by area). Remove an item there when it is built.

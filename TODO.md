@@ -1,8 +1,6 @@
 # To do
 
-Feature ideas and open work, roughly by area. Nothing here is promised; the owner picks what gets built. When something is built, remove it here and describe it in CLAUDE.md and ARCHITECTURE.md.
-
-"Amateur" means someone showing a holiday, "expert" someone making a race video or cutting the result in an editor.
+Feature ideas and open work, roughly by area. Nothing here is promised; the owner picks what gets built. When something is built, remove it here and describe it in /docs/areas/<area>.md.
 
 ## Camera
 

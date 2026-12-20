@@ -23,23 +23,6 @@ The editor is bold and editorial: warm paper, ink outlines, hard offset shadows,
 
 ### Colour
 
-| Token | Use |
-|---|---|
-| `--paper` | The page and panels |
-| `--card` | Anything raised: rows, cards, fields, menus |
-| `--ink` | Text, strong outlines, hard shadows |
-| `--muted` | Hints, secondary lines, labels |
-| `--line` | Quiet outlines and dividers |
-| `--field-line` | Input borders |
-| `--dash` | Dashed outlines for "add" and drop targets |
-| `--accent` | The one call to action, the open row, selection, progress |
-| `--accent-dark` | Accent as text: warnings, links, "danger" menu items |
-| `--on-accent` | Text on an accent fill |
-| `--focus` | The keyboard focus ring (3 px) |
-| `--warn-bg`, `--warn-line`, `--warn-ink` | The trip check when it has something to say |
-| `--on-map`, `--scrim*` | Things over the map; dimming around the video frame and behind dialogs |
-| `--stage-*` | The preview player, which is always dark |
-
 Leg, team and pin colours come from the project (`--leg-color`, `--team-color`, `--pin-color`) and are set inline by the views. A selected mode button, an open leg and a timeline bar take the leg's own colour, so the editor and the map agree.
 
 **Dark appearance** changes the surface and text tokens only. The accent stays, and `--accent-dark` becomes a lighter orange so it reads on dark cards. Things over the map stay light in both appearances, like the map's own labels.
@@ -49,18 +32,6 @@ Leg, team and pin colours come from the project (`--leg-color`, `--team-color`, 
 ### Type
 
 Archivo for words, with `font-stretch` 75–85 % and uppercase for labels and headings. IBM Plex Mono (500) for numbers, times, codes and the zoom readout, so digits don't jump.
-
-| Token | Size | Use |
-|---|---|---|
-| `--text-2xs` | 10.5 px | Ruler scales, tiny badges |
-| `--text-xs` | 11.5 px | Section labels (`h3`), chips, mode names |
-| `--text-sm` | 12 px | Hints, secondary lines, mono values |
-| `--text-md` | 13 px | Small controls, status line, `h2` |
-| `--text-base` | 14 px | Body, buttons, inputs, menu items |
-| `--text-lg` | 15 px | Row titles (stop names) |
-| `--text-xl` | 16 px | Icon buttons |
-| `--text-2xl` | 18 px | Emoji, round buttons, start title |
-| `--text-display` | 22 px | The logo |
 
 Weights: 500 for body and mono, 700 for controls, 800 for titles and labels, 900 for the logo. Labels (`h2`, `.field-label`, `h3`) are uppercase with 0.04–0.08 em letter spacing.
 
