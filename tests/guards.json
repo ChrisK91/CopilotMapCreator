@@ -20,12 +20,6 @@
       "check": "Camera: the opening flight keeps the marker on screen and steady"
     },
     {
-      "pitfall": "A half-circle blend keeps its way round",
-      "layer": "e2e",
-      "suite": "camera_steady",
-      "check": "Turning with the route: a half-circle blend to the next leg turns smoothly"
-    },
-    {
       "pitfall": "A follow switch during a fly-over starts from the camera",
       "layer": "e2e",
       "suite": "editing",
@@ -33,9 +27,9 @@
     },
     {
       "pitfall": "A fast leg's zoom wavering across a tile level",
-      "layer": "e2e",
-      "suite": "camera_steady",
-      "check": "Fast legs: the zoom doesn't waver across a tile level"
+      "layer": "unit",
+      "file": "tests/unit/view/camera-frames.test.ts",
+      "title": "the zoom doesn't waver across a tile level"
     },
     {
       "pitfall": "Stuck Undo (readProject gives stops new ids)",

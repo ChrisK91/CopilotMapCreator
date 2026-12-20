@@ -1,0 +1,378 @@
+{
+ "format": "waypoint-slop-project",
+ "version": 3,
+ "stops": [
+  {
+   "id": "imxvbn72a5",
+   "name": "Stop 1",
+   "lat": 50,
+   "lng": 8,
+   "label": "",
+   "showMarker": true,
+   "image": null,
+   "photos": []
+  },
+  {
+   "id": "imxvbn72a6",
+   "name": "Stop 2",
+   "lat": 50,
+   "lng": 9,
+   "label": "",
+   "showMarker": true,
+   "image": null,
+   "photos": []
+  },
+  {
+   "id": "imxvbn72a7",
+   "name": "Stop 3",
+   "lat": 50,
+   "lng": 10,
+   "label": "",
+   "showMarker": true,
+   "image": null,
+   "photos": []
+  },
+  {
+   "id": "imxvbn72a8",
+   "name": "Stop 4",
+   "lat": 50,
+   "lng": 11,
+   "label": "",
+   "showMarker": true,
+   "image": null,
+   "photos": []
+  }
+ ],
+ "teams": [
+  {
+   "id": "imxvbn7290",
+   "name": "Team Red",
+   "color": "#e4572e",
+   "image": null,
+   "mark": "",
+   "modeBadge": true,
+   "imageCrop": {
+    "zoom": 1,
+    "x": 0,
+    "y": 0
+   },
+   "markerShape": "auto",
+   "stopIds": [
+    "imxvbn72a5",
+    "imxvbn72a6",
+    "imxvbn72a7",
+    "imxvbn72a8"
+   ],
+   "legs": [
+    {
+     "mode": "flight",
+     "icon": "✈️",
+     "color": "#f59e0b",
+     "line": "dashed",
+     "width": 5,
+     "duration": 4,
+     "autoDuration": false,
+     "overlap": "auto",
+     "markerShape": "auto",
+     "hold": 0,
+     "easing": "ease",
+     "camera": "auto",
+     "zoom": null,
+     "blend": null,
+     "fixed": null,
+     "track": null,
+     "depart": null,
+     "arrive": null,
+     "angle": null,
+     "zoomEnd": null,
+     "shot": null,
+     "event": "",
+     "keys": [],
+     "waits": [],
+     "points": [],
+     "cameraStops": []
+    },
+    {
+     "mode": "flight",
+     "icon": "✈️",
+     "color": "#f59e0b",
+     "line": "dashed",
+     "width": 5,
+     "duration": 4,
+     "autoDuration": false,
+     "overlap": "auto",
+     "markerShape": "auto",
+     "hold": 0,
+     "easing": "ease",
+     "camera": "auto",
+     "zoom": null,
+     "blend": null,
+     "fixed": null,
+     "track": null,
+     "depart": null,
+     "arrive": null,
+     "angle": null,
+     "zoomEnd": null,
+     "shot": null,
+     "event": "",
+     "keys": [],
+     "waits": [],
+     "points": [],
+     "cameraStops": []
+    },
+    {
+     "mode": "flight",
+     "icon": "✈️",
+     "color": "#f59e0b",
+     "line": "dashed",
+     "width": 5,
+     "duration": 4,
+     "autoDuration": false,
+     "overlap": "auto",
+     "markerShape": "auto",
+     "hold": 0,
+     "easing": "ease",
+     "camera": "auto",
+     "zoom": null,
+     "blend": null,
+     "fixed": null,
+     "track": null,
+     "depart": null,
+     "arrive": null,
+     "angle": null,
+     "zoomEnd": null,
+     "shot": null,
+     "event": "",
+     "keys": [],
+     "waits": [],
+     "points": [],
+     "cameraStops": []
+    }
+   ]
+  }
+ ],
+ "pictures": [],
+ "timing": {
+  "mode": "seconds",
+  "pace": "distance",
+  "paceFactor": 1,
+  "scale": 8,
+  "skipQuiet": true,
+  "showClock": true,
+  "showWaiting": true,
+  "showMeetups": true
+ },
+ "theme": {
+  "preset": "atlas",
+  "detail": "balanced",
+  "land": "#f3ede2",
+  "space": "#0d1620",
+  "layers": {
+   "water": {
+    "show": true,
+    "color": "#a9cfe8",
+    "minZoom": 0,
+    "opacity": 1
+   },
+   "coastline": {
+    "show": false,
+    "color": "#b39b86",
+    "minZoom": 0,
+    "opacity": 1
+   },
+   "rivers": {
+    "show": true,
+    "color": "#a9cfe8",
+    "minZoom": 7,
+    "opacity": 1
+   },
+   "parks": {
+    "show": true,
+    "color": "#d5e6c5",
+    "minZoom": 5,
+    "opacity": 1
+   },
+   "urban": {
+    "show": false,
+    "color": "#ebe2d3",
+    "minZoom": 5,
+    "opacity": 0.8
+   },
+   "buildings": {
+    "show": false,
+    "color": "#ddd2c1",
+    "minZoom": 13,
+    "opacity": 1
+   },
+   "hillshade": {
+    "show": false,
+    "color": "#5c4b37",
+    "minZoom": 0,
+    "opacity": 0.5
+   },
+   "roadsMajor": {
+    "show": true,
+    "color": "#ffffff",
+    "minZoom": 6,
+    "opacity": 1
+   },
+   "roadsMinor": {
+    "show": true,
+    "color": "#ffffff",
+    "minZoom": 12,
+    "opacity": 1
+   },
+   "rail": {
+    "show": false,
+    "color": "#9a8f80",
+    "minZoom": 4,
+    "opacity": 1
+   },
+   "borders": {
+    "show": true,
+    "color": "#b39b86",
+    "minZoom": 0,
+    "opacity": 1
+   },
+   "regions": {
+    "show": true,
+    "color": "#b39b86",
+    "minZoom": 5,
+    "opacity": 0.6
+   },
+   "countryNames": {
+    "show": true,
+    "color": "#4b4237",
+    "minZoom": 0,
+    "opacity": 1
+   },
+   "cityNames": {
+    "show": true,
+    "color": "#4b4237",
+    "minZoom": 4,
+    "opacity": 1
+   },
+   "townNames": {
+    "show": true,
+    "color": "#4b4237",
+    "minZoom": 9,
+    "opacity": 1
+   },
+   "districtNames": {
+    "show": false,
+    "color": "#b39b86",
+    "minZoom": 8,
+    "opacity": 0.9
+   },
+   "streetNames": {
+    "show": false,
+    "color": "#4b4237",
+    "minZoom": 10,
+    "opacity": 1
+   },
+   "stationNames": {
+    "show": false,
+    "color": "#4b4237",
+    "minZoom": 6,
+    "opacity": 1
+   },
+   "airports": {
+    "show": true,
+    "color": "#4b4237",
+    "minZoom": 8,
+    "opacity": 1
+   },
+   "waterNames": {
+    "show": true,
+    "color": "#4b4237",
+    "minZoom": 2,
+    "opacity": 0.7
+   }
+  },
+  "labels": {
+   "language": "english",
+   "lang": "en",
+   "size": 1
+  },
+  "effects": {
+   "glow": false,
+   "casing": true,
+   "routeOnTop": false
+  }
+ },
+ "video": {
+  "aspect": "16:9",
+  "quality": 1080,
+  "fps": 30,
+  "bitrate": "standard",
+  "layers": "all",
+  "keyColor": "#00b140",
+  "timecode": "off",
+  "view": "flat",
+  "headline": "",
+  "subtitle": "",
+  "progressBar": true,
+  "legCaption": true,
+  "stopNames": true,
+  "stopNamePlace": "right",
+  "credits": true,
+  "routeAhead": "faint",
+  "traveler": {
+   "show": true,
+   "size": 1,
+   "smooth": 12,
+   "shape": "round",
+   "ring": "edge",
+   "shadow": true,
+   "pulse": true,
+   "perspective": false,
+   "shadowOpacity": 0.26,
+   "border": 1,
+   "icon": 1,
+   "iconX": 0,
+   "iconY": 0,
+   "badge": "auto",
+   "badgeSize": 1
+  },
+  "follow": "all",
+  "switches": [],
+  "news": "visit",
+  "overlap": "side",
+  "intro": 2,
+  "outro": 2,
+  "startView": null,
+  "introHold": 0.5,
+  "outroMove": 0.6,
+  "endHold": 1,
+  "stats": true,
+  "leaderboard": true,
+  "points": false,
+  "photoSeconds": 2.5,
+  "cuts": [],
+  "partLabel": true,
+  "partIntro": true,
+  "partOutro": true,
+  "view3d": {
+   "mode": "2d",
+   "pitch": 50,
+   "bearing": 0,
+   "terrain": true,
+   "exaggeration": 1.5,
+   "buildings": false,
+   "turn": "fixed",
+   "smoothing": 2,
+   "arc": 0.08
+  },
+  "camera": {
+   "mode": "follow",
+   "zoom": 8,
+   "offsetX": 0,
+   "offsetY": 0,
+   "lookAhead": 0,
+   "blend": 0.2,
+   "blendCurve": "ease",
+   "maxSpeed": 0,
+   "damping": 0
+  }
+ }
+}

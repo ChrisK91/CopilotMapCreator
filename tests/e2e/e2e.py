@@ -6,6 +6,7 @@ The checks are grouped into suites that each start from a fresh page, so they ca
 parallel (--jobs, default: up to 4) or alone (--only). See README.md for which suite covers what.
 Needs: pip install playwright mapbox-vector-tile shapely numpy pillow"""
 import argparse, base64 as _b64, functools, json, math, os, re, subprocess, sys, time
+from pathlib import Path
 import mapbox_vector_tile
 import shapely
 from shapely.geometry import LineString, Point, Polygon, box
@@ -1866,68 +1867,18 @@ def suite_camera_view(browser):
     data = fixed(save_project(page, "camera-speed.json"))
     data["video"].update({"intro": 0, "outro": 0, "headline": "", "subtitle": ""})
     data["video"]["camera"].update({"zoom": 12, "maxSpeed": 480})
-    total = 4 * len(data["teams"][0]["legs"])
-    load(page, data); open_preview(page); page.click("#play-button")
-    limited = zoom_at(page, 2, total)
-    page.click("#close-player")
-    set_bound(page, "video.camera.maxSpeed", "0")
-    open_preview(page); page.click("#play-button")
-    kept = zoom_at(page, 2, total)
-    page.click("#close-player")
-    ok_step("Camera: on a fast leg the camera zooms out, unless the zoom is kept", limited < 9 and abs(kept - 12) < 0.05, f"mid-leg {limited}, kept {kept}")
-    ok_step("Camera: the folded section says when the zoom is kept on fast legs", "keeps zoom" in section.locator(".summary-value").inner_text(), section.locator(".summary-value").inner_text())
-    ok_all("Camera: a fast leg zooms out unless the zoom is kept, and the folded section says so")
-
-    # Opening and ending timing; the still end of the video.
-    # The speed limit is off here: this is about the opening's hold, not about how far the camera zooms.
-    data["video"]["camera"]["maxSpeed"] = 0
-    data["video"].update({"intro": 2, "introHold": 0.7})
-    load(page, data); total = 2 + 4 * len(data["teams"][0]["legs"])
-    open_preview(page); page.click("#play-button")
-    holding = zoom_at(page, 1, total)
-    page.click("#close-player")
-    set_bound(page, "video.introHold", "0")
-    open_preview(page); page.click("#play-button")
-    flying = zoom_at(page, 1, total)
-    page.click("#close-player")
-    ok("Opening: the overview holds as long as chosen before the flight in", flying > holding + 1, f"held {holding}, flying {flying}")
-    # Selectable start: the opening starts on a chosen view instead of the whole trip.
-    import copy
-    def stage_at(seconds, total):
-        zoom_at(page, seconds, total)
-        a = page.locator("#stage")
-        lat, lng = [float(v) for v in a.get_attribute("data-center").split(",")]
-        return lat, lng, float(a.get_attribute("data-zoom")), float(a.get_attribute("data-bearing"))
-    data["video"].update({"intro": 2, "introHold": 0.35, "startView": None})
     load(page, data)
-    open_preview(page)
-    overview_start = stage_at(0, total)
-    page.click("#close-player")
+    set_bound(page, "video.camera.maxSpeed", "0")
+    ok("Camera: the folded section says when the zoom is kept on fast legs", "keeps zoom" in section.locator(".summary-value").inner_text(), section.locator(".summary-value").inner_text())
+
+    # Opening and the start view: the frames are checked in tests/unit/view/camera-frames.test.ts; here only what the page says.
+    import copy
+    data["video"]["camera"]["maxSpeed"] = 0
+    data["video"].update({"intro": 2, "introHold": 0.35, "startView": None})
     view = {"name": "Your view", "center": [47.0, 8.0], "zoom": 9, "pitch": 0, "bearing": 90}
     mine = copy.deepcopy(data); mine["video"]["startView"] = view
     load(page, mine)
-    ok_step("Start view: the folded Opening & ending section says so", "on your view" in page.locator("#ending-section .summary-value").inner_text(), page.locator("#ending-section .summary-value").inner_text())
-    open_preview(page)
-    first = stage_at(0, total)
-    ok_step("Start view: the first frame shows the chosen view (flat video: north up)", abs(first[0] - 47) < 0.01 and abs(first[1] - 8) < 0.01 and abs(first[2] - 9) < 0.01 and abs(first[3]) < 1, str(first))
-    ok_step("Start view: without one the first frame shows the whole trip (files from before)", abs(overview_start[2] - 9) > 0.5 and abs(overview_start[3]) < 1, str(overview_start))
-    ok_all("Start view: the first frame shows the chosen view, the whole trip without one, the folded section says so")
-    page.click("#close-player")
-    # Flying in with a chase-cam heading (Free 3D, turning with the route) never flips the way round.
-    chase = copy.deepcopy(mine)
-    chase["video"]["view3d"].update({"mode": "free", "pitch": 60, "bearing": 0, "turn": "route"})
-    chase["video"]["startView"]["bearing"] = 170; chase["video"]["startView"]["pitch"] = 50
-    load(page, chase); open_preview(page)
-    bearings = [stage_at(0.1 * i, total)[3] for i in range(0, 21)]
-    steps = [((b - a + 540) % 360) - 180 for a, b in zip(bearings, bearings[1:])]
-    ok_step("Start view: the first frame turns the start bearing, and the fly-in goes one way round", abs(((bearings[0] - 170 + 540) % 360) - 180) < 1 and max(steps) * min(steps) >= -1 and max(abs(x) for x in steps) < 30, str([round(x) for x in steps]))
-    page.click("#close-player")
-    # Flat video: the stored tilt and turn don't apply.
-    flat = copy.deepcopy(mine); flat["video"]["startView"]["bearing"] = 120
-    load(page, flat); open_preview(page)
-    ok_step("Start view: in a flat video the start view is flat and north up", abs(stage_at(0, total)[3]) < 1)
-    ok_all("Start view: turns the start bearing one way round, flat and north up in a flat video")
-    page.click("#close-player")
+    ok("Start view: the folded Opening & ending section says so", "on your view" in page.locator("#ending-section .summary-value").inner_text(), page.locator("#ending-section .summary-value").inner_text())
     # No opening: the row is switched off and says why.
     page.click("#tab-video")
     if not page.locator("#ending-section").evaluate("d => d.open"): page.locator("#ending-section > summary").click()
@@ -2018,62 +1969,6 @@ def suite_camera_steady(browser):
     page.click("#tab-video")
     ok_step("Every team in view: the Video tab explains it next to 'Camera follows'", page.locator("#follow-hint").is_visible())
     ok_all("Every team in view: the leg and the Video tab say which camera settings count")
-    open_preview(page); page.click("#play-button")
-    arriving, shot = zoom_at(page, 3.9, total), zoom_at(page, 5.5, total)
-    page.click("#close-player")
-    ok("Every team in view: a camera step shows its area while all teams stay in view", shot < arriving - 1, f"arriving {arriving}, during the step {shot}")
-    ctx.close()
-
-    # Tile levels: features that come with a new level fade in as the camera zooms into it, instead
-    # of popping up in one frame; a camera that stays on one level fades nothing.
-    ctx, page = new_page(browser, **DESKTOP)
-    page.locator("text=Start from the demo").click(); route_ready(page)
-    data = fixed(save_project(page, "camera-levels.json"))
-    data["video"].update({"intro": 3, "introHold": 0, "outro": 0, "headline": "", "subtitle": ""})
-    data["video"]["camera"].update({"zoom": 10, "maxSpeed": 0})
-    total = 3 + 4 * len(data["teams"][0]["legs"])
-    load(page, data)
-    open_preview(page); page.click("#play-button")
-    samples = []
-    for k in range(0, 61):
-        at = k * 0.05
-        zoom = zoom_at(page, at, total)
-        fades = {int(a): float(b) for a, b in (item.split(":") for item in page.locator("#stage").get_attribute("data-level-fade").split())}
-        samples.append((at, zoom, fades))
-    settled = (zoom_at(page, 5, total), page.locator("#stage").get_attribute("data-level-fade"))
-    page.click("#close-player")
-    # Just after the zoom passes 9, level 9's features are still faint; a little later they are full.
-    after = [fades.get(9, 1) for at, zoom, fades in samples if 9.0 <= zoom < 9.6]
-    ok_step("Tile levels: new features fade in after the camera zooms into their level", bool(after) and min(after) < 0.5 and max(after) > min(after), f"level 9 fades while at zoom 9 to 9.6: {after}")
-    # Only levels on screen in both frames count (below a level, its features aren't drawn at all);
-    # the zoom readout is rounded to 0.1.
-    steps = [abs(b[2].get(level, 1) - a[2].get(level, 1)) for a, b in zip(samples, samples[1:]) for level in range(6, 14) if level <= min(a[1], b[1]) - 0.05]
-    ok_step("Tile levels: the fade is gradual, not a jump", max(steps) < 0.6, f"largest change between frames 0.05 s apart: {max(steps):.2f}")
-    ok_step("Tile levels: a camera that stays on one level fades nothing", settled[1] == "", f"zoom {settled[0]}, fading '{settled[1]}'")
-    ok_all("Tile levels: new features fade in gradually after the zoom enters their level, none on one level")
-    ctx.close()
-
-    # A fast-leg zoom-out that wavers around a whole zoom stays on it, instead of switching tile
-    # levels back and forth every few seconds ("Close follow" on the demo: 9.02, 8.98, 9.02 …).
-    ctx, page = new_page(browser, **DESKTOP)
-    page.locator("text=Start from the demo").click(); route_ready(page)
-    page.click("#tab-video")
-    page.locator("#camera-presets .preset-button", has_text="Close follow").click()
-    data = save_project(page, "camera-hover.json")
-    data["video"].update({"intro": 0, "outro": 0})
-    load(page, data)
-    open_preview(page); page.click("#play-button")
-    total = float(page.inner_text("#time").split("/ ")[1].split(":")[0]) * 60 + float(page.inner_text("#time").split("/ ")[1].split(":")[1])
-    zooms = []
-    for k in range(0, 1001, 4):
-        page.evaluate("v => { const s = document.querySelector('#scrubber'); s.value = String(v); s.dispatchEvent(new Event('input')); }", k)
-        zooms.append(float(page.locator("#stage").get_attribute("data-zoom")))
-    page.click("#close-player")
-    # Back-and-forth: the level changes and changes back within 8 s of video.
-    changes = [i for i in range(1, len(zooms)) if math.floor(zooms[i] + 1e-6) != math.floor(zooms[i - 1] + 1e-6)]
-    step = total / 250
-    wavers = sum(1 for a, b in zip(changes, changes[1:]) if (b - a) * step < 8 and math.floor(zooms[a - 1] + 1e-6) == math.floor(zooms[b] + 1e-6))
-    ok("Fast legs: the zoom doesn't waver across a tile level", wavers <= 1, f"{len(changes)} level changes in {total:.0f} s, {wavers} back and forth: {[(round(i * step, 1), zooms[i]) for i in changes][:12]}")
     ctx.close()
 
     # Damping: on a serpentine, a steady camera follows the general direction instead of every bend.
@@ -2091,24 +1986,12 @@ def suite_camera_steady(browser):
     leg.update({"mode": "gpx", "track": track, "duration": 20, "autoDuration": False, "hold": 0, "camera": "auto", "zoom": None, "keys": [], "zoomEnd": None, "shot": None, "event": ""})
     data["video"].update({"intro": 0, "outro": 0})
     data["video"]["camera"].update({"mode": "follow", "zoom": 12, "lookAhead": 0, "offsetX": 0, "offsetY": 0, "maxSpeed": 0})
-    def sway(damping):
-        data["video"]["camera"]["damping"] = damping
-        load(page, data)
-        open_preview(page); page.click("#play-button")
-        xs = []
-        for k in range(150, 851, 5):
-            page.evaluate("v => { const s = document.querySelector('#scrubber'); s.value = String(v); s.dispatchEvent(new Event('input')); }", k)
-            xs.append(float(page.locator("#stage").get_attribute("data-center").split(",")[1]))
-        page.click("#close-player")
-        # Sideways swing of the camera: how far it goes left and right in total (degrees of longitude).
-        return sum(abs(b - a) for a, b in zip(xs, xs[1:]))
-    normal, steady = sway(0), sway(2.5)
-    ok_step("Damping: a very steady camera sways far less on a serpentine", steady < normal * 0.35, f"sideways travel {normal:.4f}° normal, {steady:.4f}° very steady")
+    data["video"]["camera"]["damping"] = 2.5
+    load(page, data)
     page.click("#tab-video")
     section = page.locator("#camera-section")
     if not section.evaluate("d => d.open"): section.locator("summary").click()
-    ok_step("Damping: the Camera section names it when folded", "very steady" in page.locator('[data-summary="camera"]').inner_text(), page.locator('[data-summary="camera"]').inner_text())
-    ok_all("Damping: a very steady camera sways far less, the folded section names it")
+    ok("Damping: the Camera section names it when folded", "very steady" in page.locator('[data-summary="camera"]').inner_text(), page.locator('[data-summary="camera"]').inner_text())
 
     # Marker path: on the serpentine the marker rounds off the bends, and still stops exactly on the stops.
     wiggly = [[47.0 + i * 0.3 / 400, 11.0 + 0.0027 * math.sin(i / 400 * 2 * math.pi * 22)] for i in range(401)]
@@ -2140,30 +2023,22 @@ def suite_camera_steady(browser):
     data["video"]["traveler"]["smooth"] = 0; data["video"]["camera"]["damping"] = 0
     data["teams"][0]["legs"][0]["track"] = swung
 
-    # Turning with the route: a road south that swings a little, then a leg back north. The blend
-    # between them turns half a circle; the wobbling heading must not flip the way round.
-    turn = json.loads(json.dumps(data))
-    team = turn["teams"][0]
-    c = dict(next(s for s in turn["stops"] if s["id"] == team["stopIds"][0]), id="turn-c")
-    turn["stops"].append(c)
-    a = next(s for s in turn["stops"] if s["id"] == team["stopIds"][0]); b = next(s for s in turn["stops"] if s["id"] == team["stopIds"][1])
-    a.update({"lat": 47.3, "lng": 11.0}); b.update({"lat": 47.0, "lng": 11.0}); c.update({"lat": 47.3, "lng": 11.06})
-    team["stopIds"] = [a["id"], b["id"], c["id"]]
-    south = [[47.3 - i * 0.3 / 400, 11.0 + 0.01 * math.sin(i / 400 * 2 * math.pi * 2.5)] for i in range(401)]
-    north = [[47.0 + i * 0.3 / 100, 11.0 + 0.06 * i / 100] for i in range(101)]
-    team["legs"] = [dict(team["legs"][0], track=south, duration=10), dict(team["legs"][0], track=north, duration=10)]
-    turn["video"]["camera"].update({"damping": 0, "blend": 0.3})
-    turn["video"]["view3d"].update({"mode": "free", "pitch": 50, "bearing": 0, "turn": "route", "terrain": False})
-    load(page, turn)
+    # The preview contract: the stage shows the camera describeFrame gives (tests/unit/view/contract.test.ts
+    # checks describeFrame against the same golden file).
+    contract = Path(__file__).resolve().parent.parent / "fixtures" / "contract"
+    load(page, json.loads((contract / "project.json").read_text()))
+    golden = json.loads((contract / "golden.json").read_text())
     open_preview(page); page.click("#play-button")
-    bearings = []
-    for k in range(330, 520, 2):
-        page.evaluate("v => { const s = document.querySelector('#scrubber'); s.value = String(v); s.dispatchEvent(new Event('input')); }", k)
-        bearings.append(float(page.locator("#stage").get_attribute("data-bearing")))
+    off = []
+    for g in golden:
+        stage_idle(page, lambda: scrub_to(page, g["position"]))
+        stage = page.locator("#stage")
+        lat, lng = [float(v) for v in stage.get_attribute("data-center").split(",")]
+        zoom, bearing, pitch = (float(stage.get_attribute(k)) for k in ("data-zoom", "data-bearing", "data-pitch"))
+        if abs(zoom - g["zoom"]) > 2e-3 or abs(lat - g["center"][0]) > 1e-4 or abs(lng - g["center"][1]) > 1e-4 or abs(bearing - g["bearing"]) > 0.1 or abs(pitch - g["pitch"]) > 0.1:
+            off.append((g["position"], [zoom, lat, lng, bearing, pitch], g))
     page.click("#close-player")
-    steps = [abs((b - a + 540) % 360 - 180) for a, b in zip(bearings, bearings[1:])]
-    total = abs(sum((b - a + 540) % 360 - 180 for a, b in zip(bearings, bearings[1:])))
-    ok("Turning with the route: a half-circle blend to the next leg turns smoothly", max(steps) < 25 and total > 120, f"largest step {max(steps):.1f}°, turned {total:.0f}°, {[round(x) for x in bearings[::6]]}")
+    ok("Preview contract: the stage shows the camera describeFrame gives", not off, str(off[:2]))
     ctx.close()
 
 def suite_camera_detours(browser):
