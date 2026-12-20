@@ -1211,68 +1211,6 @@ def suite_view3d(browser):
     ok("3D: back to 2D makes the map flat and north up again", page.inner_text("#zoom-readout").count("·") == 0, page.inner_text("#zoom-readout"))
     tctx.close()
 
-def suite_fixes(browser):
-    """Auto pace marks, label languages, camera steps, parts without overviews."""
-    rctx = browser.new_context(viewport={"width": 1440, "height": 900}, accept_downloads=True)
-    rctx.route("**/*", route)
-    page = rctx.new_page(); watch(page)
-    page.goto(f"http://localhost:{PORT}/")
-    page.wait_for_selector("#editor-map canvas", state="attached")
-    page.locator("text=Start from the demo").click(); route_ready(page)
-    leg0 = open_leg(page, 0)
-    leg0.locator(".leg-duration .stepper-button").last.click()
-    ok_step("Fixes: ↺ (back to automatic) shows right after changing a leg's seconds", leg0.locator(".stepper-reset").count() == 1)
-    page.click("#tab-video")
-    f = page.locator('input[data-bind="timing.paceFactor"]'); f.fill("2"); f.blur(); settle(page)
-    labels = page.locator("#timeline .segment-label").all_inner_texts()
-    hand = [page.locator("#timeline .segment-label").nth(i).locator("[data-kind=edit]").count() for i in range(2)]
-    ok_step("Fixes: the timeline marks legs that keep their seconds (edit icon)", hand == [1, 0], str(labels) + str(hand))
-    ok_all("Fixes: ↺ shows right after changing a leg's seconds, the timeline marks kept seconds")
-    f.fill("1"); f.blur()
-    page.click("#tab-route")
-    # Map labels in another language.
-    page.click("#tab-style")
-    page.select_option('select[data-bind="theme.labels.lang"]', "de")
-    ok("Fixes: place names can be translated to another language", page.locator('input[name="language"][value="english"] + span').inner_text() == "German")
-    page.click("#tab-route")
-    # Camera steps: an area after arriving, and the zoom changing along a leg.
-    open_leg(page, 0)
-    more = page.locator(".leg").nth(0).locator(".leg-more")
-    if not more.evaluate("d => d.open"): more.locator(":scope > summary").click()
-    page.locator('.leg.is-open select[aria-label="Camera after arriving"]').select_option("area")
-    page.locator('.leg.is-open input[aria-label="Area to show"]').fill("mallorca")
-    page.locator('.leg.is-open .shot-field button', has_text="Set").click()
-    page.wait_for_function("document.querySelector('.leg [data-leg-flag=\"0\"]')?.textContent.includes('Mallorca')", timeout=int(8000 * SLOW))
-    step_pill = page.locator(".leg").nth(0).locator(".leg-pill-step")
-    ok("Fixes: a camera shot after arriving shows in the leg row, with a pause added", "Mallorca" in step_pill.inner_text() and step_pill.locator("svg.icon").count() == 1 and "📷" not in page.locator(".leg").nth(0).locator(".leg-flag").inner_text() and "pause 3 s" in (page.locator("#timeline .segment").first.get_attribute("title") or "").replace("\u00a0", " "))
-    open_leg(page, 1)
-    more = page.locator(".leg").nth(1).locator(".leg-more")
-    if not more.evaluate("d => d.open"): more.locator(":scope > summary").click()
-    page.locator(".leg.is-open .zoom-change input[type=checkbox]").check()
-    ok("Fixes: the zoom can change along a leg", page.locator(".leg.is-open .zoom-end").is_visible())
-    open_preview(page)
-    total = page.inner_text("#time").split("/")[1].strip()
-    secs = lambda s: int(s.split(":")[0]) * 60 + int(s.split(":")[1])
-    zooms = []
-    for v in (2 + 8.5 + 1.5,):  # in the pause after leg 1 (Mallorca shot)
-        page.locator("#scrubber").fill(str(int(1000 * v / secs(total)))); settle(page)
-        zooms.append(page.inner_text("#camera-zoom"))
-    ok("Fixes: during the pause the camera shows the area", "Zoom 9" in zooms[0] or "Zoom 8" in zooms[0] or "Zoom 7" in zooms[0], str(zooms))
-    page.click("#close-player")
-    # Parts without their own opening and ending.
-    open_preview(page)
-    page.click("#parts-button")
-    page.locator("#parts-panel .stepper-input").fill("15"); page.locator("#parts-panel .stepper-input").blur()
-    page.locator("#parts-panel button", has_text="Split automatically").click()
-    with_overview = [r.split("\n")[2] for r in page.locator(".part-row").all_inner_texts()]
-    page.locator("#parts-panel .switch", has_text="End each part").locator("input").uncheck()
-    page.locator("#parts-panel .switch", has_text="Start each part").locator("input").uncheck()
-    without = [r.split("\n")[2] for r in page.locator(".part-row").all_inner_texts()]
-    ok("Fixes: parts can start and end without their own overview", secs(without[1]) == secs(with_overview[1]) - 5, f"{with_overview} -> {without}")
-    page.locator("#parts-panel button", has_text="One video again").click()
-    page.keyboard.press("Escape"); page.click("#close-player")
-    rctx.close()
-
 def suite_marker(browser):
     """The moving marker stays steady with the camera at high zoom."""
     mctx = browser.new_context(viewport={"width": 1280, "height": 800}, accept_downloads=True)
@@ -1388,62 +1326,6 @@ def suite_marker(browser):
     ok("Camera: a new leg with look-ahead, offset and another zoom doesn't make the marker jump", seen == count and most < 40, f"{seen}/{count} frames, max move {most:.0f}px")
     page.click("#close-player")
     cctx.close()
-
-def suite_photos(browser):
-    """Trip from photos, in another time zone, and photos without location (Android)."""
-    import glob
-    pctx = browser.new_context(viewport={"width": 1440, "height": 900}, timezone_id="America/New_York")
-    pctx.route("**/*", route)
-    page = pctx.new_page(); watch(page)
-    page.goto(f"http://localhost:{PORT}/")
-    page.wait_for_selector("#editor-map canvas", state="attached")
-    before = len([u for u in requests if "/reverse" in u])
-    with page.expect_file_chooser() as fc:
-        page.locator(".start-option", has_text="From your photos").click()
-    fc.value.set_files(sorted(glob.glob(os.path.join(HERE, "photos", "*.jpg"))))
-    page.wait_for_selector("#photos-panel[open]", timeout=int(15000 * SLOW))
-    page.wait_for_function("[...document.querySelectorAll('.photo-text input')].every(i => !i.value.startsWith('Place'))", timeout=int(15000 * SLOW))
-    rows = page.locator(".photo-stop").all_inner_texts()
-    ok("Photos: grouped into places, photos without location left out", len(rows) == 4 and "2 without location" in page.inner_text("#photos-panel"), str(len(rows)))
-    ok("Photos: times are the local times on the photos", "09:05" in rows[0] or "9:05" in rows[0], rows[0])
-    checked = [c.is_checked() for c in page.locator(".photo-row input[type=checkbox]").all()]
-    ok("Photos: a single photo on the way starts unticked", checked == [True, False, True, True] and "on the way" in rows[1], str(checked))
-    names = [i.input_value() for i in page.locator(".photo-text input").all()]
-    ok("Photos: places get names, one lookup each", names[0] == "Berlin" and names[2] == "Prague" and len([u for u in requests if "/reverse" in u]) - before == 4, str(names))
-    page.locator(".photo-pick").first.click(); settle(page)
-    ok("Photos: tapping the photo shows another one", page.locator(".photo-pick").first.get_attribute("data-count").startswith("3/"), page.locator(".photo-pick").first.get_attribute("data-count"))
-    page.locator(".photo-mode select").first.select_option("rail")
-    page.locator("#photos-panel button", has_text="Add 3 stops").click()
-    page.wait_for_function("document.querySelectorAll('.stop').length === 3", timeout=int(10000 * SLOW))
-    settle(page)
-    times = page.locator(".leg-time").all_inner_texts()
-    ok("Photos: stops with day labels, the chosen mode, and photo times", [n.input_value() for n in page.locator(".stop-name").all()] == ["Berlin", "Prague", "Vienna"]
-       and page.locator(".stop-sub").all_inner_texts() == ["Day 1", "Day 2"] and leg_mode(page, 0) == "Rail" and times[0] == "11:55 → 15:30", str(times))
-    ok("Photos: an overnight stay is a wait, not a long drive", times[1].endswith("12:20 (+1d)") and "(+1d) →" in times[1], times[1])
-    open_stop(page, 1)
-    ok("Photos: each stop gets its arrival photos (the chosen one and up to two more)", 1 <= page.locator(".stop.is-open .photo-thumb").count() <= 3, str(page.locator(".stop.is-open .photo-thumb").count()))
-    open_preview(page)
-    total = page.inner_text("#time").split("/")[1].strip()
-    ok("Photos: the video stays short (waits are skipped)", total < "1:40", total)
-    page.click("#close-player")
-    pctx.close()
-    # Photos as Android's photo picker hands them to a website: time kept, location removed, no extension.
-    actx = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True,
-        user_agent="Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Mobile Safari/537.36")
-    actx.route("**/*", route)
-    page = actx.new_page(); watch(page)
-    page.goto(f"http://localhost:{PORT}/")
-    page.wait_for_selector("#editor-map canvas", state="attached")
-    with page.expect_file_chooser() as fc:
-        page.locator(".start-option", has_text="From your photos").tap()
-    fc.value.set_files(sorted(glob.glob(os.path.join(HERE, "photos-android", "*"))))
-    page.wait_for_selector("#photos-panel[open]", timeout=int(15000 * SLOW))
-    text = page.inner_text("#photos-panel")
-    snap(page, path=f"{OUT}/photos-android.png")
-    ok_step("Photos without location: a dialog says what was found and why (Android)", "2 with a time, 0 with a location" in text and "Android's photo picker removes the location" in text, text[:160])
-    ok_step("Photos without location: offers to pick other photos", page.locator("#photos-panel button", has_text="Pick other photos").is_visible())
-    ok_all("Photos without location (Android): a dialog says what was found and why, and offers other photos")
-    actx.close()
 
 def suite_phone(browser):
     """Phone layout: sheet, tabs, menu above the sheet, full-screen preview."""
@@ -3784,104 +3666,6 @@ def suite_shapes_tuning(browser):
     ok_all("From this leg on: on Video setting it resets later legs")
     ctx.close()
 
-def suite_timeline(browser):
-    """The timeline's marks: camera lane, strip, key, detail with Edit and Watch, keyboard, phone layout and clusters."""
-    load = load_project
-    ctx, page = new_page(browser, **DESKTOP)
-    page.locator("text=Start from the demo").click(); route_ready(page)
-    trip = save_project(page, "timeline.json")
-    legs = trip["teams"][0]["legs"]
-    for l in legs: l.update({"duration": 8, "hold": 0, "autoDuration": True, "keys": [], "cameraStops": [], "waits": [], "points": [], "event": "", "camera": "auto"})
-    trip["video"].update({"switches": [], "points": False})
-    trip["video"]["camera"]["mode"] = "follow"
-    load(page, trip); settle(page)
-    ok_step("Timeline: a plain trip has no camera lane and no strip", page.locator("#timeline .timeline-lane:visible").count() == 0 and page.locator("#timeline .timeline-strip:visible").count() == 0)
-    ok_step("Timeline: a plain trip has no key button", page.locator("#timeline .timeline-key").count() == 0)
-    ok_step("Timeline: its name says how to use it in plain words", "segment" not in (page.get_attribute("#timeline", "aria-label") or "") and "drag the end of a leg" in (page.get_attribute("#timeline", "aria-label") or ""))
-    ok_all("Timeline: a plain trip has no lane, strip or key; its name says how to use it")
-    # Every kind of mark.
-    legs[1].update({"hold": 3, "event": "Missed the train", "keys": [{"at": 0.3, "zoom": 11, "angle": None, "look": None}, {"at": 0.36, "zoom": 12, "angle": None, "look": None}]})
-    legs[2].update({"waits": [{"at": 0.5, "seconds": 2, "note": ""}], "points": [{"at": 1, "value": 1, "note": "Found the flag"}]})
-    legs[-1]["cameraStops"] = [{"at": 0.4, "hold": 3, "flyIn": 1.5, "flyOut": 2, "view": {"look": "place", "center": [50.09, 14.4], "zoom": 12, "pitch": 0, "bearing": 0, "name": "Prague Castle"}}]
-    trip["video"].update({"points": True, "follow": "all", "switches": [{"at": trip["video"]["intro"] + 22, "follow": trip["teams"][0]["id"]}]})
-    load(page, trip); settle(page)
-    kinds = lambda band: page.eval_on_selector_all(f"#timeline .timeline-row.is-active .timeline-{band} .tl-mark", "els => els.map(e => e.dataset.kind)")
-    lane, strip = kinds("lane"), kinds("strip")
-    ok_step("Timeline marks: the camera lane has moves, the detour and the follow switch", sorted(lane) == ["follow", "hold", "move", "move"], str(lane))
-    ok_step("Timeline marks: the strip has the wait, the points and the event", sorted(strip) == ["event", "points", "wait"], str(strip))
-    ok_step("Timeline marks: the bar keeps the pause and the wait as stripes", page.locator("#timeline .segment-hold[data-kind=pause]").count() == 1 and page.locator("#timeline .wait-mark").count() == 1)
-    ok_all("Timeline marks: the lane, the strip and the bar's stripes")
-    labels = page.eval_on_selector_all("#timeline .tl-mark", "els => Object.fromEntries(els.map(e => [e.dataset.kind, e.getAttribute('aria-label')]))")
-    ok_step("Timeline marks say what they are in plain words", labels["hold"].startswith("Camera detour · shows Prague Castle") and "back in 2\u00a0s" in labels["hold"]
-       and labels["follow"].startswith("From 0:") and f"follows {trip['teams'][0]['name']}" in labels["follow"] and labels["move"].startswith("Camera move 2 · at 0:") and "Found the flag" in labels["points"], str(labels))
-    ok_step("Timeline marks carry their video time", all(page.eval_on_selector_all("#timeline .tl-mark", "els => els.map(e => e.dataset.time !== undefined)")))
-    ok_all("Timeline marks: plain words and video times")
-    # The key lists only the marks this trip has.
-    page.locator("#timeline .timeline-key").click()
-    key = page.locator(".popover-key").inner_text()
-    ok_step("Key: lists the marks this trip has", all(w in key for w in ["Stripes: the marker stands still", "Wait on the way", "Pause at the stop", "Camera move", "Camera detour", "Camera follows another team", "Points given here", "Event shown here"]), key)
-    ok_step("Key: leaves out marks the trip doesn't have", not any(w in key for w in ["zoom in for a moment", "circle the stop", "Travelling together", "Waiting at the stop", "Seconds set by you"]), key)
-    ok_all("Key: lists the marks the trip has, and only those")
-    page.keyboard.press("Escape")
-    # Hover names a mark at once; a click shows it with Edit and Watch.
-    hold = page.locator("#timeline .tl-mark[data-kind=hold]")
-    hold.locator(".tl-chip").hover()
-    ok("Hover names the mark", page.locator("#timeline .timeline-hover").is_visible() and "Camera detour" in page.inner_text("#timeline .timeline-hover"))
-    hold.locator(".tl-chip").click()
-    pop = page.locator(".popover-mark")
-    ok_step("Clicking a mark shows what it is, with Edit and Watch", pop.count() == 1 and "Camera detour · Prague Castle" in pop.inner_text() and pop.locator("button", has_text="Edit").count() == 1 and pop.locator("button", has_text="Watch").count() == 1, pop.inner_text() if pop.count() else "")
-    pop.locator("button", has_text="Edit").click(); settle(page)
-    open_leg_index = page.eval_on_selector_all(".leg", "els => els.findIndex(e => e.classList.contains('is-open'))")
-    ok_step("Edit opens the detour's leg with Camera stops open", open_leg_index == len(legs) - 1 and page.locator(".leg.is-open .camera-stops[open]").count() == 1, str(open_leg_index))
-    # Watch opens the preview at that moment.
-    when = float(hold.get_attribute("data-time"))
-    hold.locator(".tl-chip").click(); page.locator(".popover-mark button", has_text="Watch").click()
-    shown = float(page.get_attribute("#scrubber", "data-time") or -1)
-    ok_step("Watch opens the preview at the mark", page.locator("#player").is_visible() and when - 0.1 <= shown <= when + 2.5, f"{shown} vs {when}")
-    ok_all("Marks: a click shows what it is, Edit opens the leg, Watch the preview")
-    page.locator("#close-player").click()
-    # Keyboard: the lane is one tab stop, arrows move between marks, Enter opens.
-    first = page.locator("#timeline .timeline-lane .tl-mark[tabindex='0']")
-    ok_step("Keyboard: the lane is one tab stop", first.count() == 1)
-    first.focus(); page.keyboard.press("ArrowRight")
-    moved = page.evaluate("document.activeElement.closest('.timeline-lane') && document.activeElement.getAttribute('tabindex') === '0' && document.activeElement !== document.querySelector('#timeline .timeline-lane .tl-mark')")
-    page.keyboard.press("End"); page.keyboard.press("Enter")
-    ok_step("Keyboard: arrows move between marks and Enter opens one", bool(moved) and page.locator(".popover-mark").count() == 1)
-    ok_all("Keyboard: the lane is one tab stop, arrows and Enter")
-    page.keyboard.press("Escape")
-    snap(page.locator("#timeline"), path=f"{OUT}/timeline-desktop.png")
-    ctx.close()
-    # Phones: header, strip, detail line, clusters, nothing sideways.
-    ctx, page = new_page(browser, viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
-    load(page, trip); settle(page)
-    ok_step("Phone timeline: a header line with the total and the key", page.locator("#timeline .timeline-head-total").is_visible() and page.locator("#timeline .timeline-key").is_visible())
-    over = page.evaluate("[document.documentElement.scrollWidth, document.querySelector('#timeline').scrollWidth, document.querySelector('#timeline').clientWidth]")
-    ok_step("Phone timeline: nothing scrolls sideways (390 px)", over[0] <= 390 and over[1] <= over[2], str(over))
-    pill = page.locator("#timeline .timeline-lane .tl-cluster")
-    ok_step("Phone timeline: marks closer than 22 px become one pill", pill.count() == 1 and pill.inner_text() == "2", str(pill.count()))
-    ok_all("Phone timeline: a header line, no sideways scrolling, close marks as one pill")
-    page.locator("#timeline .tl-mark[data-kind=hold] .tl-chip").tap()
-    detail = page.locator("#timeline .timeline-detail"); detail.wait_for()
-    sizes = page.eval_on_selector_all("#timeline .timeline-detail button", "els => els.map(e => Math.round(Math.min(e.getBoundingClientRect().height, e.getBoundingClientRect().width)))")
-    ok_step("Phone: a tapped mark opens the detail line with Edit and Watch", detail.is_visible() and "Camera detour" in detail.inner_text() and "Edit" in detail.inner_text() and "Watch" in detail.inner_text(), detail.inner_text() if detail.count() else "")
-    ok_step("Phone: the detail line's buttons are 44 px", min(sizes) >= 44, str(sizes))
-    title = page.inner_text("#timeline .timeline-detail-head strong")
-    page.locator("#timeline .timeline-step[data-step='-1']").tap()
-    ok_step("Phone: ‹ › step through the marks", page.inner_text("#timeline .timeline-detail-head strong") != title, page.inner_text("#timeline .timeline-detail-head strong"))
-    ok_all("Phone: a tapped mark opens the detail line with 44 px buttons, ‹ › step")
-    pill.tap()
-    ok_step("Phone: a pill opens its first mark, 1 of 2", "1 of 2" in page.inner_text("#timeline .timeline-detail-head strong"))
-    page.locator("#timeline .timeline-edit").tap(); settle(page)
-    ok_step("Phone: Edit opens the leg with Camera moves", page.locator(".leg.is-open .camera-moves").count() == 1 and page.eval_on_selector_all(".leg", "els => els.findIndex(e => e.classList.contains('is-open'))") == 1)
-    ok_all("Phone: a pill opens its first mark, Edit opens the leg")
-    snap(page.locator("#timeline"), path=f"{OUT}/timeline-phone.png")
-    ctx.close()
-    ctx, page = new_page(browser, viewport={"width": 362, "height": 780}, is_mobile=True, has_touch=True)
-    load(page, trip); settle(page)
-    over = page.evaluate("[document.documentElement.scrollWidth, document.querySelector('#timeline').scrollWidth, document.querySelector('#timeline').clientWidth]")
-    ok("Phone timeline: nothing scrolls sideways (362 px)", over[0] <= 362 and over[1] <= over[2], str(over))
-    ctx.close()
-
 def suite_screens(browser):
     """Screenshots for UX reviews (desktop and phone, light and dark): empty start, demo, open leg, tabs, preview, team race."""
     for label, options in [("desktop", dict(viewport={"width": 1440, "height": 900}, device_scale_factor=1)),
@@ -3923,7 +3707,7 @@ SUITES = {name[len("suite_"):]: fn for name, fn in list(globals().items()) if na
 COST = {"creator_circle": 147, "camera_detours": 126, "camera_steady": 92, "camera_view": 70, "shapes_picker": 68,
         "creator_detours": 67, "editing": 61, "view3d": 61, "editor": 50, "solo": 45, "shapes_tuning": 44, "creator_waits": 43,
         "creator_camera": 39, "screens": 37, "routing": 33, "features": 30, "teams": 27, "clock": 24, "search": 24,
-        "creator_export": 24, "marker": 20, "phone": 16, "timeline": 16, "photos": 9, "fixes": 8}
+        "creator_export": 24, "marker": 20, "phone": 16}
 ON_DEMAND = {"screens"}  # not in a run without --only: it asserts almost nothing; run it for a UX review (--only screens)
 COSTS_FILE = os.path.join(HERE, ".costs.json")
 

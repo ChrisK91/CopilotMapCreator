@@ -48,3 +48,29 @@ export async function stageIdle(page: Page, action: () => Promise<unknown>, time
   await page.waitForFunction((b) => ((document.querySelector("#stage") as HTMLElement).dataset.idle || "0") !== b, before, { timeout }).catch(() => {});
   await page.evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))");
 }
+
+export const openStop = async (page: Page, i: number) => {
+  const stop = page.locator(".stop").nth(i);
+  if (!((await stop.getAttribute("class")) ?? "").includes("is-open")) await stop.locator(".stop-badge").click();
+  return stop;
+};
+export const legMode = async (page: Page, i: number) => (await page.locator(".leg").nth(i).locator(".leg-mode").innerText()).trim();
+/** "m:ss" to seconds. */
+export const seconds = (text: string) => Number(text.split(":")[0]) * 60 + Number(text.split(":")[1]);
+
+/** Saves the project through the menu and returns the file's JSON. */
+export async function saveProject(page: Page): Promise<any> {
+  const download = page.waitForEvent("download");
+  await page.click("#menu summary");
+  await page.click("#save-project");
+  const path = await (await download).path();
+  return JSON.parse((await import("node:fs")).readFileSync(path!, "utf8"));
+}
+
+/** Opens a project (an object) as if the person picked its file, and waits until it is open and its route drawn. */
+export async function loadProject(page: Page, data: unknown, timeout = 5000) {
+  await page.evaluate("document.querySelector('#status').textContent = ''");
+  await page.setInputFiles("#project-file", { name: "f.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(data)) });
+  const routed = (data as any).teams?.some((t: any) => t.legs?.length) ?? false;
+  await page.waitForFunction((r) => { const s = document.querySelector("#status")!.textContent!; return ((s.includes("Opened") && (!r || s.includes("Route ready"))) || s.includes("Routing failed")) && (document.querySelector("#map-busy") as HTMLElement).hidden; }, routed, { timeout });
+}
