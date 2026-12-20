@@ -1,6 +1,6 @@
 # Browser tests (Python, being moved to TypeScript)
 
-**The suites are moving to `tests/browser` (`@playwright/test`, `npm run test:browser`, see tests/browser/README.md).** `design` (a unit test and `design.spec.ts`), `review`, `fixes`, `photos`, `timeline`, `phone`, `marker`, `routing`, `search`, `clock`, `teams`, `features`, `solo`, `editor`, `view3d`, `creator_export` and `editing`, `camera_view`, `camera_steady`, `camera_detours` and `creator_camera`, `creator_waits`, `creator_detours` and `creator_circle` have moved; port a suite when you next change it, then delete it here. The fake servers exist in both languages until the last suite has moved.
+**The suites are moving to `tests/browser` (`@playwright/test`, `npm run test:browser`, see tests/browser/README.md).** `design` (a unit test and `design.spec.ts`), `review`, `fixes`, `photos`, `timeline`, `phone`, `marker`, `routing`, `search`, `clock`, `teams`, `features`, `solo`, `editor`, `view3d`, `creator_export` and `editing`, `camera_view`, `camera_steady`, `camera_detours` and `creator_camera`, `creator_waits`, `creator_detours` and `creator_circle`, `shapes_picker` and `shapes_tuning` have moved (as `shapes.spec.ts`); port a suite when you next change it, then delete it here. The fake servers exist in both languages until the last suite has moved.
 
 Playwright (Python) tests against the built app, with fake local servers for vector tiles, routing (BRouter), Overpass, Nominatim (search and reverse lookups), adsbdb and terrarium elevation tiles. No real map service is contacted. They cover routing, rendering, camera steadiness, phone layouts and real MP4 exports.
 
@@ -19,11 +19,9 @@ Each suite starts from a fresh page and runs in its own browser process, so suit
 
 | Suite | Covers | Time alone |
 |---|---|---|
-| `shapes_picker` | Marker shapes: the picker, where each shape stands on the map, a leg's own shape, the ring switch, the picture section | ~90 s |
-| `shapes_tuning` | Arrow heading, pulsing Dot, shape per team, the marker's fine-tuning, perspective size, old files, "From this leg on" | ~60 s |
 | `screens` | Screenshots for UX reviews: desktop and phone, light and dark, from the empty start to the team race. **On demand:** a run without `--only` skips it; run `--only screens` (in CI: start the workflow by hand and list `screens`) | ~40 s |
 
-Rough guide: map, camera or export changes → `shapes`; itinerary and search → `search`, `routing`, `editor`; teams → `teams`, `review`, `clock`; layout and CSS → `design`, `phone`, `review` (and `screens` for a UX review).
+Rough guide: itinerary and search → `search`, `routing`, `editor`; teams → `teams`, `review`, `clock`; layout and CSS → `design`, `phone`, `review` (and `screens` for a UX review).
 
 ## Notes
 
@@ -40,7 +38,7 @@ Rough guide: map, camera or export changes → `shapes`; itinerary and search �
 
 ## Writing tests
 
-- **Run only the suites you touch** (`--only shapes_picker,shapes_tuning`, or a group such as `--only shapes`), also before a commit; CI runs them all on the pull request. Suites run in parallel (up to 4 at once, `--jobs N`), longest first: the `COST` table holds measured times, and times measured on your machine are kept in `.costs.json` (ignored by git). A suite that takes more than twice its cost (at least 60 s) is killed and reported with its last check, so a hang costs a minute, not the whole run. The server listens on a free port.
+- **Run only the suites you touch** (`--only screens`), also before a commit; CI runs them all on the pull request. Suites run in parallel (up to 4 at once, `--jobs N`), longest first: the `COST` table holds measured times, and times measured on your machine are kept in `.costs.json` (ignored by git). A suite that takes more than twice its cost (at least 60 s) is killed and reported with its last check, so a hang costs a minute, not the whole run. The server listens on a free port.
 - **Wait for conditions, not fixed times.** The helpers:
   - `load_project(page, data)` opens a project file and waits for "Opened …" (and "Route ready.") and the busy chip to go;
   - `route_ready(page)` waits for routing (8 s; the `routing` suite passes 20 s);
