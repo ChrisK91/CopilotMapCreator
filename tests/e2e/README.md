@@ -43,9 +43,9 @@ Each suite starts from a fresh page and runs in its own browser process, so suit
 | `photos` | Trip from photos, in another time zone, and photos without location (Android) | ~10 s |
 | `phone` | Phone layout: sheet, tabs, menu above the sheet, full-screen preview | ~15 s |
 | `design` | The stylesheet keeps to its tokens, text contrast in light and dark, `design.html` renders | ~5 s |
-| `screens` | Screenshots for UX reviews: desktop and phone, light and dark, from the empty start to the team race | ~40 s |
+| `screens` | Screenshots for UX reviews: desktop and phone, light and dark, from the empty start to the team race. **On demand:** a run without `--only` skips it; run `--only screens` (in CI: start the workflow by hand and list `screens`) | ~40 s |
 
-Rough guide: map, camera or export changes → `editor`, `solo`, `view3d`, `marker`, `camera`, `creator`, `editing`, `shapes`; itinerary and search → `search`, `routing`, `editor`; teams → `teams`, `review`, `clock`; layout and CSS → `design`, `screens`, `phone`, `review`.
+Rough guide: map, camera or export changes → `editor`, `solo`, `view3d`, `marker`, `camera`, `creator`, `editing`, `shapes`; itinerary and search → `search`, `routing`, `editor`; teams → `teams`, `review`, `clock`; layout and CSS → `design`, `phone`, `review` (and `screens` for a UX review).
 
 ## Notes
 
@@ -55,6 +55,7 @@ Rough guide: map, camera or export changes → `editor`, `solo`, `view3d`, `mark
 - Every suite ends with a check that the browser logged no errors. An exception inside a suite is reported as a failed check, and the other suites still run.
 - Without a GPU, the browser runs with SwiftShader (`--use-angle=swiftshader`). 3D exports with terrain take about 0.9 s per frame there: slow, not hung.
 - Routed legs are cached in the browser's IndexedDB: a test that counts routing requests needs a fresh browser context (each Playwright context has its own).
+- A passing check prints only its name (a merged check also its step names); the detail is printed for a failure.
 - Screenshots of each step go to the given folder.
 - `photos/` and `photos-android/` are test photos with (and without) locations; `make_photos.py` made them.
 - Never name a variable `box` in the test file: it shadows shapely's `box`.
@@ -69,7 +70,7 @@ Rough guide: map, camera or export changes → `editor`, `solo`, `view3d`, `mark
   - `stage_idle(page, action)` runs something that redraws the video frame (`scrub_to(page, value)`, a slider) and waits until the frame is drawn, before a screenshot or a pixel read;
   - `wait_ok(page, condition)` waits for a JavaScript condition and returns whether it came true;
   - `export_timeout(seconds)` is the time an export of that length may take.
-  A fixed `wait_for_timeout` is only for the app's own debounces (restyle, undo grouping, autosave); say so in a comment.
+  A fixed `wait_for_timeout` is only for the app's own debounces (restyle, undo grouping, autosave) and for animations without a signal; say so in a comment. Never wait after a click to let a synchronous re-render finish: a locator (`.wait_for()`, `expect`-style `wait_ok`) waits for what the next line reads.
 - **Default timeouts:** every context waits 10 s for an element or condition and 20 s for a page load. The fake servers answer at once; a longer wait only hides a hang.
 - **When to add a check:** every fix or feature is covered, in the suite of its area, preferably by extending an existing check (see [../README.md](../README.md)); check that a new or changed check fails without the fix. The fixes of the pitfalls in docs/pitfalls.md are listed in `GUARDS`: the runner fails if one of those checks is missing, so don't remove, rename or merge them.
 - **One result per behaviour.** A check is `ok(name, condition, detail)`. Several steps of one behaviour go into one result: `ok_step(name, condition, detail)` for each step, then `ok_all(name)`. The result's detail names every step (`step: ok` or `step: FAIL detail`), so a failure still says which step broke.
