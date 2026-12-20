@@ -115,6 +115,15 @@ def map_settled(page, timeout=int(10000 * SLOW)):
     except Exception:
         return False
 
+def settle(page, timeout=int(5000 * SLOW)):
+    """Waits until the page has nothing left to do: no routing or search under way, no debounce before an undo
+    step (`<html data-pending>` is 0), the chip over the map hidden, and two animation frames have painted.
+    Replaces sleeping after an action."""
+    try:
+        page.wait_for_function("() => (document.documentElement.dataset.pending || '0') === '0' && (document.querySelector('#map-busy')?.hidden ?? true)", timeout=timeout)
+    except Exception: pass
+    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+
 def wait_ok(page, condition, timeout=int(5000 * SLOW)):
     """Whether a condition (JavaScript) comes true within the timeout: for checks whose test is the wait itself."""
     try:
@@ -429,7 +438,7 @@ def suite_search(browser):
     page.wait_for_selector(".result", timeout=int(5000 * SLOW))
     kinds = page.locator(".result .kind").all_inner_texts()
     ok_step("Station search folds entrances and shows the kinds", kinds == ["Station", "Station"] and "incl. 2 entrances" in page.locator(".result").first.inner_text(), str(kinds))
-    page.locator(".result").nth(1).hover(); page.wait_for_timeout(600)
+    page.locator(".result").nth(1).hover(); settle(page)
     ok_step("Highlighting a result previews it on the map", page.locator(".pin-preview").count() == 1)
     page.locator(".result").first.click()
     page.wait_for_function("document.querySelectorAll('.stop').length === 4", timeout=int(5000 * SLOW))
@@ -482,25 +491,25 @@ def suite_routing(browser):
     ctx, page = new_page(browser, **DESKTOP)
     three_stops(page)
     set_mode(page, 1, "Rail")
-    page.wait_for_timeout(400)
+    settle(page)
     page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=int(10000 * SLOW))
     ok("Rail leg uses its own mode", leg_mode(page, 1) == "Rail")
     last_brouter = [u for u in requests if "brouter" in u][-1]
     ok("Rail stops snap to nearby stations first", any("overpass" in u for u in requests) and "16.383" in last_brouter and "profile=rail" in last_brouter, last_brouter[-90:])
     before = len(requests)
     set_mode(page, 1, "Road")
-    page.wait_for_timeout(400)
+    settle(page)
     page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=int(10000 * SLOW))
     set_mode(page, 1, "Rail")
-    page.wait_for_timeout(600)
+    settle(page)
     page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=int(10000 * SLOW))
     ok("Switching modes back and forth reuses routed legs", len(requests) == before and page.locator("#itinerary .hint-warn").count() == 0, f"{len(requests) - before} new requests")
     # Routed legs are kept in the browser: after a reload the same trip needs no routing request.
-    page.wait_for_timeout(500)
+    settle(page)
     before = len([u for u in requests if "brouter" in u or "route/v1" in u or "overpass" in u])
     page.reload(); page.wait_for_selector("#editor-map canvas", state="attached")
     page.wait_for_function("document.querySelectorAll('.leg').length == 2 && !document.querySelector('.leg-flag.is-busy')", timeout=int(10000 * SLOW))
-    page.wait_for_timeout(1500)
+    settle(page)
     after = len([u for u in requests if "brouter" in u or "route/v1" in u or "overpass" in u])
     ok("Routed legs are kept in the browser: a reload asks no router", after == before and page.locator("#itinerary .hint-warn").count() == 0, f"{after - before} new routing requests")
 
@@ -509,7 +518,7 @@ def suite_routing(browser):
     rail_limit["flaky"] = 1  # and the busy server cuts the first search short
     before = len(requests)
     set_mode(page, 0, "Rail")
-    page.wait_for_timeout(400)
+    settle(page)
     page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready') || document.querySelector('#status').textContent.includes('failed')", timeout=int(30000 * SLOW))
     brs = [u for u in requests[before:] if "brouter" in u]
     ok("A search cut short is retried, a long leg is split at a middle station", page.locator("#itinerary .hint-warn").count() == 0 and len(brs) >= 4 and brs[0] == brs[1] and "Route ready" in page.inner_text("#status"),
@@ -542,7 +551,7 @@ def suite_routing(browser):
     page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=int(15000 * SLOW))
     fail_routes.clear()
     set_mode(page, 1, "Rail")
-    page.wait_for_timeout(400)
+    settle(page)
     page.wait_for_function("document.querySelector('#status').textContent.includes('Route ready')", timeout=int(10000 * SLOW))
     ctx.close()
 
@@ -551,7 +560,7 @@ def suite_editor(browser):
     ctx, page = new_page(browser, **DESKTOP)
     three_stops(page)
     set_mode(page, 1, "Rail")
-    page.wait_for_timeout(400)
+    settle(page)
     route_ready(page)
     # ---- One open at a time, map selection, the map menu, shortcuts ----
     open_leg(page, 1); open_stop(page, 0)
@@ -622,7 +631,7 @@ def suite_editor(browser):
     before_dur = float(dur.input_value())
     page.locator(".leg-duration").nth(0).locator('button[aria-label^="More"]').click()
     ok_step("Stepper + raises the duration", float(dur.input_value()) == before_dur + 0.5, f"{before_dur} -> {dur.input_value()}")
-    page.wait_for_timeout(700)
+    settle(page)
     page.click("#undo-button")
     ok_step("Undo restores the duration", float(page.locator(".leg-duration input").nth(0).input_value()) == before_dur, page.locator(".leg-duration input").nth(0).input_value())
     page.click("#redo-button")
@@ -647,7 +656,7 @@ def suite_editor(browser):
     page.mouse.click(box_["x"] + 140, box_["y"] + box_["height"] - 140)
     ok("Tap on map adds a stop in edit mode", wait_ok(page, "document.querySelectorAll('.stop').length === 4"), str(page.locator(".stop").count()))
     page.click("#edit-button")
-    page.wait_for_timeout(1200)
+    settle(page)
     snap(page, path=f"{OUT}/desktop-route.png")
 
     page.click("#tab-style")
@@ -669,9 +678,9 @@ def suite_editor(browser):
     zoom_before = page.inner_text("#zoom-readout")
     page.locator('[data-layer="streetNames"] .layer-more').click()
     page.locator('[data-layer="streetNames"]').locator("text=Zoom map here").click()
-    page.wait_for_timeout(1300)
+    map_settled(page); settle(page)
     ok_step("'Zoom map here' takes the map to where the layer appears", float(page.inner_text("#zoom-readout").split()[1]) >= 15.5 and "is-hidden-here" not in page.get_attribute('[data-layer="streetNames"]', "class"), f"{zoom_before} -> {page.inner_text('#zoom-readout')}")
-    page.click("#fit-button"); page.wait_for_timeout(1200)
+    page.click("#fit-button"); settle(page)
     ok_step("Layers not visible at this zoom are dimmed", "is-hidden-here" in page.get_attribute('[data-layer="streetNames"]', "class"))
     ok_all("Fine-tuning: the Fine-tuned mark and ruler, Zoom map here, dimmed layers")
     page.locator('input[name="language"][value="both"]').check(force=True)
@@ -708,11 +717,11 @@ def suite_editor(browser):
     other.wait_for_selector("#editor-map canvas", state="attached")
     other.click("#tab-style")
     other.wait_for_function("!location.hash", timeout=int(8000 * SLOW))
-    other.wait_for_timeout(300)
+    settle(other)
     ok("A style link adds the style for the receiver", "#style=" not in other.url and other.locator('.style-card:has-text("My Pop")').count() == 1
        and other.locator('[data-style="saved-0"]').get_attribute("aria-checked") == "true", f"{len(style_link)} chars")
     other.close()
-    page.wait_for_timeout(800)
+    settle(page)
     route_pixels = page.locator("#editor-map").screenshot()
     from PIL import Image; import io
     img = Image.open(io.BytesIO(route_pixels)).convert("RGB")
@@ -819,7 +828,7 @@ def suite_teams(browser):
     ok_all("Teams: the switch shows the team row, ＋ Team starts at the same stop")
     before = len(requests)
     add(page, "vienna", 2)
-    page.wait_for_timeout(400)
+    settle(page)
     route_ready(page)
     ok_step("Second team routes its own leg", page.locator(".timeline-row").count() == 2 and page.locator(".leg").count() == 1, f"{page.locator('.timeline-row').count()} timeline rows")
     page.locator(".team-add").click(); page.locator(".team-add").click()
@@ -831,7 +840,7 @@ def suite_teams(browser):
         page.locator(".leg").first.locator(".leg-more > summary").click()
     sel = page.locator(".leg").first.locator("select", has=page.locator('option[value="combine"]'))
     sel.select_option("combine")
-    page.wait_for_timeout(700)
+    settle(page)
     page.click("#menu summary"); page.click("#save-project") if False else page.keyboard.press("Escape")
     ok("Each leg can choose how teams' markers meet", sel.input_value() == "combine" and page.locator("#overlap-field").count() == 1)
     page.locator(".team-chip", has_text="Team Purple").click()
@@ -840,21 +849,21 @@ def suite_teams(browser):
     # Ride along: Team Purple starts at S0 (shared with Team Red) and rides with it to S2.
     page.locator(".join select").select_option(label="Ride with Team Red to S2")
     page.locator(".join button").click()
-    page.wait_for_timeout(500)
+    settle(page)
     ok("Ride with another team copies its stops and legs", page.locator(".stop").count() == 3 and page.locator(".timeline-row.is-active .segment.is-together").count() == 2,
        f"{page.locator('.stop').count()} stops, {page.locator('.timeline-row.is-active .segment.is-together').count()} together")
     # Editing a shared stretch keeps it one line: Team Red's first leg follows.
     set_mode(page, 0, "Walk")
-    page.wait_for_timeout(400)
+    settle(page)
     page.locator(".team-chip", has_text="Team Red").click()
     ok("Changing a shared leg changes it for every team on it", leg_mode(page, 0) == "Walk")
     set_mode(page, 0, "Road")
-    page.wait_for_timeout(400)
+    settle(page)
     # Meet: Team Blue (S0 → Vienna) meets Team Red at S4 afterwards.
     page.locator(".team-chip", has_text="Team Blue").click()
     page.locator(".join select").select_option(label="Meet Team Red at S4")
     page.locator(".join button").click()
-    page.wait_for_timeout(500)
+    settle(page)
     ok("Meet another team at its stop", page.locator(".stop").count() == 3 and "Shared with Team Red" in page.locator(".stop").nth(2).inner_text()
        and page.locator(".timeline-row.is-active .segment.meets").count() >= 1)
     route_ready(page)
@@ -874,7 +883,7 @@ def suite_teams(browser):
     ok_all("Teams: the camera follows one team or all, from the preview too")
     stage_idle(page, lambda: page.locator("#scrubber").fill("700"))
     snap(page, path=f"{OUT}/desktop-teams-preview.png")
-    page.locator("#player-follow").select_option(label="Follow: Team Blue"); page.wait_for_timeout(1500)
+    page.locator("#player-follow").select_option(label="Follow: Team Blue"); settle(page)
     snap(page, path=f"{OUT}/desktop-teams-follow.png")
     page.locator("#player-follow").select_option(value="all")
     with page.expect_download(timeout=int(30000 * SLOW)) as dl:
@@ -884,7 +893,7 @@ def suite_teams(browser):
     page.click("#close-player")
 
     # Autosave: a reload keeps the trip.
-    page.reload(); page.wait_for_selector("#editor-map canvas", state="attached"); page.wait_for_timeout(800)
+    page.reload(); page.wait_for_selector("#editor-map canvas", state="attached"); settle(page)
     ok("Trip is restored after a reload", page.locator(".team-chip:not(.team-add)").count() == 4 and page.locator(".stop").count() >= 1, page.inner_text("#status"))
     page.click("#menu summary"); page.click("#new-project")
 
@@ -896,7 +905,7 @@ def suite_teams(browser):
     ok("Dark appearance", page.evaluate("document.documentElement.dataset.theme") == "dark" and bg == "rgb(23, 22, 20)", bg)
     page.click("text=Or start from the team race demo")
     route_ready(page)
-    page.wait_for_timeout(1200)
+    settle(page)
     snap(page, path=f"{OUT}/desktop-dark-example.png")
     page.click("#menu summary")
     page.locator('input[name="appearance"][value="light"]').check(force=True)
@@ -921,13 +930,13 @@ def suite_clock(browser):
     open_leg(page, 1)
     page.locator(".clock-fields input[type=time]").first.fill("10:00")
     page.locator(".clock-fields input[type=time]").first.blur()
-    page.wait_for_timeout(400)
+    settle(page)
     ok_step("Leaving before arriving is flagged", page.locator(".leg-time").nth(1).inner_text().startswith("⚠"), page.locator(".leg-time").nth(1).inner_text())
     ok_step("The trip check lists it", page.locator("#trip-check.is-warn").is_visible())
     ok_all("Trip clock: leaving before arriving is flagged, also in the trip check")
     page.locator(".clock-fields input[type=time]").first.fill("14:00")
     page.locator(".clock-fields input[type=time]").first.blur()
-    page.wait_for_timeout(400)
+    settle(page)
     ok("A later departure means waiting", page.locator(".leg-time").nth(1).inner_text().startswith("14:00") and page.locator(".timeline-row.is-active .segment-wait").count() == 1,
        page.locator(".leg-time").nth(1).inner_text())
     page.locator(".team-chip", has_text="Team Blue").click()
@@ -974,7 +983,7 @@ def suite_solo(browser):
     page.click("#tab-route")
     page.click("text=Start from the demo")
     route_ready(page)
-    page.wait_for_timeout(500)
+    settle(page)
     ok("Solo example: one traveller, five stops, auto pace", page.locator(".stop").count() == 5 and page.locator(".team-chip:not(.team-add)").count() <= 1
        and leg_auto(page, 0))
     page.click("#menu summary"); page.locator("#photos-switch").check(); page.keyboard.press("Escape")
@@ -992,7 +1001,7 @@ def suite_solo(browser):
     ok("Video includes opening and ending", shown == f"{int(total // 60)}:{round(total % 60):02d}", f"{shown} vs {total}")
     stage_idle(page, lambda: page.locator("#scrubber").fill(str(int(1000 * 0.3 / total))))
     snap(page, path=f"{OUT}/solo-intro.png")
-    page.locator("#scrubber").fill(str(int(1000 * (2 + leg0 + 0.8) / total))); page.wait_for_timeout(1500)
+    page.locator("#scrubber").fill(str(int(1000 * (2 + leg0 + 0.8) / total))); settle(page)
     snap(page, path=f"{OUT}/solo-photo.png")
     stage_idle(page, lambda: page.locator("#scrubber").fill("995"))
     snap(page, path=f"{OUT}/solo-end.png")
@@ -1002,7 +1011,7 @@ def suite_solo(browser):
     set_bound(page, "timing.paceFactor", 0.5)  # shorter legs: shorter parts to export
     page.click("#parts-button")
     page.locator("#parts-panel .stepper-input").fill("10"); page.locator("#parts-panel .stepper-input").blur()
-    page.locator("#parts-panel button", has_text="Split automatically").click(); page.wait_for_timeout(400)
+    page.locator("#parts-panel button", has_text="Split automatically").click(); settle(page)
     lengths = [r.split("\n")[2] for r in page.locator(".part-row").all_inner_texts()]
     ok_step("Parts: split automatically at stops, none too long", len(lengths) >= 3 and all(l <= "0:10" for l in lengths), str(lengths))
     with page.expect_download(timeout=export_timeout(11)) as dl:
@@ -1043,7 +1052,7 @@ def suite_solo(browser):
           "video": {"resolution": "1920x1080", "duration": 15, "mapView": "3d", "showExportHeadline": True, "exportHeadline": "Old project", "followStopMarkers": False, "showFollowMarker": True, "followMarkerIcon": "✦", "followMarkerColor": "#ffc38f", "followMarkerSize": 38, "terrain": False}}
     page.set_input_files("#project-file", {"name": "old.json", "mimeType": "application/json", "buffer": json.dumps(v1).encode()})
     page.wait_for_function("document.querySelectorAll('.stop').length === 2", timeout=int(5000 * SLOW))
-    page.wait_for_timeout(500)
+    settle(page)
     leg = page.evaluate("JSON.parse(JSON.stringify(window.__project ?? null))")
     ok("Version 1 project opens (mode, timing, style kept)",
        leg_mode(page, 0) == "Rail"
@@ -1053,7 +1062,7 @@ def suite_solo(browser):
     page.set_input_files("#project-file", {"name": "bad.json", "mimeType": "application/json", "buffer": b'{"format":"other"}'})
     wait_ok(page, "document.querySelector('#status').textContent.includes('not a valid')")
     ok("Invalid project is rejected", "not a valid" in page.inner_text("#status"), page.inner_text("#status"))
-    page.wait_for_timeout(1500)
+    settle(page)
     open_preview(page)
     stage_idle(page, lambda: page.locator("#scrubber").fill("300"))
     snap(page, path=f"{OUT}/desktop-globe.png")
@@ -1198,7 +1207,7 @@ def suite_view3d(browser):
     ok_step("3D: the camera rises with the plane, so it stays in the frame", 0 < x < 960 and 0 < y < 540, marker)
     ok_all("3D: a plane flies in an arc and the camera rises with it")
     page.click("#tab-style")
-    page.locator('input[name="view3d"][value="2d"]').check(force=True); page.wait_for_timeout(1200)
+    page.locator('input[name="view3d"][value="2d"]').check(force=True); settle(page)
     ok("3D: back to 2D makes the map flat and north up again", page.inner_text("#zoom-readout").count("·") == 0, page.inner_text("#zoom-readout"))
     tctx.close()
 
@@ -1214,7 +1223,7 @@ def suite_fixes(browser):
     leg0.locator(".leg-duration .stepper-button").last.click()
     ok_step("Fixes: ↺ (back to automatic) shows right after changing a leg's seconds", leg0.locator(".stepper-reset").count() == 1)
     page.click("#tab-video")
-    f = page.locator('input[data-bind="timing.paceFactor"]'); f.fill("2"); f.blur(); page.wait_for_timeout(500)
+    f = page.locator('input[data-bind="timing.paceFactor"]'); f.fill("2"); f.blur(); settle(page)
     labels = page.locator("#timeline .segment-label").all_inner_texts()
     hand = [page.locator("#timeline .segment-label").nth(i).locator("[data-kind=edit]").count() for i in range(2)]
     ok_step("Fixes: the timeline marks legs that keep their seconds (edit icon)", hand == [1, 0], str(labels) + str(hand))
@@ -1246,7 +1255,7 @@ def suite_fixes(browser):
     secs = lambda s: int(s.split(":")[0]) * 60 + int(s.split(":")[1])
     zooms = []
     for v in (2 + 8.5 + 1.5,):  # in the pause after leg 1 (Mallorca shot)
-        page.locator("#scrubber").fill(str(int(1000 * v / secs(total)))); page.wait_for_timeout(500)
+        page.locator("#scrubber").fill(str(int(1000 * v / secs(total)))); settle(page)
         zooms.append(page.inner_text("#camera-zoom"))
     ok("Fixes: during the pause the camera shows the area", "Zoom 9" in zooms[0] or "Zoom 8" in zooms[0] or "Zoom 7" in zooms[0], str(zooms))
     page.click("#close-player")
@@ -1313,7 +1322,7 @@ def suite_marker(browser):
     page.wait_for_selector("#editor-map canvas", state="attached")
     page.locator("text=Start from the demo").click(); route_ready(page)
     if not page.evaluate("document.getElementById('team-settings').open"): page.locator(".team-more summary").click()
-    mark = page.locator(".mark-input"); mark.fill("🦊"); mark.blur(); page.wait_for_timeout(400)
+    mark = page.locator(".mark-input"); mark.fill("🦊"); mark.blur(); settle(page)
     def map_only(at):
         open_preview(page)
         stage_idle(page, lambda: page.locator("#scrubber").fill(at))
@@ -1389,16 +1398,17 @@ def suite_review(browser):
     page.wait_for_selector("#editor-map canvas", state="attached")
     page.click("#menu summary"); page.locator("#teams-switch").check(force=True)
     if page.evaluate("document.querySelector('#menu').open"): page.click("#menu summary")
-    page.click("#menu summary"); page.click("#new-project"); page.wait_for_timeout(500)
+    page.click("#menu summary"); page.click("#new-project"); settle(page)
     page.locator("text=Or start from the team race demo").click(); route_ready(page)
     ok_step("Review: team chips show each team's marker", page.locator(".team-chip .marker-preview").count() == 2)
     ok_step("Review: the settings row names the team and its marker", "Team Red" in page.locator(".team-more summary").inner_text() and "each leg's emoji" in page.locator(".team-more summary").inner_text(), page.locator(".team-more summary").inner_text())
+    settle(page)
     page.locator('.team-chip[aria-selected="true"]').click()
-    ok_step("Review: tapping the active team opens its settings", page.evaluate("document.getElementById('team-settings').open") and page.locator('.team-chip[aria-expanded="true"]').count() == 1)
+    ok_step("Review: tapping the active team opens its settings", wait_ok(page, "document.getElementById('team-settings').open && document.querySelectorAll('.team-chip[aria-expanded=true]').length === 1"))
     ok_all("Teams: chips show each team's marker, the settings row names it, tapping opens it")
     mark = page.locator(".mark-input"); mark.fill("🇩🇪"); mark.blur()
     ok_step("Review: a flag marker is drawn from a picture (same on every device)", wait_ok(page, "document.querySelector('.marker-field .hint')?.textContent.includes('drawn as a picture')", 8000))
-    page.wait_for_timeout(500)
+    settle(page)
     ok_step("Review: the settings row shows the new marker", "🇩🇪" in page.locator(".team-more summary").inner_text())
     ok_all("Review: a flag marker is drawn from a picture, the row shows it")
     # The leg emoji now explains what it does, and links to the marker.
@@ -1408,7 +1418,7 @@ def suite_review(browser):
     ok("Leg: 'Teams close together' says what the video setting is", overlap_auto == "Video setting (Side by side)", overlap_auto)
     ok_step("Review: with its own marker, a leg's emoji says it is the badge", "badge" in leg.locator(".emoji-field").inner_text(), leg.locator(".emoji-field").inner_text())
     page.locator(".team-more summary").click()  # close it
-    leg.locator(".emoji-field button", has_text="Marker settings").click(); page.wait_for_timeout(500)
+    leg.locator(".emoji-field button", has_text="Marker settings").click(); settle(page)
     ok_step("Review: 'Marker settings' opens the team's marker", page.evaluate("document.getElementById('team-settings').open"))
     ok_all("Teams: a leg's emoji is the badge, Marker settings opens the team's marker")
     # Timeline: destinations and team markers.
@@ -1460,12 +1470,12 @@ def suite_photos(browser):
     ok("Photos: a single photo on the way starts unticked", checked == [True, False, True, True] and "on the way" in rows[1], str(checked))
     names = [i.input_value() for i in page.locator(".photo-text input").all()]
     ok("Photos: places get names, one lookup each", names[0] == "Berlin" and names[2] == "Prague" and len([u for u in requests if "/reverse" in u]) - before == 4, str(names))
-    page.locator(".photo-pick").first.click(); page.wait_for_timeout(500)
+    page.locator(".photo-pick").first.click(); settle(page)
     ok("Photos: tapping the photo shows another one", page.locator(".photo-pick").first.get_attribute("data-count").startswith("3/"), page.locator(".photo-pick").first.get_attribute("data-count"))
     page.locator(".photo-mode select").first.select_option("rail")
     page.locator("#photos-panel button", has_text="Add 3 stops").click()
     page.wait_for_function("document.querySelectorAll('.stop').length === 3", timeout=int(10000 * SLOW))
-    page.wait_for_timeout(1500)
+    settle(page)
     times = page.locator(".leg-time").all_inner_texts()
     ok("Photos: stops with day labels, the chosen mode, and photo times", [n.input_value() for n in page.locator(".stop-name").all()] == ["Berlin", "Prague", "Vienna"]
        and page.locator(".stop-sub").all_inner_texts() == ["Day 1", "Day 2"] and leg_mode(page, 0) == "Rail" and times[0] == "11:55 → 15:30", str(times))
@@ -1506,7 +1516,7 @@ def suite_phone(browser):
         add(page, name, i)
     route_ready(page)
     set_mode(page, 0, "Flight", tap=True)
-    page.wait_for_timeout(1200)
+    settle(page)
     snap(page, path=f"{OUT}/phone-route.png", full_page=True)
     no_scroll = page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     ok("Phone: no sideways scrolling", no_scroll)
@@ -1526,10 +1536,10 @@ def suite_phone(browser):
     ok_step("Phone: the map stays above the editor sheet", page.evaluate("document.querySelector('.app').dataset.sheet") == "half" and map_box["height"] > 250 and sheet_box["y"] > 380, f"{map_box} {sheet_box}")
     hb = page.locator("#sheet-handle").bounding_box()
     page.mouse.move(hb["x"] + hb["width"] / 2, hb["y"] + 10); page.mouse.down(); page.mouse.move(hb["x"] + hb["width"] / 2, hb["y"] + 320, steps=8); page.mouse.up()
-    page.wait_for_timeout(500)
+    settle(page)
     ok_step("Phone: dragging the handle down leaves more map", page.evaluate("document.querySelector('.app').dataset.sheet") == "peek" and page.locator("#editor-map").bounding_box()["height"] > map_box["height"] + 200)
     ok_all("Phone: the map stays above the sheet, dragging the handle leaves more map")
-    page.locator("#sheet-handle").tap(); page.wait_for_timeout(400)
+    page.locator("#sheet-handle").tap(); settle(page)
     # Choosing Detail, Place names or Projection must not slide the sheet away. Phones scroll a
     # focused control into view; the hidden radio buttons used to sit outside the panel.
     page.locator("#tab-style").tap()
@@ -1569,12 +1579,12 @@ def suite_phone(browser):
     page.keyboard.press("Escape")
     if page.evaluate("document.querySelector('#menu').open"): page.locator("#menu summary").tap()
     ok("Phone: tapping the handle brings the sheet back", page.evaluate("document.querySelector('.app').dataset.sheet") == "half")
-    page.locator(".maplibregl-marker.pin").nth(1).tap(); page.wait_for_timeout(500)
+    page.locator(".maplibregl-marker.pin").nth(1).tap(); settle(page)
     ok("Phone: tapping a pin opens the stop in the sheet", page.locator(".stop.is-open").is_visible())
     page.tap("#tab-video")
     page.locator('input[value="9:16"]').check(force=True)
     page.tap("#preview-button")
-    page.wait_for_timeout(2000)
+    settle(page)
     rect = page.evaluate("(() => { const r = document.querySelector('#player').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()")
     ok_step("Phone: preview fills the screen", rect == [0, 0, 390, 844], str(rect))
     sbox = page.locator("#stage").bounding_box()
@@ -1611,11 +1621,11 @@ def suite_phone(browser):
     if not more.evaluate("d => d.open"): leg.locator(".leg-more > summary").tap(); pp.wait_for_timeout(200)
     first = leg.locator(".leg-more-value").inner_text() if leg.locator(".leg-more-value").count() else ""
     leg.locator('input[aria-label="Pause at end"]').fill("0"); leg.locator('input[aria-label="Pause at end"]').dispatch_event("change")
-    pp.wait_for_timeout(300)
+    settle(pp)
     ok_step("Leg pills: a changed pause redraws the row in place", pp.locator(".leg").nth(1).locator(".leg-pill").count() == 0, str(pp.locator(".leg").nth(1).locator(".leg-pill").all_inner_texts()))
     ok_all("Leg pills: up to three on a closed row, words for screen readers, they fit a phone and follow changes")
     value = lambda: leg.locator(".leg-more-value").inner_text() if leg.locator(".leg-more-value").count() else ""
-    leg.locator("select:has(option[value=dashed])").select_option("dashed"); pp.wait_for_timeout(300)
+    leg.locator("select:has(option[value=dashed])").select_option("dashed"); settle(pp)
     box_t = pp.evaluate("() => { const v = document.querySelector('.leg.is-open .leg-more-value'); return v ? v.getBoundingClientRect().top - v.parentElement.getClientRects()[0].top : 0; }")
     ok("Leg fold: 'Style, camera & more' shows what the leg sets itself, on its own line, and follows a change", first == "video settings" and value() == "dashed line" and box_t > 8, f"{first!r} -> {value()!r} {box_t}")
     pctx.close()
@@ -1654,7 +1664,7 @@ def suite_design(browser):
     # Every switch is a toggle (track and knob) that still works as a checkbox: a click turns it on, the knob moves, the track darkens.
     sw = page.locator(".switch input").first
     def look(): return sw.evaluate("i => { const c = getComputedStyle(i), k = getComputedStyle(i, '::before'); return [c.appearance, i.getBoundingClientRect().width, i.getBoundingClientRect().height, c.backgroundColor, k.transform, i.checked]; }")
-    before = look(); sw.click(); page.wait_for_timeout(400); after = look(); sw.click()
+    before = look(); sw.click(); settle(page); after = look(); sw.click()
     ok("Design: a switch is drawn as a toggle, its knob and track change when it is switched",
        before[0] == "none" and before[1] > before[2] + 8 and before[3] != after[3] and before[4] != after[4] and before[5] != after[5], json.dumps([before, after]))
     ctx.close()
@@ -1709,9 +1719,9 @@ def suite_features(browser):
     panel.locator('input').first.fill("Three cities"); panel.locator('button[type=submit]').click(); panel.locator(".version-list li").first.wait_for()
     ok_step("A version can be saved by name", "Three cities" in panel.locator(".version-list").inner_text())
     ok_all("History: lists the steps, a version can be saved by name")
-    panel.locator("button.history-step").nth(1).click(); page.wait_for_timeout(400)
+    panel.locator("button.history-step").nth(1).click(); settle(page)
     ok_step("Jumping back in the history list undoes two steps", page.locator("#itinerary .stop").count() == 1)
-    panel.locator(".version-list button", has_text="Open").click(); page.wait_for_timeout(600)
+    panel.locator(".version-list button", has_text="Open").click(); settle(page)
     ok_step("Opening a version brings the trip back", page.locator("#itinerary .stop").count() == 3 and not panel.is_visible())
     ok_all("History: jumping back undoes two steps, a version brings the trip back")
     panel = history()
@@ -1724,7 +1734,7 @@ def suite_features(browser):
 
     # Reordering: a stop keeps the leg that leads to it.
     set_mode(page, 1, "Rail")
-    route_ready(page); page.locator(".drag-handle").nth(2).press("ArrowUp"); page.wait_for_timeout(500)
+    route_ready(page); page.locator(".drag-handle").nth(2).press("ArrowUp"); settle(page)
     names = [page.locator(".stop").nth(i).locator("input").first.input_value() for i in range(3)]
     ok("A moved stop brings its incoming leg along", names[1].startswith("Vienna") and leg_mode(page, 0) == "Rail" and leg_mode(page, 1) == "Road", f"{names} {leg_mode(page, 0)} {leg_mode(page, 1)}")
     page.click("#undo-button"); route_ready(page)
@@ -1752,7 +1762,7 @@ def suite_features(browser):
 
     # Mini preview: off by default, hidden while the full preview is open.
     ok_step("Mini preview is off by default", page.locator("#mini-preview").is_hidden())
-    page.click("#mini-button"); page.wait_for_timeout(600)
+    page.click("#mini-button"); settle(page)
     ok_step("Mini preview plays the video next to the editor", page.locator("#mini-preview").is_visible() and page.locator("#mini-stage canvas").count() >= 1)
     ok_all("Mini preview: off by default, plays the video next to the editor")
     open_preview(page)
@@ -1900,7 +1910,7 @@ def suite_camera_view(browser):
     short = {**data, "teams": [{**data["teams"][0], "stopIds": data["teams"][0]["stopIds"][:2], "legs": data["teams"][0]["legs"][:1]}]}
     short["teams"][0]["legs"][0]["duration"] = 1
     short["video"].update({"intro": 0, "outro": 0, "endHold": 2, "quality": 720})
-    load(page, short); page.wait_for_timeout(1000)
+    load(page, short); settle(page)
     open_preview(page)
     with page.expect_download(timeout=export_timeout(3)) as dl:
         page.click("#export-button")
@@ -1920,7 +1930,7 @@ def suite_camera_view(browser):
         load(page, data)
         open_preview(page); page.click("#play-button")
         zoom_at(page, 4.5, 6 * len(data["teams"][0]["legs"]))
-        page.wait_for_timeout(1500)
+        settle(page)
         with page.expect_download(timeout=int(20000 * SLOW)) as dl:
             page.click("#still-button")
         path = f"{OUT}/names-{names}.png"; dl.value.save_as(path)
@@ -2224,13 +2234,13 @@ def suite_creator_camera(browser):
     ctx, page = new_page(browser, **DESKTOP)
     page.locator("text=Start from the demo").click(); route_ready(page)
     ok("Zoom names: the map's zoom readout says what it shows", "(" in page.inner_text("#zoom-readout"), page.inner_text("#zoom-readout"))
-    page.click("#tab-video"); page.set_viewport_size({"width": 1000, "height": 600}); page.wait_for_timeout(700)
+    page.click("#tab-video"); page.set_viewport_size({"width": 1000, "height": 600}); settle(page)
     box0 = page.evaluate("(() => { const r = document.querySelector('#frame-box').getBoundingClientRect(); return Math.min(r.width, r.height); })()")
     shown0 = float(page.inner_text("#zoom-readout").split("Zoom ")[1].split(" ")[0])
     page.evaluate("document.querySelector('#camera-map-zoom').click()")
     z0 = save_project(page, "creator-map-zoom.json")["video"]["camera"]["zoom"]
     ok("Use map zoom: the video's zoom is what the frame guide shows (the map's zoom raised to the frame's size, in half steps)", math.log2(540 / box0) > 0.4 and z0 * 2 == round(z0 * 2) and abs(z0 - (shown0 + math.log2(540 / box0))) < 0.35, f"{z0} vs {shown0} + log2(540/{box0})")
-    set_bound(page, "video.camera.zoom", 6); page.set_viewport_size({"width": 1440, "height": 900}); page.wait_for_timeout(500)
+    set_bound(page, "video.camera.zoom", 6); page.set_viewport_size({"width": 1440, "height": 900}); settle(page)
     presets = page.locator("#camera-presets .preset-button")
     ok_step("Camera presets: four camera styles in view in the Video tab", presets.count() == 4 and presets.nth(0).is_visible(), str(presets.count()))
     hint = page.inner_text("#camera-preset-hint")
@@ -2250,7 +2260,7 @@ def suite_creator_camera(browser):
     words = section.locator("output.stepper-words").first.inner_text()
     ok("Zoom names: the camera zoom says what it shows", words == "District", words)
     ok_step("Camera: the camera section links to tilt and turn", "turns with the route" in page.inner_text("#camera-angle-value"), page.inner_text("#camera-angle-value"))
-    page.click("#camera-angle-open"); page.wait_for_timeout(400)
+    page.click("#camera-angle-open"); settle(page)
     ok_step("Camera: the link opens Map style → 3D view", page.locator("#panel-style").is_visible() and page.locator("#style-panel details.view3d").evaluate("d => d.open"))
     ok_all("Camera: the camera section links to tilt and turn in Map style → 3D view")
     page.click("#tab-video")
@@ -2504,14 +2514,14 @@ def suite_creator_waits(browser):
         stage_idle(page, lambda: scrub(page, seconds, total))
         return [float(v) for v in page.locator("#stage").get_attribute("data-center").split(",")]
     a, b = marker_now(1.1), marker_now(1.9)
-    page.click("#close-player"); page.wait_for_timeout(700)
+    page.click("#close-player"); settle(page)
     added = save_project(page, "creator-preview-wait.json")["teams"][0]["legs"][0]
     ok_step("Preview waits: a 2 s wait where the marker was, and it stands still there", len(added["waits"]) == 1 and abs(added["waits"][0]["at"] - 0.156) < 0.011
        and added["waits"][0]["seconds"] == 2 and abs(a[0] - b[0]) + abs(a[1] - b[1]) < 1e-4, json.dumps(added["waits"]) + f" {a} {b}")
     ok_step("Preview waits: the leg's camera moves were carried over to its time", [k["at"] for k in added["keys"]] != [0.3, 0.6], json.dumps([k["at"] for k in added["keys"]]))
     ok_step("Preview waits: the timeline marks it", page.locator("#timeline .wait-mark").count() == 1)
     ok_all("Preview waits: a 2 s wait where the marker was, moves carried over, marked on the timeline")
-    page.click("#undo-button"); page.wait_for_timeout(500)
+    page.click("#undo-button"); settle(page)
     undone = save_project(page, "creator-preview-wait-undo.json")["teams"][0]["legs"][0]
     ok("Preview waits: one Undo takes the wait back, moves and all", undone["waits"] == [] and [k["at"] for k in undone["keys"]] == [0.3, 0.6], json.dumps(undone["waits"]))
     open_preview(page); page.click("#play-button")
@@ -2523,7 +2533,7 @@ def suite_creator_waits(browser):
     banner = page.locator("#stage").get_attribute("data-banner")
     still_here = "Wait 1 ·" in bar.inner_text()
     snap(page, path=f"{OUT}/creator-wait-bar.png")
-    page.click("#close-player"); page.wait_for_timeout(700)
+    page.click("#close-player"); settle(page)
     edited = save_project(page, "creator-preview-wait-edit.json")["teams"][0]["legs"][0]["waits"]
     ok("Preview waits: the bar changes the wait's length and caption in place", len(edited) == 1 and edited[0]["seconds"] == 2.5 and edited[0]["note"] == "Ferry ride"
        and banner == "Ferry ride" and still_here, json.dumps(edited) + f" {banner!r}")
@@ -2546,7 +2556,7 @@ def suite_creator_waits(browser):
         if not bar.is_visible(): page.click("#move-button")
         if bar.locator(".wait-add").count() and "Too close" not in bar.inner_text() and "Wait 1 ·" not in bar.inner_text() and "Wait 2 ·" not in bar.inner_text():
             bar.locator(".wait-add").click(); placed = True; break
-    page.click("#close-player"); page.wait_for_timeout(700)
+    page.click("#close-player"); settle(page)
     waits_now = save_project(page, "creator-wait-gap.json")["teams"][0]["legs"][0]["waits"]
     ok("Preview waits: a wait exactly 5 % after another is accepted", placed and len(waits_now) == 2 and abs(waits_now[1]["at"] - 0.30) < 0.001, json.dumps(waits_now))
     ctx.close()
@@ -2614,12 +2624,12 @@ def suite_creator_detours(browser):
     trash_title = bar.evaluate("b => { const t = b.querySelector('button[aria-label=\"Remove camera detour 1\"]'), c = [...b.querySelectorAll('span')].find(e => e.textContent.startsWith('Camera detour 1 ·')); if (!t || !c) return false; const a = t.getBoundingClientRect(), d = c.getBoundingClientRect(); return Math.abs((a.top + a.bottom) / 2 - (d.top + d.bottom) / 2) <= 6; }")
     ok_step("Detour bar: Stays and Back in each sit beside their stepper, and the trash ends the title line", pairs_bar == [] and trash_title, f"{pairs_bar} {trash_title}")
     ok_all("Detour bar: the preview stands in the stop, the title on its own line, labels beside their steppers")
-    page.click("#close-player"); page.wait_for_timeout(700)
+    page.click("#close-player"); settle(page)
     added = save_project(page, "creator-camera-stop.json")["teams"][0]["legs"][0]["cameraStops"]
     ok_step("Camera detours: a 3 s stop on the view that was on screen, where the marker was", len(added) == 1 and added[0]["view"]["look"] == "place" and added[0]["hold"] == 3 and abs(added[0]["at"] - 0.5) < 0.03 and "center" in added[0]["view"], json.dumps(added))
     mark = page.locator("#timeline .stop-mark")
     ok_step("Camera detours: the timeline shows a detour holding a view", mark.count() == 1 and mark.get_attribute("data-kind") == "hold", str(mark.count()))
-    page.click("#undo-button"); page.wait_for_timeout(500)
+    page.click("#undo-button"); settle(page)
     ok_step("Camera detours: one Undo takes the stop back", save_project(page, "creator-camera-stop-undo.json")["teams"][0]["legs"][0]["cameraStops"] == [])
     ok_all("Camera detours: a 3 s stop on the view on screen, marked on the timeline, one Undo takes it back")
     open_preview(page); page.click("#play-button")
@@ -2629,7 +2639,7 @@ def suite_creator_detours(browser):
     bar.locator('button[aria-label="More How long camera detour 1 stays"]').click()
     bar.locator('button[aria-label="More How long camera detour 1 takes back to the route"]').click()
     still_in = "Camera detour 1 ·" in bar.inner_text()
-    page.click("#close-player"); page.wait_for_timeout(700)
+    page.click("#close-player"); settle(page)
     edited = save_project(page, "creator-camera-stop-edit.json")["teams"][0]["legs"][0]["cameraStops"]
     ok("Camera detours: the bar changes how long it stays and flies back, in place", len(edited) == 1 and edited[0]["hold"] == 3.5 and edited[0]["flyOut"] == 2 and still_in, json.dumps(edited))
     open_preview(page); page.click("#play-button")
@@ -2640,7 +2650,7 @@ def suite_creator_detours(browser):
     bar.get_by_role("button", name="Remove camera detour 1").click()
     gone_text = bar.inner_text()
     zoom_back = bar.locator(".stop-zoom").count() == 1
-    page.click("#close-player"); page.wait_for_timeout(700)
+    page.click("#close-player"); settle(page)
     legs_now = save_project(page, "creator-camera-zoom.json")["teams"][0]["legs"]
     ok("Camera detours: Zoom in for a moment adds +2 for 2 s, and Remove takes a stop away", "zooms in by 2" in zoom_text and zoom_back and "zooms in by 2" not in gone_text
        and len(legs_now[0]["cameraStops"]) == 1 and legs_now[2]["cameraStops"] == [], zoom_text + " / " + gone_text + json.dumps([l["cameraStops"] for l in legs_now[:3]]))
@@ -2665,7 +2675,7 @@ def suite_creator_detours(browser):
     stop_copy = [{"at": 0.3, "hold": 3, "flyIn": 1.5, "flyOut": 1.5, "view": {"look": "marker", "zoomBy": 2}}]
     bent["teams"][0]["legs"][0]["cameraStops"] = stop_copy; bent["teams"][0]["legs"][1]["cameraStops"] = stop_copy
     load(page, bent)
-    stop_menu(page, 1, "Show marker"); page.wait_for_timeout(500)
+    stop_menu(page, 1, "Show marker"); settle(page)
     split = save_project(page, "creator-camera-split.json")["teams"][0]["legs"]
     ok("Camera detours: a bend point made a stop again keeps the camera stops on the first part only", len(split[0]["cameraStops"]) == 1 and split[1]["cameraStops"] == [], json.dumps([l["cameraStops"] for l in split[:2]]))
     # The circle trips the phone checks below open (as in creator_circle).
@@ -2724,14 +2734,14 @@ def suite_creator_detours(browser):
     ok_all("Steppers (fold): the unit inside the box right after the digits, widening in place, digits and + centred")
     fold.locator('button[aria-label="Remove camera detour 1"]').click()
     gone = stops_of("creator-stoplist-trash.json")
-    page.click("#undo-button"); page.wait_for_timeout(500)
+    page.click("#undo-button"); settle(page)
     ok("Icons: the trash button removes the detour, and one Undo brings it back", gone == [] and len(stops_of("creator-stoplist-trash-undo.json")) == 1, json.dumps(gone))
     leg, fold = stops_fold()
-    page.wait_for_timeout(800)
+    settle(page)
     # Three clicks in one go: separate Playwright clicks can be more than the history's 0.5 s apart on a busy machine.
     fold.locator('button[aria-label="More How long camera detour 1 stays"]').evaluate("b => { b.click(); b.click(); b.click(); }")
     ok_step("Camera detours list: Stays changes in place and keeps the fold open", stops_of("creator-stoplist-stays.json")[0]["hold"] == 3.5 and fold.evaluate("d => d.open"))
-    page.click("#undo-button"); page.wait_for_timeout(500)
+    page.click("#undo-button"); settle(page)
     ok_step("Camera detours list: three quick clicks on Stays are one undo step", stops_of("creator-stoplist-undo.json")[0]["hold"] == 2)
     ok_all("Camera detours list: Stays changes in place, three quick clicks are one undo step")
     leg, fold = stops_fold()
@@ -2813,7 +2823,7 @@ def suite_creator_detours(browser):
     phone.locator(".leg").first.locator(".leg-more > summary").tap(); phone.wait_for_timeout(200)
     pfold = phone.locator("details.camera-stops")
     if not pfold.evaluate("d => d.open"): pfold.locator(":scope > summary").tap()
-    pfold.locator("details.stop-more > summary").tap(); phone.wait_for_timeout(300)
+    pfold.locator("details.stop-more > summary").tap(); settle(phone)
     pfold.locator(".camera-stop").scroll_into_view_if_needed()
     inside = pfold.locator(".camera-stop").evaluate("e => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= window.innerWidth + 1; }")
     steppers = pfold.locator(".camera-stop .stepper").evaluate_all("els => els.every(e => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= window.innerWidth; })")
@@ -2834,13 +2844,13 @@ def suite_creator_detours(browser):
     ok_step("Phone: in the 362 px sheet Stays, Back in and Turns sit beside their steppers, no row overflows", plines == [] and pover == [] and pfold.evaluate("d => d.scrollWidth <= d.clientWidth + 1"), f"{plines} {pover}")
     ok_all("Phone: the detours fold and a circle's row fit the 362 px sheet, labels beside their steppers")
     # The preview's bar on a phone: the detour's title, pairs and notes wrap inside 390 px.
-    phone.locator("#preview-button").tap(); phone.wait_for_timeout(800)
+    phone.locator("#preview-button").tap(); settle(phone)
     phone.evaluate("document.querySelector('#play-button').click()")
     zf_total = 2 + 4 * len(zf["teams"][0]["legs"]) + 1.5
     scrub(phone, 5.6, zf_total)
     pbar = phone.locator("#move-bar")
     if not pbar.is_visible(): phone.evaluate("document.querySelector('#move-button').click()")
-    phone.wait_for_timeout(300)
+    settle(phone)
     pbar.locator(".stop-panel").scroll_into_view_if_needed()
     snap(phone, path=f"{OUT}/creator-stop-bar-phone.png")
     fit = phone.evaluate(PLAYER_BAR_FITS)
@@ -2863,13 +2873,13 @@ def suite_creator_detours(browser):
     small_card = pbar.evaluate("""b => [...b.querySelectorAll('button:not(.link-button), select, input')].filter(x => x.offsetParent && (x.closest('.sfield') || x).getBoundingClientRect().height < 43.5)
         .map(x => (x.getAttribute('aria-label') || x.textContent.trim()) + ' ' + Math.round(x.getBoundingClientRect().height))""")
     # With nothing here (the detour removed), the video keeps 40 % of the height.
-    pbar.get_by_role("button", name="Remove camera detour 1").tap(); phone.wait_for_timeout(300)
+    pbar.get_by_role("button", name="Remove camera detour 1").tap(); settle(phone)
     sizes = pbar.evaluate("""b => ({ small: [...b.querySelectorAll('button, select, input')].filter(x => x.offsetParent && x.getBoundingClientRect().height < 43.5)
         .map(x => (x.getAttribute('aria-label') || x.textContent.trim()) + ' ' + Math.round(x.getBoundingClientRect().height)),
       video: Math.round(document.querySelector('#player-screen').getBoundingClientRect().height), buttons: b.querySelectorAll('.moment-add').length })""")
     ok("Phone: the Moment bar edits the detour in one card, its controls are 44 px, the video keeps 40 % of the height with the bar open",
        card == 1 and small_card == [] and sizes["buttons"] >= 2 and sizes["small"] == [] and sizes["video"] >= 0.4 * 844, f"card {card} {small_card} " + json.dumps(sizes))
-    phone.evaluate("document.querySelector('#close-player').click()"); phone.wait_for_timeout(500)
+    phone.evaluate("document.querySelector('#close-player').click()"); settle(phone)
     load_project(phone, far)
     phone.locator(".leg").first.locator(".leg-summary").tap(); phone.wait_for_timeout(200)
     if not phone.locator(".leg").first.locator(".leg-details").is_visible(): phone.locator(".leg").first.locator(".leg-more > summary").tap(); phone.wait_for_timeout(200)
@@ -2901,14 +2911,14 @@ def suite_creator_circle(browser):
     bar.locator(".stop-orbit").click()
     orbit_text = bar.inner_text()
     snap(page, path=f"{OUT}/creator-orbit-bar.png")
-    page.click("#close-player"); page.wait_for_timeout(700)
+    page.click("#close-player"); settle(page)
     circle = save_project(page, "creator-orbit.json")["teams"][0]["legs"][0]["cameraStops"]
     ok_step("Circling: one click adds a 90° circle on arrival for the pause (3.5 s after a 0.5 s flight in 4 s), and the bar edits it",
        len(circle) == 1 and circle[0]["at"] == 1 and circle[0]["view"] == {"look": "stop", "turnBy": 90} and circle[0]["hold"] == 3.5 and circle[0]["flyIn"] == 0.5 and circle[0]["flyOut"] == 2
        and "circles the stop" in orbit_text and "Turns" in orbit_text and "clockwise (the map turns anticlockwise)" in orbit_text, json.dumps(circle) + " / " + orbit_text)
     omark = page.locator("#timeline .stop-mark")
     ok_step("Circling: the timeline shows its band as a circle", omark.count() == 1 and omark.get_attribute("data-kind") == "circle", str(omark.count()))
-    page.click("#undo-button"); page.wait_for_timeout(500)
+    page.click("#undo-button"); settle(page)
     ok_step("Circling: one Undo takes the circle back", save_project(page, "creator-orbit-undo.json")["teams"][0]["legs"][0]["cameraStops"] == [])
     ok_all("Circling from the preview: only while waiting, one click a 90° circle edited in the bar, a circle band, one Undo")
     # A camera step in the same pause is replaced (with Undo in the status), and the turn is set in the bar.
@@ -2920,7 +2930,7 @@ def suite_creator_circle(browser):
     bar.locator(".stop-orbit").click()
     status = page.inner_text("#status")
     bar.locator('button[aria-label="More How far camera detour 1 circles"]').click()
-    page.click("#close-player"); page.wait_for_timeout(700)
+    page.click("#close-player"); settle(page)
     leg0 = save_project(page, "creator-orbit-shot.json")["teams"][0]["legs"][0]
     ok_step("Circling: adding a circle replaces the camera step in that pause and says so", leg0["shot"] is None and "replaced the camera step (Area: Area)" in status and len(leg0["cameraStops"]) == 1, status + json.dumps(leg0["shot"]))
     ok_step("Circling: the bar's Turns stepper changes how far it circles, and the way back grows with it (105° at 45°/s: 2.5 s)", leg0["cameraStops"][0]["view"]["turnBy"] == 105 and leg0["cameraStops"][0]["flyOut"] == 2.5, json.dumps(leg0["cameraStops"]))
@@ -2937,14 +2947,14 @@ def suite_creator_circle(browser):
     load(page, cs); page.click("#tab-route")
     leg = open_leg(page, 0)
     if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more > summary").click()
-    leg.locator("select.shot-kind").select_option("orbit"); page.wait_for_timeout(500)
+    leg.locator("select.shot-kind").select_option("orbit"); settle(page)
     after = save_project(page, "creator-orbit-after.json")["teams"][0]["legs"][0]
     ok_step("Circling: After arriving → Circle the stop adds a circle on arrival (a 0.5 s flight, 2.5 s stay) and a 3 s pause",
        after["hold"] == 3 and len(after["cameraStops"]) == 1 and after["cameraStops"][0]["view"]["look"] == "stop" and after["cameraStops"][0]["at"] == 1 and after["cameraStops"][0]["hold"] == 2.5 and after["cameraStops"][0]["flyIn"] == 0.5, json.dumps(after["cameraStops"]) + str(after["hold"]))
     leg = open_leg(page, 0)
     if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more > summary").click()
     ok_step("Circling: the leg row shows the choice, and the circle in its camera stops", leg.locator("select.shot-kind").input_value() == "orbit" and leg.locator('select[aria-label="Camera detour 1 looks at"]').input_value() == "stop", leg.locator("select.shot-kind").input_value())
-    leg.locator("select.shot-kind").select_option("none"); page.wait_for_timeout(500)
+    leg.locator("select.shot-kind").select_option("none"); settle(page)
     ok_step("Circling: Stay on the marker takes the circle away", save_project(page, "creator-orbit-none.json")["teams"][0]["legs"][0]["cameraStops"] == [])
     ok_all("Circling: After arriving → Circle the stop adds one with a pause, shown in the row, Stay takes it away")
     # "Looks at: Circle the stop" in the fold: on arrival, with the turn and the flat-video note.
@@ -2977,12 +2987,12 @@ def suite_creator_circle(browser):
     ok("Detour rows: Stays, Back in and Turns sit beside their steppers, and no row overflows (desktop sidebar)", lines == [] and over == [] and ofold.evaluate("d => d.scrollWidth <= d.clientWidth + 1"), f"{lines} {over}")
     fix = ofold.locator(".orbit-fix")
     ok_step("Detour rows: a circle too short to turn all the way offers Stay 2 s as a one-tap fix", fix.count() == 1 and fix.inner_text() == "Stay 2 s", fix.inner_text() if fix.count() else "no fix")
-    page.wait_for_timeout(800)
+    settle(page)
     fix.click()
     fixed_stop = save_project(page, "creator-orbit-fix.json")["teams"][0]["legs"][0]["cameraStops"][0]
     ok_step("Detour rows: the fix sets the stay to 2 s, the stepper shows it and the warning is gone",
        fixed_stop["hold"] == 2 and ofold.locator('input[aria-label="How long camera detour 1 stays"]').input_value() == "2" and "Turns 45° in 1 s" not in ofold.inner_text() and not ofold.locator(".orbit-note").is_visible(), json.dumps(fixed_stop))
-    page.click("#undo-button"); page.wait_for_timeout(500)
+    page.click("#undo-button"); settle(page)
     ok_step("Detour rows: one Undo takes the fix back", save_project(page, "creator-orbit-fix-undo.json")["teams"][0]["legs"][0]["cameraStops"][0]["hold"] == 1)
     ok_all("Detour rows: Stay 2 s fixes a short circle in one tap, one Undo takes it back")
 
@@ -3023,7 +3033,7 @@ def suite_creator_circle(browser):
     scrub(page, etotal - 1, etotal)
     if not bar.is_visible(): page.click("#move-button")
     bar.locator(".stop-orbit").click()
-    page.click("#close-player"); page.wait_for_timeout(700)
+    page.click("#close-player"); settle(page)
     end_circle = save_project(page, "creator-orbit-end.json")["teams"][0]["legs"][last_leg]["cameraStops"]
     ok_step("Circling: one click in the video's last pause leaves time for the way back (6 s pause: stays 3.5 s)",
        len(end_circle) == 1 and end_circle[0]["hold"] == 3.5 and end_circle[0]["flyIn"] == 0.5 and end_circle[0]["flyOut"] == 2, json.dumps(end_circle))
@@ -3073,7 +3083,7 @@ def suite_creator_circle(browser):
     ok_step("Circle note (bar): the way back follows a half circle up to 4 s, and cannot be set lower", back().input_value() == "4" and back().get_attribute("min") == "4", f"{back().input_value()} min {back().get_attribute('min')}")
     set_in(turns(), 90)
     ok_step("Circle note (bar): and back down to 2 s when the turn is 90° again", back().input_value() == "2" and back().get_attribute("min") == "2", f"{back().input_value()} min {back().get_attribute('min')}")
-    page.click("#close-player"); page.wait_for_timeout(700)
+    page.click("#close-player"); settle(page)
     saved = save_project(page, "creator-orbit-follow.json")["teams"][0]["legs"][0]["cameraStops"]
     ok_step("Circle note (bar): the stored way back is the one shown", len(saved) == 1 and saved[0]["flyOut"] == 2 and saved[0]["hold"] == 4, json.dumps(saved))
     ok_all("Circle way back (bar): follows the turn up and down and is stored as shown")
@@ -3088,7 +3098,7 @@ def suite_creator_circle(browser):
     at_half = zoom_in.input_value()
     less.click()
     below = zoom_in.input_value()
-    page.click("#close-player"); page.wait_for_timeout(700)
+    page.click("#close-player"); settle(page)
     zoomed = save_project(page, "creator-zoom-negative.json")["teams"][0]["legs"][0]["cameraStops"]
     ok("Zoom stepper (bar): steps over 0 to -0.5 and shows the stored value", at_half == "0.5" and below == "-0.5" and zoomed[0]["view"]["zoomBy"] == -0.5, f"{at_half} {below} {json.dumps(zoomed)}")
 
@@ -3325,7 +3335,7 @@ def suite_editing(browser):
     page.on("download", lambda d: (files.append(d.suggested_filename), d.save_as(f"{OUT}/editing-{d.suggested_filename}")))
     panel.locator("button", has_text="Export 2 videos").click()
     page.wait_for_function("document.querySelector('#export-status').textContent.includes('Done')", timeout=int(120000 * SLOW))
-    page.wait_for_timeout(800)
+    settle(page)
     mp4s = [f for f in files if f.endswith(".mp4")]
     ok_step("Perspectives: one file for the video as set and one following Team B", len(mp4s) == 2 and any("team-b" in f for f in mp4s), str(mp4s))
     codes = [timecode(f"{OUT}/editing-{f}") for f in mp4s]
@@ -3401,7 +3411,7 @@ def suite_editing(browser):
     page.click("#tab-video")
     ok_step("Text only: the key colour is offered", not page.locator("#key-color-field").evaluate("e => e.hidden"))
     open_preview(page); page.click("#play-button")
-    scrub(page, 3); page.wait_for_timeout(800)
+    scrub(page, 3); settle(page)
     with page.expect_download(timeout=int(20000 * SLOW)) as dl:
         page.click("#still-button")
     dl.value.save_as(f"{OUT}/editing-overlay.png")
@@ -3671,13 +3681,13 @@ def suite_shapes_picker(browser):
     ok_step("Shapes: a picture marker has a picture section in the team settings", section.count() == 1)
     section.locator("summary").click()
     preview = lambda: section.locator("canvas.crop-preview").evaluate("c => c.toDataURL()")
-    section.locator("button", has_text="Reset").click(); page.wait_for_timeout(700)
+    section.locator("button", has_text="Reset").click(); settle(page)
     before = preview()
-    section.locator('input[type=range]').evaluate("e => { e.value = '2'; e.dispatchEvent(new Event('input', { bubbles: true })); }"); page.wait_for_timeout(600)
+    section.locator('input[type=range]').evaluate("e => { e.value = '2'; e.dispatchEvent(new Event('input', { bubbles: true })); }"); settle(page)
     zoomed = preview()
-    section.locator('button[aria-label="Move the picture left"]').click(); page.wait_for_timeout(600)
+    section.locator('button[aria-label="Move the picture left"]').click(); settle(page)
     moved = preview()
-    section.locator("button", has_text="Reset").click(); page.wait_for_timeout(600)
+    section.locator("button", has_text="Reset").click(); settle(page)
     ok_step("Shapes: zooming and moving change which part of the picture shows, and Reset brings it back", zoomed != before and moved != zoomed and preview() == before, f"zoom {zoomed != before}, move {moved != zoomed}, reset {preview() == before}, lengths {len(before)} {len(preview())} {len(zoomed)} blank={before.startswith('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAAAXNSR0IArs4c6QAAAA1JREFUeF7t') }")
     ok_all("Shapes: the picture section zooms and moves the picture, Reset brings it back")
     page.click("#tab-video")
@@ -3760,7 +3770,7 @@ def suite_shapes_tuning(browser):
     if not settings.evaluate("e => e.open"): settings.locator("summary").first.click()
     team_shape = settings.locator("select.team-shape")
     ok_step("Team shape: the team settings offer a shape, the video's named first", team_shape.count() == 1 and "Video setting (Round)" in (team_shape.locator("option").first.text_content() or ""), str(team_shape.count()))
-    team_shape.select_option("pin"); page.wait_for_timeout(400)
+    team_shape.select_option("pin"); settle(page)
     open_preview(page); scrub(300)
     team_icon = ink()["icon"]
     page.click("#close-player")
@@ -3768,7 +3778,7 @@ def suite_shapes_tuning(browser):
     if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more > summary").click()
     leg_shape = leg.locator("select").filter(has=page.locator("option", has_text="Team setting (Pin)"))
     ok_step("Team shape: a leg names the team's shape as its default", leg_shape.count() == 1, str(leg_shape.count()))
-    leg_shape.select_option("flag"); page.wait_for_timeout(400)
+    leg_shape.select_option("flag"); settle(page)
     open_preview(page); scrub(150)
     leg_icon = ink()["icon"]; scrub(800); later_icon = ink()["icon"]
     page.click("#close-player")
@@ -3778,7 +3788,7 @@ def suite_shapes_tuning(browser):
     if not settings.evaluate("e => e.open"): settings.locator("summary").first.click()  # opening a leg may fold the team settings
     team_shape = page.locator("#team-settings select.team-shape"); team_shape.select_option("auto")
     # The marker's fine-tuning: every control changes the picture; Reset brings it back.
-    mark = page.locator("#team-settings .mark-input"); mark.fill("🦊"); mark.press("Enter"); page.wait_for_timeout(400)
+    mark = page.locator("#team-settings .mark-input"); mark.fill("🦊"); mark.press("Enter"); settle(page)
     page.click("#tab-video")
     fine = page.locator("#marker-fine")
     ok_step("Fine-tune: folded, it says the marker is standard", not fine.evaluate("e => e.open") and "Standard" in fine.locator("summary").inner_text())
@@ -3801,7 +3811,7 @@ def suite_shapes_tuning(browser):
     page.locator("#marker-shapes [data-shape=round]").click()
     set_bound(page, "video.traveler.border", "1.6"); set_bound(page, "video.traveler.shadowOpacity", "0.5")
     ok_step("Fine-tune: a changed look says Custom", "Custom" in fine.locator("summary").inner_text())
-    page.click("#marker-fine-reset"); page.wait_for_timeout(400)
+    page.click("#marker-fine-reset"); settle(page)
     saved = save_project(page, "fine.json")["video"]["traveler"]
     ok_step("Fine-tune: Reset brings the standard look back", preview() == base and saved["border"] == 1 and saved["shadowOpacity"] == 0.26 and "Standard" in fine.locator("summary").inner_text(), str(saved))
     ok_all("Fine-tune: a changed look says Custom, Reset brings the standard back")
@@ -3845,29 +3855,29 @@ def suite_shapes_tuning(browser):
         if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more > summary").click()
         return leg.locator(".shape-from-field")
     field = leg_shape(1)
-    field.locator("select").select_option("pin"); page.wait_for_timeout(700)
+    field.locator("select").select_option("pin"); settle(page)
     button = field.locator("button.shape-from")
     ok_step("From this leg on: offered next to the leg's shape, with what it does", button.inner_text() == "Use for this and all later legs" and "Later legs keep this shape" in field.locator(".hint").inner_text(), button.inner_text())
-    button.click(); page.wait_for_timeout(700)
+    button.click(); settle(page)
     shapes_now = [l["markerShape"] for l in save_project(page, "from-leg-2.json")["teams"][0]["legs"]]
     ok_step("From this leg on: this and every later leg get the shape, earlier ones keep theirs", shapes_now == ["auto", "pin", "pin"], str(shapes_now))
-    page.click("#undo-button"); page.wait_for_timeout(500)
+    page.click("#undo-button"); settle(page)
     shapes_now = [l["markerShape"] for l in save_project(page, "from-leg-3.json")["teams"][0]["legs"]]
     ok_step("From this leg on: one Undo takes it back", shapes_now == ["auto", "pin", "auto"], str(shapes_now))
     ok_all("From this leg on: offered, sets this and later legs, one Undo")
     ok_step("From this leg on: the last leg has nothing later, so no button", leg_shape(2).locator("button.shape-from").count() == 0 and page.locator(".leg").nth(2).locator(".leg-details select:has(option[value=pin])").count() >= 1)
     # From the middle of a run (stop 2 is a bend point): the run's earlier part changes too.
-    stop_menu(page, 1, "Hide marker"); page.wait_for_timeout(400)
+    stop_menu(page, 1, "Hide marker"); settle(page)
     field = leg_shape(1)
     field.locator("select").select_option("flag")
-    field.locator("button.shape-from").click(); page.wait_for_timeout(400)
+    field.locator("button.shape-from").click(); settle(page)
     shapes_now = [l["markerShape"] for l in save_project(page, "from-leg-4.json")["teams"][0]["legs"]]
     ok_step("From this leg on: from the middle of a run, the whole run and later legs", shapes_now == ["flag", "flag", "flag"], str(shapes_now))
     ok_all("From this leg on: no button on the last leg, from the middle of a run the whole run")
     field = leg_shape(1)
     field.locator("select").select_option("auto")
     ok_step("From this leg on: on 'Video setting' it resets later legs instead", "Video setting for this and later legs" == field.locator("button.shape-from").inner_text(), field.locator("button.shape-from").inner_text())
-    field.locator("button.shape-from").click(); page.wait_for_timeout(400)
+    field.locator("button.shape-from").click(); settle(page)
     shapes_now = [l["markerShape"] for l in save_project(page, "from-leg-5.json")["teams"][0]["legs"]]
     ok_step("From this leg on: later legs go back to the video setting", shapes_now == ["auto", "auto", "auto"], str(shapes_now))
     ok_all("From this leg on: on Video setting it resets later legs")
@@ -3883,7 +3893,7 @@ def suite_timeline(browser):
     for l in legs: l.update({"duration": 8, "hold": 0, "autoDuration": True, "keys": [], "cameraStops": [], "waits": [], "points": [], "event": "", "camera": "auto"})
     trip["video"].update({"switches": [], "points": False})
     trip["video"]["camera"]["mode"] = "follow"
-    load(page, trip); page.wait_for_timeout(500)
+    load(page, trip); settle(page)
     ok_step("Timeline: a plain trip has no camera lane and no strip", page.locator("#timeline .timeline-lane:visible").count() == 0 and page.locator("#timeline .timeline-strip:visible").count() == 0)
     ok_step("Timeline: a plain trip has no key button", page.locator("#timeline .timeline-key").count() == 0)
     ok_step("Timeline: its name says how to use it in plain words", "segment" not in (page.get_attribute("#timeline", "aria-label") or "") and "drag the end of a leg" in (page.get_attribute("#timeline", "aria-label") or ""))
@@ -3893,7 +3903,7 @@ def suite_timeline(browser):
     legs[2].update({"waits": [{"at": 0.5, "seconds": 2, "note": ""}], "points": [{"at": 1, "value": 1, "note": "Found the flag"}]})
     legs[-1]["cameraStops"] = [{"at": 0.4, "hold": 3, "flyIn": 1.5, "flyOut": 2, "view": {"look": "place", "center": [50.09, 14.4], "zoom": 12, "pitch": 0, "bearing": 0, "name": "Prague Castle"}}]
     trip["video"].update({"points": True, "follow": "all", "switches": [{"at": trip["video"]["intro"] + 22, "follow": trip["teams"][0]["id"]}]})
-    load(page, trip); page.wait_for_timeout(800)
+    load(page, trip); settle(page)
     kinds = lambda band: page.eval_on_selector_all(f"#timeline .timeline-row.is-active .timeline-{band} .tl-mark", "els => els.map(e => e.dataset.kind)")
     lane, strip = kinds("lane"), kinds("strip")
     ok_step("Timeline marks: the camera lane has moves, the detour and the follow switch", sorted(lane) == ["follow", "hold", "move", "move"], str(lane))
@@ -3919,7 +3929,7 @@ def suite_timeline(browser):
     hold.locator(".tl-chip").click()
     pop = page.locator(".popover-mark")
     ok_step("Clicking a mark shows what it is, with Edit and Watch", pop.count() == 1 and "Camera detour · Prague Castle" in pop.inner_text() and pop.locator("button", has_text="Edit").count() == 1 and pop.locator("button", has_text="Watch").count() == 1, pop.inner_text() if pop.count() else "")
-    pop.locator("button", has_text="Edit").click(); page.wait_for_timeout(500)
+    pop.locator("button", has_text="Edit").click(); settle(page)
     open_leg_index = page.eval_on_selector_all(".leg", "els => els.findIndex(e => e.classList.contains('is-open'))")
     ok_step("Edit opens the detour's leg with Camera stops open", open_leg_index == len(legs) - 1 and page.locator(".leg.is-open .camera-stops[open]").count() == 1, str(open_leg_index))
     # Watch opens the preview at that moment.
@@ -3942,7 +3952,7 @@ def suite_timeline(browser):
     ctx.close()
     # Phones: header, strip, detail line, clusters, nothing sideways.
     ctx, page = new_page(browser, viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
-    load(page, trip); page.wait_for_timeout(1000)
+    load(page, trip); settle(page)
     ok_step("Phone timeline: a header line with the total and the key", page.locator("#timeline .timeline-head-total").is_visible() and page.locator("#timeline .timeline-key").is_visible())
     over = page.evaluate("[document.documentElement.scrollWidth, document.querySelector('#timeline').scrollWidth, document.querySelector('#timeline').clientWidth]")
     ok_step("Phone timeline: nothing scrolls sideways (390 px)", over[0] <= 390 and over[1] <= over[2], str(over))
@@ -3960,13 +3970,13 @@ def suite_timeline(browser):
     ok_all("Phone: a tapped mark opens the detail line with 44 px buttons, ‹ › step")
     pill.tap()
     ok_step("Phone: a pill opens its first mark, 1 of 2", "1 of 2" in page.inner_text("#timeline .timeline-detail-head strong"))
-    page.locator("#timeline .timeline-edit").tap(); page.wait_for_timeout(600)
+    page.locator("#timeline .timeline-edit").tap(); settle(page)
     ok_step("Phone: Edit opens the leg with Camera moves", page.locator(".leg.is-open .camera-moves").count() == 1 and page.eval_on_selector_all(".leg", "els => els.findIndex(e => e.classList.contains('is-open'))") == 1)
     ok_all("Phone: a pill opens its first mark, Edit opens the leg")
     snap(page.locator("#timeline"), path=f"{OUT}/timeline-phone.png")
     ctx.close()
     ctx, page = new_page(browser, viewport={"width": 362, "height": 780}, is_mobile=True, has_touch=True)
-    load(page, trip); page.wait_for_timeout(800)
+    load(page, trip); settle(page)
     over = page.evaluate("[document.documentElement.scrollWidth, document.querySelector('#timeline').scrollWidth, document.querySelector('#timeline').clientWidth]")
     ok("Phone timeline: nothing scrolls sideways (362 px)", over[0] <= 362 and over[1] <= over[2], str(over))
     ctx.close()
@@ -3980,16 +3990,16 @@ def suite_screens(browser):
             shot = lambda name: snap(page, path=f"{OUT}/screens-{label}-{scheme}-{name}.png")
             shot("1-empty")
             page.locator(".start-option", has_text="Start from the demo").click()
-            route_ready(page); page.wait_for_timeout(800)
+            route_ready(page); settle(page)
             shot("2-demo")
             leg = open_leg(page, 1)
             if not leg.locator(".leg-details").is_visible(): leg.locator(".leg-more > summary").click()
             shot("3-open-leg")
-            page.locator("#tab-style").click(); page.wait_for_timeout(500)
+            page.locator("#tab-style").click(); settle(page)
             shot("4-style")
-            page.locator("#tab-video").click(); page.wait_for_timeout(500)
+            page.locator("#tab-video").click(); settle(page)
             shot("5-video")
-            page.locator("#preview-button").click(); page.wait_for_timeout(1200)
+            page.locator("#preview-button").click(); settle(page)
             stage_idle(page, lambda: page.locator("#scrubber").fill("400"))
             shot("6-preview")
             # The Moment bar open at that moment (heading, buttons, reason line).
@@ -4000,7 +4010,7 @@ def suite_screens(browser):
             teams_on(page)
             page.click("#menu summary"); page.click("#new-project")
             page.locator("text=Or start from the team race demo").click()
-            route_ready(page); page.wait_for_timeout(800)
+            route_ready(page); settle(page)
             shot("7-team-race")
             ctx.close()
     ok("Screenshots for the UX review are saved", len([f for f in os.listdir(OUT) if f.startswith("screens-")]) >= 32)

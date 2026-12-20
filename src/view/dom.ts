@@ -111,9 +111,24 @@ export function setStatus(message: string, undoable = false) {
  * sets its own label; the chip shows while any label is set.
  */
 const busyLabels = new Map<string, string>();
+const waiting = new Set<string>();
+/**
+ * `<html data-pending>` counts the background work the page still has to do (routing, searches, a debounce
+ * before it records an undo step): browser tests wait for 0 instead of sleeping.
+ */
+function showPending() {
+  document.documentElement.dataset.pending = String(new Set([...busyLabels.keys(), ...waiting]).size);
+}
+/** Marks work that has been scheduled but has not started (a debounce); `markPending(kind, false)` when it has. */
+export function markPending(kind: string, on: boolean) {
+  if (on) waiting.add(kind);
+  else waiting.delete(kind);
+  showPending();
+}
 export function setBusy(kind: string, label: string) {
   if (label) busyLabels.set(kind, label);
   else busyLabels.delete(kind);
+  showPending();
   const chip = $("#map-busy");
   chip.hidden = !busyLabels.size;
   $("#map-busy-text").textContent = [...busyLabels.values()].join(" · ");

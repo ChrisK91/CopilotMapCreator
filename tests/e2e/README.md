@@ -75,3 +75,7 @@ Rough guide: map, camera or export changes → `editor`, `solo`, `view3d`, `mark
 - **When to add a check:** every fix or feature is covered, in the suite of its area, preferably by extending an existing check (see [../README.md](../README.md)); check that a new or changed check fails without the fix. The fixes of the pitfalls in docs/pitfalls.md are listed in `GUARDS`: the runner fails if one of those checks is missing, so don't remove, rename or merge them.
 - **One result per behaviour.** A check is `ok(name, condition, detail)`. Several steps of one behaviour go into one result: `ok_step(name, condition, detail)` for each step, then `ok_all(name)`. The result's detail names every step (`step: ok` or `step: FAIL detail`), so a failure still says which step broke.
 - **Keep exports short:** a few seconds, or an In/out range of a longer trip (every exported second is 30 rendered frames, 3D with terrain about 0.9 s a frame). Export once and check everything on that file.
+
+## Waiting for the page
+
+Never sleep after an action. `settle(page)` waits until `<html data-pending>` is 0 (no routing or search under way, no debounce before an undo step; the app sets it with `markPending` in `src/view/dom.ts`), the chip over the map is hidden and two frames have painted. `stage_idle` waits for the video frame to draw (`#stage[data-idle]`), `map_settled` for the editor map to stop moving, `wait_ok` for any condition. A new background delay in the app should call `markPending(kind, true)` when scheduled and `markPending(kind, false)` when it starts.
