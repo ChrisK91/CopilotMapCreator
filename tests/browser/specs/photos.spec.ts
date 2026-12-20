@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "../fixtures";
 import { legMode, openPreview, openStop, settle } from "../helpers";
 
-const dir = (name: string) => { const root = join(fileURLToPath(new URL("../../e2e/", import.meta.url)), name); return readdirSync(root).sort().map((f) => join(root, f)); };
+const dir = (name: string) => { const root = join(fileURLToPath(new URL("../../fixtures/", import.meta.url)), name); return readdirSync(root).sort().map((f) => join(root, f)); };
 
 test.describe("a trip from photos, in another time zone", () => {
   test.use({ timezoneId: "America/New_York" });

@@ -1,10 +1,10 @@
 name: Tests
 
 # Unit tests (Vitest, tests/unit) first: a red unit run stops the browser suites, which cost far more runner time.
-# Then the browser suites (tests/e2e) on pull requests that change the app or the tests.
-# The suites are split into 8 cost-balanced shards that run in parallel; the build is made once.
-# Each shard runs 2 suites at a time: the runners have 4 cores and no GPU, and with 4 browsers drawing
-# 3D maps in software, animations ran several times slower than the tests expect.
+# Then the browser tests (tests/browser, @playwright/test) on pull requests that change the app or the tests.
+# They are split into 4 shards that run in parallel; the build is made once. Each shard runs 2 tests at a time:
+# the runners have 4 cores and no GPU, and with 4 browsers drawing 3D maps in software, animations ran several
+# times slower than the tests expect.
 # Standard GitHub-hosted runners are free and unlimited in public repositories.
 
 on:
@@ -22,9 +22,10 @@ on:
       - ".github/workflows/e2e.yml"
   workflow_dispatch:
     inputs:
-      suites:
-        description: "Suites to run, comma separated (empty: every suite except screens; add 'screens' for the UX screenshots)"
-        default: ""
+      screens:
+        description: "Also take the UX screenshots (the screens spec; they are uploaded with the results)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -64,59 +65,14 @@ jobs:
           path: dist
           retention-days: 1
 
-  e2e:
+  browser:
     needs: [build, unit]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v5
-        with:
-          name: dist
-          path: dist
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: tests/e2e/requirements.txt
-      - name: Python packages
-        id: py
-        run: |
-          pip install -r tests/e2e/requirements.txt
-          echo "playwright=$(pip show playwright | sed -n 's/^Version: //p')" >> "$GITHUB_OUTPUT"
-      - name: Playwright browser cache
-        id: browsers
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.py.outputs.playwright }}
-      - name: Playwright and ffprobe
-        run: |
-          if [ "${{ steps.browsers.outputs.cache-hit }}" = "true" ]; then playwright install-deps chromium; else playwright install --with-deps chromium; fi
-          command -v ffprobe || sudo apt-get install -y ffmpeg
-          echo "CHROME=$(python -c 'from playwright.sync_api import sync_playwright as s; p = s().start(); print(p.chromium.executable_path); p.stop()')" >> "$GITHUB_ENV"
-      - name: Suites, shard ${{ matrix.shard }} of 8
-        env:
-          E2E_SLOW: "2.5"
-          SUITES: ${{ inputs.suites }}
-        run: python3 -I tests/e2e/e2e.py dist "$CHROME" "$RUNNER_TEMP/shots" --only "$SUITES" --shard ${{ matrix.shard }}/8 --jobs 2
-      - name: Screenshots of a failed run
-        if: failure()
-        uses: actions/upload-artifact@v5
-        with:
-          name: shots-${{ matrix.shard }}
-          path: ${{ runner.temp }}/shots
-          retention-days: 3
-
-  browser:
-    # The browser tests written for @playwright/test (tests/browser); the Python suites above are being moved here.
-    needs: [build, unit]
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -129,15 +85,17 @@ jobs:
           name: dist
           path: dist
       - run: npx playwright install --with-deps chromium
-      - name: Browser tests
+      - run: command -v ffprobe || sudo apt-get install -y ffmpeg
+      - name: Browser tests, shard ${{ matrix.shard }} of 4
         env:
           E2E_SLOW: "2.5"
           E2E_WORKERS: "2"
-        run: npm run test:browser
-      - name: Results of a failed run
-        if: failure()
+          E2E_SCREENS: ${{ inputs.screens && '1' || '' }}
+        run: npm run test:browser -- --shard=${{ matrix.shard }}/4
+      - name: Results (screenshots, failed runs)
+        if: failure() || inputs.screens
         uses: actions/upload-artifact@v5
         with:
-          name: browser-results
+          name: browser-results-${{ matrix.shard }}
           path: test-results
           retention-days: 3

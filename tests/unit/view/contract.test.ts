@@ -4,7 +4,7 @@ import { CONTRACT_DIR, CONTRACT_POSITIONS, contractProject, readGolden, writeCon
 import { scrubTime, trip } from "../helpers/frames";
 import { readFileSync } from "node:fs";
 
-// The preview contract (see tests/fixtures/contract.ts): tests/e2e checks the browser's preview against the same golden.
+// The preview contract (see tests/fixtures/contract.ts): the `camera-steady` browser spec checks the browser's preview against the same golden.
 describe("preview contract", () => {
   it("describeFrame matches the golden camera at the scrubber positions", () => {
     const project = contractProject();

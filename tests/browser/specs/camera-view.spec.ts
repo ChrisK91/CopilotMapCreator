@@ -4,7 +4,7 @@ import { expect, test } from "../fixtures";
 import { fixedLegs, zoomAt } from "../camera";
 import { exportTimeout, exportTo, ffprobe, loadProject, MAGENTA_MARKER, openPreview, routeReady, saveProject, setBound, settle } from "../helpers";
 
-const glyphs = readFileSync(fileURLToPath(new URL("../../e2e/fonts/noto-sans-bold-0-255.pbf", import.meta.url)));
+const glyphs = readFileSync(fileURLToPath(new URL("../../fixtures/fonts/noto-sans-bold-0-255.pbf", import.meta.url)));
 
 // Video camera: slider readouts, speed limit, opening hold, start view, still end, stop names clear of the marker, layer order.
 test("camera view: readouts, start view, still end, stop names, layer order", async ({ app: page, context }, info) => {

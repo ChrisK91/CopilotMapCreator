@@ -9,7 +9,7 @@ import { scrubTime, trip, turn } from "../helpers/frames";
 
 // The camera, frame by frame. These checks used to scrub the preview in a browser (load the trip, open the preview,
 // move the scrubber, read the stage's zoom, centre and bearing); a frame is a function of the project, so they ask
-// describeFrame directly. tests/e2e still checks that the preview shows what describeFrame says (the contract check).
+// describeFrame directly. the `camera-steady` browser spec still checks that the preview shows what describeFrame says (the contract check).
 
 /** A two-stop trip along 11° E with one GPX leg (a road that swings left and right), the way the browser tests build it. */
 function serpentine(track: LatLng[], extra: Partial<Leg> = {}): Project {

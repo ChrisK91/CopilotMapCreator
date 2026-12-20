@@ -116,4 +116,4 @@ One icon, one meaning, from Material Icons (outlined) in `view/icons.ts`, in the
 1. Change or add a token in the block at the top of `styles.css` (and in both dark blocks if it changes in dark).
 2. Use only tokens in rules. A new colour that is not a token fails the `design` suite.
 3. Add new controls to `design.html` so they can be checked in light and dark.
-4. Run `--only design,screens` (`tests/e2e`) and look at the screenshots (desktop and phone, light and dark).
+4. Run `E2E_SCREENS=1 npm run test:browser -- design screens` and look at the screenshots in `test-results/` (desktop and phone, light and dark).

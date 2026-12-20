@@ -1,5 +1,5 @@
 {
-  "_about": "Fixes of the pitfalls in CLAUDE.md and docs/pitfalls.md and the check that guards each. layer 'e2e': suite + check name (as the runner prints it, or a step of a merged check); layer 'unit' and 'browser': file + test title or assertion message (tests/unit, tests/browser/specs). tests/unit/guards.test.ts checks every entry exists; a full e2e run fails if an e2e entry is not reported. Never remove or rename a guarded check: move the entry when the check moves. A pitfall may be guarded in both layers: the unit test covers the logic, the browser check the wiring (camera, scene, UI).",
+  "_about": "Fixes of the pitfalls in CLAUDE.md and docs/pitfalls.md and the check that guards each: layer 'unit' or 'browser', the file and a test title or assertion message (tests/unit, tests/browser/specs). tests/unit/guards.test.ts checks every entry exists. Never remove or rename a guarded check: move the entry when the check moves. A pitfall may be guarded in both layers: the unit test covers the logic, the browser check the wiring (camera, scene, UI).",
   "guards": [
     {
       "pitfall": "The moving marker as a GeoJSON layer lags the camera",

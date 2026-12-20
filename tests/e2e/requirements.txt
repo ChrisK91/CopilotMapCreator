@@ -1,5 +1,0 @@
-playwright
-mapbox-vector-tile
-shapely
-numpy
-pillow
