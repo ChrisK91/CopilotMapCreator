@@ -100,16 +100,6 @@ Only the general lessons are here; the area-specific ones (camera, map style and
 
 ## 5. Testing
 
-- `npm run build` runs the type check and the build. `npm run dev` is for manual checks.
-- **Browser tests: `tests/e2e/`** (see its README). It is a Playwright (Python) suite with fake servers for vector tiles, routing (BRouter), Overpass (rail stations), Nominatim (search and reverse lookups), adsbdb and terrarium elevation tiles.
-  - It covers routing, rendering, camera steadiness, phone layouts and real MP4 exports.
-  - It is split into 27 independent suites (`--list`); the long areas are split into parts (`camera_view`, `camera_steady`, `camera_detours`; `creator_camera`, `creator_waits`, `creator_detours`, `creator_circle`, `creator_export`; `shapes_picker`, `shapes_tuning`), and a group name runs all its parts (`--only creator`). They run 4 at a time, longest first.
-  - Run after `npm run build`: `python3 -I tests/e2e/e2e.py dist <chrome-executable> <screenshot-dir> [--only a,b]`. In the cloud container, Chrome is `/opt/pw-browsers/chromium`.
-- **Tests** (details: "Writing tests" in tests/e2e/README.md):
-  - Run only the suites you touch (`--only a,b` or a group), in parallel by default; everything once before a commit.
-  - Wait for conditions, not sleeps: `load_project`, `route_ready` (8 s, routing 20 s), `open_preview`, `stage_idle` (before a screenshot or pixel read), `wait_ok`, `export_timeout(seconds)`. Default timeouts are 10 s (20 s for a page load); a suite that takes over twice its measured cost is killed.
-  - Add a check for every fix or feature, in the suite for its area, and see it fail without the fix. One result per behaviour: `ok(name, condition, detail)`, or `ok_step` for each step and then `ok_all(name)`, whose detail names the failing step. Pitfall fixes are in `GUARDS`; the runner fails if one goes missing.
-  - Keep exports to a few seconds or an In/out range, and export once per file you check.
-- When changing the map, camera or export, check route creation, rendering, camera movement and an MP4 export in a real browser.
-- For UX work, run the `screens` suite: it saves desktop (1440×900) and phone (390×844) screenshots, light and dark, of the empty start, the demo, an open leg, the Style and Video tabs, the preview, the preview with its Moment bar open and the team race demo. Look at them before calling the work done.
-- **Design:** follow DESIGN.md. Colours, font sizes, radii, shadows and timings are tokens at the top of `styles.css`; `design.html` shows them all with every control, in light and dark. The `design` suite fails on a raw colour or font size outside the token block.
+- See `tests/README.md` for details. When writing tests, keep in mind that long output will cost tokens.
+- Prefer vitest unit tests if applicable. Stick to e2e-testing for complicated test runs. While working, only run tests that affect the areas you touch. A GitHub action will run the whole testing-suite when you create a pull request.
+- When writing tests, new tests might overlap. It is imperative, that testing covers everything - but the number of tests should stay low. Try to improve or adapt old tests and remove tests that are obsolete.

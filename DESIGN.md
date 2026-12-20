@@ -4,6 +4,14 @@ How the editor looks and reads, and why. The tokens live at the top of `styles.c
 
 The video is styled elsewhere (`view/overlay.ts`, `view/mapStyle.ts`, `view/marker.ts`). This file is about the editor around it.
 
+## Target group
+
+This app is intended for users, that want to display routes on a map. This might be someone wanting to show their holiday trip on a WhatsApp-status or Instagram-Reel (an "amateur" user). Or it could be someone wanting to create a personal video in an external software. This person might want short sections to show a route taken, or a hike or cycling trip ("intermediate" user). An "expert" user might want to show multiple persons traveling at the same time. Their route on a map is animated with respect to their real travel times. Events and photos might be needed on the map as sort of "announcement". An expert could even create intricate graphics and animations for a game show using this software.
+
+The features are on a spectrum - the base functionality is used by everyone (map - routing - export), while advanced features are used by more advanced users.
+
+While an amateur might use this app on a phone, an expert is more likely to use it on a PC with a larger screen.
+
 ## Principles
 
 1. **The video is the product.** The editor is a workbench for it. Things that end up in the video (markers, leg colours, the frame) look in the editor exactly as they will in the video, and only one module decides each look.
