@@ -87,7 +87,7 @@ export function momentAt(time: number, legs: Leg[], route: Route, runs: Run[] = 
       if (!isLast) {
         // The camera moves on during the pause, or else during the last share of the leg.
         const share = legs[run.last].blend ?? camera?.blend ?? BLEND_SHARE;
-        const curve = camera?.blendCurve ?? "ease";
+        const curve = legs[run.last].curve ?? camera?.blendCurve ?? "ease";
         blend = hold > 0
           ? blendCurve((local - travel) / hold, curve)
           : blendCurve((raw - (1 - share)) / share, curve);

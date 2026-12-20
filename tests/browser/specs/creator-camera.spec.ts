@@ -186,6 +186,16 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
   await expect(bar).not.toContainText("looks at");
   await bar.getByRole("button", { name: "Use this view" }).click();
   await expect(bar.getByRole("button", { name: "Use this view" })).toBeVisible();
+  // The leg's camera motion is a chip in the card too; "Play this move" plays up to it and pauses.
+  const motion = bar.locator(".curve-chip");
+  await expect(motion).toContainText("Video setting");
+  await motion.click();
+  await page.getByRole("menuitemradio", { name: /Gentle/ }).click();
+  await expect(bar).toContainText("Gentle · this leg");
+  await bar.getByRole("button", { name: "Play this move" }).click();
+  await expect(page.locator("#play-button")).toHaveAttribute("aria-label", "Pause");
+  await expect(page.locator("#play-button")).toHaveAttribute("aria-label", "Play", { timeout: 8000 });
+  if (!(await bar.isVisible())) await page.click("#move-button");
   await page.click("#close-player");
   keys = (await saveProject(page)).teams[0].legs[0].keys;
   expect(keys).toHaveLength(1);

@@ -12,6 +12,7 @@ Keyframed camera moves on a following leg (`leg.keys`) and waits along a leg (`l
 - **Waits along a leg** (Timing → "Waits along the leg", expert): up to four stops on the way (5–95 % of the way) while the video and the camera go on. The leg keeps its length; the marker slows in and out.
 - A wait can have a **caption** (up to 60 characters): a banner while the marker waits, news for the other teams like an event, a row in the markers CSV (not a chapter).
 - Waits are hatched on the timeline (seconds and trip clock) and kept along a run.
+- A move's card shows the leg's **Motion** (camera motion curve chip, see camera.md) and **Play this move** (the 3 s up to it).
 - **Wait 2 s** in the Moment bar adds a wait where the marker is, on any travelling leg; inside a wait the bar edits its length and caption, or removes it.
 
 ## Design

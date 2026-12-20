@@ -1,4 +1,4 @@
-import type { Easing } from "./types";
+import type { Easing, Leg, VideoCamera } from "./types";
 
 /**
  * Every easing curve of the app in one place. A curve maps progress 0..1 to eased progress 0..1,
@@ -43,3 +43,6 @@ export function unease(curve: string, value: number): number {
 
 /** A curve from a loaded file: a known name, else the fallback. */
 export const readCurve = (raw: unknown, fallback: Easing): Easing => (isEasing(raw) ? raw : fallback);
+
+/** A leg's camera motion curve: its own, else the video's (Smooth for files from before). */
+export const cameraCurve = (leg: Pick<Leg, "curve"> | undefined, camera: Pick<VideoCamera, "curve"> | undefined): Easing => leg?.curve ?? camera?.curve ?? "ease";

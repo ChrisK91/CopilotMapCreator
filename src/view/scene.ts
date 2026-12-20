@@ -17,7 +17,7 @@ import { followAt, followBlends, withVisits } from "../model/follow";
 import { groundAt } from "../services/elevation";
 import { AWARD_SECONDS, scoresAt, signed, timedAwards } from "../model/points";
 import { timedWaits } from "../model/waits";
-import { ease as easeCurve } from "../model/easing";
+import { cameraCurve, ease as easeCurve } from "../model/easing";
 import { orbitBearing, orbitEase, orbitMotion, orbitTurnBack, playingStops, stopPlaceCamera, type TimedStop } from "../model/cameraStops";
 import type { StopView } from "../model/types";
 
@@ -396,7 +396,8 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       if (time >= stop.end) continue;
       const local = time - stop.start;
       const holdEnd = stop.flyIn + stop.hold;
-      const share = local < stop.flyIn ? ease(local / stop.flyIn) : local < holdEnd ? 1 : 1 - ease((local - holdEnd) / stop.flyOut);
+      const curve = cameraCurve(teams[stop.team]?.legs[stop.leg], video.camera);
+      const share = local < stop.flyIn ? easeCurve(curve, local / stop.flyIn) : local < holdEnd ? 1 : 1 - easeCurve(curve, (local - holdEnd) / stop.flyOut);
       if (stop.view.look === "marker") {
         const point = states[stop.team]?.point;
         if (point) camera = zoomAbout(camera, point, (stop.view.zoomBy ?? 0) * share, frame);

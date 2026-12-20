@@ -1,4 +1,4 @@
-import { ease } from "./easing";
+import { cameraCurve, ease } from "./easing";
 import { normalizeLongitude, wrappedLongitudeDelta } from "./geo";
 import type { Route } from "./Route";
 import type { Moment } from "./timeline";
@@ -358,14 +358,15 @@ function legCamera(index: number, progress: number, legs: Leg[], route: Route, f
   // still follows the marker, with smoothing, look-ahead and offset measured at that zoom.
   // Camera moves (`leg.keys`) can change it at any point too.
   const keys = leg.keys;
-  const wanted = zoomAlong(leg, legT, baseZoom);
+  const curve = cameraCurve(leg, frame.camera);
+  const wanted = zoomAlong(leg, legT, baseZoom, curve);
   const zoom = angle ? angle.zoom : speedLimit(wanted, route, progress, speed, frame.camera?.maxSpeed ?? 0);
   let heading = angle ? angle.bearing : turn === "route" ? headingAt(route, progress, zoom, 260, sweep) : null;
   // Camera moves can also tilt and turn (Free 3D), from the angle the leg has at its start.
   let keyPitch = pitch;
   if (!angle && frame.free && keys.some((key) => key.angle)) {
     const start = { pitch, bearing: heading ?? bearing };
-    const turning = between([{ at: 0, value: start }, ...keys.flatMap((key) => (key.angle ? [{ at: key.at, value: key.angle }] : []))], legT);
+    const turning = between([{ at: 0, value: start }, ...keys.flatMap((key) => (key.angle ? [{ at: key.at, value: key.angle }] : []))], legT, curve);
     keyPitch = turning.a.pitch + (turning.b.pitch - turning.a.pitch) * turning.s;
     heading = turning.a.bearing + shortTurn(turning.a.bearing, turning.b.bearing) * turning.s;
   }
@@ -394,7 +395,7 @@ function legCamera(index: number, progress: number, legs: Leg[], route: Route, f
   // Camera moves that look at a place: the camera flies from the marker to the place (or from
   // place to place, or back) on the same smooth path as every other camera move. While it looks
   // away, it isn't pulled back to the marker (`shot`): the person chose to look there.
-  const looking = angle ? null : lookAt(leg, legT);
+  const looking = angle ? null : lookAt(leg, legT, curve);
   if (looking) {
     const view = (place: LatLng | null): Camera => (place ? { center: place, zoom: wanted, pitch: camera.pitch, bearing: camera.bearing } : camera);
     return { ...mix(view(looking.a), view(looking.b), looking.s, frame), shot: true };
@@ -410,20 +411,20 @@ function legCamera(index: number, progress: number, legs: Leg[], route: Route, f
  * The zoom a following leg asks for at `t` (a share of its run): from its own zoom through its
  * camera moves to `zoomEnd`, before the speed limit lowers it.
  */
-export function zoomAlong(leg: Leg, t: number, baseZoom: number) {
+export function zoomAlong(leg: Leg, t: number, baseZoom: number, curve = "ease") {
   const track = [{ at: 0, value: baseZoom }, ...leg.keys.flatMap((key) => (key.zoom === null ? [] : [{ at: key.at, value: key.zoom }])), ...(leg.zoomEnd === null ? [] : [{ at: 1, value: leg.zoomEnd }])];
-  const { a, b, s } = between(track, t);
+  const { a, b, s } = between(track, t, curve);
   return a + (b - a) * s;
 }
 
-function between<T>(points: { at: number; value: T }[], t: number): { a: T; b: T; s: number } {
+function between<T>(points: { at: number; value: T }[], t: number, curve = "ease"): { a: T; b: T; s: number } {
   let k = 0;
   while (k + 1 < points.length && points[k + 1].at <= t) k += 1;
   const a = points[k];
   const b = points[k + 1];
   if (!b) return { a: a.value, b: a.value, s: 0 };
   const span = b.at - a.at;
-  return { a: a.value, b: b.value, s: span > 0 ? smoothStep((t - a.at) / span) : 1 };
+  return { a: a.value, b: b.value, s: span > 0 ? ease(curve, (t - a.at) / span) : 1 };
 }
 
 /** Degrees from one turn to another, the short way round. */
@@ -433,10 +434,10 @@ const shortTurn = (from: number, to: number) => ((((to - from) % 360) + 540) % 3
  * Where a following leg's camera looks at `t`: the places of the moves around it (null = the
  * marker) and how far between them; null when it is simply on the marker.
  */
-export function lookAt(leg: Leg, t: number): { a: LatLng | null; b: LatLng | null; s: number } | null {
+export function lookAt(leg: Leg, t: number, curve = "ease"): { a: LatLng | null; b: LatLng | null; s: number } | null {
   if (!leg.keys.some((key) => key.look)) return null;
   const place = (look: Leg["keys"][number]["look"]): LatLng | null => (look ? [look.lat, look.lng] : null);
-  const { a, b, s } = between([{ at: 0, value: null as LatLng | null }, ...leg.keys.map((key) => ({ at: key.at, value: place(key.look) }))], t);
+  const { a, b, s } = between([{ at: 0, value: null as LatLng | null }, ...leg.keys.map((key) => ({ at: key.at, value: place(key.look) }))], t, curve);
   if (!(a && s < 1) && !(b && s > 0)) return null;
   return { a, b, s };
 }
@@ -579,8 +580,9 @@ export function cameraAt(moment: Moment, legs: Leg[], route: Route, frame: Frame
   const shot = legs[i].shot;
   if (shot && moment.pause !== undefined) {
     const view = shotCamera(shot, route, frame);
-    const toShot = mix(current, view, smoothStep(moment.pause / SHOT_MOVE), frame);
-    const away = smoothStep((moment.pause - (1 - SHOT_MOVE)) / SHOT_MOVE);
+    const curve = cameraCurve(legs[i], frame.camera);
+    const toShot = mix(current, view, ease(curve, moment.pause / SHOT_MOVE), frame);
+    const away = ease(curve, (moment.pause - (1 - SHOT_MOVE)) / SHOT_MOVE);
     return { ...(next && away > 0 ? mix(view, next, away, frame) : toShot), shot: true };
   }
   if (moment.blend <= 0 || !next) return current;
@@ -735,7 +737,7 @@ function legArea(run: Run, legs: Leg[], route: Route, frame: FrameSize, marker: 
   if (mode === "follow") {
     // A camera move that looks at a place asks for the place too.
     const own = boxAround([marker], marker[1]);
-    const looking = lookAt(leg, t);
+    const looking = lookAt(leg, t, cameraCurve(leg, frame.camera));
     if (!looking) return own;
     const area = (place: LatLng | null) => (place ? boxAround([place, marker], marker[1]) : own);
     return mixBox(area(looking.a), area(looking.b), looking.s);
@@ -762,8 +764,9 @@ export function teamArea(state: TeamState, frame: FrameSize): LatLng[] {
     const view = shot.kind === "area" && shot.bounds
       ? boxAround([[shot.bounds[0], shot.bounds[1]], [shot.bounds[2], shot.bounds[3]]], marker[1])
       : boxAround(route.points, marker[1]);
-    const away = smoothStep((moment.pause - (1 - SHOT_MOVE)) / SHOT_MOVE);
-    box = next && away > 0 ? mixBox(view, next, away) : mixBox(current, view, smoothStep(moment.pause / SHOT_MOVE));
+    const curve = cameraCurve(legs[i], frame.camera);
+    const away = ease(curve, (moment.pause - (1 - SHOT_MOVE)) / SHOT_MOVE);
+    box = next && away > 0 ? mixBox(view, next, away) : mixBox(current, view, ease(curve, moment.pause / SHOT_MOVE));
   } else if (next && moment.blend > 0) {
     box = mixBox(current, next, moment.blend);
   }

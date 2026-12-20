@@ -59,3 +59,11 @@ Four presets (`model/cameraPresets.ts`) set the video camera and the 3D angle to
 
 - All curves live in `model/easing.ts` (`ease`, `unease`, `readCurve`, `EASING_IDS`): Smooth (`ease`), Gentle, Snappy, Steady (`linear`), Slow start (`ease-in`), Slow end (`ease-out`). The first four old ids are bit-exact; Gentle (sine) and Snappy (smootherstep) are new and not yet in the UI. `geo.easedProgress` / `uneasedProgress` delegate to it, and the former smoothstep copies (camera, follow, scene, timeline, orbit) call `ease("ease", t)`.
 - Curves must start at 0, end at 1 and only rise (`unease` bisects). Ease one progress value, then `mix`; never ease centre, zoom, tilt and turn separately.
+
+### Camera motion (curves per video and leg)
+
+- **Requirements:** the video's **Camera motion** (Video tab → Fine-tuning → Camera) sets how camera moves, detours, camera steps and moving on to the next leg speed up and slow down: Smooth, Gentle, Snappy, Steady, Slow start, Slow end. A leg can have its own (first menu item "Video setting"). The leg's **Marker motion** (Timing) uses the same chip and curves.
+- **Fields:** `video.camera.curve` and `leg.curve` (`null` = the video's; shared along a run, in `SHARED`). `cameraCurve(leg, camera)` resolves it. The video chip writes `curve` and `blendCurve` together (`mountCameraMotion`); a leg's own `curve` also shapes its move on (`legs[run.last].curve ?? blendCurve` in `momentAt` and the trip clock). Old files have no `curve`: Smooth, so moves, detours and camera steps play exactly as before; their `blendCurve` still rules the move on.
+- **Where it is applied:** `between()` for a leg's camera moves (zoom, tilt, turn, look-at), camera step shots (`cameraAt`, `legArea`), and detour fly in and out (`applyStops`). Opening, ending, follow switches, orbit and waits keep Smooth for now.
+- **UI:** one chip component (`curveChip`, `view/popover.ts` menu with `checked`), `bindForms` refresh syncs it (`bindsync` event). The Moment bar's move card shows the leg's camera motion as the same chip and has **Play this move** (plays the 3 s up to the move, then pauses).
+

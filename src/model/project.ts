@@ -99,7 +99,7 @@ export function defaultVideo(): VideoSettings {
   };
 }
 
-export const defaultVideoCamera = (): VideoCamera => ({ mode: "follow", zoom: 6, offsetX: 0, offsetY: 0, lookAhead: 0, blend: 0.2, blendCurve: "ease", maxSpeed: 480, damping: 0 });
+export const defaultVideoCamera = (): VideoCamera => ({ mode: "follow", zoom: 6, offsetX: 0, offsetY: 0, lookAhead: 0, blend: 0.2, blendCurve: "ease", curve: "ease", maxSpeed: 480, damping: 0 });
 
 export function defaultTiming(): TimingSettings {
   return { mode: "seconds", pace: "distance", paceFactor: 1, scale: 8, skipQuiet: true, showClock: true, showWaiting: true, showMeetups: true };
@@ -185,6 +185,7 @@ function readLeg(raw: any): Leg {
     camera: oneOf(raw.camera, ["auto", "follow", "overview", "fixed"] as const, raw.camera === undefined ? "auto" : "follow"),
     zoom: raw.zoom === null ? null : typeof raw.zoom === "number" ? number(raw.zoom, 1, 18, 6) : null,
     blend: raw.blend == null ? null : number(raw.blend, 0.05, 0.5, 0.2),
+    curve: raw.curve == null ? null : readCurve(raw.curve, "ease"),
     fixed,
     track: mode === "gpx" ? track(raw.track) : null,
     // Minutes after midnight of the first day; later days are possible (trips from photos).
@@ -447,6 +448,7 @@ function readVideoCamera(raw: any = {}): VideoCamera {
     lookAhead: number(raw?.lookAhead, 0, 0.35, 0),
     blend: number(raw?.blend, 0.05, 0.5, base.blend),
     blendCurve: readCurve(raw?.blendCurve, base.blendCurve),
+    curve: readCurve(raw?.curve, base.curve),
     // Files from before the speed limit keep their zoom on fast legs.
     maxSpeed: number(raw?.maxSpeed, 0, 4000, 0),
     damping: number(raw?.damping, 0, 3, 0),

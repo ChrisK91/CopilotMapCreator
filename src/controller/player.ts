@@ -3,6 +3,8 @@ import { buildTimeline } from "../model/clock";
 import { $, download, h, isPhone, removeButton, setStatus, stepper } from "../view/dom";
 import { icon } from "../view/icons";
 import { cameraTeam, insertKey, moveSpot, takeView, waitSpot } from "../model/cameraKeys";
+import { CURVE_INFO, curveChip } from "../view/curvePicker";
+import { cameraCurve } from "../model/easing";
 import { editWaits, WAIT_NOTE, waitTimes } from "../model/waits";
 import { fitOrbitBack, insertStop, newOrbit, ORBIT_TURN, orbitBackText, orbitMotion, orbitNeed, replaceShot, STOP_FLY, STOP_HOLD, stopSpot, timedStops, turnSide, mapTurnWords, ZOOM_STOP, type TimedStop } from "../model/cameraStops";
 import { capNote } from "../view/stopsField";
@@ -44,6 +46,8 @@ export function setupPlayer() {
 
   let time = 0;
   let playing = false;
+  /** Plays and pauses at this time ("Play this move"). */
+  let stopAt: number | null = null;
   let frameRequest = 0;
   let exporting: AbortController | null = null;
   // Export in parts: the parts for the current cuts, and the one being previewed (null = whole video).
@@ -535,6 +539,13 @@ export function setupPlayer() {
       movesChanged(spot.team, spot.leg);
       drawMove();
     } } }, icon("my_location", 18), "Use this view");
+    const playMove = h("button", { type: "button", class: "button button-light button-small move-play", title: "Play the 3 seconds up to this move", on: { click: () => {
+      const target = time;
+      pause();
+      show(Math.max(0, target - 3));
+      stopAt = target + 0.5;
+      play();
+    } } }, icon("play_arrow", 18), "Play this move");
     const taken = [key.angle ? `${key.angle.pitch}° tilt, turn ${key.angle.bearing}°` : "", key.look ? `looks at ${key.look.name}` : ""].filter(Boolean).join(" · ");
     return { item: [itemCard("videocam", `Move ${index + 1} · ${where}`, removeButton(`Remove move ${index + 1}`, () => {
       leg.keys.splice(leg.keys.indexOf(key), 1);
@@ -545,6 +556,12 @@ export function setupPlayer() {
         onChange: (value) => { key.zoom = value; movesChanged(spot.team, spot.leg); } })),
       pair("Camera", looksSwitch),
       pair("View", useView, ...(taken ? [h("span", { class: "range-text" }, taken)] : [])),
+      pair("Motion", curveChip({
+        label: "Camera motion for this leg", title: "How the camera speeds up and slows down in this leg (moves, detours, camera step, moving on)",
+        get: () => leg.curve, set: (curve) => { leg.curve = curve; movesChanged(spot.team, spot.leg); drawMove(); },
+        inherit: () => { const video = store.project.video.camera.curve; return { label: `Video setting (${CURVE_INFO[video].label})`, curve: video }; },
+      }), h("span", { class: "range-text" }, `${CURVE_INFO[cameraCurve(leg, store.project.video.camera)].label}${leg.curve ? " · this leg" : " · video setting"}`)),
+      pair("Preview", playMove),
     ])] };
   }
   function toggleMoves(open = moveBar.hidden) {
@@ -595,6 +612,7 @@ export function setupPlayer() {
 
   function pause() {
     playing = false;
+    stopAt = null;
     cancelAnimationFrame(frameRequest);
     playButton.replaceChildren(icon("play_arrow", 24));
     playButton.setAttribute("aria-label", "Play");
@@ -612,7 +630,7 @@ export function setupPlayer() {
     const startedAt = performance.now() - time * 1000;
     const tick = (now: number) => {
       show(Math.min(end, (now - startedAt) / 1000));
-      if (time >= end) pause();
+      if (time >= end || (stopAt !== null && time >= stopAt)) pause();
       else frameRequest = requestAnimationFrame(tick);
     };
     frameRequest = requestAnimationFrame(tick);

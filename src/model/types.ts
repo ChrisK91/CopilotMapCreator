@@ -46,6 +46,8 @@ export interface Leg {
   zoom: number | null;
   /** Share of the leg (0.05..0.5) in which the camera moves on to the next leg; null = the video's. */
   blend: number | null;
+  /** This leg's camera motion curve (moves, detours, camera step, move on); null = the video's. */
+  curve: Easing | null;
   /** Camera target for `camera: "fixed"`; null means the middle of the leg. */
   fixed: { name: string; lat: number; lng: number } | null;
   /** Track for `mode: "gpx"`. */
@@ -163,8 +165,10 @@ export interface VideoCamera {
   lookAhead: number;
   /** Share of each leg (0.05..0.5) in which the camera moves on to the next leg's view. */
   blend: number;
-  /** How that move speeds up and slows down. */
+  /** How the move on to the next leg speeds up and slows down (the chip sets it with `curve`). */
   blendCurve: Easing;
+  /** Camera motion: how camera moves, detours and camera steps speed up and slow down. Legs can have their own. */
+  curve: Easing;
   /**
    * Speed limit: a following camera zooms out when the map would scroll faster than this
    * (CSS pixels of the frame per second, short side 540); 0 = off, the zoom is kept.

@@ -1273,3 +1273,18 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1.5px so
   @container (max-width: 47.9px) { .segment-value { display: none; } }
   @container (max-width: 17.9px) { .segment-num { display: none; } }
 }
+
+/* Curve chip: a motion curve's shape and name; opens the menu of curves (view/curvePicker.ts). */
+.curve-chip { display: inline-flex; align-items: center; gap: 8px; justify-self: start; max-width: 100%; }
+.curve-chip .curve-thumb { flex: none; color: var(--ink); }
+.curve-chip .curve-caret { font-size: var(--text-sm); color: var(--muted); }
+.curve-chip.is-own { border-color: var(--accent); }
+.curve-chip.is-own .curve-name::after { content: " ✎"; color: var(--accent-dark); }
+.popover.curve-menu { width: 320px; max-width: calc(100vw - 16px); }
+.curve-menu .popover-item { grid-template-columns: 46px 1fr; align-items: center; }
+.curve-menu .popover-icon { display: block; }
+.curve-menu .curve-thumb { display: block; width: 40px; height: 28px; padding: 1px; border: 1px solid var(--line); border-radius: var(--radius-sm, 6px); background: var(--card); color: var(--ink); }
+.curve-menu .popover-item.is-checked { background: var(--paper); }
+.curve-menu .popover-item { position: relative; padding-right: 30px; }
+.curve-menu .popover-item.is-checked::after { content: "✓"; position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--accent-dark); font-weight: 800; }
+@media (max-width: 720px) { .curve-menu .popover-item { min-height: 44px; } }

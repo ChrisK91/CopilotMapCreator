@@ -13,6 +13,7 @@ import { stopsField } from "./stopsField";
 import { MAX_CAMERA_STOPS, newOrbit } from "../model/cameraStops";
 import { MAX_PITCH } from "../model/view3d";
 import { showMenu } from "./popover";
+import { CURVE_INFO, curveChip } from "./curvePicker";
 import { SHAPES, SHAPE_NAMES } from "./markerShape";
 import { decodedImage } from "./images";
 import { hasOwnMarker, markerLook, markerPreview, type MarkerSettings } from "./marker";
@@ -450,6 +451,11 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
       field("Width", number("width", "Width", 1, 12))),
     group("Camera",
       field("View", camera, true),
+      field("Camera motion", curveChip({
+        label: "Camera motion for this leg", title: "How the camera speeds up and slows down in this leg: moves, detours, camera step and moving on",
+        get: () => leg.curve, set: (curve) => { leg.curve = curve; look(); },
+        inherit: () => ({ label: `Video setting (${CURVE_INFO[video.curve].label})`, curve: video.curve }),
+      })),
       placeForm,
       zoomField,
       moves,
@@ -462,7 +468,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
     group("Timing",
       actions.schedule() || endsAtBend ? null : editTarget("pause", field("Pause at end", holdStepper)),
       endsAtBend ? null : editTarget("event", field("Event at the end", eventInput, true)),
-      field("Motion", select("easing", [["ease", "Smooth"], ["linear", "Steady"], ["ease-in", "Speed up"], ["ease-out", "Slow down"]])),
+      field("Marker motion", curveChip({ label: "Marker motion", title: "How the marker speeds up and slows down along this leg", get: () => leg.easing, set: (curve) => { leg.easing = curve ?? "ease"; look(); } })),
       waits),
     actions.teamsEnabled() ? group("Teams",
       field("Teams close together", select("overlap", [["auto", `Video setting (${OVERLAP_NAMES[actions.videoLegDefaults().overlap]})`], ["group", OVERLAP_NAMES.group], ["side", OVERLAP_NAMES.side], ["combine", OVERLAP_NAMES.combine]]), true),
@@ -936,7 +942,7 @@ function legNote(leg: Leg, index: number, states: LegStates): [text: string, kin
 
 const OVERLAP_NAMES: Record<VideoSettings["overlap"], string> = { group: "Group (+1)", side: "Side by side", combine: "Combined marker" };
 const CAMERA_WORDS: Record<Exclude<Leg["camera"], "auto">, string> = { follow: "follows the marker", overview: "whole leg", fixed: "fixed place" };
-const EASING_WORDS: Record<string, string> = { linear: "steady pace", "ease-in": "speeds up", "ease-out": "slows down" };
+const EASING_WORDS: Record<string, string> = { linear: "steady pace", gentle: "gentle motion", snappy: "snappy motion", "ease-in": "slow start", "ease-out": "slow end" };
 
 /**
  * The folded "Style, camera & more" value: what this leg sets itself instead of taking the video's
@@ -952,6 +958,7 @@ function legOwnSettings(leg: Leg, actions: ItineraryActions): string {
     leg.markerShape !== "auto" ? `${SHAPE_NAMES[leg.markerShape].toLowerCase()} marker` : "",
     leg.line !== "solid" ? `${leg.line} line` : "",
     EASING_WORDS[leg.easing] ?? "",
+    leg.curve ? `${CURVE_INFO[leg.curve].label.toLowerCase()} camera` : "",
     leg.blend !== null && leg.hold <= 0 ? "own moving on" : "",
     leg.overlap !== "auto" && actions.teamsEnabled() ? OVERLAP_NAMES[leg.overlap].toLowerCase() : "",
   ].filter(Boolean);

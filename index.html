@@ -247,14 +247,9 @@
                 <option value="0.5">the last half of a leg</option>
               </select>
             </label>
-            <label class="field field-row"><span class="field-label">Camera move</span>
-              <select data-bind="video.camera.blendCurve" aria-label="How the camera move speeds up and slows down">
-                <option value="ease">Smooth</option>
-                <option value="linear">Steady</option>
-                <option value="ease-in">Starts slowly</option>
-                <option value="ease-out">Ends slowly</option>
-              </select>
-            </label>
+            <div class="field field-row"><span class="field-label">Camera motion</span><span id="camera-motion"></span>
+              <input type="hidden" data-bind="video.camera.curve"><input type="hidden" data-bind="video.camera.blendCurve"></div>
+            <p class="hint">How camera moves, detours, camera steps and moving on speed up and slow down. A leg can have its own.</p>
             <p class="hint">After a pause the camera moves on during the pause instead.</p>
             <label class="field field-row"><span class="field-label">Fast legs</span>
               <select data-bind="video.camera.maxSpeed" data-type="number" aria-label="How fast the map may scroll before the camera zooms out">

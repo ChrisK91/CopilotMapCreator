@@ -6,6 +6,7 @@ import { checkTrip, type Issue } from "../model/check";
 import { cameraAngle, isFree, MAX_PITCH, normalizeBearing, terrainOn, TILT_PITCH } from "../model/view3d";
 import { applyPreset, CAMERA_PRESETS, isStandardCamera, matchingPreset } from "../model/cameraPresets";
 import { VIEW3D_EVENT } from "../view/stylePanel";
+import { mountCameraMotion } from "../view/curvePicker";
 import { exampleProject } from "../model/example";
 import { parseGpx, MAX_GPX_BYTES } from "../model/gpx";
 import { changeMode, defaultLeg } from "../model/modes";
@@ -405,6 +406,7 @@ export function setupEditor() {
   const showRouteTab = () => showTab(0);
   setupSheet();
   const style = setupStyle(editorMap);
+  mountCameraMotion($(".panel"));
   const refreshForms = bindForms($(".panel"), project, (path) => {
     if (path.startsWith("theme.")) style.changed();
     if (path === "video.view") document.dispatchEvent(new Event(VIEW3D_EVENT));

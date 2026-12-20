@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { EASING_IDS, ease, readCurve, unease } from "../../../src/model/easing";
+import { EASING_IDS, cameraCurve, ease, readCurve, unease } from "../../../src/model/easing";
+import { zoomAlong } from "../../../src/model/camera";
+import { defaultLeg } from "../../../src/model/modes";
+import { FORMAT, readProject } from "../../../src/model/project";
 import { easedProgress, uneasedProgress } from "../../../src/model/geo";
 
 // The curves the app had before they moved into one module, copied here as the reference.
@@ -49,5 +52,35 @@ describe("easing curves", () => {
     expect(readCurve("gentle", "ease")).toBe("gentle");
     expect(readCurve("zigzag", "linear")).toBe("linear");
     expect(readCurve(undefined, "ease-in")).toBe("ease-in");
+  });
+});
+
+describe("camera motion curve", () => {
+  it("a leg's own curve wins over the video's, which wins over Smooth", () => {
+    expect(cameraCurve({ curve: "gentle" }, { curve: "snappy" })).toBe("gentle");
+    expect(cameraCurve({ curve: null }, { curve: "snappy" })).toBe("snappy");
+    expect(cameraCurve(undefined, undefined)).toBe("ease");
+  });
+
+  it("shapes a camera move's zoom: Steady is halfway at half, Smooth the same by symmetry, Slow start lags", () => {
+    const leg = { ...defaultLeg("walk"), keys: [{ at: 0.5, zoom: 10, angle: null, look: null }] };
+    expect(zoomAlong(leg, 0.25, 6, "linear")).toBeCloseTo(8, 9);
+    expect(zoomAlong(leg, 0.25, 6)).toBeCloseTo(6 + 4 * ease("ease", 0.5), 9);
+    expect(zoomAlong(leg, 0.25, 6, "ease-in")).toBeLessThan(zoomAlong(leg, 0.25, 6, "linear"));
+    expect(zoomAlong(leg, 0.25, 6, "snappy")).toBeCloseTo(6 + 4 * ease("snappy", 0.5), 9);
+  });
+
+  it("files read the curves and old files get Smooth and no leg curve", () => {
+    const stop = (id: string, lng: number) => ({ id, name: id, lat: 48, lng, showMarker: true });
+    const file = (leg: object, camera: object = {}) => ({ format: FORMAT, version: 3, stops: [stop("a", 10), stop("b", 11)], teams: [{ id: "t", name: "T", stopIds: ["a", "b"], legs: [leg] }], video: { camera } });
+    const old = readProject(file({ mode: "rail", duration: 4 }));
+    expect(old.video.camera.curve).toBe("ease");
+    expect(old.teams[0].legs[0].curve).toBeNull();
+    const own = readProject(file({ mode: "rail", duration: 4, curve: "gentle" }, { curve: "snappy", blendCurve: "linear" }));
+    expect(own.teams[0].legs[0].curve).toBe("gentle");
+    expect(own.video.camera).toMatchObject({ curve: "snappy", blendCurve: "linear" });
+    const bad = readProject(file({ mode: "rail", duration: 4, curve: "wobble" }, { curve: 5 }));
+    expect(bad.teams[0].legs[0].curve).toBe("ease");
+    expect(bad.video.camera.curve).toBe("ease");
   });
 });

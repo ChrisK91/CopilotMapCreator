@@ -196,6 +196,8 @@ export function bindForms(root: ParentNode, getTarget: () => object, onChange: (
       else if (input instanceof HTMLInputElement && input.type === "radio") input.checked = String(value) === input.value;
       else input.value = String(value ?? "");
       showReadout(input);
+      // Custom controls (the curve chip) show the new value.
+      input.dispatchEvent(new Event("bindsync"));
     }
   };
 }
