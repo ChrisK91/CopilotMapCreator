@@ -186,6 +186,11 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
   await expect(bar).not.toContainText("looks at");
   await bar.getByRole("button", { name: "Use this view" }).click();
   await expect(bar.getByRole("button", { name: "Use this view" })).toBeVisible();
+  // Takes: the move's own length, and where it sits around its point.
+  const takes = bar.locator('input[aria-label="How long move 1 takes"]');
+  await expect(bar.getByText("Ends here", { exact: true })).toBeHidden();
+  await takes.fill("2"); await takes.press("Tab");
+  await expect(bar.getByText("Ends here", { exact: true })).toBeVisible();
   // The leg's camera motion is a chip in the card too; "Play this move" plays up to it and pauses.
   const motion = bar.locator(".curve-chip");
   await expect(motion).toContainText("Video setting");
@@ -201,6 +206,7 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
   expect(keys).toHaveLength(1);
   expect(keys[0].at).toBeGreaterThan(0.2); expect(keys[0].at).toBeLessThan(0.8);
   expect(keys[0].zoom).not.toBeNull();
+  expect(keys[0]).toMatchObject({ seconds: 2, anchor: "end" });
   expect(keys[0].zoom).toBeLessThanOrEqual(zoomBefore - 1.5);
   await expect(page.locator("#timeline .move-tick")).toHaveCount(1);
   await openPreview(page); await page.click("#play-button");

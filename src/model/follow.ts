@@ -11,13 +11,12 @@ export const FOLLOW_BLEND = 1.5;
 /** Most switches a video keeps. */
 export const MAX_SWITCHES = 40;
 
-const ease = (t: number) => easeCurve("ease", t);
 
 /**
  * Who the camera follows at `time` (a team id or "all"): `to` is the current target; while the
  * camera moves over, `from` is the one before and `blend` goes from 0 to 1.
  */
-export function followAt(video: Pick<Video, "follow" | "switches">, time: number): { to: string; from: string; blend: number } {
+export function followAt(video: Pick<Video, "follow" | "switches">, time: number, curve = "ease"): { to: string; from: string; blend: number } {
   let before = video.follow;
   let current: FollowSwitch | null = null;
   // Sorted here too: a time being edited may be out of order until the list is tidied.
@@ -28,7 +27,7 @@ export function followAt(video: Pick<Video, "follow" | "switches">, time: number
     current = item;
   }
   if (!current) return { to: video.follow, from: video.follow, blend: 1 };
-  const blend = ease((time - current.at) / FOLLOW_BLEND);
+  const blend = easeCurve(curve, (time - current.at) / FOLLOW_BLEND);
   return { to: current.follow, from: before, blend: current.follow === before ? 1 : blend };
 }
 
@@ -37,13 +36,13 @@ export function followAt(video: Pick<Video, "follow" | "switches">, time: number
  * target by its blend in turn. A switch made while the camera is still flying over starts from
  * where the camera is then, not from the team before, so the picture never jumps.
  */
-export function followBlends(video: Pick<Video, "follow" | "switches">, time: number): { base: string; steps: { to: string; blend: number; at: number }[] } {
+export function followBlends(video: Pick<Video, "follow" | "switches">, time: number, curve = "ease"): { base: string; steps: { to: string; blend: number; at: number }[] } {
   let base = video.follow;
   let steps: { to: string; blend: number; at: number }[] = [];
   const sorted = video.switches.length > 1 ? [...video.switches].sort((a, b) => a.at - b.at) : video.switches;
   for (const item of sorted) {
     if (item.at > time + 1e-9) break;
-    const blend = ease((time - item.at) / FOLLOW_BLEND);
+    const blend = easeCurve(curve, (time - item.at) / FOLLOW_BLEND);
     if (blend >= 1) { base = item.follow; steps = []; } else steps.push({ to: item.follow, blend, at: item.at });
   }
   return { base, steps };

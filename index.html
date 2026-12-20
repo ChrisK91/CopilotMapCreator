@@ -249,7 +249,9 @@
             </label>
             <div class="field field-row"><span class="field-label">Camera motion</span><span id="camera-motion"></span>
               <input type="hidden" data-bind="video.camera.curve"><input type="hidden" data-bind="video.camera.blendCurve"></div>
-            <p class="hint">How camera moves, detours, camera steps and moving on speed up and slow down. A leg can have its own.</p>
+            <p class="hint">How camera moves, detours, camera steps, the opening, ending and following another team speed up and slow down. A leg can have its own.</p>
+            <label class="switch"><input type="checkbox" data-bind="video.camera.flowing"><span>Flowing camera moves</span></label>
+            <p class="hint">Zoom, tilt and turn glide through a leg's moves without settling at each one. A move with its own length still settles.</p>
             <p class="hint">After a pause the camera moves on during the pause instead.</p>
             <label class="field field-row"><span class="field-label">Fast legs</span>
               <select data-bind="video.camera.maxSpeed" data-type="number" aria-label="How fast the map may scroll before the camera zooms out">

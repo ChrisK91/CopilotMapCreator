@@ -268,7 +268,7 @@ function buildMainTimeline(project: Project, routes: Route[], paths: LatLng[][][
         const share = legs[run.last].blend ?? project.video.camera.blend;
         const blend = next && next.depart <= arrive ? blendCurve((raw - (1 - share)) / share, legs[run.last].curve ?? project.video.camera.blendCurve) : 0;
         return {
-          moment: { time, legIndex: k, legT, progress: at(k) + (at(k + 1) - at(k)) * legT, blend, elapsed: time - map.toVideo(depart), run: { first: run.first, last: run.last, t: lead.waits.length ? Math.max(0, raw) : eased, next: nextRun } },
+          moment: { time, legIndex: k, legT, progress: at(k) + (at(k + 1) - at(k)) * legT, blend, elapsed: time - map.toVideo(depart), run: { first: run.first, last: run.last, t: lead.waits.length ? Math.max(0, raw) : eased, next: nextRun, raw: Math.max(0, raw), seconds: map.toVideo(arrive) - map.toVideo(depart) } },
           waiting: null,
         };
       }

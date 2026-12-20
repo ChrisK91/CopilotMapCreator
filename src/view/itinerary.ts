@@ -14,6 +14,7 @@ import { MAX_CAMERA_STOPS, newOrbit } from "../model/cameraStops";
 import { MAX_PITCH } from "../model/view3d";
 import { showMenu } from "./popover";
 import { CURVE_INFO, curveChip } from "./curvePicker";
+import { moveTiming } from "./moveTiming";
 import { SHAPES, SHAPE_NAMES } from "./markerShape";
 import { decodedImage } from "./images";
 import { hasOwnMarker, markerLook, markerPreview, type MarkerSettings } from "./marker";
@@ -420,6 +421,11 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
     // "Whole leg" fits the leg into the frame, so a zoom would do nothing there.
     zoomField.hidden = mode() === "overview";
   });
+  const flowing = h("select", {
+    "aria-label": "Flowing camera moves in this leg",
+    on: { change: () => { leg.flowing = flowing.value === "auto" ? null : flowing.value === "on"; look(); } },
+  }, ...([["auto", `Video setting (${video.flowing ? "on" : "off"})`], ["on", "On: glide through the moves"], ["off", "Off: settle at each move"]] as const)
+    .map(([value, text]) => h("option", { value, selected: value === "auto" ? leg.flowing === null : value === "on" ? leg.flowing === true : leg.flowing === false }, text)));
   const blend = h("select", {
     "aria-label": "When the camera moves on to the next leg",
     on: { change: () => { leg.blend = blend.value === "auto" ? null : Number(blend.value); look(); } },
@@ -456,6 +462,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
         get: () => leg.curve, set: (curve) => { leg.curve = curve; look(); },
         inherit: () => ({ label: `Video setting (${CURVE_INFO[video.curve].label})`, curve: video.curve }),
       })),
+      field("Flowing moves", flowing),
       placeForm,
       zoomField,
       moves,
@@ -672,11 +679,13 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
         changed();
         draw();
       } });
+    const timing = moveTiming(key, `move ${k + 1}`, changed);
     return h("div", { class: "camera-key", "data-key": k },
       h("div", { class: "key-line" }, h("b", {}, `Move ${k + 1} at`), atStepper, leg.waits.length ? h("span", { class: "hint" }, "of the time") : null,
         removeButton(`Remove move ${k + 1}`, () => { leg.keys.splice(k, 1); changed(); draw(); }, "key-remove")),
       h("div", { class: "key-line" }, h("label", { class: "switch" }, zoomBox, h("span", {}, "Zoom")), zoomStepper),
       h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "Looks at"), target),
+      h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "Takes"), timing.takes, timing.anchors),
       placeForm,
       angleRow);
   };

@@ -373,8 +373,8 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       return sceneCamera(states.map(forCamera), follow, frame, zoomLimit);
     };
     // Who the camera follows can change during the video: it flies over to the new team.
-    const target = followAt(followPlan, time);
-    const blends = followBlends(followPlan, time);
+    const target = followAt(followPlan, time, video.camera.curve);
+    const blends = followBlends(followPlan, time, video.camera.curve);
     const route = blends.steps.reduce((from, step) => mix(from, following(step.to), step.blend, frame, switchTurn(step)), following(blends.base));
     return { states, following, target, route };
   };
@@ -476,9 +476,9 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     // The opening holds the overview for its first share (`introHold`), then flies in; the ending
     // flies out in its first share (`outroMove`), then holds.
     const hold = Math.min(0.8, video.introHold);
-    const camera = phase.intro !== null ? mix(openingView(), tripCamera, ease((phase.intro - hold) / (1 - hold)), frame, introTurn(at))
+    const camera = phase.intro !== null ? mix(openingView(), tripCamera, easeCurve(video.camera.curve, (phase.intro - hold) / (1 - hold)), frame, introTurn(at))
       // The ending keeps the lower part free for the distance card.
-      : phase.outro !== null ? mix(tripCamera, overview(showStats ? 0.24 : 0), ease(phase.outro / Math.max(0.2, video.outroMove)), frame, outroTurn(at, phase.outro))
+      : phase.outro !== null ? mix(tripCamera, overview(showStats ? 0.24 : 0), easeCurve(video.camera.curve, phase.outro / Math.max(0.2, video.outroMove)), frame, outroTurn(at, phase.outro))
       : tripCamera;
     return { time, phase, states, target, route, trip: tripCamera, away, following, camera: { ...camera, zoom: wholeZoom(camera.zoom) } };
   };
@@ -591,7 +591,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       const state = states.find((candidate) => candidate.team.id === follow) ?? (teams.length === 1 ? states[0] : undefined);
       return state ? flying(forCamera(state, teams.indexOf(state.team)))?.lift ?? 0 : 0;
     };
-    const blends = followBlends(followPlan, time);
+    const blends = followBlends(followPlan, time, video.camera.curve);
     const lift = blends.steps.reduce((from, step) => (1 - step.blend) * from + step.blend * liftOf(step.to), liftOf(blends.base))
       * (phase.intro !== null || phase.outro !== null ? 0 : 1)
       // At a camera stop that looks at a place, the camera comes down from the plane's height.

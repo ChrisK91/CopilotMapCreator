@@ -48,6 +48,8 @@ export interface Leg {
   blend: number | null;
   /** This leg's camera motion curve (moves, detours, camera step, move on); null = the video's. */
   curve: Easing | null;
+  /** Flowing camera moves for this leg: true/false, or null = the video's. */
+  flowing: boolean | null;
   /** Camera target for `camera: "fixed"`; null means the middle of the leg. */
   fixed: { name: string; lat: number; lng: number } | null;
   /** Track for `mode: "gpx"`. */
@@ -145,6 +147,10 @@ export interface CameraKey {
   angle: { pitch: number; bearing: number } | null;
   /** Look at this place instead of following the marker; null = follow the marker. */
   look: { name: string; lat: number; lng: number } | null;
+  /** How long the move takes, in video seconds (0.5-10). Absent: the whole stretch since the move before. */
+  seconds?: number;
+  /** With `seconds`: the move ends at its point (default), is centred on it, or starts there. */
+  anchor?: "end" | "centre" | "start";
 }
 
 /** From `at` seconds into the video (the whole video, opening included) the camera follows `follow` (a team id or "all"). */
@@ -169,6 +175,8 @@ export interface VideoCamera {
   blendCurve: Easing;
   /** Camera motion: how camera moves, detours and camera steps speed up and slow down. Legs can have their own. */
   curve: Easing;
+  /** Flowing camera moves: zoom, tilt and turn glide through a leg's moves without settling at each one. */
+  flowing: boolean;
   /**
    * Speed limit: a following camera zooms out when the map would scroll faster than this
    * (CSS pixels of the frame per second, short side 540); 0 = off, the zoom is kept.

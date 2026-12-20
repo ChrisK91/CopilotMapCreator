@@ -99,7 +99,10 @@ export function defaultVideo(): VideoSettings {
   };
 }
 
-export const defaultVideoCamera = (): VideoCamera => ({ mode: "follow", zoom: 6, offsetX: 0, offsetY: 0, lookAhead: 0, blend: 0.2, blendCurve: "ease", curve: "ease", maxSpeed: 480, damping: 0 });
+/** The shortest and longest time a camera move may take (video seconds). */
+export const MIN_MOVE_SECONDS = 0.5;
+export const MAX_MOVE_SECONDS = 10;
+export const defaultVideoCamera = (): VideoCamera => ({ mode: "follow", zoom: 6, offsetX: 0, offsetY: 0, lookAhead: 0, blend: 0.2, blendCurve: "ease", curve: "ease", flowing: false, maxSpeed: 480, damping: 0 });
 
 export function defaultTiming(): TimingSettings {
   return { mode: "seconds", pace: "distance", paceFactor: 1, scale: 8, skipQuiet: true, showClock: true, showWaiting: true, showMeetups: true };
@@ -186,6 +189,7 @@ function readLeg(raw: any): Leg {
     zoom: raw.zoom === null ? null : typeof raw.zoom === "number" ? number(raw.zoom, 1, 18, 6) : null,
     blend: raw.blend == null ? null : number(raw.blend, 0.05, 0.5, 0.2),
     curve: raw.curve == null ? null : readCurve(raw.curve, "ease"),
+    flowing: typeof raw.flowing === "boolean" ? raw.flowing : null,
     fixed,
     track: mode === "gpx" ? track(raw.track) : null,
     // Minutes after midnight of the first day; later days are possible (trips from photos).
@@ -220,6 +224,7 @@ function readKeys(raw: unknown): CameraKey[] {
         ? { pitch: number(key.angle.pitch, 0, MAX_PITCH, 45), bearing: normalizeBearing(number(key.angle.bearing, -360, 360, 0)) }
         : null,
       look: key.look && validPoint(key.look.lat, key.look.lng) ? { name: text(key.look.name, 100), lat: key.look.lat, lng: key.look.lng } : null,
+      ...(typeof key.seconds === "number" && key.seconds > 0 ? { seconds: number(key.seconds, MIN_MOVE_SECONDS, MAX_MOVE_SECONDS, 2), anchor: oneOf(key.anchor, ["end", "centre", "start"] as const, "end") } : {}),
     }))
     .sort((a, b) => a.at - b.at)
     // Two moves at the same point would be a hard cut: the later one moves on a little.
@@ -449,6 +454,7 @@ function readVideoCamera(raw: any = {}): VideoCamera {
     blend: number(raw?.blend, 0.05, 0.5, base.blend),
     blendCurve: readCurve(raw?.blendCurve, base.blendCurve),
     curve: readCurve(raw?.curve, base.curve),
+    flowing: bool(raw?.flowing, base.flowing),
     // Files from before the speed limit keep their zoom on fast legs.
     maxSpeed: number(raw?.maxSpeed, 0, 4000, 0),
     damping: number(raw?.damping, 0, 3, 0),

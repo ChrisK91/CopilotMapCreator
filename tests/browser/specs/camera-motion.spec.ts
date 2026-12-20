@@ -38,6 +38,31 @@ test("curve chips: video camera motion, a leg's own, marker motion, undo", async
   expect(saved.teams[0].legs[0].curve).toBe("snappy");
   expect(saved.teams[0].legs[1].curve ?? null).toBeNull();
 
+  // Flowing moves: a video switch, and a leg can override it.
+  await page.click("#tab-video");
+  await page.locator('input[data-bind="video.camera.flowing"]').check({ force: true });
+  await page.click("#tab-route");
+  await leg.locator('select[aria-label="Flowing camera moves in this leg"]').selectOption("off");
+  saved = await saveProject(page);
+  expect(saved.video.camera.flowing).toBe(true);
+  expect(saved.teams[0].legs[0].flowing).toBe(false);
+  await leg.locator('select[aria-label="Flowing camera moves in this leg"]').selectOption("auto");
+
+  // A camera move with its own length and anchor (the leg's list; the Moment bar has the same controls).
+  const movesSummary = leg.locator("details > summary", { hasText: /^Camera moves/ });
+  if (await movesSummary.evaluate((el) => !(el.parentElement as HTMLDetailsElement).open)) await movesSummary.click();
+  await leg.getByRole("button", { name: /Add a camera move/ }).click();
+  const takes = leg.locator('input[aria-label="How long move 1 takes"]');
+  await expect(takes).toHaveValue("0");
+  await takes.fill("2"); await takes.press("Tab");
+  await leg.getByText("Centred", { exact: true }).click();
+  saved = await saveProject(page);
+  expect(saved.teams[0].legs[0].keys[0]).toMatchObject({ seconds: 2, anchor: "centre" });
+  expect(saved.teams[0].legs[0].flowing ?? null).toBeNull();
+  await takes.fill("0"); await takes.press("Tab");
+  saved = await saveProject(page);
+  expect(saved.teams[0].legs[0].keys[0].seconds).toBeUndefined();
+
   // The marker's own motion is the same chip.
   await leg.locator('.curve-chip[aria-label^="Marker motion"]').click();
   await page.getByRole("menuitemradio", { name: /Steady/ }).click();

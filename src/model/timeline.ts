@@ -32,7 +32,8 @@ export interface Moment {
    * The run (legs joined at bend points) the leg belongs to, and where camera moves are measured
    * through it (`t`): the eased progress, or the share of its time when the run has waits.
    */
-  run?: { first: number; last: number; t: number; next: Run | null };
+  /** `raw`: the share of the run's travel time; `seconds`: that travel time (camera moves with their own length are measured in it). */
+  run?: { first: number; last: number; t: number; next: Run | null; raw?: number; seconds?: number };
   /** The moment just before the blend to the next leg began (set by the scene when turning with the route). */
   turnFrom?: Moment;
   /** The moment the next run starts (set with `turnFrom`): the camera the blend goes to. */
@@ -94,7 +95,7 @@ export function momentAt(time: number, legs: Leg[], route: Route, runs: Run[] = 
       }
       const pause = hold > 0 && local >= travel ? Math.min(1, (local - travel) / hold) : undefined;
       const next = runs[run.last + 1] ?? (isLast ? null : { first: run.last + 1, last: run.last + 1 });
-      return { time, legIndex: k, legT, progress: from + (to - from) * legT, blend, pause, elapsed: local, run: { first: run.first, last: run.last, t: lead.waits.length ? raw : eased, next } };
+      return { time, legIndex: k, legT, progress: from + (to - from) * legT, blend, pause, elapsed: local, run: { first: run.first, last: run.last, t: lead.waits.length ? raw : eased, next, raw, seconds: travel } };
     }
     start = end;
     i = run.last + 1;

@@ -1,4 +1,4 @@
-import { cameraCurve } from "./easing";
+import { pace } from "./cameraTracks";
 import { followAt } from "./follow";
 import { legMode, legZoom, zoomAlong } from "./camera";
 import { uneasedProgress } from "./geo";
@@ -111,7 +111,7 @@ export function moveSpot(project: Project, timeline: Timeline, at: number, part:
   const share = Math.max(0.01, Math.min(0.99, run.t));
   // An existing move at (about) this point is edited instead of adding a second one.
   const key = leg.keys.find((candidate) => Math.abs(candidate.at - share) < 0.006) ?? null;
-  return { ok: true, team, leg: run.first, at: key?.at ?? share, zoom: key?.zoom ?? zoomAlong(leg, share, legZoom(leg, { camera: project.video.camera }), cameraCurve(leg, project.video.camera)), key };
+  return { ok: true, team, leg: run.first, at: key?.at ?? share, zoom: key?.zoom ?? zoomAlong(leg, share, legZoom(leg, { camera: project.video.camera }), pace(leg, project.video.camera)), key };
 }
 
 /** Where a preview moment falls for waits along a leg: a new wait's place, the wait that is here, or why not. */

@@ -4,6 +4,7 @@ import { $, download, h, isPhone, removeButton, setStatus, stepper } from "../vi
 import { icon } from "../view/icons";
 import { cameraTeam, insertKey, moveSpot, takeView, waitSpot } from "../model/cameraKeys";
 import { CURVE_INFO, curveChip } from "../view/curvePicker";
+import { moveTiming } from "../view/moveTiming";
 import { cameraCurve } from "../model/easing";
 import { editWaits, WAIT_NOTE, waitTimes } from "../model/waits";
 import { fitOrbitBack, insertStop, newOrbit, ORBIT_TURN, orbitBackText, orbitMotion, orbitNeed, replaceShot, STOP_FLY, STOP_HOLD, stopSpot, timedStops, turnSide, mapTurnWords, ZOOM_STOP, type TimedStop } from "../model/cameraStops";
@@ -539,6 +540,7 @@ export function setupPlayer() {
       movesChanged(spot.team, spot.leg);
       drawMove();
     } } }, icon("my_location", 18), "Use this view");
+    const timing = moveTiming(key, `move ${index + 1}`, () => movesChanged(spot.team, spot.leg));
     const playMove = h("button", { type: "button", class: "button button-light button-small move-play", title: "Play the 3 seconds up to this move", on: { click: () => {
       const target = time;
       pause();
@@ -556,6 +558,8 @@ export function setupPlayer() {
         onChange: (value) => { key.zoom = value; movesChanged(spot.team, spot.leg); } })),
       pair("Camera", looksSwitch),
       pair("View", useView, ...(taken ? [h("span", { class: "range-text" }, taken)] : [])),
+      pair("Takes", timing.takes),
+      pair("Timing", timing.anchors),
       pair("Motion", curveChip({
         label: "Camera motion for this leg", title: "How the camera speeds up and slows down in this leg (moves, detours, camera step, moving on)",
         get: () => leg.curve, set: (curve) => { leg.curve = curve; movesChanged(spot.team, spot.leg); drawMove(); },
