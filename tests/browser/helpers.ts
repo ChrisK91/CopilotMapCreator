@@ -173,3 +173,28 @@ export function solidPng(r: number, g: number, b: number): Buffer {
 
 /** A GPX track of 80 points winding north-east through the Alps. */
 export const GPX = `<gpx><trk><name>Alpine hike</name><trkseg>${Array.from({ length: 80 }, (_, i) => `<trkpt lat="${47.3 + i * 0.004}" lon="${11.4 + i * 0.006 + 0.01 * Math.sin(i / 4)}"/>`).join("")}</trkseg></trk></gpx>`;
+
+/** Waits until the editor map has stopped moving: its zoom readout unchanged for about half a second.
+ *  Opening a stop or leg flies the map there; reading or copying its view before it lands gets a half-way value. */
+export async function mapSettled(page: Page, timeout = 10000) {
+  await page.evaluate("window.__settle = { t: null, n: 0 }");
+  await page.waitForFunction(() => {
+    const t = document.querySelector("#zoom-readout")!.textContent, w = (window as any).__settle;
+    if (w.t === t) w.n++; else { w.t = t; w.n = 0; }
+    return w.n >= 5;
+  }, undefined, { polling: 100, timeout }).catch(() => {});
+}
+
+/** Counts pixels of a PNG (decoded in the page) that match a test on [r, g, b]. */
+export function countPixels(page: Page, image: Buffer, test: string): Promise<number> {
+  return page.evaluate(async ([b64, src]) => {
+    const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+    const c = new OffscreenCanvas(bmp.width, bmp.height); const g = c.getContext("2d")!;
+    g.drawImage(bmp, 0, 0);
+    const d = g.getImageData(0, 0, bmp.width, bmp.height).data;
+    const f = new Function("r", "g", "b", `return ${src}`) as (r: number, g: number, b: number) => boolean;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (f(d[i], d[i + 1], d[i + 2])) n++;
+    return n;
+  }, [image.toString("base64"), test] as const);
+}

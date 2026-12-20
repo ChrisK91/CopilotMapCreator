@@ -1,0 +1,147 @@
+import { expect, test } from "../fixtures";
+import { exportTimeout, loadProject, openLeg, openPreview, routeReady, saveProject, scrubTo, setBound, settle, stageIdle } from "../helpers";
+
+// 3D: tilted and free views, angles in the video, turning with the route, per-leg angles, heights on terrain, flight arcs.
+test("3D views, angles, turning, per-leg angle, smoothed heights, flight arcs", async ({ app: page }, info) => {
+  test.setTimeout(240_000);
+  await page.locator("text=Start from the demo").click();
+  await routeReady(page);
+  await page.click("#tab-style");
+  const section = page.locator("details.view3d");
+  expect(await section.evaluate((d: HTMLDetailsElement) => d.open)).toBe(false);
+  await expect(section.locator("summary")).toContainText("2D");
+  const readout = page.locator("#zoom-readout");
+  expect((await readout.innerText()).split("·").length - 1).toBe(0);
+  await section.locator("summary").click();
+  await page.locator('input[name="view3d"][value="tilt"]').check({ force: true });
+  // The map eases to the angle; without a GPU a frame can take a while, so wait for the readout.
+  await expect(readout).toContainText("tilt 45°", { timeout: 8000 });
+  await expect(readout).not.toContainText("turn");
+  await expect(page.locator('input[data-bind="video.view3d.pitch"]')).toBeHidden();
+  await expect(page.locator('input[data-bind="video.view3d.terrain"]')).toBeVisible();
+  await page.locator('input[name="view3d"][value="free"]').check({ force: true });
+  await expect(readout).toContainText("tilt 50°", { timeout: 8000 });
+  await page.locator('input[data-bind="video.view3d.bearing"]').fill("30");
+  await expect(readout).toContainText("turn 30°", { timeout: 8000 });
+  await expect(readout).toContainText("tilt 50°");
+  expect(await page.evaluate("document.documentElement.scrollHeight <= innerHeight")).toBe(true);
+
+  // The video uses the angle; the opening tilts less. A still image with terrain finishes loading.
+  await openPreview(page);
+  await stageIdle(page, () => scrubTo(page, 0));
+  const opening = await page.locator("#camera-zoom").innerText();
+  await stageIdle(page, () => scrubTo(page, 400));
+  const leg = await page.locator("#camera-zoom").innerText();
+  expect(opening).toContain("tilt 40°");
+  expect(leg).toContain("tilt 50°");
+  expect(leg).toContain("turn 30°");
+  const still = page.waitForEvent("download", { timeout: exportTimeout(2, 30, 0.9) });
+  await page.click("#still-button");
+  await (await still).saveAs(info.outputPath("3d-still.png"));
+  await expect(page.locator("#export-status")).toContainText("Image saved");
+  await page.click("#close-player");
+
+  // Turn with the route: the camera faces the way the marker travels (Amsterdam → Berlin: east).
+  await page.locator('input[name="view3d-turn"][value="route"]').check({ force: true });
+  await openPreview(page);
+  await stageIdle(page, () => scrubTo(page, 150));
+  const east = await page.locator("#camera-zoom").innerText();
+  await page.click("#close-player");
+  const turned = east.includes("turn ") ? Number(east.split("turn ")[1].replace("°", "")) : 0;
+  expect(turned, east).toBeGreaterThanOrEqual(60);
+  expect(turned, east).toBeLessThanOrEqual(120);
+
+  // Close in, the chase view turns with the road's general direction, not with every bend.
+  await setBound(page, "video.camera.zoom", "12");
+  await openPreview(page);
+  const turns: number[] = await page.evaluate(() => {
+    const scrubber = document.querySelector("#scrubber") as HTMLInputElement;
+    const out: number[] = [];
+    for (let v = 100; v <= 220; v++) {
+      scrubber.value = String(v); scrubber.dispatchEvent(new Event("input"));
+      const m = document.querySelector("#camera-zoom")!.textContent!.match(/turn (-?\d+)°/);
+      out.push(m ? Number(m[1]) : 0);
+    }
+    return out;
+  });
+  await page.click("#close-player");
+  const steps = turns.slice(1).map((b, i) => ((b - turns[i] + 540) % 360) - 180);
+  const swings = steps.slice(1).filter((b, i) => steps[i] * b < 0 && Math.abs(steps[i]) >= 1 && Math.abs(b) >= 1).length;
+  expect(Math.max(...steps.map(Math.abs)), "degrees per step").toBeLessThanOrEqual(3);
+  expect(swings).toBe(0);
+  await setBound(page, "video.camera.zoom", "6");
+  await page.locator('input[name="view3d-turn"][value="fixed"]').check({ force: true });
+
+  // A leg's own angle: shown on the map while the leg is open, edited by tilting the map.
+  await page.click("#tab-route");
+  await (await openLeg(page, 1)).locator(".leg-more > summary").click();
+  await page.locator('select[aria-label="Camera angle of this leg"]').selectOption("own");
+  const tilt = page.locator('input[aria-label="Tilt of this leg"]');
+  await tilt.fill("20"); await tilt.blur();
+  await expect(readout).toContainText("tilt 20°", { timeout: 8000 });
+  await page.focus("#editor-map canvas");
+  await page.keyboard.press("Shift+ArrowLeft");
+  const legTurn = page.locator('input[aria-label="Turn of this leg"]');
+  await expect(async () => { expect(await legTurn.inputValue()).not.toBe("30"); }).toPass({ timeout: 15000 });
+  expect(await page.locator('input[data-bind="video.view3d.bearing"]').inputValue()).toBe("30");
+  await page.keyboard.press("Escape");
+  await expect(readout).toContainText("tilt 50°", { timeout: 8000 });
+  await expect(readout).toContainText("turn 30°");
+  await openPreview(page);
+  await stageIdle(page, () => scrubTo(page, 400));
+  await expect(page.locator("#camera-zoom")).toContainText("tilt 20°");
+  await page.click("#close-player");
+
+  // Heights on terrain: the camera glides over ridges instead of jumping with the ground under it.
+  const heights = async (choice: string) => {
+    await setBound(page, "video.camera.zoom", "11");
+    await page.locator(`input[name="view3d-smoothing"][value="${choice}"]`).check({ force: true });
+    await openPreview(page);
+    const rows: [number, number, string | null][] = [];
+    for (let v = 300; v <= 340; v += 2) {
+      await stageIdle(page, () => scrubTo(page, v), 20000);
+      const st = page.locator("#stage");
+      rows.push([Number((await st.getAttribute("data-elevation")) ?? 0), Number((await st.getAttribute("data-clearance")) ?? 0), await st.getAttribute("data-moved")]);
+    }
+    await page.click("#close-player");
+    return rows;
+  };
+  await page.click("#tab-style");
+  await expect(page.locator('input[name="view3d-smoothing"][value="2"]')).toBeChecked();
+  const ground = await heights("0");
+  const smooth = await heights("2");
+  const jump = (rows: typeof ground) => Math.max(...rows.slice(1).map((b, i) => Math.abs(b[0] - rows[i][0])));
+  expect(jump(smooth), `smoothed ${jump(smooth)} m, ground ${jump(ground)} m`).toBeLessThan(0.4 * jump(ground));
+  expect(Math.min(...smooth.map((r) => r[1]))).toBeGreaterThan(0);
+  expect(smooth.every((r) => r[2] === "false")).toBe(true);
+  await setBound(page, "video.camera.zoom", "6");
+
+  // Flights fly in an arc in 3D: the plane is drawn above its place on the map.
+  const trip = await saveProject(page);
+  Object.assign(trip.teams[0].legs[0], { mode: "flight", track: null });
+  Object.assign(trip.video.view3d, { mode: "tilt", terrain: false, arc: 0.15 });
+  const planeLift = async (data: any) => {
+    await loadProject(page, data);
+    await openPreview(page);
+    const total = await page.evaluate(() => { const [a, b] = document.querySelector("#time")!.textContent!.split(" / ")[1].split(":"); return Number(a) * 60 + Number(b); });
+    const mid = data.video.intro + data.teams[0].legs[0].duration / 2;
+    await stageIdle(page, () => scrubTo(page, Math.round((mid / total) * 1000)), 20000);
+    const lift = Number((await page.locator("#stage").getAttribute("data-marker-lift")) ?? 0);
+    const marker = (await page.locator("#stage").getAttribute("data-marker")) ?? "";
+    await page.click("#close-player");
+    return { lift, marker };
+  };
+  const high = await planeLift(trip);
+  trip.video.view3d.arc = 0;
+  const flat = await planeLift(trip);
+  const [x, y] = high.marker.split(",").map(Number);
+  expect(high.lift, "px above its place with an arc").toBeGreaterThan(40);
+  expect(Math.abs(flat.lift)).toBeLessThan(2);
+  expect(x).toBeGreaterThan(0); expect(x).toBeLessThan(960);
+  expect(y).toBeGreaterThan(0); expect(y).toBeLessThan(540);
+
+  await page.click("#tab-style");
+  await page.locator('input[name="view3d"][value="2d"]').check({ force: true });
+  await settle(page);
+  await expect(readout).not.toContainText("·");
+});

@@ -21,9 +21,9 @@
     },
     {
       "pitfall": "A follow switch during a fly-over starts from the camera",
-      "layer": "e2e",
-      "suite": "editing",
-      "check": "Follow switches: a switch during a fly-over doesn't jump"
+      "layer": "browser",
+      "file": "tests/browser/specs/editing.spec.ts",
+      "title": "a switch during a fly-over doesn't jump"
     },
     {
       "pitfall": "A fast leg's zoom wavering across a tile level",
