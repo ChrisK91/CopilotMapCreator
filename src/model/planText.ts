@@ -236,16 +236,33 @@ function placeSections(project: Project, team: Team, slots: Slot[], used: { slot
   return { starts, lost };
 }
 
-/** Kept legs whose mode, seconds or pause the text changes. */
-function changedLegs(team: Team, used: { slot: Slot }[], mode: "replace" | "add"): number {
-  return used.filter(({ slot: { entry } }, i) => {
-    const at = i ? keptLeg(used, i) : null;
-    if (at === null || entry.hidden || mode === "add") return false;
-    const leg = team.legs[at];
-    return (entry.mode !== undefined && entry.mode !== leg.mode && leg.mode !== "gpx")
-      || (entry.seconds === undefined ? !leg.autoDuration : leg.autoDuration || entry.seconds !== leg.duration)
-      || (entry.pause ?? 0) !== leg.hold;
-  }).length;
+/** Does the text change the mode, seconds or pause of the kept leg into used slot `i`? */
+function legChanged(team: Team, used: { slot: Slot }[], i: number, mode: "replace" | "add"): boolean {
+  const { entry } = used[i].slot;
+  const at = i ? keptLeg(used, i) : null;
+  if (at === null || entry.hidden || mode === "add") return false;
+  const leg = team.legs[at];
+  return (entry.mode !== undefined && entry.mode !== leg.mode && leg.mode !== "gpx")
+    || (entry.seconds === undefined ? !leg.autoDuration : leg.autoDuration || entry.seconds !== leg.duration)
+    || (entry.pause ?? 0) !== leg.hold;
+}
+
+/** What changes about each kept stop, in words, per slot (nothing: it stays as it is). New and renamed ones say it by their place. */
+function keptChanges(project: Project, team: Team, slots: Slot[], used: { slot: Slot; index: number }[], mode: "replace" | "add"): string[][] {
+  const moved = movedSlots(slots);
+  const position = new Map(used.map(({ index }, i) => [index, i]));
+  const begins = new Map((partTeam(project) === team ? sectionsOf(project) : [])
+    .filter((section) => section.key !== SECTION_START || section.name || section.title).map((section) => [section.from, section.name]));
+  return slots.map(({ stop, at, entry }, index) => {
+    const i = position.get(index);
+    if (!stop || at === null || i === undefined) return [];
+    return [
+      moved[index] ? "in another place in the order" : "",
+      i > 0 && keptLeg(used, i) === null ? "a new leg into it" : legChanged(team, used, i, mode) ? "its leg changes" : "",
+      mode === "replace" && !entry.hidden && entry.label !== stop.label.trim() ? (entry.label ? "a new label" : "its label goes") : "",
+      mode === "replace" && partTeam(project) === team && entry.section !== (begins.get(at) ?? null) ? (entry.section === null ? "no section starts here any more" : begins.has(at) ? "its section gets a new name" : "a section starts here") : "",
+    ].filter(Boolean);
+  });
 }
 
 /** What applying would do, in words for the person (before they confirm). `hasPlace`: was a place found for this slot. */
@@ -257,10 +274,11 @@ export function planSummary(project: Project, team: Team, slots: Slot[], mode: "
     added: used.filter(({ slot }) => !slot.stop).length,
     removed: dropped.length,
     renamed: slots.filter((slot, i) => slot.renamed && !slot.entry.hidden && hasPlace(i)).length,
-    moved: movedCount(slots),
+    moved: movedSlots(slots).filter(Boolean).length,
     photos: dropped.reduce((sum, stop) => sum + stop.photos.length + (stop.image ? 1 : 0), 0),
     dropped,
-    legs: changedLegs(team, used, mode),
+    legs: used.filter((_, i) => legChanged(team, used, i, mode)).length,
+    changes: keptChanges(project, team, slots, used, mode),
     noRoom,
     lostLegs: lostLegs(project, team, used),
     lostSections: placeSections(project, team, slots, used, unused, mode).lost,
@@ -268,14 +286,14 @@ export function planSummary(project: Project, team: Team, slots: Slot[], mode: "
 }
 
 /** Kept stops that come before a stop they used to follow. */
-function movedCount(slots: Slot[]): number {
-  let highest = -1, moved = 0;
-  for (const { at } of slots) {
-    if (at === null) continue;
-    if (at < highest) moved += 1;
-    else highest = at;
-  }
-  return moved;
+function movedSlots(slots: Slot[]): boolean[] {
+  let highest = -1;
+  return slots.map(({ at }) => {
+    if (at === null) return false;
+    if (at < highest) return true;
+    highest = at;
+    return false;
+  });
 }
 
 export interface PlanResult { added: number; removed: number; legsReset: number; sections: number; skipped: number }

@@ -24,7 +24,12 @@ test("trip as text: add lines after the trip; edit it as text, keeping the setti
   await expect(page.locator("#plan-dialog .plan-buttons")).toBeVisible();
   await expect(page.locator("#plan-dialog button", { hasText: "Apply" })).toBeDisabled();
   await page.locator("#plan-dialog button", { hasText: "Check places" }).click();
-  await expect(page.locator(".plan-table tbody tr")).toHaveCount(6, { timeout: 20000 });
+  // What changes comes first, with its number in the trip; the stops that stay are folded away, but can be seen.
+  const rows = page.locator(".plan-table tbody tr");
+  await expect(rows.filter({ visible: true })).toHaveCount(2, { timeout: 20000 });
+  await expect(rows.first()).toContainText(/^5salzburg/);
+  await page.locator(".plan-same summary", { hasText: "4 kept as they are" }).click();
+  await expect(rows.filter({ visible: true })).toHaveCount(6);
   await expect(page.locator(".plan-summary")).toContainText("Keeps 4 stops, adds 2");
   await page.locator("#plan-dialog button", { hasText: "Apply" }).click();
   await expect(page.locator(".stop")).toHaveCount(6);
@@ -75,6 +80,9 @@ test("trip as text: add lines after the trip; edit it as text, keeping the setti
   await page.locator(".plan-text").fill(text.replace("Dresden · road 6s", "Leipzig · road 6s").replace("\nMunich · rail", ""));
   await page.locator("#plan-dialog button", { hasText: "Check places" }).click();
   await expect(page.locator(".plan-summary")).toContainText("moves 1 to a new place, removes 1: Munich.", { timeout: 20000 });
+  await expect(rows.first()).toContainText("MunichRemoved (was stop 6)");
+  await expect(rows.nth(1)).toContainText(/^2LeipzigMoves to Leipzig/);
+  await expect(rows.filter({ visible: true })).toHaveCount(2);
   // Undo doesn't reach the trip behind the dialog (the check holds its stops).
   await page.locator("#plan-dialog button", { hasText: "Check places" }).focus();
   const edited = await page.locator(".plan-text").inputValue();
@@ -99,7 +107,8 @@ test("trip as text: a search that didn't answer is asked again; a renamed line w
   // Without seconds the leg gets its automatic ones.
   await page.locator(".plan-text").fill("Berlin\nNowhereville · road 6s\nPrague · road\nVienna · road 6s\nRome");
   const check = page.locator("#plan-dialog button", { hasText: "Check places" });
-  const row = (i: number) => page.locator(".plan-table tbody tr").nth(i);
+  /** The row of line `i` (0 = the first), by the number it shows. */
+  const row = (i: number) => page.locator(".plan-table tbody tr").filter({ has: page.locator("td:first-child", { hasText: new RegExp(`^${i + 1}$`) }) });
   await page.route(/nominatim.*q=Rome/, (route) => route.fulfill({ status: 503, body: "" }));
   await check.click();
   await expect(row(4)).toContainText("The search didn't answer", { timeout: 20000 });

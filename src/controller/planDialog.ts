@@ -162,14 +162,22 @@ export function setupPlanDialog(handlers: PlanHandlers) {
           ? (!places?.length ? h("span", { class: "plan-warn" }, `⚠ ${places ? "Not found" : "The search didn't answer (check again)"}: ${slot.renamed ? `“${slot.stop!.name}” stays as it is` : "skipped"}`)
             : ambiguous(places) ? placeSelect(places, i, picks)
               : h("span", {}, `${slot.renamed ? "Moves to " : "New: "}${places[0].name}${places[0].context ? ` · ${places[0].context}` : ""}`))
-          : h("span", {}, "Kept");
+          : h("span", {}, ["Kept", ...summary.changes[i]].join(", "));
       const leg = [slot.entry.mode ?? "", slot.entry.seconds !== undefined ? `${slot.entry.seconds} s` : "", slot.entry.pause !== undefined ? `pause ${slot.entry.pause} s` : ""].filter(Boolean).join(" · ");
       return h("tr", {}, h("td", {}, String(i + 1)), h("td", {}, slot.entry.name, slot.entry.section !== null ? h("small", {}, ` ▸ section ${slot.entry.section || "(unnamed)"}`) : null, slot.entry.label ? h("small", {}, ` | ${slot.entry.label}`) : null), h("td", {}, state), h("td", {}, leg));
     });
+    // On a long trip the few lines that change something would drown in the ones that don't: those are folded.
+    const changes = slots.map((slot, i) => !slot.stop || slot.renamed || summary.changes[i].length > 0);
+    const visible = handlers.team().stopIds.map((id) => project.stops.find((stop) => stop.id === id)).filter((stop) => stop && stop.showMarker !== false);
+    const removed = summary.dropped.map((stop) => h("tr", { class: "is-removed" }, h("td", {}, "–"), h("td", {}, stop.name),
+      h("td", {}, h("span", { class: "plan-warn" }, stop.showMarker === false ? "Removed (a hidden point)" : `Removed (was stop ${visible.indexOf(stop) + 1})`)), h("td", {})));
+    const listed = (list: HTMLElement[]) => h("table", {}, h("thead", {}, h("tr", {}, ...["#", "Line", "Place", "Leg into it"].map((title) => h("th", {}, title)))), h("tbody", {}, ...list));
+    const changed = [...removed, ...rows.filter((_, i) => changes[i])], same = rows.filter((_, i) => !changes[i]);
     table.replaceChildren(
       h("p", { class: summary.removed ? "plan-summary plan-warn" : "plan-summary" }, `${parts.join(", ")}.`),
       ...warnings.map((said) => h("p", { class: "plan-warn plan-lost" }, `⚠ ${said}`)),
-      h("table", {}, h("thead", {}, h("tr", {}, ...["#", "Line", "Place", "Leg into it"].map((title) => h("th", {}, title)))), h("tbody", {}, ...rows)));
+      ...(changed.length ? [listed(changed)] : []),
+      ...(same.length ? [h("details", { class: "more plan-same" }, h("summary", {}, `${same.length} kept as ${same.length === 1 ? "it is" : "they are"}`), listed(same))] : []));
   }
 
   function placeSelect(places: Place[], i: number, picks: (Place | null)[]) {

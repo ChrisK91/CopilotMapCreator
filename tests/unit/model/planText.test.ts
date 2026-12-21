@@ -33,6 +33,13 @@ describe("trip as text", () => {
     expect(planSummary(project, project.teams[0], slots).legs).toBe(0);
     const edited = matchPlan(project, project.teams[0], readPlan(text.replace("rail 9s pause 2s", "rail 9s").replace("Stop 2 · road", "Stop 2 · bike")), "replace");
     expect(planSummary(project, project.teams[0], edited).legs).toBe(2);
+    // Per stop: what changes about it, nothing for one that stays as it is.
+    const changes = (next: string) => planSummary(project, project.teams[0], matchPlan(project, project.teams[0], readPlan(next), "replace")).changes;
+    expect(changes(text)).toEqual([[], [], [], [], []]);
+    expect(changes(text.replace("## Mountains\n", "").replace("Day 2", "Day 3").replace("Stop 2 · road", "Stop 2 · bike")))
+      .toEqual([[], ["its leg changes"], ["no section starts here any more"], ["a new label"], []]);
+    expect(changes("## Coast\nStop 1\n## Mountains\nStop 3 · rail 9s pause 2s\nStop 4 · road\n| Day 2\nStop 2\nStop 5"))
+      .toEqual([[], ["a new leg into it"], [], ["in another place in the order", "a new leg into it"], ["a new leg into it"]]);
     expect(result).toMatchObject({ added: 0, removed: 0, legsReset: 0 });
     expect(JSON.parse(JSON.stringify(project))).toEqual(JSON.parse(before));
     // The first section begins by itself: without a name it needs no line, except to keep its title card.

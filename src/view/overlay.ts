@@ -59,6 +59,17 @@ function wrap(context: CanvasRenderingContext2D, text: string, maxWidth: number,
   return lines;
 }
 
+/** A title in at most two lines: smaller letters before anything is cut or squeezed. */
+function titleLines(context: CanvasRenderingContext2D, text: string, maxWidth: number, scale: number) {
+  let size = 28;
+  for (; size > 20; size -= 2) {
+    context.font = `800 ${size * scale}px ${FONT}`;
+    if (wrap(context, text, maxWidth, Infinity).length <= 2) break;
+  }
+  context.font = `800 ${size * scale}px ${FONT}`;
+  return { size, lines: wrap(context, text, maxWidth, 2) };
+}
+
 function roundedRect(context: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   context.beginPath();
   context.roundRect(x, y, w, h, r);
@@ -211,11 +222,13 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
   // fade out where it would cover them (as the part chip does).
   const card = info.title && info.title.opacity > 0 ? info.title : null;
   const cardWidth = Math.min(width - pad * 2, u(380));
-  const cardHeight = card?.route === "" ? u(76) : u(96);
+  const title = titleLines(context, card?.name ?? "", cardWidth - u(24), scale);
+  const cardHeight = (card?.route === "" ? u(76) : u(96)) + Math.max(0, title.lines.length - 1) * u(title.size + 3);
   const cardX = (width - cardWidth) / 2;
   const cardY = height * 0.14;
-  const besideCard = (x: number, y: number, w: number, h: number) =>
-    card && x < cardX + cardWidth && x + w > cardX && y < cardY + cardHeight && y + h > cardY ? 1 - card.opacity : 1;
+  const overCard = (x: number, y: number, w: number, h: number) =>
+    card !== null && x < cardX + cardWidth && x + w > cardX && y < cardY + cardHeight && y + h > cardY;
+  const besideCard = (x: number, y: number, w: number, h: number) => (overCard(x, y, w, h) ? 1 - card!.opacity : 1);
 
   // Title card, top left.
   if (info.headline || info.subtitle) {
@@ -256,17 +269,28 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
     context.textBaseline = "top";
     right = pad + u(44);
   }
+  /** Where a meet-up note went to make room for a title card (the leaderboard keeps clear of it too). */
+  let movedNote: { x: number; y: number; w: number; h: number } | null = null;
   if (info.toast && info.toast.opacity > 0) {
     context.save();
     context.globalAlpha = info.toast.opacity;
     context.font = `700 ${u(14)}px ${FONT}`;
     const text = `${info.toast.icon} ${info.toast.text}`;
     const textWidth = Math.min(context.measureText(text).width, width - pad * 2 - u(24));
+    const w = textWidth + u(24), h = u(32);
+    let x = width - pad - w, y = right;
+    // A meet-up is short, so it doesn't fade for a title card: it slides under it, in the middle, and back.
+    // (The part label does fade: the card says the same.)
+    if (card && info.toast.icon === "🤝" && overCard(x, y, w, h)) {
+      x += ((width - w) / 2 - x) * card.opacity;
+      y += (cardY + cardHeight + u(8) - y) * card.opacity;
+      movedNote = { x, y, w, h };
+    }
     context.fillStyle = "rgba(228, 87, 46, 0.95)";
-    roundedRect(context, width - pad - textWidth - u(24), right, textWidth + u(24), u(32), u(16));
+    roundedRect(context, x, y, w, h, u(16));
     context.fillStyle = "#ffffff";
     context.textBaseline = "middle";
-    context.fillText(text, width - pad - textWidth - u(12), right + u(16), textWidth);
+    context.fillText(text, x + u(12), y + u(16), textWidth);
     context.restore();
   }
 
@@ -283,11 +307,11 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
     context.font = `800 ${u(11)}px ${FONT}`;
     context.fillText(card.kicker.toUpperCase(), width / 2, y + u(12), cardWidth - u(24));
     context.fillStyle = "#ffffff";
-    context.font = `800 ${u(28)}px ${FONT}`;
-    context.fillText(card.name, width / 2, y + u(28), cardWidth - u(24));
+    context.font = `800 ${u(title.size)}px ${FONT}`;
+    title.lines.forEach((line, i) => context.fillText(line, width / 2, y + u(28) + i * u(title.size + 3), cardWidth - u(24)));
     context.fillStyle = "#d8d3c8";
     context.font = `500 ${u(13)}px ${FONT}`;
-    context.fillText(card.route, width / 2, y + u(68), cardWidth - u(24));
+    context.fillText(card.route, width / 2, y + cardHeight - u(28), cardWidth - u(24));
     context.restore();
   }
 
@@ -299,7 +323,9 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
     const boxWidth = u(28) + u(24) + nameWidth + u(58);
     const x = width - pad - boxWidth;
     let y = right + (info.toast && info.toast.opacity > 0 ? u(40) : 0);
-    const shown = besideCard(x, y, boxWidth, rowHeight * info.leaderboard.length + u(10));
+    const boxHeight = rowHeight * info.leaderboard.length + u(10);
+    const underNote = card && movedNote && movedNote.x + movedNote.w > x && movedNote.y < y + boxHeight && movedNote.y + movedNote.h > y;
+    const shown = underNote ? 1 - card.opacity : besideCard(x, y, boxWidth, boxHeight);
     context.globalAlpha = shown;
     context.fillStyle = "rgba(17, 17, 17, 0.82)";
     roundedRect(context, x, y, boxWidth, rowHeight * info.leaderboard.length + u(10), u(10));
