@@ -1364,3 +1364,14 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1.5px so
 .timeline-section { position: absolute; top: 0; height: 100%; overflow: hidden; padding: 0 6px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--ink) 14%, var(--card)); color: var(--ink); font-size: var(--text-xs); font-weight: 700; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; box-shadow: inset 2px 0 0 var(--ink); }
 .timeline-section.is-even { background: color-mix(in srgb, var(--ink) 7%, var(--card)); }
 .inherit-back { font-size: var(--text-lg); }
+
+/* Checking a list before it goes in */
+.review-title { display: grid; gap: 2px; padding: 6px 10px 8px; }
+.review-title span { color: var(--muted); font-size: var(--text-sm); }
+.review-row { display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: center; gap: 2px 6px; padding: 5px 10px; border-top: 1px solid var(--line); }
+.review-row > :nth-child(n+3) { grid-column: 2; min-width: 0; font-size: var(--text-sm); color: var(--muted); }
+.review-row select { width: 100%; color: var(--ink); }
+.review-mark { font-weight: 800; }
+.review-row.is-unsure .review-mark { color: var(--accent-dark); }
+.review-row.is-missing { color: var(--muted); }
+.review-actions { display: flex; gap: 8px; padding: 8px 10px 4px; border-top: 1px solid var(--line); }

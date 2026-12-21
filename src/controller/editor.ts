@@ -588,13 +588,20 @@ export function setupEditor() {
       fitNext = true;
       addStop(place.name, place.lat, place.lng);
     },
-    addMany(places) {
+    addMany(places, lines = []) {
       fitNext = true;
       let added = 0;
       // Every place goes in before anything is drawn or stored, so the list is one step in the history.
-      for (const place of places) {
-        if (!addStop(place.name, place.lat, place.lng, undefined, "", true)) break;
+      for (const [i, place] of places.entries()) {
+        const line = lines[i];
+        const stop = addStop(place.name, place.lat, place.lng, line?.mode, "", true);
+        if (!stop) break;
         added += 1;
+        // Seconds and a pause the list asked for belong to the leg into this stop.
+        const team = activeTeam();
+        const leg = team.legs[team.stopIds.indexOf(stop.id) - 1];
+        if (leg && line?.seconds !== undefined) { leg.duration = line.seconds; leg.autoDuration = false; }
+        if (leg && line?.pause !== undefined) leg.hold = line.pause;
       }
       if (added) notify("route");
       return added;

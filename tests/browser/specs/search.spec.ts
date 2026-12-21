@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { addStop, legAuto, legSeconds, routeReady, settle, stopMenu, stopNames, threeStops } from "../helpers";
+import { addStop, legAuto, legSeconds, routeReady, saveProject, settle, stopMenu, stopNames, threeStops } from "../helpers";
 
 // Empty start, search, lists, stations, flights, reorder, remove with undo.
 test("empty start, search and choices, lists, reorder, undo, stations, add after, flights", async ({ app: page, fakes }) => {
@@ -141,4 +141,38 @@ test("a typed list goes in as one step; names not found stay in the box; Cancel 
   await expect(page.locator("#search-input")).toHaveValue("vienna; rome; paris");
   await expect(page.locator("#map-busy")).toBeHidden();
   await expect(stops).toHaveCount(2);
+});
+
+test("a list can say how to travel; a name that fits several places asks first", async ({ app: page }) => {
+  test.setTimeout(90_000);
+  const search = async (text: string) => { await page.fill("#search-input", text); await page.press("#search-input", "Enter"); };
+  // Modes, seconds and a pause after `·` or `@` belong to the leg into that stop; a clean list needs no review.
+  await search("berlin; prague · rail 5s pause 2s; vienna @ flight");
+  await expect(page.locator(".stop")).toHaveCount(3, { timeout: 20000 });
+  await expect(page.locator("#search-results")).toBeHidden();
+  const saved = await saveProject(page);
+  const legs = saved.teams[0].legs;
+  expect([legs[0].mode, legs[0].duration, legs[0].hold]).toEqual(["rail", 5, 2]);
+  expect(legs[1].mode).toBe("flight");
+  await settle(page);
+
+  // "Springfield" is several places far apart: the list waits for a pick (one step to undo, as any list).
+  await search("rome; springfield; paris");
+  await expect(page.locator(".review-row")).toHaveCount(3, { timeout: 20000 });
+  await expect(page.locator(".stop")).toHaveCount(3);
+  const pick = page.locator('select[aria-label="Which springfield?"]');
+  await expect(pick.locator("option")).toHaveCount(3);
+  await pick.selectOption({ index: 1 });
+  await page.locator(".review-actions .button", { hasText: "Add 3 stops" }).click();
+  await expect(page.locator(".stop")).toHaveCount(6);
+  await expect(page.locator(".stop-name").nth(4)).toHaveValue("Springfield");
+  const after = await saveProject(page);
+  expect(Math.round(after.stops.find((s: any) => s.name === "Springfield").lat)).toBe(42); // the second hit: Massachusetts
+
+  // Cancel in the review adds nothing and gives the list back.
+  await search("springfield; london");
+  await expect(page.locator(".review-row")).toHaveCount(2, { timeout: 20000 });
+  await page.locator(".review-actions .button", { hasText: "Cancel" }).click();
+  await expect(page.locator(".stop")).toHaveCount(6);
+  await expect(page.locator("#search-input")).toHaveValue("springfield; london");
 });
