@@ -1,4 +1,5 @@
 import { pathKm } from "./geo";
+import { LEG_SECONDS, MAX_PAUSE } from "./project";
 import type { LegMode } from "./types";
 
 // The trip written as text. One line is one stop; after the name, `·` or `@` starts what the leg *into*
@@ -71,14 +72,19 @@ function readModifiers(text: string): Omit<PlanLine, "name"> | null {
       i += used;
     }
   }
+  // What a trip can hold (else a saved file or an undo would change it later).
+  if (result.seconds !== undefined) result.seconds = Math.max(LEG_SECONDS.min, Math.min(LEG_SECONDS.max, result.seconds));
+  if (result.pause !== undefined) result.pause = Math.min(MAX_PAUSE, result.pause);
   return result;
 }
 
-/** One stop: its name and, after `·` or `@`, what the leg into it does. */
+/**
+ * One stop: its name and, after `·` or `@`, what the leg into it does. The name may have such a sign
+ * itself ("Paral·lel @ walk"): the first one with nothing but modifiers after it counts.
+ */
 export function parseStopLine(text: string): PlanLine {
   const line = text.trim();
-  const at = line.search(/[·@]/);
-  if (at > 0) {
+  for (const { index: at } of line.matchAll(/[·@]/g)) {
     const modifiers = readModifiers(line.slice(at + 1));
     const name = line.slice(0, at).trim();
     if (modifiers && name) return { name, ...modifiers };

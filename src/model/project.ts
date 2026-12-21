@@ -54,6 +54,10 @@ export function createTeam(index: number): Team {
   return { id: newId(), name, color: teamColor(index), image: null, mark: "", modeBadge: true, imageCrop: { zoom: 1, x: 0, y: 0 }, markerShape: "auto", stopIds: [], legs: [] };
 }
 
+/** Seconds a leg can take and the marker can pause at its end. Parts of a leg with bend points can be shorter than a second. */
+export const LEG_SECONDS = { min: 0.2, max: 60 };
+export const MAX_PAUSE = 30;
+
 /** Most parts a video can be cut into. */
 export const MAX_PARTS = 32;
 
@@ -178,13 +182,12 @@ function readLeg(raw: any): Leg {
     color: isColor(raw.color) ? raw.color : leg.color,
     line: oneOf(raw.line, ["solid", "dashed", "dotted"] as const, leg.line),
     width: number(raw.width, 1, 12, leg.width),
-    // Parts of a leg with bend points can be shorter than a second.
-    duration: number(raw.duration, 0.2, 60, leg.duration),
+    duration: number(raw.duration, LEG_SECONDS.min, LEG_SECONDS.max, leg.duration),
     // Files from before auto pace keep their durations.
     autoDuration: bool(raw.autoDuration, false),
     overlap: oneOf(raw.overlap, ["auto", "group", "side", "combine"] as const, "auto"),
     markerShape: oneOf(raw.markerShape, ["auto", ...MARKER_SHAPES] as const, "auto"),
-    hold: number(raw.hold, 0, 30, 0),
+    hold: number(raw.hold, 0, MAX_PAUSE, 0),
     easing: readCurve(raw.easing, "ease"),
     // Files from before the video-wide camera kept the camera and zoom on every leg.
     camera: oneOf(raw.camera, ["auto", "follow", "overview", "fixed"] as const, raw.camera === undefined ? "auto" : "follow"),

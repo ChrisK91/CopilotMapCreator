@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyPlan, matchPlan, planSummary, readPlan, writePlan } from "../../../src/model/planText";
-import { renameSection, sectionsOf, startSection } from "../../../src/model/sections";
+import { readProject } from "../../../src/model/project";
+import { renameSection, sectionsOf, setSectionTitle, startSection } from "../../../src/model/sections";
 import { straightTrip } from "../../fixtures/trip";
 
 const trip = () => straightTrip([5, 5, 5, 5]);
@@ -9,7 +10,7 @@ function apply(project: ReturnType<typeof trip>["project"], text: string, mode: 
   const team = project.teams[0];
   const slots = matchPlan(project, team, readPlan(text), mode);
   const places = new Map<number, { name: string; lat: number; lng: number }>();
-  slots.forEach((slot, i) => { if (!slot.stop || slot.renamed) places.set(i, { name: slot.entry.name, lat: 40 + i, lng: 10 + i }); });
+  slots.forEach((slot, i) => { if (!slot.stop || slot.renamed) places.set(i, { name: slot.entry.name, lat: 40 + i / 10, lng: 10 + i }); });
   return { slots, result: applyPlan(project, team, slots, places, mode) };
 }
 
@@ -62,6 +63,68 @@ describe("trip as text", () => {
     const ids = project.teams[0].stopIds.slice();
     const { slots } = apply(project, writePlan(project, project.teams[0]));
     expect(slots.map((s) => s.stop?.id)).toEqual(ids);
+  });
+
+  it("a line that moved takes its stop along; legs that lose settings are named before anything is applied", () => {
+    const { project } = trip();
+    const team = project.teams[0];
+    const [a, b, c, d, e] = team.stopIds;
+    project.stops[2].image = "data:image/png;base64,x";
+    team.legs[2].waits = [{ at: 0.5, seconds: 2, note: "" }];
+    const text = "Stop 1\nStop 2\nStop 4\nStop 3\nStop 5";
+    const slots = matchPlan(project, team, readPlan(text), "replace");
+    expect(planSummary(project, team, slots)).toMatchObject({ kept: 5, added: 0, removed: 0, moved: 1, lostLegs: ["Stop 3 → Stop 4 (1 wait)"] });
+    apply(project, text);
+    expect(team.stopIds).toEqual([a, b, d, c, e]);
+    expect(project.stops.find((stop) => stop.id === c)?.image).toBeTruthy();
+    // A new line whose place wasn't found is skipped, so the leg it would have split stays.
+    const unfound = matchPlan(project, team, readPlan("Stop 1\nNowhere\nStop 2\nStop 4\nStop 3\nStop 5"), "replace");
+    team.legs[0].event = "Start!";
+    expect(planSummary(project, team, unfound, "replace", () => false).lostLegs).toEqual([]);
+    expect(planSummary(project, team, unfound).lostLegs).toEqual(["Stop 1 → Stop 2 (an event)"]);
+  });
+
+  it("replace takes the text at its word: no pause, automatic seconds, one mode along bend points", () => {
+    const { project } = trip();
+    const { stops, teams: [team] } = project;
+    stops[2].showMarker = false;
+    stops[2].label = "Pass";
+    team.legs[0].hold = 3;
+    team.legs[1].color = team.legs[2].color = "#123456";
+    apply(project, "Stop 1\nStop 2 · road\n~ Stop 3\nStop 4 · rail 5s\nStop 5 · road 5s");
+    expect(team.legs[0]).toMatchObject({ hold: 0, autoDuration: true });
+    expect(team.legs.map((leg) => leg.mode)).toEqual(["road", "rail", "rail", "road"]);
+    expect(team.legs[1].color).toBe("#123456");
+    expect(stops[2].label).toBe("Pass");
+  });
+
+  it("a trip never gets more stops or sections than a file can hold", () => {
+    const { project } = trip();
+    const team = project.teams[0];
+    const text = Array.from({ length: 120 }, (_, i) => `## Day ${i + 2}\nNew ${i}`).join("\n");
+    const entries = readPlan(text);
+    const summary = planSummary(project, team, matchPlan(project, team, entries, "add"), "add", () => true, entries.unused);
+    expect(summary).toMatchObject({ added: 95, noRoom: 25 });
+    apply(project, text, "add");
+    const reopened = readProject(JSON.parse(JSON.stringify({ ...project, format: "waypoint-slop-project", version: 3 })));
+    expect(reopened.stops).toHaveLength(100);
+    expect(sectionsOf(reopened).map((s) => s.name)).toEqual(sectionsOf(project).map((s) => s.name));
+    expect(summary.lostSections).toHaveLength(120 - (sectionsOf(project).length - 1));
+  });
+
+  it("a section goes on to the next stop it can start at, keeps its title card when its line moves, and is named when it can't start", () => {
+    const { project } = trip();
+    const team = project.teams[0];
+    project.stops[1].showMarker = false;
+    startSection(project, project.stops[2].id);
+    renameSection(project, project.stops[2].id, "Hills");
+    setSectionTitle(project, project.stops[2].id, true);
+    apply(project, "## Cities\nStop 1\n~ Stop 2\nStop 3\n## Hills\nStop 4\nStop 5");
+    expect(sectionsOf(project).map((s) => [s.name, s.from, s.title])).toEqual([["Cities", 0, false], ["Hills", 3, true]]);
+    const entries = readPlan("Stop 1\n## Hills\n~ Stop 2\nStop 3\nStop 4\n## Last\nStop 5\n## After");
+    expect(planSummary(project, team, matchPlan(project, team, entries, "replace"), "replace", () => true, entries.unused).lostSections.sort()).toEqual(["After", "Last"]);
+    apply(project, "Stop 1\n## Hills\n~ Stop 2\nStop 3\nStop 4\nStop 5");
+    expect(sectionsOf(project).map((s) => [s.name, s.from])).toEqual([["", 0], ["Hills", 2]]);
   });
 
   it("sections in the text replace the sections; add mode keeps them and may start new ones", () => {

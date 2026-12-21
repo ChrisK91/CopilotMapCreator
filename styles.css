@@ -1392,6 +1392,9 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1.5px so
 .plan-table select { max-width: 100%; }
 .plan-warn { color: var(--accent-dark); font-weight: 700; }
 .plan-summary { margin: 0 0 6px; font-weight: 700; }
+.plan-lost { margin: 0 0 6px; font-size: var(--text-sm); }
+.plan-progress { display: flex; align-items: center; gap: 8px; }
+.plan-progress .spinner { border-color: var(--line); border-top-color: var(--ink); }
 .plan-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
 .plan-help { margin-top: 6px; }
 .plan-help code { padding: 0 4px; border-radius: 4px; background: var(--paper); font-family: var(--mono); }

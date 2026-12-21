@@ -21,6 +21,12 @@ describe("trip text: one line is one stop", () => {
     expect(parseStopLine("Prague · 6s 7s")).toEqual({ name: "Prague · 6s 7s" });
     expect(parseStopLine("Prague · 9999s")).toEqual({ name: "Prague · 9999s" });
     expect(parseStopLine("· rail")).toEqual({ name: "· rail" });
+    // A sign that belongs to the name doesn't hide the one before the mode.
+    expect(parseStopLine("Paral·lel @ walk")).toEqual({ name: "Paral·lel", mode: "walk" });
+  });
+  it("seconds and pauses stay within what a saved trip can hold", () => {
+    expect(parseStopLine("Prague · 0s pause 120s")).toEqual({ name: "Prague", seconds: 0.2, pause: 30 });
+    expect(parseStopLine("Prague · 500s")).toEqual({ name: "Prague", seconds: 60 });
   });
   it("writes a line back the same way", () => {
     for (const text of ["Prague", "Prague · rail", "Prague · rail 6s pause 2s"]) {

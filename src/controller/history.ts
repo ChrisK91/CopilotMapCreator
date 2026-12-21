@@ -185,6 +185,8 @@ export function setupHistory() {
     if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
     // Text fields keep their own undo.
     const target = event.target as HTMLElement;
+    // A dialog over the editor works on the trip as it is: nothing changes behind it.
+    if (document.querySelector("dialog[open]")) return;
     if (target.matches("input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]), textarea, select")) return;
     const key = event.key.toLowerCase();
     if (key === "z" && !event.shiftKey) { event.preventDefault(); undo(); }
