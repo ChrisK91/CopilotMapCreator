@@ -233,7 +233,7 @@ export function titleCards(project: Project, timeline: Timeline): TitleCard[] {
 export function titleCardAt(cards: TitleCard[], time: number): (TitleCard & { opacity: number }) | null {
   for (const card of cards) {
     const age = time - card.at;
-    if (age < 0 || age > TITLE_SECONDS) continue;
+    if (age <= 0 || age > TITLE_SECONDS) continue;
     return { ...card, opacity: Math.max(0, Math.min(1, age / 0.4, (TITLE_SECONDS - age) / 0.5)) };
   }
   return null;

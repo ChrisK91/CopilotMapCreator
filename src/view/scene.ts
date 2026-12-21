@@ -742,10 +742,10 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     }
   }
   const clock = clockMode && timing.showClock ? timeline.clockAt(time) : null;
-  // A section's title card replaces the part chip while it plays.
+  // A section's title card takes over from the part chip: the chip fades out as the card fades in.
   const title = titleCardAt(cardsFor(project, timeline), time);
-  if (!title && part && part.count > 1 && video.partLabel && !toast && at < PART_LABEL_SECONDS) {
-    toast = { icon: "🎬", text: `Part ${part.index + 1}/${part.count} · ${partTitle(part)}`, opacity: Math.min(1, at / 0.3, (PART_LABEL_SECONDS - at) / 0.4) };
+  if ((title?.opacity ?? 0) < 1 && part && part.count > 1 && video.partLabel && !toast && at < PART_LABEL_SECONDS) {
+    toast = { icon: "🎬", text: `Part ${part.index + 1}/${part.count} · ${partTitle(part)}`, opacity: Math.min(1, at / 0.3, (PART_LABEL_SECONDS - at) / 0.4) * (1 - (title?.opacity ?? 0)) };
   }
 
   // Ending card: distance (shared stretches once) and stops, split by travel mode.

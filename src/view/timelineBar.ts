@@ -377,7 +377,6 @@ interface Row {
   legTimes: (number | null)[];
 }
 
-/** Seconds mode: a segment per leg, with its pause, and a handle to drag its length. */
 /** The sections as named bands over the journey bar, drawn from the legs' own lengths. */
 function sectionBands(project: Project, longest: number): HTMLElement | null {
   const sections = sectionsOf(project);
@@ -395,6 +394,7 @@ function sectionBands(project: Project, longest: number): HTMLElement | null {
   }));
 }
 
+/** Seconds mode: a segment per leg, with its pause, and a handle to drag its length. */
 function secondsRow(project: Project, t: number, active: number, longest: number, actions: TimelineActions): Row {
   const team = project.teams[t];
   const several = project.teams.length > 1;
