@@ -126,10 +126,13 @@ export interface LegStates {
   failed: Set<number>;
 }
 
-/** "Style, camera & timing" panels stay open across re-renders. */
+/** Open settings drawers stay open across re-renders. */
 const openLegs = new Set<string>();
-/** Opens a leg's "Style, camera & more" next time it is drawn. */
-export const openLegSettings = (teamId: string, index: number) => openLegs.add(`${teamId}:${index}`);
+/** Opens a leg's settings drawer (on a tab) next time it is drawn. */
+export const openLegSettings = (teamId: string, index: number, tab?: string) => {
+  openLegs.add(`${teamId}:${index}`);
+  if (tab) drawerTab = tab;
+};
 
 const formatTime = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}`;
 
@@ -419,6 +422,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
   // duration above the fold, not in Timing.
   const pauseItem = actions.schedule() || endsAtBend ? null
     : editTarget("pause", h("div", { class: "leg-info-item" }, h("span", { class: "field-label" }, "Pause at end"), holdStepper));
+  const eventItem = () => (endsAtBend ? null : editTarget("event", h("div", { class: "leg-info-item leg-info-wide" }, h("span", { class: "field-label" }, "Event at the end"), eventInput)));
   // A challenge, penalty or note: shown as a caption when the marker arrives. It needs a moment
   // on screen, so a leg without a pause gets one (seconds mode).
   const eventInput = h("input", {
@@ -500,7 +504,6 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
       // With every team in view, one leg can't steer the camera alone: say what still counts.
       actions.followsAll() ? h("p", { class: "hint field-wide" }, "The camera keeps every team in view: this leg's camera can widen the frame, its zoom is the closest it goes. Its tilt and turn apply when the camera follows this team (Video tab).") : null),
     group("Timing",
-      endsAtBend ? null : editTarget("event", field("Event at the end", eventInput, true)),
       field("Marker motion", curveChip({ label: "Marker motion", title: "How the marker speeds up and slows down along this leg", get: () => leg.easing, set: (curve) => { leg.easing = curve ?? "ease"; look(); } })),
       waits),
     actions.teamsEnabled() ? group("Teams",
@@ -508,7 +511,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
       actions.pointsOn() ? pointsField(leg, index, actions) : null) : null,
   );
   legRefreshers.add({ root, run: () => { stops.refreshNotes(); waits.refreshNote(); movesOn.hidden = leg.hold > 0; drawValue(); } });
-  return Object.assign(root, { pauseItem });
+  return Object.assign(root, { pauseItem, eventItem });
 }
 
 /** The open leg bodies, so a change to the leg's timing (or the video's) can update their notes in place. */
@@ -980,7 +983,7 @@ const CAMERA_WORDS: Record<Exclude<Leg["camera"], "auto">, string> = { follow: "
 const EASING_WORDS: Record<string, string> = { linear: "steady pace", gentle: "gentle motion", snappy: "snappy motion", "ease-in": "slow start", "ease-out": "slow end" };
 
 /**
- * The folded "Style, camera & more" value: what this leg sets itself instead of taking the video's
+ * The folded "All settings" value: what this leg sets itself instead of taking the video's
  * setting ("zoom 8.5 · dashed line · slows down"), or "video settings". Pause, moves, detours, waits,
  * points and the camera step are on the row's pills, so they aren't repeated here.
  */
@@ -1079,17 +1082,88 @@ function legBody(team: Team, leg: Leg, index: number, states: LegStates, actions
   const drawFoldValue = () => { foldValue.textContent = legOwnSettings(leg, actions); };
   drawFoldValue();
   const body = legDetails(leg, index, actions, team.legs[actions.runStart(index)], drawFoldValue);
-  const details = remembered(openLegs, `${team.id}:${index}`, h("span", { class: "leg-more-title" }, "Style, camera & more", foldValue), body);
-  details.classList.add("leg-more");
+  const key = `${team.id}:${index}`;
   const run = actions.runOf(index);
+  const drawer = legDrawer(body, `Leg ${index + 1} · ${MODES[leg.mode].label}`, () => openLegs.delete(key));
+  const opener = h("button", {
+    type: "button", class: "leg-more-button", "aria-haspopup": "dialog", "aria-expanded": String(openLegs.has(key)),
+    on: { click: () => { openLegs.add(key); drawer.show(); opener.setAttribute("aria-expanded", "true"); } },
+  }, h("span", { class: "leg-more-title" }, "All settings", h("span", { class: "leg-more-arrow", "aria-hidden": "true" }, "›")), foldValue);
+  drawer.onClose = () => { openLegs.delete(key); opener.setAttribute("aria-expanded", "false"); opener.focus({ preventScroll: true }); };
+  if (openLegs.has(key)) requestAnimationFrame(() => drawer.show());
   return h("div", { class: "leg-open" },
     modes,
     run ? h("p", { class: "hint leg-run-note" }, `Part of one leg from ${run.from} to ${run.to} through bend points: its look, camera and motion apply to all of it${run.endsAtBend ? ", and it pauses only at the end" : ""}.`) : null,
     h("p", { class: noteClass, "data-leg-note": index, role: "status" }, note, states.failed.has(index) ? " " : null, states.failed.has(index) ? retryButton() : null),
     leg.mode === "gpx" ? h("label", { class: "file-button" }, gpxInput, leg.track ? `GPX loaded (${leg.track.length} points) · replace` : "Load GPX track for this leg") : null,
-    h("div", { class: "leg-info" }, h("div", { class: "leg-info-item" }, h("span", { class: "field-label" }, times ? "Times" : "Duration"), duration), body.pauseItem),
-    details,
+    h("div", { class: "leg-info" }, h("div", { class: "leg-info-item" }, h("span", { class: "field-label" }, times ? "Times" : "Duration"), duration), body.pauseItem, body.eventItem()),
+    opener,
+    drawer,
   );
+}
+
+/** The tab the settings drawer was left on (kept for the next leg). */
+let drawerTab = "Look";
+
+/**
+ * The settings drawer of the open leg: tabs Look | Camera | Timing (| Teams) over the leg's own settings.
+ * It lives in the leg's body (so the leg's fields stay under their leg), but is drawn fixed: beside the list
+ * over the map's edge when the screen is wide, over the list itself (with a Back button) when it is not.
+ */
+function legDrawer(details: HTMLElement, title: string, closed: () => void) {
+  const groups = Array.from(details.querySelectorAll<HTMLElement>(":scope > .detail-group"));
+  const names = groups.map((group) => group.querySelector("h3")!.textContent!);
+  const tabs = h("div", { class: "drawer-tabs", role: "tablist" });
+  const select = (name: string, focus = false) => {
+    if (!names.includes(name)) name = names[0];
+    drawerTab = name;
+    groups.forEach((group, at) => { group.hidden = names[at] !== name; });
+    tabs.querySelectorAll<HTMLElement>("[role=tab]").forEach((tab) => {
+      const on = tab.dataset.tab === name;
+      tab.setAttribute("aria-selected", String(on));
+      tab.tabIndex = on ? 0 : -1;
+      if (on && focus) tab.focus();
+    });
+  };
+  tabs.append(...names.map((name) => h("button", {
+    type: "button", role: "tab", class: "drawer-tab", "data-tab": name, "aria-selected": "false",
+    on: {
+      click: () => select(name),
+      keydown: (event: KeyboardEvent) => {
+        const at = names.indexOf(name) + (event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0);
+        if (at !== names.indexOf(name) && at >= 0 && at < names.length) { event.preventDefault(); select(names[at], true); }
+      },
+    },
+  }, name)));
+  const back = h("button", { type: "button", class: "button button-ghost drawer-back", on: { click: () => api.hide(true) } }, icon("chevron_left", 18), h("span", {}, "Back"));
+  const root = h("div", { class: "leg-drawer", role: "dialog", "aria-label": `${title}: all settings`, hidden: true },
+    h("div", { class: "drawer-head" }, back, h("strong", { class: "drawer-title" }, title)),
+    tabs, details);
+  const place = () => {
+    const panel = document.querySelector(".panel")?.getBoundingClientRect();
+    if (!panel) return;
+    const wide = window.innerWidth >= 1280;
+    const width = wide ? Math.min(384, window.innerWidth - panel.right - 24) : panel.width;
+    // Beside the list it stops above the timeline, so Play and the timeline stay in reach.
+    const bottom = wide ? document.querySelector(".map-stage")?.getBoundingClientRect().bottom ?? panel.bottom : panel.bottom;
+    root.style.cssText = `left:${wide ? panel.right : panel.left}px;top:${panel.top}px;width:${width}px;height:${bottom - panel.top}px`;
+    root.classList.toggle("is-overlay", wide);
+  };
+  const onResize = () => { if (!root.isConnected) window.removeEventListener("resize", onResize); else if (!root.hidden) place(); };
+  const api = Object.assign(root, {
+    onClose: closed,
+    show() {
+      if (!root.isConnected) return;
+      root.hidden = false;
+      place();
+      select(drawerTab);
+      window.addEventListener("resize", onResize);
+    },
+    hide(focus: boolean) { root.hidden = true; if (focus) api.onClose(); else closed(); },
+  });
+  root.addEventListener("keydown", (event) => { if (event.key === "Escape" && !root.hidden) { event.stopPropagation(); api.hide(true); } });
+  select(drawerTab);
+  return api;
 }
 
 function legItem(team: Team, leg: Leg, index: number, states: LegStates, actions: ItineraryActions) {

@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
 import { expect, test } from "../fixtures";
-import { addStop, legMode, openLeg, openPreview, routeReady, saveProject, setMode, settle, stageIdle } from "../helpers";
+import { addStop, legMode, openLeg, openPreview, routeReady, saveProject, setMode, settle, stageIdle, openLegPanel } from "../helpers";
 
 // Request batching, share links, teams (split, ride along, meet, delete), autosave, dark mode.
 test("batching, share link, teams, ride along, meet, delete, follow, still, autosave, dark", async ({ app: page, context, fakes }, info) => {
@@ -53,8 +53,7 @@ test("batching, share link, teams, ride along, meet, delete, follow, still, auto
   await expect(page.locator(".team-chip:not(.team-add)")).toHaveCount(4);
   await page.locator(".team-chip", { hasText: "Team Red" }).click();
   await openLeg(page, 0);
-  const more = page.locator(".leg").first().locator(".leg-more");
-  if (!(await more.evaluate((d: HTMLDetailsElement) => d.open))) await more.locator(":scope > summary").click();
+  await openLegPanel(page.locator(".leg").first(), "Teams");
   const overlap = page.locator(".leg").first().locator("select", { has: page.locator('option[value="combine"]') });
   await overlap.selectOption("combine");
   await settle(page);

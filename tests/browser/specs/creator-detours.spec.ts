@@ -1,7 +1,7 @@
 import { expect, test } from "../fixtures";
 import { creatorDetourTrip, creatorStart, creatorTrip, scrubSeconds } from "../creator";
 import { FITS, PLAYER_BAR_FITS, SAME_LINE, SELECT_FITS, UNIT_GAP, inkOffset } from "../layout";
-import { loadProject, openLeg, openPreview, saveProject, settle, stageIdle, stopMenu } from "../helpers";
+import { loadProject, openLeg, openPreview, saveProject, settle, stageIdle, stopMenu, openLegPanel } from "../helpers";
 
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 const play = async (page: any) => { await openPreview(page); await page.click("#play-button"); };
@@ -156,7 +156,7 @@ test("creator detours: the preview's bar and the detours in the leg list", async
   // Camera stops in the leg list: the fold in the leg row.
   const stopsFold = async (i = 0) => {
     const leg = await openLeg(page, i);
-    if (!(await leg.locator(".leg-details").isVisible())) await leg.locator(".leg-more > summary").click();
+    await openLegPanel(leg, "Camera");
     const fold = leg.locator("details.camera-stops");
     if (!(await fold.evaluate((d: HTMLDetailsElement) => d.open))) await fold.locator(":scope > summary").click();
     return { leg, fold };
@@ -165,7 +165,7 @@ test("creator detours: the preview's bar and the detours in the leg list", async
   await loadProject(page, cs);
   await page.click("#tab-route");
   let leg = await openLeg(page, 0);
-  if (!(await leg.locator(".leg-details").isVisible())) await leg.locator(".leg-more > summary").click();
+  await openLegPanel(leg, "Camera");
   let fold = leg.locator("details.camera-stops");
   await expect(fold).toBeVisible();
   expect(await fold.evaluate((d: HTMLDetailsElement) => d.open)).toBe(false);
@@ -318,7 +318,7 @@ test.describe("on a phone", () => {
     const openFold = async () => {
       const first = page.locator(".leg").first();
       await first.locator(".leg-summary").tap();
-      if (!(await first.locator(".leg-details").isVisible())) await first.locator(".leg-more > summary").tap();
+      await openLegPanel(first, "Camera");
       const f = page.locator("details.camera-stops");
       if (!(await f.evaluate((d: HTMLDetailsElement) => d.open))) await f.locator(":scope > summary").tap();
       return f;

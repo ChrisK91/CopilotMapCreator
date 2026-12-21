@@ -547,7 +547,7 @@ export function setupEditor() {
     const dots = video.traveler.shape === "dot" || project().teams.some((other) => other.markerShape === "dot" || other.legs.some((leg) => leg.markerShape === "dot"));
     $("#marker-pulse-field").hidden = !dots;
     const wanted = video.traveler.shape;
-    $("#marker-shape-hint").textContent = `${SHAPE_HINTS[wanted]}.${wanted === "float" && flat ? " Round until the view is tilted (Map style → 3D view)." : ""} A leg can have its own shape (Style, camera & more → Look).`;
+    $("#marker-shape-hint").textContent = `${SHAPE_HINTS[wanted]}.${wanted === "float" && flat ? " Round until the view is tilted (Map style → 3D view)." : ""} A leg can have its own shape (All settings → Look).`;
     const picture = project().teams.some(hasPicture);
     $("#marker-ring-field").hidden = !picture;
     $("#marker-ring-select-field").hidden = !picture;
@@ -997,8 +997,10 @@ export function setupEditor() {
     const team = project().teams[teamIndex];
     if (!team) return;
     const fold = { move: ".camera-moves", hold: ".camera-stops", zoom: ".camera-stops", circle: ".camera-stops", wait: ".leg-waits", pause: "[data-edit='pause']", event: "[data-edit='event']", points: "[data-edit='points']" }[kind ?? ""];
-    // The pause sits above the fold, beside the duration: nothing to open for it.
-    if (fold && kind !== "pause") openLegSettings(team.id, legIndex);
+    // The pause and the event sit on the glance card: no drawer for them. The rest opens its tab.
+    if (fold && kind !== "pause" && kind !== "event") {
+      openLegSettings(team.id, legIndex, { move: "Camera", hold: "Camera", zoom: "Camera", circle: "Camera", wait: "Timing", points: "Teams" }[kind ?? ""]);
+    }
     openInList(teamIndex, { kind: "leg", index: legIndex });
     const target = fold ? list.querySelector<HTMLElement>(`.is-open ${fold}`) : null;
     if (!target) return;
@@ -1208,10 +1210,13 @@ export function setupEditor() {
 
   setupShortcuts({
     step(direction) {
-      const items = Array.from(list.querySelectorAll<HTMLElement>(":scope > [data-kind]")).filter((item) => !item.hidden);
+      // With a leg's settings drawer open, J and K go from leg to leg and keep it open.
+      const drawer = Boolean(list.querySelector(".is-open .leg-drawer:not([hidden])"));
+      const items = Array.from(list.querySelectorAll<HTMLElement>(":scope > [data-kind]")).filter((item) => !item.hidden && (!drawer || item.dataset.kind === "leg"));
       if (!items.length) return;
       const now = items.findIndex((item) => item.classList.contains("is-open"));
       const next = items[now < 0 ? (direction > 0 ? 0 : items.length - 1) : Math.max(0, Math.min(items.length - 1, now + direction))];
+      if (drawer) openLegSettings(activeTeam().id, Number(next.dataset.index));
       openInList(store.activeTeam, { kind: next.dataset.kind as "stop" | "leg", index: Number(next.dataset.index) });
       next.querySelector<HTMLElement>(".stop-badge, .leg-summary")?.focus();
     },

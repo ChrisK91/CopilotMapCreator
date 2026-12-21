@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { addStop, legMode, loadProject, openLeg, openPreview, routeReady, saveProject, setBound, setMode, settle, stopMenu, teamsOn, threeStops } from "../helpers";
+import { addStop, legMode, loadProject, openLeg, openPreview, routeReady, saveProject, setBound, setMode, settle, stopMenu, teamsOn, threeStops, openLegPanel } from "../helpers";
 
 // Guided start, mini preview, history and versions, bend-point legs, video camera, teams extras.
 test("guide badges, menu, undo, history and versions, reorder, bend points, video camera, mini preview", async ({ app: page }) => {
@@ -105,7 +105,7 @@ test("guide badges, menu, undo, history and versions, reorder, bend points, vide
   await expect(page.locator("#camera-section .summary-value")).toContainText("zoom 9");
   await page.click("#tab-route");
   leg = await openLeg(page, 0);
-  if (!(await leg.locator(".leg-more").evaluate((d: HTMLDetailsElement) => d.open))) await leg.locator(".leg-more > summary").click();
+  await openLegPanel(leg, "Camera");
   await expect(leg).toContainText("Video setting: 9");
   await expect(leg.locator("select").nth(2)).toContainText("Video (");
 
@@ -139,7 +139,6 @@ test("shared stops, leaderboard, events", async ({ app: page }) => {
   await expect(page.locator("#leaderboard-field")).toBeVisible();
   await page.click("#tab-route");
   const leg = await openLeg(page, 0);
-  if (!(await leg.locator(".leg-more").evaluate((d: HTMLDetailsElement) => d.open))) await leg.locator(".leg-more > summary").click();
   const event = leg.locator('input[aria-label^="Event"]');
   await event.fill("Challenge: eat a Sachertorte");
   await event.blur();

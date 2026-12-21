@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { addStop, loadProject, openLeg, routeReady, saveProject, setBound, setMode, settle, stageIdle } from "../helpers";
+import { addStop, loadProject, openLeg, routeReady, saveProject, setBound, setMode, settle, stageIdle, openLegPanel } from "../helpers";
 import { SELECT_FITS } from "../layout";
 
 // Phone layout: sheet, tabs, menu above the sheet, full-screen preview, the leg row's pills.
@@ -104,7 +104,7 @@ test("sheet, tabs, menu, preview and notes on a phone", async ({ app: page }) =>
 });
 
 // Closed leg rows say what each leg has: up to three pills ("+n" for the rest), all of it in words for screen readers;
-// the open leg's "Style, camera & more" says what the leg sets itself, on its own line.
+// the open leg's "All settings" says what the leg sets itself, on its own line.
 test.describe("leg rows", () => {
   test.use({ deviceScaleFactor: 1 });
   test("pills on a closed row, words for screen readers, the fold's value", async ({ app: page }) => {
@@ -130,17 +130,24 @@ test.describe("leg rows", () => {
     expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
 
     const leg = await openLeg(page, 1);
-    if (!(await leg.locator(".leg-more").evaluate((d: HTMLDetailsElement) => d.open))) await leg.locator(".leg-more > summary").tap();
     const first = await leg.locator(".leg-more-value").innerText();
-    // No option of a leg's selects is clipped on a phone (the inherited ones say "Video (…)").
-    expect(await leg.locator(".leg-details select:visible").evaluateAll(SELECT_FITS)).toEqual([]);
+    // The drawer is a page over the sheet (with a Back button); no option of its selects is clipped on a phone
+    // (the inherited ones say "Video (…)"), on any tab.
+    await openLegPanel(leg);
+    for (const tab of ["Look", "Camera", "Timing"]) {
+      await leg.locator(`.drawer-tab[data-tab="${tab}"]`).tap();
+      expect(await leg.locator(".leg-details select:visible").evaluateAll(SELECT_FITS), tab).toEqual([]);
+    }
+    await leg.locator('.drawer-tab[data-tab="Look"]').tap();
+    await leg.locator("select:has(option[value=dashed])").selectOption("dashed");
+    await settle(page);
+    await leg.locator(".drawer-back").tap();
+    await expect(leg.locator(".leg-drawer")).toBeHidden();
     const pause = leg.locator('.leg-info input[aria-label="Pause at end"]');
     await pause.fill("0");
     await pause.dispatchEvent("change");
     await settle(page);
     await expect(page.locator(".leg").nth(1).locator(".leg-pill")).toHaveCount(0); // a changed pause redraws the row in place
-    await leg.locator("select:has(option[value=dashed])").selectOption("dashed");
-    await settle(page);
     const offset = await page.evaluate(() => { const v = document.querySelector(".leg.is-open .leg-more-value") as HTMLElement | null; return v ? v.getBoundingClientRect().top - v.parentElement!.getClientRects()[0].top : 0; });
     expect(first).toBe("video settings");
     await expect(leg.locator(".leg-more-value")).toHaveText("dashed line");

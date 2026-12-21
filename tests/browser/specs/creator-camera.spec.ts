@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "../fixtures";
 import { creatorTrip, scrubSeconds } from "../creator";
-import { MAGENTA_MARKER, countPixels, loadProject, openLeg, openPreview, routeReady, saveProject, setBound, settle, stageIdle, stopMenu } from "../helpers";
+import { MAGENTA_MARKER, countPixels, loadProject, openLeg, openPreview, routeReady, saveProject, setBound, settle, stageIdle, stopMenu, openLegPanel } from "../helpers";
 
 const cameraZoom = async (page: any) => Number((await page.innerText("#camera-zoom")).split("Zoom ")[1].split(" ")[0]);
 
@@ -78,7 +78,7 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
   // Camera moves along a leg.
   await page.click("#tab-route");
   let leg = await openLeg(page, 0);
-  if (!(await leg.locator(".leg-details").isVisible())) await leg.locator(".leg-more > summary").click();
+  await openLegPanel(leg, "Camera");
   const moves = leg.locator("details.camera-moves");
   await expect(moves).toBeVisible();
   expect(await moves.evaluate((d: HTMLDetailsElement) => d.open)).toBe(false);
@@ -124,6 +124,7 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
   await leg.locator("select:has(option[value=overview])").selectOption("auto");
 
   // Waits along a leg: folded and empty by default; adding one carries the camera moves over to the leg's time.
+  await openLegPanel(leg, "Timing");
   let waits = leg.locator("details.leg-waits");
   await expect(waits).toBeVisible();
   expect(await waits.evaluate((d: HTMLDetailsElement) => d.open)).toBe(false);
@@ -134,8 +135,10 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
   expect(saved[0].waits).toEqual([{ at: 0.5, seconds: 2, note: "" }]);
   await expect(waits.locator("summary")).toContainText("1 wait, 2 s");
   expect(saved[0].keys.map((k: any) => k.at)).not.toEqual(keys.map((k: any) => k.at));
+  await openLegPanel(leg, "Camera");
   await expect(moves.locator(".moves-in-time")).toBeVisible();
   await expect(page.locator("#timeline .wait-mark")).toHaveCount(1);
+  await openLegPanel(leg, "Timing");
   await waits.locator('button[aria-label="More How long wait 1 is"]').click();
   await expect(waits.locator("summary")).toContainText("1 wait, 2.5 s");
   await waits.locator('button[aria-label="Less How long wait 1 is"]').click();
@@ -153,7 +156,7 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
   // Legs joined at a bend point keep their waits in step (shares of the whole run).
   await stopMenu(page, 1, "Hide marker");
   leg = await openLeg(page, 0);
-  if (!(await leg.locator(".leg-details").isVisible())) await leg.locator(".leg-more > summary").click();
+  await openLegPanel(leg, "Timing");
   waits = leg.locator("details.leg-waits");
   if (!(await waits.evaluate((d: HTMLDetailsElement) => d.open))) await waits.locator("summary").click();
   await waits.locator("text=Add a wait").click();

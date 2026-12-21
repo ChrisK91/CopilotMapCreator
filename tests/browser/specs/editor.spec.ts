@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "../fixtures";
-import { countPixels, exportTimeout, ffprobe, mapSettled, openLeg, openPreview, openStop, routeReady, setBound, setMode, settle, solidPng, stageIdle, stopMenu, threeStops, scrubTo } from "../helpers";
+import { countPixels, exportTimeout, ffprobe, mapSettled, openLeg, openPreview, openStop, routeReady, setBound, setMode, settle, solidPng, stageIdle, stopMenu, threeStops, scrubTo, openLegPanel } from "../helpers";
 
 test.use({ permissions: ["clipboard-read", "clipboard-write"] });
 
@@ -64,11 +64,11 @@ test("editor: selection, menus, leg details, styles, preview, export and saving"
   await expect(page.locator("#frame-guide")).toBeHidden();
 
   // ---- Leg details ----
-  await (await openLeg(page, 0)).locator(".leg-more > summary").click();
+  await openLegPanel(await openLeg(page, 0), "Camera");
   const details = page.locator(".leg").nth(0).locator(".leg-details");
-  await expect(details.locator("select").nth(2)).toHaveValue("auto");
+  await expect(details.locator("select:visible").nth(0)).toHaveValue("auto");
   await expect(details).toContainText("Video setting");
-  await details.locator("select").nth(2).selectOption("follow");
+  await details.locator("select:visible").nth(0).selectOption("follow");
   await mapSettled(page); // opening the leg flies the map to it; copy its zoom once it has landed
   const mapZoom = Number((await page.innerText("#zoom-readout")).split(/\s+/)[1]);
   await details.locator("text=Use map zoom").click();

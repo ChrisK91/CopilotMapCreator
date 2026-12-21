@@ -1,7 +1,7 @@
 import { expect, test } from "../fixtures";
 import { creatorDetourTrip, creatorStart, scrubSeconds } from "../creator";
 import { FITS, SAME_LINE } from "../layout";
-import { loadProject, openLeg, openPreview, saveProject, settle } from "../helpers";
+import { loadProject, openLeg, openPreview, saveProject, settle, openLegPanel } from "../helpers";
 
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 const play = async (page: any) => { await openPreview(page); await page.click("#play-button"); };
@@ -17,7 +17,7 @@ test("creator circle: circling a stop, its notes, the way back, open-leg notes, 
   const stopsOf = async () => (await saveProject(page)).teams[0].legs[0].cameraStops;
   const openFold = async (i = 0) => {
     const leg = await openLeg(page, i);
-    if (!(await leg.locator(".leg-details").isVisible())) await leg.locator(".leg-more > summary").click();
+    await openLegPanel(leg, "Camera");
     const fold = leg.locator("details.camera-stops");
     if (!(await fold.evaluate((d: HTMLDetailsElement) => d.open))) await fold.locator(":scope > summary").click();
     return { leg, fold };
@@ -81,14 +81,14 @@ test("creator circle: circling a stop, its notes, the way back, open-leg notes, 
   // "After arriving → Circle the stop" in the leg row: one choice, a 3 s pause if there was none.
   await first(cs); await page.click("#tab-route");
   let leg = await openLeg(page, 0);
-  if (!(await leg.locator(".leg-details").isVisible())) await leg.locator(".leg-more > summary").click();
+  await openLegPanel(leg, "Camera");
   await leg.locator("select.shot-kind").selectOption("orbit"); await settle(page);
   const after = (await saveProject(page)).teams[0].legs[0];
   expect(after.hold).toBe(3);
   expect(after.cameraStops).toHaveLength(1);
   expect(after.cameraStops[0]).toMatchObject({ view: { look: "stop" }, at: 1, hold: 2.5, flyIn: 0.5 });
   leg = await openLeg(page, 0);
-  if (!(await leg.locator(".leg-details").isVisible())) await leg.locator(".leg-more > summary").click();
+  await openLegPanel(leg, "Camera");
   await expect(leg.locator("select.shot-kind")).toHaveValue("orbit");
   await expect(leg.locator('select[aria-label="Camera detour 1 looks at"]')).toHaveValue("stop");
   await leg.locator("select.shot-kind").selectOption("none"); await settle(page);
@@ -154,7 +154,7 @@ test("creator circle: circling a stop, its notes, the way back, open-leg notes, 
   await first(ze); await page.click("#tab-route");
   const lastFold = async () => {
     const l = await openLeg(page, lastLeg);
-    if (!(await l.locator(".leg-details").isVisible())) await l.locator(".leg-more > summary").click();
+    await openLegPanel(l, "Camera");
     const f = l.locator("details.camera-stops");
     if (!(await f.evaluate((d: HTMLDetailsElement) => d.open))) await f.locator(":scope > summary").click();
     return f;
@@ -273,7 +273,7 @@ test("creator circle: circling a stop, its notes, the way back, open-leg notes, 
   wl.teams[0].legs[0].waits = [{ at: 0.5, seconds: 2, note: "" }];
   await first(wl); await page.click("#tab-route");
   leg = await openLeg(page, 0);
-  if (!(await leg.locator(".leg-details").isVisible())) await leg.locator(".leg-more > summary").click();
+  await openLegPanel(leg, "Camera");
   const waits = leg.locator("details.leg-waits");
   await expect(waits).toContainText("The leg still lasts 4 s");
   await setIn(leg.locator('input[aria-label="Duration of leg 1 in seconds"]'), 10);

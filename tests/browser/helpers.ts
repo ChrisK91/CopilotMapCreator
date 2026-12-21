@@ -1,6 +1,6 @@
 import { png } from "./fakes/dem";
 import { execFileSync } from "node:child_process";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 /** Waits until the page has nothing left to do: no routing or search under way, no debounce before an undo step
  *  (`<html data-pending>` is 0), the chip over the map hidden, and two animation frames painted. */
@@ -37,6 +37,17 @@ export async function openLeg(page: Page, i: number) {
   const leg = page.locator(".leg").nth(i);
   if (!((await leg.getAttribute("class")) ?? "").includes("is-open")) await leg.locator(".leg-summary").click();
   return leg;
+}
+
+/**
+ * Opens a leg's settings drawer (the "All settings" button) and, with `tab`, its tab: Look, Camera, Timing or
+ * Teams. Without a tab it stays on the one the drawer shows. Returns the drawer's details (`.leg-details`).
+ */
+export async function openLegPanel(leg: Locator, tab?: string) {
+  const details = leg.locator(".leg-details");
+  if (!(await details.isVisible())) await leg.locator(".leg-more-button").click();
+  if (tab) await leg.locator(`.drawer-tab[data-tab="${tab}"]`).click();
+  return details;
 }
 
 /** Sets a data-bind input that may sit in a closed section. */

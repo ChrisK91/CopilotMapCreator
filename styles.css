@@ -955,7 +955,6 @@ a.menu-item { display: block; color: inherit; text-decoration: none; }
 .leg-open > .hint { margin: 8px 2px 0; }
 .leg-open .file-button { margin: 10px 0 0; }
 .leg-open .leg-details { margin-top: 8px; padding: 10px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; }
-.leg-open .leg-more summary { color: var(--muted); }
 /* The fold's value (what the leg sets itself) on its own line under the title, so it never squeezes it. */
 .leg-more > summary .leg-more-value { display: block; margin: 2px 0 0 14px; font-weight: 500; }
 
@@ -1331,3 +1330,23 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1.5px so
 @media (prefers-reduced-motion: reduce) { .section-fold svg { transition: none; } }
 .section-note { list-style: none; margin: 6px 0; color: var(--muted); font-size: var(--text-sm); }
 .part-name .part-route { display: block; font-weight: 500; font-size: var(--text-sm); color: var(--muted); }
+
+/* Open leg: the glance card, and the drawer with all its settings */
+.leg-info-wide { grid-column: 1 / -1; }
+.leg-info-wide input { width: 100%; }
+.leg-more-button { display: block; width: 100%; margin-top: 10px; padding: 8px 12px; border: 2px solid var(--line); border-radius: var(--radius); background: var(--card); color: var(--ink); text-align: left; cursor: pointer; }
+.leg-more-button:hover { border-color: var(--ink); }
+.leg-more-title { display: flex; justify-content: space-between; font-size: var(--text-md); font-weight: 700; }
+.leg-more-arrow { color: var(--muted); font-size: var(--text-2xl); line-height: 1; }
+.leg-more-button .leg-more-value { display: block; margin: 2px 0 0; color: var(--muted); font-size: var(--text-sm); font-weight: 500; }
+.leg-drawer { position: fixed; z-index: 5; display: flex; flex-direction: column; min-height: 0; border: 2px solid var(--ink); background: var(--paper); box-shadow: var(--shadow-sheet); }
+.leg-drawer[hidden] { display: none; }
+.leg-drawer.is-overlay { border-left-width: 0; border-radius: 0 var(--radius) var(--radius) 0; }
+.drawer-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.drawer-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drawer-tabs { display: flex; gap: 2px; padding: 0 12px; border-bottom: 2px solid var(--line); }
+.drawer-tab { flex: 1; min-height: 40px; padding: 0 8px; border: 0; border-bottom: 3px solid transparent; margin-bottom: -2px; background: none; color: var(--muted); font: inherit; font-weight: 700; cursor: pointer; }
+.drawer-tab[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--ink); }
+.leg-drawer .leg-details, .leg-open .leg-drawer .leg-details { flex: 1; min-height: 0; margin: 0; padding: 12px; overflow-y: auto; overscroll-behavior: contain; border: 0; }
+.leg-drawer .detail-group h3 { display: none; }
+@media (max-width: 760px) { .drawer-tab { min-height: 44px; } .drawer-back { min-height: 44px; } }

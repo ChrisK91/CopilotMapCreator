@@ -1,5 +1,5 @@
 import { test } from "../fixtures";
-import { openLeg, routeReady, scrubTo, settle, stageIdle, teamsOn, newProject } from "../helpers";
+import { openLeg, routeReady, scrubTo, settle, stageIdle, teamsOn, newProject, openLegPanel } from "../helpers";
 
 // Screenshots for UX reviews (desktop and phone, light and dark): empty start, demo, open leg, tabs, preview, team race.
 // On demand: it asserts almost nothing. Run it with E2E_SCREENS=1 (`E2E_SCREENS=1 npm run test:browser -- screens`); the
@@ -21,7 +21,7 @@ for (const [label, options] of [
         await routeReady(page); await settle(page);
         await shot("2-demo");
         const leg = await openLeg(page, 1);
-        if (!(await leg.locator(".leg-details").isVisible())) await leg.locator(".leg-more > summary").click();
+        await openLegPanel(leg);
         await shot("3-open-leg");
         await page.locator("#tab-style").click(); await settle(page);
         await shot("4-style");

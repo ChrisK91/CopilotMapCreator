@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { loadProject, openLeg, routeReady, saveProject, settle } from "../helpers";
+import { loadProject, openLeg, routeReady, saveProject, settle, openLegPanel } from "../helpers";
 
 // Camera motion: the video's curve chip, a leg's own camera motion, the marker motion chip, and undo.
 test("curve chips: video camera motion, a leg's own, marker motion, undo", async ({ app: page }) => {
@@ -25,8 +25,7 @@ test("curve chips: video camera motion, a leg's own, marker motion, undo", async
   // A leg's own camera motion: first item is the video's, pick another, then give it back.
   await page.click("#tab-route");
   const leg = await openLeg(page, 0);
-  const fold = leg.locator("details.leg-more");
-  if (!(await fold.evaluate((d: HTMLDetailsElement) => d.open))) await fold.locator(":scope > summary").click();
+  await openLegPanel(leg, "Camera");
   const legChip = leg.locator('.curve-chip[aria-label^="Camera motion for this leg"]');
   await expect(legChip).toContainText("Video");
   await legChip.click();
@@ -64,6 +63,7 @@ test("curve chips: video camera motion, a leg's own, marker motion, undo", async
   expect(saved.teams[0].legs[0].keys[0].seconds).toBeUndefined();
 
   // The marker's own motion is the same chip.
+  await openLegPanel(leg, "Timing");
   await leg.locator('.curve-chip[aria-label^="Marker motion"]').click();
   await page.getByRole("menuitemradio", { name: /Steady/ }).click();
   await settle(page);
@@ -71,6 +71,7 @@ test("curve chips: video camera motion, a leg's own, marker motion, undo", async
   expect(saved.teams[0].legs[0].easing).toBe("linear");
 
   // Back to the video setting; undo restores the leg's own curve and the chip follows.
+  await openLegPanel(leg, "Camera");
   await legChip.click();
   await page.getByRole("menuitemradio", { name: /Video \(/ }).click();
   await expect(legChip).toContainText("Video");
