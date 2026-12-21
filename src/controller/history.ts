@@ -67,6 +67,8 @@ export function describeChange(before: string, after: string): string {
         const before = sections(a).length;
         const after = sections(b).length;
         if (after !== before) return after > before ? "Added a section" : "Joined sections";
+        const titles = (p: any) => JSON.stringify(Object.values(p.video.sections ?? {}).map((section: any) => section.title === true));
+        if (titles(a) !== titles(b)) return "Changed a section title";
         return names(a) !== names(b) ? "Renamed a section" : "Changed the parts";
       }
       return "Video settings";

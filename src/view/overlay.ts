@@ -21,6 +21,8 @@ export interface OverlayInfo {
   clock: string | null;
   /** A short note at the top: a meet-up (🤝) or the part label (🎬). */
   toast: { text: string; opacity: number; icon: string } | null;
+  /** A section's title card (top third): kicker, name, route. */
+  title?: { kicker: string; name: string; route: string; opacity: number } | null;
   /** Ending card with the distance travelled. */
   stats: { big: string; small: string; opacity: number } | null;
   /** Several teams: who leads, who has finished. */
@@ -253,6 +255,30 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
     context.fillStyle = "#ffffff";
     context.textBaseline = "middle";
     context.fillText(text, width - pad - textWidth - u(12), right + u(16), textWidth);
+    context.restore();
+  }
+
+  // A section's title card: dark, centred in the top third of the frame.
+  if (info.title && info.title.opacity > 0) {
+    const card = info.title;
+    context.save();
+    context.globalAlpha = card.opacity;
+    const boxWidth = Math.min(width - pad * 2, u(380));
+    const x = (width - boxWidth) / 2;
+    const y = height * 0.14 + (1 - card.opacity) * u(-8);
+    context.fillStyle = "rgba(17, 17, 17, 0.86)";
+    roundedRect(context, x, y, boxWidth, u(96), u(14));
+    context.textAlign = "center";
+    context.textBaseline = "top";
+    context.fillStyle = "#e4572e";
+    context.font = `800 ${u(11)}px ${FONT}`;
+    context.fillText(card.kicker.toUpperCase(), width / 2, y + u(12), boxWidth - u(24));
+    context.fillStyle = "#ffffff";
+    context.font = `800 ${u(28)}px ${FONT}`;
+    context.fillText(card.name, width / 2, y + u(28), boxWidth - u(24));
+    context.fillStyle = "#d8d3c8";
+    context.font = `500 ${u(13)}px ${FONT}`;
+    context.fillText(card.route, width / 2, y + u(68), boxWidth - u(24));
     context.restore();
   }
 

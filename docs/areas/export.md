@@ -28,6 +28,8 @@ Frame-by-frame MP4 export, formats and options, what the video shows (layers, ke
 
 Cuts without a name are automatic (Split automatically replaces only these); cuts with a `video.sections` entry are sections, shown as disabled ticks in the Parts dialog and edited in the list. Part names (`partTitle`), the toast, the part select and the chapters list use the section names; chapters use section markers instead of arrivals when sections exist. Parts and sections follow `video.sectionTeam` (default: the first team, never the followed team); old files with cuts get `follow` as owner. Up to 32 parts.
 
+**Title cards:** a titled section plays a dark card in the top third (kicker "Section 2 of 4", the name, "Prague → Munich") for 2.5 s (`TITLE_SECONDS`) **as the owner team leaves the section's first stop**; the first section's card plays as the opening ends. It plays over the departure, not in a pause (`titleCards`, `titleCardAt` in `model/sections.ts`; drawn by `drawOverlay`, cached per timeline in `scene.ts`). Reasons: no timing changes (no pause is written into the legs, switches and in/out points stay), seconds and clock mode behave the same, and a part (which starts at the departure) still holds its card. The card replaces the part chip while it plays. Not built: a card over a meet-up toast or an event banner at the same moment (they overlap).
+
 ### For video editors: perspectives, timecode, markers, text only
 
 - **Perspectives** run the normal export once per camera, with `video.follow` set and the switches cleared, then put both back. Every file has the same timing, and with a timecode the same timecode.

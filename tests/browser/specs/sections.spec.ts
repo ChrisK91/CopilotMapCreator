@@ -110,3 +110,69 @@ test("day labels are offered as sections once, and a trip made of them keeps its
   await expect(page.locator("#status")).toContainText("Made 3 sections");
   await expect(page.locator("#tip button", { hasText: "Make sections" })).toHaveCount(0);
 });
+
+test("section titles: a card as the team leaves, off by default, named bands on the timeline, kept in files", async ({ app: page }) => {
+  test.setTimeout(120_000);
+  await loadProject(page, trip());
+  await stopMenu(page, 2, "Start a new section here");
+  await page.keyboard.type("Mountains");
+  await page.keyboard.press("Tab");
+  const heads = page.locator(".section-head");
+  await heads.nth(0).locator(".section-name").fill("Cities");
+  await heads.nth(0).locator(".section-name").blur();
+  await settle(page);
+
+  // The names are on the journey bar, one band per section.
+  await expect(page.locator(".timeline-section")).toHaveText(["1 · Cities", "2 · Mountains"]);
+
+  // Off by default: no card in the video. The switch is in the header's menu and says so in the header.
+  const cardPixels = () => page.evaluate(() => {
+    const canvas = document.querySelector<HTMLCanvasElement>("#stage .stage-overlay")!;
+    // Inside the card, away from its text: near its left edge, a little below its top (the card is 380 × 96 at the 540 px short side).
+    const u = Math.min(canvas.width, canvas.height) / 540;
+    const x = Math.round(canvas.width / 2 - 170 * u), y = Math.round(canvas.height * 0.14 + 8 * u);
+    const [r, g, b, a] = canvas.getContext("2d")!.getImageData(x, y, 1, 1).data;
+    return { dark: a > 200 && r < 60 && g < 60 && b < 60 };
+  });
+  const watch = async () => {
+    await heads.nth(1).locator('button[title="More actions"]').click();
+    await page.locator(".popover-item", { hasText: "Watch from here" }).click();
+    await expect(page.locator("#player")).toBeVisible();
+  };
+  /** Scrubs to `seconds` after the section's departure (the player opens half a second before it). */
+  const scrubAfter = (seconds: number) => page.evaluate((after) => {
+    const s = document.querySelector<HTMLInputElement>("#scrubber")!;
+    const now = Number(s.dataset.time ?? 0), value = Number(s.value);
+    const total = now / (value / 1000);
+    s.value = String(Math.round(((now + 0.5 + after) / total) * 1000));
+    s.dispatchEvent(new Event("input"));
+  }, seconds);
+  await watch();
+  await scrubAfter(1);
+  await settle(page);
+  expect((await cardPixels()).dark).toBe(false);
+  await page.click("#close-player");
+
+  await heads.nth(1).locator('button[title="More actions"]').click();
+  await page.locator(".popover-item", { hasText: "Show as title in the video" }).click();
+  await expect(heads.nth(1).locator(".section-info")).toContainText("title card");
+  await settle(page);
+  await watch();
+  await scrubAfter(1);
+  await settle(page);
+  expect((await cardPixels()).dark, "the card is on screen one second after the team leaves").toBe(true);
+  await scrubAfter(4);
+  await settle(page);
+  expect((await cardPixels()).dark, "and gone after 2.5 s").toBe(false);
+  await page.click("#close-player");
+
+  // The card is a setting of the section: Undo takes it back, Redo and the file keep it.
+  await page.locator("#undo-button").click();
+  await expect(heads.nth(1).locator(".section-info")).not.toContainText("title card");
+  await page.locator("#redo-button").click();
+  await expect(heads.nth(1).locator(".section-info")).toContainText("title card");
+  const saved = await saveProject(page);
+  expect(Object.values(saved.video.sections).filter((s: any) => s.title)).toHaveLength(1);
+  await loadProject(page, saved);
+  await expect(heads.nth(1).locator(".section-info")).toContainText("title card");
+});

@@ -544,12 +544,12 @@ function readVersion3(data: any): Project {
 }
 
 /** Section names from a file: at most one per cut and a start, names kept short. */
-function readSections(value: unknown): Record<string, { name: string }> {
-  const sections: Record<string, { name: string }> = {};
+function readSections(value: unknown): Record<string, { name: string; title?: boolean }> {
+  const sections: Record<string, { name: string; title?: boolean }> = {};
   if (!value || typeof value !== "object") return sections;
   for (const [key, raw] of Object.entries(value as Record<string, any>).slice(0, MAX_PARTS)) {
     if (key.length > 40) continue;
-    sections[key] = { name: text(raw?.name, 40, "") };
+    sections[key] = { name: text(raw?.name, 40, ""), ...(raw?.title === true ? { title: true } : {}) };
   }
   return sections;
 }

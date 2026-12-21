@@ -107,6 +107,7 @@ export interface ItineraryActions {
   joinSection(key: string): void;
   /** Opens the preview where the section begins. */
   watchSection(key: string): void;
+  setSectionTitle(key: string, on: boolean): void;
   /** Starts the section one stop earlier or later. */
   moveSection(key: string, step: -1 | 1): void;
   /** Ways to meet or ride along with another team from the end of this route. */
@@ -357,7 +358,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
    */
   const inherits = <E extends HTMLSelectElement>(element: E) => {
     const back = h("button", {
-      type: "button", class: "stepper-button stepper-reset", title: "Back to the video's setting", "aria-label": "Use the video's setting",
+      type: "button", class: "stepper-button inherit-back", title: "Back to the video's setting", "aria-label": "Use the video's setting",
       on: { click: () => { element.value = "auto"; element.dispatchEvent(new Event("change", { bubbles: true })); } },
     }, "↺");
     const wrap = h("div", { class: "inherit-field" }, element, back);
@@ -1269,6 +1270,7 @@ function sectionHead(project: Project, team: Team, section: Section, stops: Stop
       const heads = Array.from(list.children).filter((row) => (row as HTMLElement).dataset.sectionHead) as HTMLElement[];
       const allFolded = heads.every((row) => row.classList.contains("is-folded"));
       showMenu(more, [
+        { icon: "🎬", label: section.title ? "Turn the title card off" : "Show as title in the video", detail: "A 2.5 s card with the name as the team leaves", action: () => actions.setSectionTitle(section.key, !section.title) },
         { icon: icon("play_arrow", 18), label: "Watch from here", detail: "Opens the preview where this section begins", action: () => actions.watchSection(section.key) },
         section.number > 1 ? { icon: icon("remove", 18), label: `Join with section ${section.number - 1}`, detail: "The stops stay; this section's name goes", action: () => actions.joinSection(section.key) } : null,
         free(-1) ? { icon: "↑", label: "Start one stop earlier", action: () => actions.moveSection(section.key, -1) } : null,
@@ -1282,7 +1284,7 @@ function sectionHead(project: Project, team: Team, section: Section, stops: Stop
     h("span", { class: "section-number", "aria-hidden": "true" }, String(section.number)),
     name,
     more,
-    h("span", { class: "section-info" }, route, " · ", `${count} ${count === 1 ? "stop" : "stops"}`, seconds === null ? "" : ` · ${formatTime(seconds)}`),
+    h("span", { class: "section-info" }, route, " · ", `${count} ${count === 1 ? "stop" : "stops"}`, seconds === null ? "" : ` · ${formatTime(seconds)}`, section.title ? " · 🎬 title card" : ""),
     // Folded, the legs are told by their pictures.
     h("span", { class: "section-icons", "aria-hidden": "true" }, legs.slice(0, 8).map((leg) => leg.icon).join("")));
   return head;

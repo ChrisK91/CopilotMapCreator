@@ -372,7 +372,7 @@ export interface VideoSettings {
    * stop the team leaves when the section begins) or "start" for the first section. A cut with an entry
    * is a section (it shows in the list); a cut without one is automatic ("Split automatically").
    */
-  sections: Record<string, { name: string }>;
+  sections: Record<string, { name: string; title?: boolean }>;
   /** The team (id) whose stops the cuts and sections refer to; null = the first team. */
   sectionTeam: string | null;
   /** Show "Part 2/4 · Berlin → Prague" at the start of each part. */

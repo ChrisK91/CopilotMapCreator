@@ -4,7 +4,7 @@ import { pathKm } from "../model/geo";
 import { MODES } from "../model/modes";
 import { legKey } from "../model/project";
 import { Route } from "../model/Route";
-import { buildTimeline, formatClock, formatWait } from "../model/clock";
+import { buildTimeline, formatClock, formatWait, type Timeline } from "../model/clock";
 import { stopById } from "../model/project";
 import type { Aspect, LatLng, Project } from "../model/types";
 import type { Moment } from "../model/timeline";
@@ -13,6 +13,7 @@ import type { OverlayInfo } from "./overlay";
 import { hasOwnMarker, markerLook, markerName, markerSettings } from "./marker";
 import { legRuns } from "../model/runs";
 import { partDuration, partTitle, type Part } from "../model/parts";
+import { titleCardAt, titleCards } from "../model/sections";
 import { followAt, followBlends, withVisits } from "../model/follow";
 import { groundAt } from "../services/elevation";
 import { AWARD_SECONDS, scoresAt, signed, timedAwards } from "../model/points";
@@ -218,6 +219,19 @@ const eventLength = (hold: number) => Math.max(EVENT_SECONDS, Math.min(EVENT_LON
 
 /** How long the "Part 2/4 · Berlin → Prague" label stays at the start of a part. */
 const PART_LABEL_SECONDS = 3;
+
+/** The title cards of a timeline (looked up by the frame, so kept per timeline). */
+const cardCache = new WeakMap<object, { key: string; cards: ReturnType<typeof titleCards> }>();
+function cardsFor(project: Project, timeline: Timeline) {
+  const { sections, cuts, sectionTeam } = project.video;
+  if (!Object.values(sections).some((section) => section.title)) return [];
+  const key = JSON.stringify([sections, cuts, sectionTeam, project.video.intro]);
+  const cached = cardCache.get(timeline);
+  if (cached?.key === key) return cached.cards;
+  const cards = titleCards(project, timeline);
+  cardCache.set(timeline, { key, cards });
+  return cards;
+}
 
 /**
  * One frame at `at` seconds into the video. With a `part`, `at` counts from the start of
@@ -728,7 +742,9 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     }
   }
   const clock = clockMode && timing.showClock ? timeline.clockAt(time) : null;
-  if (part && part.count > 1 && video.partLabel && !toast && at < PART_LABEL_SECONDS) {
+  // A section's title card replaces the part chip while it plays.
+  const title = titleCardAt(cardsFor(project, timeline), time);
+  if (!title && part && part.count > 1 && video.partLabel && !toast && at < PART_LABEL_SECONDS) {
     toast = { icon: "🎬", text: `Part ${part.index + 1}/${part.count} · ${partTitle(part)}`, opacity: Math.min(1, at / 0.3, (PART_LABEL_SECONDS - at) / 0.4) };
   }
 
@@ -891,6 +907,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       photo,
       clock: clock === null ? null : formatClock(clock),
       toast,
+      title,
       attribution: video.credits ? attributionFor(theme, terrainOn(video) && !groundOnly(video.layers)) : "",
     } : {
       headline: "", subtitle: "", progress: null, caption: null, legend: null, leaderboard: null,

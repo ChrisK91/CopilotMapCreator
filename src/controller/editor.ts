@@ -19,7 +19,7 @@ import { pathKm } from "../model/geo";
 import { applyPace } from "../model/pace";
 import { legRuns, syncRun, tidyRuns } from "../model/runs";
 import { cutDepartures } from "../model/parts";
-import { canStartSection, joinSection, moveSection, renameSection, sectionsFromDays, sectionsOf, startSection, tidyMessage, tidySections } from "../model/sections";
+import { canStartSection, joinSection, moveSection, renameSection, sectionsFromDays, setSectionTitle, sectionsOf, startSection, tidyMessage, tidySections } from "../model/sections";
 import { MAX_CAMERA_STOPS, pauseEndsVideo, playingStops, reconcileStops, replaceShot, stopHiddenSeconds, timedStops } from "../model/cameraStops";
 import { followAt } from "../model/follow";
 import { runSeconds } from "../model/waits";
@@ -721,6 +721,12 @@ export function setupEditor() {
     renameSection(key, name) {
       renameSection(project(), key, name);
       notify("look");
+      drawTimeline();
+    },
+    setSectionTitle(key, on) {
+      setSectionTitle(project(), key, on);
+      notify("stops");
+      setStatus(on ? "This section opens with a title card in the video (2.5 s, as the team leaves)." : "No title card for this section.", true);
     },
     joinSection(key) {
       const name = joinSection(project(), key);

@@ -3,7 +3,7 @@ import { buildTimeline } from "../../../src/model/clock";
 import { chapters, videoMarkers } from "../../../src/model/markers";
 import { cutCandidates, partTeam, partTitle, videoParts } from "../../../src/model/parts";
 import { createTeam, readProject, serializeProject } from "../../../src/model/project";
-import { canStartSection, joinSection, moveSection, renameSection, sectionsOf, startSection, tidyMessage, tidySections } from "../../../src/model/sections";
+import { canStartSection, joinSection, moveSection, renameSection, sectionsOf, setSectionTitle, startSection, tidyMessage, tidySections, titleCardAt, titleCards, TITLE_SECONDS } from "../../../src/model/sections";
 import { straightTrip } from "../../fixtures/trip";
 
 /** A trip of five stops, "Stop 1".."Stop 5". */
@@ -146,5 +146,25 @@ describe("sections", () => {
     renameSection(project, project.stops[1].id, "Hills");
     renameSection(project, project.stops[2].id, "Lakes");
     expect(chaptersOf()).toEqual(["0:00 Coast", "0:30 Hills", "1:00 Lakes"]);
+  });
+});
+
+describe("title cards", () => {
+  it("are off until a section asks, play as the team leaves, one at a time", () => {
+    const { project, routes, paths } = trip();
+    startSection(project, project.stops[2].id);
+    renameSection(project, project.stops[2].id, "Mountains");
+    const timeline = buildTimeline(project, routes, paths);
+    expect(titleCards(project, timeline)).toEqual([]);
+    setSectionTitle(project, project.stops[2].id, true);
+    renameSection(project, project.stops[2].id, "Peaks"); // a rename keeps the switch
+    const cards = titleCards(project, timeline);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toMatchObject({ kicker: "Section 2 of 2", name: "Peaks" });
+    expect(titleCardAt(cards, cards[0].at - 0.1)).toBeNull();
+    expect(titleCardAt(cards, cards[0].at + 1)?.opacity).toBe(1);
+    expect(titleCardAt(cards, cards[0].at + TITLE_SECONDS + 0.1)).toBeNull();
+    setSectionTitle(project, project.stops[2].id, false);
+    expect(titleCards(project, timeline)).toEqual([]);
   });
 });

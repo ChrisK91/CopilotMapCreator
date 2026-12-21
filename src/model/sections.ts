@@ -1,4 +1,5 @@
-import { cutCandidates, partTeam } from "./parts";
+import { cutCandidates, cutDepartures, partTeam } from "./parts";
+import type { Timeline } from "./clock";
 import { MAX_PARTS, teamStops } from "./project";
 import type { Project } from "./types";
 
@@ -19,6 +20,8 @@ export interface Section {
   /** "start" or the id of the stop the section begins at (the team leaves it when the section starts). */
   key: string;
   name: string;
+  /** Plays as a title card in the video (off unless the person turns it on). */
+  title: boolean;
   /** 1-based, among the sections. */
   number: number;
   /** Positions in the team's stops: the first stop of the section and the stop where it ends (where the next begins). */
@@ -38,7 +41,7 @@ export function sectionsOf(project: Project): Section[] {
   const bounds = [0, ...starts];
   return bounds.map((from, i) => {
     const key = i === 0 ? SECTION_START : stops[from].id;
-    return { key, name: project.video.sections[key]?.name ?? "", number: i + 1, from, to: i < starts.length ? starts[i] : stops.length - 1 };
+    return { key, name: project.video.sections[key]?.name ?? "", title: project.video.sections[key]?.title === true, number: i + 1, from, to: i < starts.length ? starts[i] : stops.length - 1 };
   });
 }
 
@@ -57,7 +60,14 @@ export function startSection(project: Project, stopId: string): boolean {
 }
 
 export function renameSection(project: Project, key: string, name: string) {
-  project.video.sections[key] = { name: name.trim().slice(0, SECTION_NAME_MAX) };
+  project.video.sections[key] = { ...project.video.sections[key], name: name.trim().slice(0, SECTION_NAME_MAX) };
+}
+
+/** Turns a section's title card in the video on or off. */
+export function setSectionTitle(project: Project, key: string, on: boolean) {
+  const entry = project.video.sections[key] ?? { name: "" };
+  if (on) entry.title = true; else delete entry.title;
+  project.video.sections[key] = entry;
 }
 
 /** Takes away the cut that starts a section (the stops stay). Gives back the name that went with it. */
@@ -187,4 +197,44 @@ export function tidyMessage(result: TidyResult): string {
   }
   if (!result.dropped && result.lost.length) said.push(`The name of a section (${result.lost.join(", ")}) went with its cut`);
   return said.length ? `${said.join(". ")}.` : "";
+}
+
+/** How long a section's title card stays on screen. */
+export const TITLE_SECONDS = 2.5;
+
+export interface TitleCard {
+  kicker: string;
+  name: string;
+  route: string;
+  /** Video second at which the card appears: as the team leaves the section's first stop (after the opening for the first section). */
+  at: number;
+}
+
+/**
+ * The title cards of the sections that have one switched on. They play over the departure (not in a pause), so they
+ * change no timing, no part starts later than its card, and clock mode works the same as seconds mode.
+ */
+export function titleCards(project: Project, timeline: Timeline): TitleCard[] {
+  const sections = sectionsOf(project).filter((section) => section.title);
+  if (!sections.length) return [];
+  const count = sectionsOf(project).length;
+  const stops = teamStops(project, partTeam(project));
+  const times = cutDepartures(project, timeline);
+  const hasTrip = project.teams.some((team) => team.legs.length);
+  return sections.map((section) => ({
+    kicker: `Section ${section.number} of ${count}`,
+    name: section.name || `Section ${section.number}`,
+    route: `${stops[section.from]?.name ?? ""} → ${stops[section.to]?.name ?? ""}`,
+    at: section.key === SECTION_START ? (hasTrip ? project.video.intro : 0) : times.get(section.key) ?? 0,
+  }));
+}
+
+/** The title card on screen at `time`, with its opacity, or null. */
+export function titleCardAt(cards: TitleCard[], time: number): (TitleCard & { opacity: number }) | null {
+  for (const card of cards) {
+    const age = time - card.at;
+    if (age < 0 || age > TITLE_SECONDS) continue;
+    return { ...card, opacity: Math.max(0, Math.min(1, age / 0.4, (TITLE_SECONDS - age) / 0.5)) };
+  }
+  return null;
 }
