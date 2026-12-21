@@ -701,13 +701,13 @@ export function setupPlayer() {
   }
   function drawPanel() {
     renderPartsPanel(panel, store.project, parts, part, {
-      changed: () => {
+      changed: (newOwner) => {
         // A new team for the sections can leave cuts on stops it doesn't visit: say so.
         const result = tidySections(store.project);
         const owner = partTeam(store.project).name;
         const said = tidyMessage(result) || (result.ignored ? `${result.ignored === 1 ? "A cut sits" : `${result.ignored} cuts sit`} on a stop ${owner} doesn't visit, so it makes no part.` : "");
         if (said) setStatus(said, true);
-        notify("look");
+        notify(newOwner ? "stops" : "look");
       },
       autoSplit(maxSeconds) {
         // Sections the person made stay; the automatic cuts are worked out again.

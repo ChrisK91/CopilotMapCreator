@@ -25,6 +25,7 @@ test("leg drawer: glance card, tabs, J/K from leg to leg, Back, beside the list 
   // Opened by the person, the keyboard goes on in the drawer.
   await openLegPanel(leg);
   await expect(leg.locator('.drawer-tab[aria-selected="true"]')).toBeFocused();
+  await expect(leg.locator(".drawer-title")).toHaveText("Berlin → Dresden");
   await openLegPanel(leg, "Look");
   await expect(leg.locator(".drawer-tab")).toHaveText(["Look", "Camera", "Timing"]);
   await expect(leg.locator('.leg-details [aria-label="Line"]')).toBeVisible();

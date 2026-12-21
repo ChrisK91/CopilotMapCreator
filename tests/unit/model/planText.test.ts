@@ -28,9 +28,18 @@ describe("trip as text", () => {
     expect(text.split("\n")).toEqual(["## Coast", "Stop 1", "Stop 2 · road", "## Mountains", "Stop 3 · rail 9s pause 2s", "Stop 4 · road", "| Day 2", "Stop 5 · road"]);
     // Applying the very same text changes nothing: the same stops, legs and sections.
     const before = JSON.stringify(project);
-    const { result } = apply(project, text);
+    const { result, slots } = apply(project, text);
+    // The check counts the legs whose mode, seconds or pause the text changes.
+    expect(planSummary(project, project.teams[0], slots).legs).toBe(0);
+    const edited = matchPlan(project, project.teams[0], readPlan(text.replace("rail 9s pause 2s", "rail 9s").replace("Stop 2 · road", "Stop 2 · bike")), "replace");
+    expect(planSummary(project, project.teams[0], edited).legs).toBe(2);
     expect(result).toMatchObject({ added: 0, removed: 0, legsReset: 0 });
     expect(JSON.parse(JSON.stringify(project))).toEqual(JSON.parse(before));
+    // The first section begins by itself: without a name it needs no line, except to keep its title card.
+    renameSection(project, "start", "");
+    expect(writePlan(project, project.teams[0]).split("\n")[0]).toBe("Stop 1");
+    setSectionTitle(project, "start", true);
+    expect(writePlan(project, project.teams[0]).split("\n")[0]).toBe("##");
   });
 
   it("keeps a stop's settings when its line is renamed or moved; new lines are new stops; missing lines go", () => {

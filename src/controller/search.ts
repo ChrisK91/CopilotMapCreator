@@ -1,7 +1,7 @@
 import { ambiguous, commaList, formatStopLine, parseList, parseStopLine, type PlanLine } from "../model/plan";
 import type { LatLng, Stop } from "../model/types";
 import { airportPairIn, clearlyAirportCodes, flightNumberIn, lookupAirport, lookupFlight, type Airport, type Flight } from "../services/flights";
-import { searchPlaces, type Place } from "../services/geocoding";
+import { PlaceNotFound, searchPlaces, type Place } from "../services/geocoding";
 import { $, h, setBusy, setStatus } from "../view/dom";
 import { icon } from "../view/icons";
 
@@ -71,20 +71,24 @@ export function setupSearch(handlers: SearchHandlers) {
   };
 
   /** Puts the chosen places in (one step to undo); what didn't go in stays in the box, to fix and send again. */
-  function commit(lines: PlanLine[], picks: (Place | null)[]) {
+  function commit(lines: PlanLine[], picks: (Place | null)[], silent: Set<PlanLine>) {
     const index = picks.flatMap((place, i) => (place ? [i] : []));
     const missing = lines.filter((_, i) => !picks[i]);
     const added = handlers.addMany(index.map((i) => picks[i]!), index.map((i) => lines[i]));
     const left = [...missing, ...index.slice(added).map((i) => lines[i])];
     putBack(left);
     const noRoom = index.length - added;
+    const names = (which: PlanLine[]) => which.map((line) => line.name).join(", ");
+    const unknown = missing.filter((line) => !silent.has(line)), unanswered = missing.filter((line) => silent.has(line));
     setStatus(left.length
-      ? `Added ${added} ${added === 1 ? "place" : "places"}.${missing.length ? ` Not found: ${missing.map((line) => line.name).join(", ")}.` : ""}${noRoom ? ` No room for ${noRoom} more (a trip has up to 100 stops).` : ""} The rest is still in the search box.`
+      ? `Added ${added} ${added === 1 ? "place" : "places"}.${unknown.length ? ` Not found: ${names(unknown)}.` : ""}${unanswered.length ? ` The search didn't answer for ${names(unanswered)}: try again.` : ""}${noRoom ? ` No room for ${noRoom} more (a trip has up to 100 stops).` : ""} The rest is still in the search box.`
       : `Added ${added} places. Wrong one? Pick “Find the right place” in the stop's ⋯ menu.`);
+    // After a long review the box can be out of view: it holds what is left.
+    if (left.length) form.scrollIntoView({ block: "nearest" });
   }
 
   /** A list with a name that could be several places: each one's best match, to check before it goes in. */
-  function review(lines: PlanLine[], found: Place[][]) {
+  function review(lines: PlanLine[], found: Place[][], silent: Set<PlanLine>) {
     const picks: (Place | null)[] = found.map((places) => places[0] ?? null);
     // The list is in the box while it is checked, so closing the results (Escape, a click on the map) loses nothing.
     const typed = input.value;
@@ -93,7 +97,7 @@ export function setupSearch(handlers: SearchHandlers) {
     const rows = lines.map((line, i) => {
       const places = found[i];
       const detail = (place: Place) => [place.name, place.context].filter(Boolean).join(" · ");
-      if (!places.length) return h("li", { class: "review-row is-missing" }, h("span", { class: "review-mark", "aria-hidden": "true" }, "⚠"), h("b", {}, line.name), h("span", {}, "Not found: stays in the box"));
+      if (!places.length) return h("li", { class: "review-row is-missing" }, h("span", { class: "review-mark", "aria-hidden": "true" }, "⚠"), h("b", {}, line.name), h("span", {}, silent.has(line) ? "The search didn't answer: stays in the box" : "Not found: stays in the box"));
       const unsure = ambiguous(places);
       const mark = h("span", { class: "review-mark", "aria-hidden": "true" }, unsure ? "⚠" : "✓");
       const select = h("select", {
@@ -106,9 +110,11 @@ export function setupSearch(handlers: SearchHandlers) {
     const count = () => picks.filter(Boolean).length;
     const finish = (add: boolean) => {
       close();
+      // The keyboard goes on in the box (not on phones, where it would open the on-screen one).
+      if (!window.matchMedia("(pointer: coarse)").matches) input.focus();
       if (add) {
         if (input.value === boxed) input.value = typed;
-        commit(lines, picks);
+        commit(lines, picks, silent);
       } else { setStatus("Nothing was added; the list is still in the search box."); }
     };
     results.replaceChildren(
@@ -126,6 +132,8 @@ export function setupSearch(handlers: SearchHandlers) {
     input.value = "";
     let cancelled = false;
     const found: Place[][] = [];
+    /** Lines the search gave no answer for (offline, a busy server): not the same as no such place. */
+    const silent = new Set<PlanLine>();
     // Each name gets its best matches; a clean list goes in together afterwards (one step to undo). The
     // lookups wait 1.1 s each (a polite pace for the free service), so say how long is left.
     for (const [i, line] of lines.entries()) {
@@ -134,7 +142,8 @@ export function setupSearch(handlers: SearchHandlers) {
       setBusy("search", `Looking up ${i + 1} of ${lines.length}: ${line.name}…${lines.length > 4 ? ` about ${left} s left` : ""}`, () => { cancelled = true; });
       try {
         found.push(await searchPlaces(line.name, 5));
-      } catch {
+      } catch (error) {
+        if (!(error instanceof PlaceNotFound)) silent.add(line);
         found.push([]);
       }
     }
@@ -146,8 +155,8 @@ export function setupSearch(handlers: SearchHandlers) {
       return;
     }
     // Only a name that could be several places asks first; a clean list goes straight in, as before.
-    if (found.some(ambiguous)) review(lines, found);
-    else commit(lines, found.map((places) => places[0] ?? null));
+    if (found.some(ambiguous)) review(lines, found, silent);
+    else commit(lines, found.map((places) => places[0] ?? null), silent);
   }
 
   /** A result button; highlighting it (mouse or keyboard) previews it on the map. */
@@ -273,6 +282,8 @@ export function setupSearch(handlers: SearchHandlers) {
   form.addEventListener("keydown", (event) => {
     const buttons = Array.from(results.querySelectorAll<HTMLButtonElement>("button"));
     const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    // In the review's selects the arrows pick a place.
+    if (event.target instanceof HTMLSelectElement && event.key !== "Escape") return;
     if (event.key === "Escape") {
       if (!results.hidden) close();
       else if (replacing) stopReplacing();

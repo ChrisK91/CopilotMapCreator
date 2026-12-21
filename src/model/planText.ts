@@ -37,7 +37,8 @@ export function writePlan(project: Project, team: Team): string {
     const stop = project.stops.find((item) => item.id === id);
     if (!stop) return;
     const section = byStart.get(i === 0 ? SECTION_START : id);
-    if (section) lines.push(section.name ? `## ${section.name}` : "##");
+    // The first section begins by itself: a bare "##" at the top would say nothing (but keeps its title card).
+    if (section && (section.name || i > 0 || section.title)) lines.push(section.name ? `## ${section.name}` : "##");
     const leg = i > 0 ? team.legs[i - 1] : null;
     if (stop.showMarker === false) {
       lines.push(`~ ${stop.name}`);
@@ -235,6 +236,18 @@ function placeSections(project: Project, team: Team, slots: Slot[], used: { slot
   return { starts, lost };
 }
 
+/** Kept legs whose mode, seconds or pause the text changes. */
+function changedLegs(team: Team, used: { slot: Slot }[], mode: "replace" | "add"): number {
+  return used.filter(({ slot: { entry } }, i) => {
+    const at = i ? keptLeg(used, i) : null;
+    if (at === null || entry.hidden || mode === "add") return false;
+    const leg = team.legs[at];
+    return (entry.mode !== undefined && entry.mode !== leg.mode && leg.mode !== "gpx")
+      || (entry.seconds === undefined ? !leg.autoDuration : leg.autoDuration || entry.seconds !== leg.duration)
+      || (entry.pause ?? 0) !== leg.hold;
+  }).length;
+}
+
 /** What applying would do, in words for the person (before they confirm). `hasPlace`: was a place found for this slot. */
 export function planSummary(project: Project, team: Team, slots: Slot[], mode: "replace" | "add" = "replace", hasPlace: (index: number) => boolean = () => true, unused: string[] = []) {
   const { used, noRoom } = usedSlots(project, team, slots, hasPlace);
@@ -247,6 +260,7 @@ export function planSummary(project: Project, team: Team, slots: Slot[], mode: "
     moved: movedCount(slots),
     photos: dropped.reduce((sum, stop) => sum + stop.photos.length + (stop.image ? 1 : 0), 0),
     dropped,
+    legs: changedLegs(team, used, mode),
     noRoom,
     lostLegs: lostLegs(project, team, used),
     lostSections: placeSections(project, team, slots, used, unused, mode).lost,

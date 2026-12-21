@@ -33,6 +33,11 @@ describe("sections", () => {
     expect(canStartSection(project, project.stops[2].id)).toBe(false); // a bend point
     expect(canStartSection(project, project.stops[0].id)).toBe(false); // the first stop
     expect(canStartSection(project, project.stops[4].id)).toBe(false); // the last stop
+    project.video.cuts = [project.stops[1].id];
+    expect(canStartSection(project, project.stops[1].id)).toBe(true); // an automatic cut can become a section
+    startSection(project, project.stops[1].id);
+    expect(canStartSection(project, project.stops[1].id)).toBe(false); // one begins here already
+    joinSection(project, project.stops[1].id);
     expect(startSection(project, project.stops[1].id)).toBe(true);
     renameSection(project, project.stops[1].id, "A");
     // One stop later skips the bend point: Stop 4.
@@ -166,5 +171,8 @@ describe("title cards", () => {
     expect(titleCardAt(cards, cards[0].at + TITLE_SECONDS + 0.1)).toBeNull();
     setSectionTitle(project, project.stops[2].id, false);
     expect(titleCards(project, timeline)).toEqual([]);
+    // Without a name the route is the title, not the number the kicker already says.
+    setSectionTitle(project, "start", true);
+    expect(titleCards(project, timeline)[0]).toMatchObject({ kicker: "Section 1 of 2", name: "Stop 1 → Stop 3", route: "" });
   });
 });

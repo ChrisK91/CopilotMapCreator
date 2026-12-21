@@ -135,8 +135,17 @@ test("a typed list goes in as one step; names not found stay in the box; Cancel 
   await expect(stops).toHaveCount(0);
   await page.click("#redo-button");
   await expect(stops).toHaveCount(2);
+  // A search that gave no answer is not "not found".
+  await page.route(/nominatim.*q=vienna/, (route) => route.fulfill({ status: 503, body: "" }));
+  await search("vienna; nowhereville");
+  await expect(page.locator("#status")).toContainText("Not found: nowhereville. The search didn't answer for vienna: try again.", { timeout: 20000 });
+  await expect(page.locator("#search-input")).toHaveValue("vienna; nowhereville");
+  await page.unroute(/nominatim.*q=vienna/);
   // Cancel while the places are looked up: nothing is added and the whole list is back in the box.
   await search("vienna; rome; paris");
+  // The chip lies beside the map's tools, not over them.
+  const chip = (await page.locator("#map-busy").boundingBox())!, tools = (await page.locator(".map-tools").boundingBox())!;
+  expect(chip.y).toBeGreaterThanOrEqual(tools.y + tools.height);
   await page.locator("#map-busy-cancel").click();
   await expect(page.locator("#search-input")).toHaveValue("vienna; rome; paris");
   await expect(page.locator("#map-busy")).toBeHidden();
@@ -162,9 +171,14 @@ test("a list can say how to travel; a name that fits several places asks first",
   await expect(page.locator(".stop")).toHaveCount(3);
   const pick = page.locator('select[aria-label="Which springfield?"]');
   await expect(pick.locator("option")).toHaveCount(3);
+  // The arrow keys pick in the select (they don't jump to the buttons under it).
+  await expect(pick).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(pick).toBeFocused();
   await pick.selectOption({ index: 1 });
   await page.locator(".review-actions .button", { hasText: "Add 3 stops" }).click();
   await expect(page.locator(".stop")).toHaveCount(6);
+  await expect(page.locator("#search-input")).toBeFocused();
   await expect(page.locator(".stop-name").nth(4)).toHaveValue("Springfield");
   const after = await saveProject(page);
   expect(Math.round(after.stops.find((s: any) => s.name === "Springfield").lat)).toBe(42); // the second hit: Massachusetts

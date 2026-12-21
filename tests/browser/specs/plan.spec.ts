@@ -55,16 +55,26 @@ test("trip as text: add lines after the trip; edit it as text, keeping the setti
   await openPlan(page);
   await expect(page.locator(".plan-text")).toHaveValue("rome\nparis\nlondon");
   await page.keyboard.press("Escape");
+  await expect(page.locator("#menu summary")).toBeFocused();
 
   // Edit: the trip comes as text; a renamed line moves the same stop, a deleted line removes one, and the
   // legs between stops that stayed neighbours keep every setting.
   await openPlan(page);
+  await page.locator(".plan-text").fill("oslo");
   await page.locator("#plan-dialog button", { hasText: "Edit the current trip as text" }).click();
+  // Going back and forth between adding and editing keeps both texts.
+  await page.locator(".plan-text").fill("Berlin");
+  await page.locator("#plan-dialog button", { hasText: "Add new stops instead" }).click();
+  await expect(page.locator(".plan-text")).toHaveValue("oslo");
+  await expect(page.locator(".plan-mode")).toContainText("Adds these stops");
+  await page.locator("#plan-dialog button", { hasText: "Edit the current trip as text" }).click();
+  await expect(page.locator(".plan-text")).toHaveValue("Berlin");
+  await page.locator("#plan-dialog button", { hasText: "Start over from the trip" }).click();
   const text = await page.locator(".plan-text").inputValue();
   expect(text.split("\n")).toEqual(["Berlin", "Dresden · road 6s", "Prague · road 6s", "Vienna · road 6s", "Salzburg · rail 8s pause 2s", "Munich · rail"]);
   await page.locator(".plan-text").fill(text.replace("Dresden · road 6s", "Leipzig · road 6s").replace("\nMunich · rail", ""));
   await page.locator("#plan-dialog button", { hasText: "Check places" }).click();
-  await expect(page.locator(".plan-summary")).toContainText("moves 1 to a new place, removes 1", { timeout: 20000 });
+  await expect(page.locator(".plan-summary")).toContainText("moves 1 to a new place, removes 1: Munich.", { timeout: 20000 });
   // Undo doesn't reach the trip behind the dialog (the check holds its stops).
   await page.locator("#plan-dialog button", { hasText: "Check places" }).focus();
   const edited = await page.locator(".plan-text").inputValue();

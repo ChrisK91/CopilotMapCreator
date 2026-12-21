@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { loadProject, openPreview, saveProject, settle, stopMenu } from "../helpers";
+import { loadProject, openLeg, openPreview, saveProject, settle, stopMenu } from "../helpers";
 
 // Sections: named parts of the trip, the export cuts the person made in the list.
 const PLACES: [string, number, number][] = [["Berlin", 52.52, 13.4], ["Dresden", 51.05, 13.74], ["Prague", 50.08, 14.43], ["Vienna", 48.21, 16.37], ["Salzburg", 47.8, 13.04], ["Munich", 48.14, 11.58]];
@@ -20,6 +20,7 @@ test("sections: made in the list, named, folded, joined with Undo, kept in files
   const heads = page.locator(".section-head");
   await expect(heads).toHaveCount(2);
   await expect(heads.nth(1).locator(".section-name")).toBeFocused();
+  await expect(page.locator(".timeline-section")).toHaveText(["Section 1", "Section 2"]);
   await page.keyboard.type("Mountains");
   await page.keyboard.press("Tab");
   await heads.nth(0).locator(".section-name").fill("Coast and cities");
@@ -27,6 +28,14 @@ test("sections: made in the list, named, folded, joined with Undo, kept in files
   // The header sits between the stop where the section begins and the leg out of it.
   expect(await heads.nth(1).evaluate((el) => [el.previousElementSibling?.querySelector<HTMLInputElement>(".stop-name")?.value, el.nextElementSibling?.className.split(" ")[0]])).toEqual(["Prague", "leg"]);
   await expect(heads.nth(1).locator(".section-info")).toContainText("Prague → Munich");
+  // The header follows a stop's new name and a leg's new length.
+  await page.locator(".stop-name").nth(5).fill("München");
+  await page.locator(".stop-name").nth(5).blur();
+  await expect(heads.nth(1).locator(".section-info")).toContainText("Prague → München · 4 stops · 0:18");
+  const last = await openLeg(page, 4);
+  await last.locator('.leg-info input[aria-label="Pause at end"]').fill("2");
+  await last.locator('.leg-info input[aria-label="Pause at end"]').blur();
+  await expect(heads.nth(1).locator(".section-info")).toContainText("0:20");
   await stopMenu(page, 4, "Start a new section here");
   await expect(heads).toHaveCount(3);
   await expect(heads.nth(2).locator(".section-name")).toBeFocused();
@@ -113,7 +122,8 @@ test("day labels are offered as sections once, and a trip made of them keeps its
 
 test("section titles: a card as the team leaves, off by default, named bands on the timeline, kept in files", async ({ app: page }) => {
   test.setTimeout(120_000);
-  await loadProject(page, trip());
+  const data = { ...trip(), video: { headline: "A long summer through the middle of Europe" } };
+  await loadProject(page, data);
   await stopMenu(page, 2, "Start a new section here");
   await page.keyboard.type("Mountains");
   await page.keyboard.press("Tab");
@@ -128,11 +138,13 @@ test("section titles: a card as the team leaves, off by default, named bands on 
   // Off by default: no card in the video. The switch is in the header's menu and says so in the header.
   const cardPixels = () => page.evaluate(() => {
     const canvas = document.querySelector<HTMLCanvasElement>("#stage .stage-overlay")!;
-    // Inside the card, away from its text: near its left edge, a little below its top (the card is 380 × 96 at the 540 px short side).
+    // Inside the card, away from its text: near its right edge (the headline ends before it), a little below its top (the card is 380 × 96 at the 540 px short side).
     const u = Math.min(canvas.width, canvas.height) / 540;
-    const x = Math.round(canvas.width / 2 - 170 * u), y = Math.round(canvas.height * 0.14 + 8 * u);
+    const x = Math.round(canvas.width / 2 + 170 * u), y = Math.round(canvas.height * 0.14 + 8 * u);
     const [r, g, b, a] = canvas.getContext("2d")!.getImageData(x, y, 1, 1).data;
-    return { dark: a > 200 && r < 60 && g < 60 && b < 60 };
+    // The video's title, top left: it reaches under the card, so it steps aside while the card is up.
+    const headline = canvas.getContext("2d")!.getImageData(Math.round(28 * u), Math.round(47 * u), 1, 1).data[3] > 200;
+    return { dark: a > 200 && r < 60 && g < 60 && b < 60, headline };
   });
   const watch = async () => {
     await heads.nth(1).locator('button[title="More actions"]').click();
@@ -156,14 +168,16 @@ test("section titles: a card as the team leaves, off by default, named bands on 
   await heads.nth(1).locator('button[title="More actions"]').click();
   await page.locator(".popover-item", { hasText: "Show as title in the video" }).click();
   await expect(heads.nth(1).locator(".section-info")).toContainText("title card");
+  // The keyboard goes on at the header.
+  await expect(heads.nth(1).locator('button[title="More actions"]')).toBeFocused();
   await settle(page);
   await watch();
   await scrubAfter(1);
   await settle(page);
-  expect((await cardPixels()).dark, "the card is on screen one second after the team leaves").toBe(true);
+  expect(await cardPixels(), "the card is on screen one second after the team leaves, alone").toEqual({ dark: true, headline: false });
   await scrubAfter(4);
   await settle(page);
-  expect((await cardPixels()).dark, "and gone after 2.5 s").toBe(false);
+  expect(await cardPixels(), "and gone after 2.5 s").toEqual({ dark: false, headline: true });
   await page.click("#close-player");
 
   // The card is a setting of the section: Undo takes it back, Redo and the file keep it.
@@ -175,4 +189,39 @@ test("section titles: a card as the team leaves, off by default, named bands on 
   expect(Object.values(saved.video.sections).filter((s: any) => s.title)).toHaveLength(1);
   await loadProject(page, saved);
   await expect(heads.nth(1).locator(".section-info")).toContainText("title card");
+});
+
+test("sections of two teams: made in the list of the team they follow, which can change under Export in parts", async ({ app: page }) => {
+  const data = trip() as any;
+  data.teams.push({ id: "t2", name: "Blue", stopIds: ["s0", "s2", "s5"], legs: [{ mode: "rail", duration: 6 }, { mode: "rail", duration: 6 }] });
+  await loadProject(page, data);
+  await stopMenu(page, 2, "Start a new section here");
+  const heads = page.locator(".section-head");
+  await expect(heads).toHaveCount(2);
+  const offered = async (i: number) => {
+    await page.locator(".stop").nth(i).locator('button[title="More actions"]').click();
+    const count = await page.locator(".popover-item", { hasText: "Start a new section here" }).count();
+    await page.keyboard.press("Escape");
+    return count;
+  };
+  expect(await offered(2), "a section begins here already").toBe(0);
+  expect(await offered(3)).toBe(1);
+  await page.locator(".team-chip", { hasText: "Blue" }).click();
+  await expect(page.locator(".section-note")).toContainText("Sections follow Me");
+  expect(await offered(1), "Blue's list shows no headers").toBe(0);
+  // Its trip can't be edited as text while another team shares its stops: the dialog says why.
+  await page.click("#menu summary");
+  await page.click("#plan-item");
+  await expect(page.locator(".plan-mode")).toContainText("another team uses some of its stops");
+  await page.keyboard.press("Escape");
+  await openPreview(page);
+  await page.click("#parts-button");
+  await page.locator("#parts-panel select").selectOption({ label: "Blue" });
+  await page.keyboard.press("Escape");
+  await page.click("#close-player");
+  await expect(page.locator(".section-note")).toHaveCount(0);
+  await expect(heads).toHaveCount(2);
+  // On a phone its buttons are as big as a thumb needs.
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const button of await heads.nth(1).locator("button").all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 });

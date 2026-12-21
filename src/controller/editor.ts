@@ -18,7 +18,7 @@ import type { Airport } from "../services/flights";
 import { pathKm } from "../model/geo";
 import { applyPace } from "../model/pace";
 import { legRuns, syncRun, tidyRuns } from "../model/runs";
-import { cutDepartures } from "../model/parts";
+import { cutDepartures, partTeam } from "../model/parts";
 import { canStartSection, joinSection, moveSection, renameSection, sectionsFromDays, setSectionTitle, sectionsOf, startSection, tidyMessage, tidySections } from "../model/sections";
 import { MAX_CAMERA_STOPS, pauseEndsVideo, playingStops, reconcileStops, replaceShot, stopHiddenSeconds, timedStops } from "../model/cameraStops";
 import { followAt } from "../model/follow";
@@ -42,7 +42,7 @@ import { tidySwitches } from "../model/follow";
 import { markerLeaves } from "../model/camera";
 import { hasPicture, markerLook, markerPreview, markerSettings } from "../view/marker";
 import { SHAPES, SHAPE_HINTS, SHAPE_NAMES } from "../view/markerShape";
-import { closeLegSettings, openLegSettings, openTeamSettings, refreshOpenLegs, renderItinerary, renderPictures, renderSummary, renderTeams, updateLegNotes, updateLegTimes, type ItineraryActions, type PictureActions, type Selection, type TeamActions } from "../view/itinerary";
+import { closeLegSettings, openLegSettings, openTeamSettings, refreshOpenLegs, renderItinerary, renderPictures, renderSummary, renderTeams, updateLegNotes, updateLegTimes, updateSectionInfos, type ItineraryActions, type PictureActions, type Selection, type TeamActions } from "../view/itinerary";
 import { showMenu, type MenuItem } from "../view/popover";
 import { markTip, renderTip } from "../view/tips";
 import { routeData } from "../view/mapStyle";
@@ -699,6 +699,11 @@ export function setupEditor() {
 
   setupGuide();
 
+  /** After a header's change the list is drawn again: the keyboard goes on at that header. */
+  const SECTION_MORE = "button[aria-haspopup]";
+  const focusSection = (at: number, target: string) => requestAnimationFrame(() =>
+    list.querySelectorAll<HTMLElement>(".section-head")[at]?.querySelector<HTMLElement>(target)?.focus());
+
   const actions: ItineraryActions = {
     select(selection) {
       selected = selection;
@@ -738,18 +743,15 @@ export function setupEditor() {
     },
     findAgain: (stop) => search.replaceStop(stop),
     addAfter: (index) => setInsertAfter(index),
-    canStartSection: (stopId) => canStartSection(project(), stopId),
+    // Sections are made in the list of the team they follow (its headers are there).
+    canStartSection: (stopId) => partTeam(project()) === activeTeam() && canStartSection(project(), stopId),
     startSection(stopId) {
       if (!startSection(project(), stopId)) return;
       notify("stops");
       const stop = stopById(project(), stopId);
       setStatus(`A new section starts at ${stop?.name ?? "this stop"}. Name it in the list; each section is a part when you export in parts.`, true);
       // The new header: its name is what comes next.
-      requestAnimationFrame(() => {
-        const heads = Array.from(list.querySelectorAll<HTMLElement>(".section-head"));
-        const at = sectionsOf(project()).findIndex((section) => section.key === stopId);
-        heads[at]?.querySelector<HTMLInputElement>(".section-name")?.focus();
-      });
+      focusSection(sectionsOf(project()).findIndex((section) => section.key === stopId), ".section-name");
     },
     renameSection(key, name) {
       renameSection(project(), key, name);
@@ -759,11 +761,14 @@ export function setupEditor() {
     setSectionTitle(key, on) {
       setSectionTitle(project(), key, on);
       notify("stops");
+      focusSection(sectionsOf(project()).findIndex((section) => section.key === key), SECTION_MORE);
       setStatus(on ? "This section opens with a title card in the video (2.5 s, as the team leaves)." : "No title card for this section.", true);
     },
     joinSection(key) {
+      const at = sectionsOf(project()).findIndex((section) => section.key === key);
       const name = joinSection(project(), key);
       notify("stops");
+      focusSection(at - 1, SECTION_MORE);
       setStatus(`Joined ${name ? `“${name}”` : "the section"} with the one before.`, true);
     },
     watchSection(key) {
@@ -771,8 +776,10 @@ export function setupEditor() {
       document.dispatchEvent(new CustomEvent(WATCH_EVENT, { detail: Math.max(0, at - 0.5) }));
     },
     moveSection(key, step) {
+      const at = sectionsOf(project()).findIndex((section) => section.key === key);
       if (!moveSection(project(), key, step)) return;
       notify("stops");
+      focusSection(at, SECTION_MORE);
     },
     videoCamera: () => project().video.camera,
     videoLegDefaults: () => { const { overlap, view3d } = project().video; return { overlap, pitch: view3d.pitch, bearing: view3d.bearing, turn: view3d.turn }; },
@@ -1365,6 +1372,7 @@ export function setupEditor() {
         drawTimeline();
         renderSummary($("#summary"), project(), activeTeam(), activeSchedule());
         updateLegTimes(list, activeTeam().legs, activeSchedule());
+        updateSectionInfos(list, project(), activeTeam(), actions);
         // The closed rows' pills (pause, detours, moves, waits, points) follow the change in place.
         updateLegNotes(list, activeTeam().legs, legStates(activeTeam()));
         $("#clock-settings").hidden = !clockMode();

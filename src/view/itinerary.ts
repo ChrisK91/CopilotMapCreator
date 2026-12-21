@@ -1119,7 +1119,7 @@ function drawLegFlag(flag: HTMLElement, leg: Leg, index: number, states: LegStat
 let listActions: ItineraryActions | null = null;
 
 /** The settings of an open leg: how it travels, how long, and the rest folded away. */
-function legBody(team: Team, leg: Leg, index: number, states: LegStates, actions: ItineraryActions) {
+function legBody(team: Team, leg: Leg, index: number, states: LegStates, actions: ItineraryActions, ends: () => string) {
   const modes = h("div", { class: "modes", role: "radiogroup", "aria-label": `Travel mode for leg ${index + 1}` },
     ...MODE_ORDER.map((mode) => h("button", {
       type: "button", role: "radio", class: "mode", title: MODES[mode].label,
@@ -1137,7 +1137,9 @@ function legBody(team: Team, leg: Leg, index: number, states: LegStates, actions
   const body = legDetails(leg, index, actions, team.legs[actions.runStart(index)], drawFoldValue);
   const key = drawerKey(team.id, index);
   const run = actions.runOf(index);
-  const drawer = legDrawer(body, `Leg ${index + 1} · ${MODES[leg.mode].label}`, closeLegSettings);
+  // Named by its stops: on phones the drawer covers the list that would tell which leg it is.
+  const drawer = legDrawer(body, ends(), closeLegSettings);
+  legRefreshers.add({ root: drawer, run: () => { drawer.querySelector(".drawer-title")!.textContent = ends(); } });
   const opener = h("button", {
     type: "button", class: "leg-more-button", "aria-haspopup": "dialog", "aria-expanded": String(openDrawer === key),
     on: { click: () => { openDrawer = key; drawer.show(); drawer.focusTab(); opener.setAttribute("aria-expanded", "true"); } },
@@ -1232,7 +1234,7 @@ function legDrawer(details: HTMLElement, title: string, closed: () => void) {
   return api;
 }
 
-function legItem(team: Team, leg: Leg, index: number, states: LegStates, actions: ItineraryActions) {
+function legItem(team: Team, leg: Leg, index: number, states: LegStates, actions: ItineraryActions, ends: () => string) {
   const selection: Selection = { kind: "leg", index };
   const times = actions.schedule();
   const flag = h("span", { class: "leg-flag", "data-leg-flag": index, "aria-hidden": "true" });
@@ -1255,7 +1257,7 @@ function legItem(team: Team, leg: Leg, index: number, states: LegStates, actions
   );
   drawLegFlag(flag, leg, index, states, actions);
   summary.addEventListener("click", () => toggle(item, selection, actions));
-  bodies.set(item, () => legBody(team, leg, index, states, actions));
+  bodies.set(item, () => legBody(team, leg, index, states, actions, ends));
   return item;
 }
 
@@ -1280,12 +1282,25 @@ function setFolded(list: HTMLElement, key: string, on: boolean) {
   }
 }
 
+/** A header's second line: from where to where, how many stops, how long. */
+function sectionInfo(team: Team, section: Section, stops: Stop[], actions: ItineraryActions) {
+  const seconds = actions.schedule() ? null : team.legs.slice(section.from, section.to).reduce((sum, leg) => sum + leg.duration + leg.hold, 0);
+  const count = stops.slice(section.from, section.to + 1).filter((stop) => stop.showMarker).length;
+  return [`${stops[section.from].name} → ${stops[section.to].name}`, `${count} ${count === 1 ? "stop" : "stops"}`,
+    seconds === null ? "" : formatTime(seconds), section.title ? "🎬 title card" : ""].filter(Boolean).join(" · ");
+}
+
+/** The headers' second lines after a stop's name, a leg's seconds or a pause changed (the list stays as it is). */
+export function updateSectionInfos(list: HTMLElement, project: Project, team: Team, actions: ItineraryActions) {
+  if (partTeam(project) !== team) return;
+  const infos = list.querySelectorAll<HTMLElement>(".section-info");
+  const sections = infos.length ? sectionsOf(project) : [];
+  if (infos.length === sections.length) sections.forEach((section, i) => { infos[i].textContent = sectionInfo(team, section, teamStops(project, team), actions); });
+}
+
 function sectionHead(project: Project, team: Team, section: Section, stops: Stop[], actions: ItineraryActions) {
   const key = foldKey(team, section.key);
   const legs = team.legs.slice(section.from, section.to);
-  const seconds = actions.schedule() ? null : legs.reduce((sum, leg) => sum + leg.duration + leg.hold, 0);
-  const count = stops.slice(section.from, section.to + 1).filter((stop) => stop.showMarker).length;
-  const route = `${stops[section.from].name} → ${stops[section.to].name}`;
   const name = h("input", {
     class: "section-name", value: section.name, maxLength: 40, placeholder: `Section ${section.number}`, "aria-label": `Name of section ${section.number}`,
     on: { change: () => actions.renameSection(section.key, name.value) },
@@ -1318,7 +1333,7 @@ function sectionHead(project: Project, team: Team, section: Section, stops: Stop
     h("span", { class: "section-number", "aria-hidden": "true" }, String(section.number)),
     name,
     more,
-    h("span", { class: "section-info" }, route, " · ", `${count} ${count === 1 ? "stop" : "stops"}`, seconds === null ? "" : ` · ${formatTime(seconds)}`, section.title ? " · 🎬 title card" : ""),
+    h("span", { class: "section-info" }, sectionInfo(team, section, stops, actions)),
     // Folded, the legs are told by their pictures.
     h("span", { class: "section-icons", "aria-hidden": "true" }, legs.slice(0, 8).map((leg) => leg.icon).join("")));
   return head;
@@ -1377,7 +1392,7 @@ export function renderItinerary(list: HTMLElement, project: Project, team: Team,
     // A section begins at the stop its team leaves: its header sits between that stop and the leg out of it.
     const begins = sections.find((section) => section.number > 1 && section.from === i);
     if (begins) items.push(sectionHead(project, team, begins, stops, actions));
-    if (team.legs[i]) items.push(rowOf(legItem(team, team.legs[i], i, states, actions), sections.find((section) => i >= section.from && i < section.to)));
+    if (team.legs[i]) items.push(rowOf(legItem(team, team.legs[i], i, states, actions, () => `${stops[i].name} → ${stops[i + 1].name}`), sections.find((section) => i >= section.from && i < section.to)));
   });
   const join = joinControl(team, actions);
   if (join) items.push(join);

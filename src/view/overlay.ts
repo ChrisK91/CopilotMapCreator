@@ -207,6 +207,16 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
   drawMarkers(context, scale, markers);
   context.textBaseline = "top";
 
+  // A section's title card has the top of the frame for its 2.5 s: the video's title and the leaderboard
+  // fade out where it would cover them (as the part chip does).
+  const card = info.title && info.title.opacity > 0 ? info.title : null;
+  const cardWidth = Math.min(width - pad * 2, u(380));
+  const cardHeight = card?.route === "" ? u(76) : u(96);
+  const cardX = (width - cardWidth) / 2;
+  const cardY = height * 0.14;
+  const besideCard = (x: number, y: number, w: number, h: number) =>
+    card && x < cardX + cardWidth && x + w > cardX && y < cardY + cardHeight && y + h > cardY ? 1 - card.opacity : 1;
+
   // Title card, top left.
   if (info.headline || info.subtitle) {
     // Leave room for the trip clock on the right.
@@ -220,6 +230,7 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
       ...headLines.map((line) => (context.font = `800 ${u(26)}px ${FONT}`, context.measureText(line).width)),
       ...subLines.map((line) => (context.font = `500 ${u(14)}px ${FONT}`, context.measureText(line).width)),
     ) + u(28);
+    context.globalAlpha = besideCard(pad, pad, boxWidth, boxHeight);
     context.fillStyle = "rgba(17, 17, 17, 0.88)";
     roundedRect(context, pad, pad, boxWidth, boxHeight, u(10));
     let y = pad + u(12);
@@ -229,6 +240,7 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
     context.fillStyle = "#d8d3c8";
     context.font = `500 ${u(14)}px ${FONT}`;
     for (const line of subLines) { context.fillText(line, pad + u(14), y); y += u(19); }
+    context.globalAlpha = 1;
   }
 
   // Trip clock, top right, and the meet-up note below it.
@@ -259,26 +271,23 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
   }
 
   // A section's title card: dark, centred in the top third of the frame.
-  if (info.title && info.title.opacity > 0) {
-    const card = info.title;
+  if (card) {
     context.save();
     context.globalAlpha = card.opacity;
-    const boxWidth = Math.min(width - pad * 2, u(380));
-    const x = (width - boxWidth) / 2;
-    const y = height * 0.14 + (1 - card.opacity) * u(-8);
+    const y = cardY + (1 - card.opacity) * u(-8);
     context.fillStyle = "rgba(17, 17, 17, 0.86)";
-    roundedRect(context, x, y, boxWidth, u(96), u(14));
+    roundedRect(context, cardX, y, cardWidth, cardHeight, u(14));
     context.textAlign = "center";
     context.textBaseline = "top";
     context.fillStyle = "#e4572e";
     context.font = `800 ${u(11)}px ${FONT}`;
-    context.fillText(card.kicker.toUpperCase(), width / 2, y + u(12), boxWidth - u(24));
+    context.fillText(card.kicker.toUpperCase(), width / 2, y + u(12), cardWidth - u(24));
     context.fillStyle = "#ffffff";
     context.font = `800 ${u(28)}px ${FONT}`;
-    context.fillText(card.name, width / 2, y + u(28), boxWidth - u(24));
+    context.fillText(card.name, width / 2, y + u(28), cardWidth - u(24));
     context.fillStyle = "#d8d3c8";
     context.font = `500 ${u(13)}px ${FONT}`;
-    context.fillText(card.route, width / 2, y + u(68), boxWidth - u(24));
+    context.fillText(card.route, width / 2, y + u(68), cardWidth - u(24));
     context.restore();
   }
 
@@ -290,6 +299,8 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
     const boxWidth = u(28) + u(24) + nameWidth + u(58);
     const x = width - pad - boxWidth;
     let y = right + (info.toast && info.toast.opacity > 0 ? u(40) : 0);
+    const shown = besideCard(x, y, boxWidth, rowHeight * info.leaderboard.length + u(10));
+    context.globalAlpha = shown;
     context.fillStyle = "rgba(17, 17, 17, 0.82)";
     roundedRect(context, x, y, boxWidth, rowHeight * info.leaderboard.length + u(10), u(10));
     y += u(5);
@@ -313,7 +324,7 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
       if (row.gain && row.gain.opacity > 0) {
         // "+3" floats left of the box, rising a little as it fades.
         context.save();
-        context.globalAlpha = row.gain.opacity;
+        context.globalAlpha = row.gain.opacity * shown;
         context.font = `800 ${u(14)}px ${FONT}`;
         const gainWidth = context.measureText(row.gain.text).width + u(14);
         context.fillStyle = row.gain.up ? "#2f9e44" : "#e03131";
@@ -326,6 +337,7 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
       context.textAlign = "left";
       y += rowHeight;
     }
+    context.globalAlpha = 1;
     context.textBaseline = "top";
   }
 

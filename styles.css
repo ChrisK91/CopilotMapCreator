@@ -480,7 +480,8 @@ svg.icon { flex: none; }
 .pin, .stop-badge { line-height: 1; font-variant-numeric: tabular-nums; }
 
 /* "Working…" chip over the map while a server is busy. */
-.map-busy { position: absolute; top: 12px; left: 12px; z-index: 3; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 24px); margin: 0; padding: 7px 12px 7px 10px; border-radius: var(--radius-pill); background: var(--ink); color: var(--paper); font-size: var(--text-md); font-weight: 600; box-shadow: var(--shadow-map); }
+/* Under the map's tools: a long lookup text with its Cancel would lie over them. */
+.map-busy { position: absolute; top: 66px; left: 12px; z-index: 3; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 24px); margin: 0; padding: 7px 12px 7px 10px; border-radius: var(--radius-pill); background: var(--ink); color: var(--paper); font-size: var(--text-md); font-weight: 600; box-shadow: var(--shadow-map); }
 .map-busy[hidden] { display: none; }
 .map-busy-cancel { flex: none; min-height: 28px; padding: 0 10px; border: 1px solid currentColor; border-radius: var(--radius-pill); background: none; color: inherit; font: inherit; font-size: var(--text-sm); cursor: pointer; }
 .map-busy-cancel[hidden] { display: none; }
@@ -1334,12 +1335,17 @@ details[open] > .card-line .card-chevron { transform: rotate(180deg); }
 .section-name { min-width: 0; height: 34px; padding: 0 6px; border: 1.5px solid transparent; border-radius: var(--radius-md); background: transparent; color: var(--ink); font: 800 var(--text-lg)/1.1 var(--font); text-overflow: ellipsis; }
 .section-name::placeholder { color: var(--muted); font-weight: 700; }
 .section-name:hover, .section-name:focus { border-color: var(--field-line); background: var(--card); }
-.section-info { grid-column: 3 / 5; color: var(--muted); font-size: var(--text-sm); }
+.section-info { grid-column: 3 / 5; margin-top: 3px; color: var(--muted); font-size: var(--text-sm); }
 .section-icons { display: none; grid-column: 3 / 5; letter-spacing: 0.15em; }
 .section-head.is-folded .section-icons { display: block; }
 .section-fold svg { transition: transform 0.15s; }
 .section-head.is-folded .section-fold svg { transform: rotate(-90deg); }
 @media (prefers-reduced-motion: reduce) { .section-fold svg { transition: none; } }
+@media (max-width: 760px) {
+  .section-head { grid-template-columns: 44px 26px minmax(0, 1fr) 44px; column-gap: 4px; }
+  .section-head .icon-button { width: 44px; height: 44px; }
+  .section-name { height: 44px; }
+}
 .section-note { list-style: none; margin: 6px 0; color: var(--muted); font-size: var(--text-sm); }
 .part-name .part-route { display: block; font-weight: 500; font-size: var(--text-sm); color: var(--muted); }
 
@@ -1398,7 +1404,7 @@ details[open] > .card-line .card-chevron { transform: rotate(180deg); }
 .review-title span { color: var(--muted); font-size: var(--text-sm); }
 .review-row { display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: center; gap: 2px 6px; padding: 5px 10px; border-top: 1px solid var(--line); }
 .review-row > :nth-child(n+3) { grid-column: 2; min-width: 0; font-size: var(--text-sm); color: var(--muted); }
-.review-row select { width: 100%; color: var(--ink); }
+.review-row select { width: 100%; margin: 3px 0; color: var(--ink); }
 .review-mark { font-weight: 800; }
 .review-row.is-unsure .review-mark { color: var(--accent-dark); }
 .review-row.is-missing { color: var(--muted); }

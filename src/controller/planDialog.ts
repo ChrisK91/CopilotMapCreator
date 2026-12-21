@@ -26,18 +26,26 @@ export function setupPlanDialog(handlers: PlanHandlers) {
   const modeNote = h("p", { class: "hint plan-mode", role: "status" });
   const table = h("div", { class: "plan-table", "aria-live": "polite" });
   const check = h("button", { type: "button", class: "button" }, "Check places");
-  const apply = h("button", { type: "button", class: "button", disabled: true }, "Apply");
+  const apply = h("button", { type: "button", class: "button button-primary", disabled: true }, "Apply");
   const edit = h("button", { type: "button", class: "button button-ghost" }, "Edit the current trip as text");
+  const restart = h("button", { type: "button", class: "button button-ghost", title: "Writes the trip as it is now; your changes to this text go" }, "Start over from the trip");
   let mode: "add" | "replace" = "add";
   /** What Apply will do, and the trip it was worked out for. */
   let checked: { slots: Slot[]; picks: (Place | null)[]; trip: string } | null = null;
-  /** The trip as it was when "Edit the current trip" wrote it into the box. */
-  let written: { team: string; text: string } | null = null;
+  /** Lines to add, while the box shows the trip. */
+  let added = "";
+  /** Per team: the trip as it was when it was written into the box, and the text as edited since. */
+  const edits = new Map<string, { base: string; text: string }>();
+  /** The team whose trip is in the box ("replace"). */
+  let editing = "";
   let session = 0;
   const cache = new Map<string, Place[]>();
 
   const setMode = (next: "add" | "replace") => {
     mode = next;
+    edit.textContent = next === "add" ? "Edit the current trip as text" : "Add new stops instead";
+    edit.disabled = false;
+    restart.hidden = next === "add";
     modeNote.textContent = next === "add"
       ? "Adds these stops after the ones in the trip. Sections you write start at the new stops."
       : "Replaces the trip with this text. Stops you take out are removed; stops you keep, with their camera moves, detours, waits and photos, stay.";
@@ -47,29 +55,46 @@ export function setupPlanDialog(handlers: PlanHandlers) {
   /** Tells whether the trip is still the one the check was made for (an undo gives every stop a new id). */
   const tripNow = () => `${handlers.team().id}:${handlers.team().stopIds.join()}`;
 
-  function open() {
+  /** Puts what is in the box away before the other text comes in: switching never loses lines. */
+  const keep = () => {
+    const kept = edits.get(editing);
+    if (mode === "add") added = text.value;
+    else if (kept) kept.text = text.value;
+  };
+
+  function showAdd() {
+    keep();
+    text.value = added;
+    setMode("add");
     const shared = handlers.shared();
+    if (shared) modeNote.textContent += " The trip itself can't be edited as text here: another team uses some of its stops, so change them in the list.";
     edit.disabled = shared;
-    edit.title = shared ? "Another team uses some of these stops; change them in the list" : "";
-    // The text is still there from last time, also after closing by accident. Text written from a trip that
-    // changed since would undo those changes: say so, or write it again if nobody edited it.
-    if (mode === "replace" && written && !shared && written.team === handlers.team().id) {
-      const now = writePlan(handlers.project(), handlers.team());
-      const edited = text.value !== written.text;
-      if (!edited) { text.value = now; written.text = now; }
-      setMode("replace");
-      if (edited && now !== written.text) modeNote.textContent += " The trip has changed since this text was written: applying it takes those changes back.";
-    } else setMode("add");
+  }
+
+  /** The trip as text: what was edited last time, or (nothing edited, or `fresh`) the trip as it is now. */
+  function showEdit(fresh = false) {
+    keep();
+    const now = writePlan(handlers.project(), handlers.team());
+    editing = handlers.team().id;
+    const kept = edits.get(editing);
+    const edited = !fresh && kept !== undefined && kept.text.trim() !== "" && kept.text !== kept.base;
+    text.value = edited ? kept.text : now;
+    if (!edited) edits.set(editing, { base: now, text: now });
+    setMode("replace");
+    // Text written from a trip that changed since would undo those changes: say so.
+    if (edited && now !== kept.base) modeNote.textContent += " The trip has changed since this text was written: applying it takes those changes back.";
+  }
+
+  function open() {
+    // The text is still there from last time, also after closing by accident.
+    if (mode === "replace" && !handlers.shared()) showEdit();
+    else showAdd();
     if (!dialog.open) dialog.showModal();
     text.focus();
   }
 
-  edit.addEventListener("click", () => {
-    text.value = writePlan(handlers.project(), handlers.team());
-    written = { team: handlers.team().id, text: text.value };
-    setMode("replace");
-    text.focus();
-  });
+  edit.addEventListener("click", () => { if (mode === "add") showEdit(); else showAdd(); text.focus(); });
+  restart.addEventListener("click", () => { showEdit(true); text.focus(); });
   text.addEventListener("input", invalidate);
 
   /** The matches for a name, none if there is no such place, or null when the search didn't answer. */
@@ -113,13 +138,15 @@ export function setupPlanDialog(handlers: PlanHandlers) {
 
   function draw(slots: Slot[], found: Map<number, Place[] | null>, picks: (Place | null)[], unused: string[]) {
     const project = handlers.project();
+    const names = (list: string[]) => `${list.slice(0, 6).join(", ")}${list.length > 6 ? ` and ${list.length - 6} more` : ""}`;
     const summary = planSummary(project, handlers.team(), slots, mode, (i) => Boolean(picks[i]), unused);
     const parts = [
       `Keeps ${summary.kept} ${summary.kept === 1 ? "stop" : "stops"}`,
       summary.added ? `adds ${summary.added}` : "",
       summary.moved ? `puts ${summary.moved} in another order` : "",
+      summary.legs ? `changes ${summary.legs} ${summary.legs === 1 ? "leg" : "legs"}` : "",
       summary.renamed ? `moves ${summary.renamed} to a new place` : "",
-      summary.removed ? `removes ${summary.removed}${summary.photos ? ` (with ${summary.photos} ${summary.photos === 1 ? "photo" : "photos"})` : ""}` : "",
+      summary.removed ? `removes ${summary.removed}${summary.photos ? ` (with ${summary.photos} ${summary.photos === 1 ? "photo" : "photos"})` : ""}: ${names(summary.dropped.map((stop) => stop.name))}` : "",
     ].filter(Boolean);
     const several = project.teams.length > 1;
     const warnings = [
@@ -165,8 +192,8 @@ export function setupPlanDialog(handlers: PlanHandlers) {
     const places = new Map<number, PlanPlace>();
     slots.forEach((_, i) => { const place = picks[i]; if (place) places.set(i, { name: place.name, lat: place.lat, lng: place.lng }); });
     handlers.apply(slots, places, mode);
-    text.value = "";
-    written = null;
+    if (mode === "replace") edits.delete(editing);
+    text.value = mode === "add" ? "" : added;
     mode = "add";
     dialog.close();
   });
@@ -174,16 +201,22 @@ export function setupPlanDialog(handlers: PlanHandlers) {
   dialog.replaceChildren(
     h("h2", { id: "plan-title" }, "Trip as text"),
     modeNote,
-    h("div", { class: "plan-grid" }, h("div", { class: "plan-edit" }, text, h("div", { class: "plan-buttons" }, edit)), table),
+    h("div", { class: "plan-grid" }, h("div", { class: "plan-edit" }, text, h("div", { class: "plan-buttons" }, edit, restart)), table),
     h("details", { class: "more plan-help" }, h("summary", {}, "How to write it"),
-      h("p", {}, "One stop per line. After the name, ", h("code", {}, "·"), " or ", h("code", {}, "@"), " says how the leg into that stop goes: a mode (road, bike, walk, rail, flight, boat, free), seconds (", h("code", {}, "6s"), ") and a pause (", h("code", {}, "pause 2s"), "), for example ", h("code", {}, "Prague · rail 6s pause 2s"), ". When you edit the trip, a line without seconds takes them automatically, and one without a pause has none."),
+      h("p", {}, "One stop per line. After the name, ", h("code", {}, "·"), " or ", h("code", {}, "@"), " says how the leg into that stop goes: a mode (road, bike, walk, rail, flight, boat, free), seconds (", h("code", {}, "6s"), ") and a pause (", h("code", {}, "pause 2s"), "), for example ", h("code", {}, "Prague · rail 6s pause 2s"), ". When you edit the trip, a line without seconds takes them automatically, and one without a pause has none. A new stop without a mode travels like the one before it."),
       h("p", {}, h("code", {}, "## Name"), " starts a section at the next stop. ", h("code", {}, "| Day 2"), " labels the stop above. ", h("code", {}, "~ Name"), " is a hidden point that only shapes the route.")),
     h("div", { class: "plan-footer" }, h("button", { type: "button", class: "button button-ghost", "data-close": "" }, "Close"), check, apply));
   // Only a click that also began beside the dialog closes it (not text selected past its edge).
   let outside = false;
   dialog.addEventListener("pointerdown", (event) => { outside = event.target === dialog; });
   dialog.addEventListener("click", (event) => { if ((outside && event.target === dialog) || (event.target as HTMLElement).closest("[data-close]")) dialog.close(); });
-  dialog.addEventListener("close", () => { session += 1; check.disabled = false; });
+  dialog.addEventListener("close", () => {
+    session += 1;
+    check.disabled = false;
+    // Its menu item is hidden again, so the browser has nowhere to put the focus: the menu's button.
+    const at = document.activeElement;
+    if (!at || at === document.body || dialog.contains(at)) $("#menu summary").focus();
+  });
   $("#plan-item").addEventListener("click", open);
   return { open };
 }

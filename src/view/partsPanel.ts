@@ -9,8 +9,8 @@ import { formatTime } from "./itinerary";
 // simple path (one video, one button) stays as it was.
 
 export interface PartsActions {
-  /** Cuts changed (a stop ticked, automatic split, all removed). */
-  changed(): void;
+  /** Cuts changed (a stop ticked, automatic split, all removed); `owner`: another team has the sections now, so the list shows them elsewhere. */
+  changed(owner?: boolean): void;
   /** Splits into parts of at most this many seconds. */
   autoSplit(maxSeconds: number): void;
   preview(part: Part | null): void;
@@ -71,7 +71,7 @@ export function renderPartsPanel(root: HTMLElement, project: Project, parts: Par
     h("p", { class: "hint" }, "Status updates and short-video apps have length limits that change now and then; check the app you post to."),
     project.teams.length > 1 ? h("label", { class: "field" }, h("span", { class: "field-label" }, "Parts and sections follow"),
       (() => {
-        const select = h("select", { "aria-label": "The team whose stops the parts and sections follow", on: { change: () => { video.sectionTeam = select.value; actions.changed(); } } },
+        const select = h("select", { "aria-label": "The team whose stops the parts and sections follow", on: { change: () => { video.sectionTeam = select.value; actions.changed(true); } } },
           ...project.teams.map((team) => h("option", { value: team.id, selected: team.id === (video.sectionTeam ?? project.teams[0].id) }, team.name)));
         return select;
       })()) : null,

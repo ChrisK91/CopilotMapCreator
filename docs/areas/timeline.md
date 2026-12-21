@@ -17,4 +17,4 @@ The timeline under the editor map (`view/timelineBar.ts`, `view/timelineMarks.ts
 - **Phones:** a header line with the total and the key, labels by free width (emoji, number, seconds), and one detail line under the bar with ‹ › Edit Watch (44 px). Marks closer than 22 px become a "+n" pill.
 - **The key** (ⓘ) lists only the marks the trip has.
 
-- **Section bands:** with sections, the journey bar (seconds mode, on the team the sections follow) has a row of named bands above the camera lane, one per section, as long as its legs (`sectionBands` in `view/timelineBar.ts`). Clock mode shows none yet. The tooltip says "(title card)" for a titled section.
+- **Section bands:** with sections, the journey bar (seconds mode, on the team the sections follow) has a row of named bands above the camera lane, one per section ("2 · Alps", or "Section 2" without a name), as long as its legs (`sectionBands` in `view/timelineBar.ts`). Clock mode shows none yet. The tooltip says "(title card)" for a titled section.

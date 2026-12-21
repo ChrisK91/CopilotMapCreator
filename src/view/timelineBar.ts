@@ -389,8 +389,8 @@ function sectionBands(project: Project, longest: number): HTMLElement | null {
     const name = section.name || `Section ${section.number}`;
     return h("span", {
       class: `timeline-section${section.number % 2 ? "" : " is-even"}`, style: `left:${from}%;width:${width}%`,
-      title: `Section ${section.number}: ${name}${section.title ? " (title card)" : ""}`,
-    }, `${section.number} · ${name}`);
+      title: `Section ${section.number}${section.name ? `: ${name}` : ""}${section.title ? " (title card)" : ""}`,
+    }, section.name ? `${section.number} · ${name}` : name);
   }));
 }
 

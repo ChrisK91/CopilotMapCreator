@@ -45,8 +45,9 @@ export function sectionsOf(project: Project): Section[] {
   });
 }
 
-/** Can a section begin at this stop: a visible stop of the team's, not the first or last, and room for one more. */
+/** Can a section begin at this stop: a visible stop of the team's, not the first or last, where none begins yet, and room for one more. */
 export function canStartSection(project: Project, stopId: string): boolean {
+  if (isSectionCut(project, stopId) && project.video.cuts.includes(stopId)) return false;
   if (!cutCandidates(project).some(({ stop }) => stop.id === stopId)) return false;
   return project.video.cuts.includes(stopId) || project.video.cuts.length < MAX_PARTS - 1;
 }
@@ -205,6 +206,7 @@ export const TITLE_SECONDS = 2.5;
 export interface TitleCard {
   kicker: string;
   name: string;
+  /** Where it goes from and to; empty when that is the name already (a section without one). */
   route: string;
   /** Video second at which the card appears: as the team leaves the section's first stop (after the opening for the first section). */
   at: number;
@@ -221,12 +223,16 @@ export function titleCards(project: Project, timeline: Timeline): TitleCard[] {
   const stops = teamStops(project, partTeam(project));
   const times = cutDepartures(project, timeline);
   const hasTrip = project.teams.some((team) => team.legs.length);
-  return sections.map((section) => ({
-    kicker: `Section ${section.number} of ${count}`,
-    name: section.name || `Section ${section.number}`,
-    route: `${stops[section.from]?.name ?? ""} → ${stops[section.to]?.name ?? ""}`,
-    at: section.key === SECTION_START ? (hasTrip ? project.video.intro : 0) : times.get(section.key) ?? 0,
-  }));
+  return sections.map((section) => {
+    const route = `${stops[section.from]?.name ?? ""} → ${stops[section.to]?.name ?? ""}`;
+    return {
+      kicker: `Section ${section.number} of ${count}`,
+      // The kicker already says its number: without a name, the route is the title.
+      name: section.name || route,
+      route: section.name ? route : "",
+      at: section.key === SECTION_START ? (hasTrip ? project.video.intro : 0) : times.get(section.key) ?? 0,
+    };
+  });
 }
 
 /** The title card on screen at `time`, with its opacity, or null. */
