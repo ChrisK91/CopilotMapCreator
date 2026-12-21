@@ -62,6 +62,10 @@ A section is a cut with a name (`video.sections`, key = the cut's stop id, or `s
 
 A section's header ⋯ menu has **Show as title in the video** (`video.sections[key].title`, off by default). Its info line then says "🎬 title card". It is one undo step ("Changed a section title").
 
+### Trip as text (desktop)
+
+⋯ menu → **Trip as text…** (hidden on phones and coarse pointers, `.plan-only`). One stop of the active team per line: `Name · mode 6s pause 2s` (the leg *into* the stop), `## Name` starts a section at the next stop, `| Day 2` labels the stop above, `~ Name` is a hidden point. The dialog starts in **Add** mode (the lines go after the current stops). **Edit the current trip as text** fills it with the trip (`writePlan`) and switches to **Replace**: lines are matched to the old stops by name and order (`matchPlan`, a longest common subsequence, so a round trip to Berlin keeps each stop; an equal number of new and old lines between two matches means renamed in place, the same stop at a new place). Kept stops and the legs between two kept neighbours keep every setting; legs between stops that were not neighbours are new and say so in the status. **Check places** looks up the new and renamed lines (the PR4 pace and ambiguity rule) and shows a table plus what applying does ("Keeps 4 stops, adds 2, removes 1 (with 2 photos)"); **Apply** is one undo step (`applyPlan` in `model/planText.ts`). Replace mode is off when another team uses a stop of this team; sections are written and read only for the team they follow. A new `~` line is skipped (a hidden point needs a place on the map). Seconds and pauses left out of a line leave a kept leg as it is.
+
 ### Legs with bend points
 
 A hidden stop (`showMarker: false`) is a bend point. The legs on both sides of it form a **run** (`legRuns` in `model/runs.ts`), which the video plays as one leg:

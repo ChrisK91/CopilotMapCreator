@@ -21,7 +21,7 @@ ARCHITECTURE.md has the design decisions, layers and data flow; DESIGN.md the us
 | Export, formats, fps, quality, layers and key colours, timecode, More exports (perspectives, CSV, chapters, ZIP), in/out, frame steps, parts | `controller/exporter.ts`, `model/timecode.ts`, `model/parts.ts` | `docs/areas/export.md` |
 | Teams (⋯ menu): shared stops and stretches, overlap, leaderboard, events, points, news; trip clock (times of day, meet-ups, up to 31 days) | `legKey` / `syncSharedLeg`, `video.points` / `model/points.ts`, `video.news` / `withVisits`, `model/clock.ts` | `docs/areas/teams.md` |
 | 3D (behind Projection): Tilted, Free 3D, terrain, buildings, turn with the route, per-leg angles, smoothed heights, flight arcs | `model/view3d.ts`, `services/elevation.ts`, `view3d.smoothing`, `view3d.arc` | `docs/areas/3d.md` |
-| Routing, search (places, flight numbers, airport codes), trip from photos | `services/routing.ts`, `controller/search.ts`, `services/geocoding.ts`, `services/flights.ts`, `services/photos.ts`, `model/photoTrip.ts` | `docs/areas/services.md` |
+| Routing, search (places, flight numbers, airport codes, lists with modes), trip as text, trip from photos | `services/routing.ts`, `controller/search.ts`, `model/plan.ts`, `model/planText.ts`, `controller/planDialog.ts`, `services/geocoding.ts`, `services/flights.ts`, `services/photos.ts`, `model/photoTrip.ts` | `docs/areas/services.md` |
 | Map looks (styles, layers, fades) | `model/themes.ts`, `view/mapStyle.ts` | ARCHITECTURE.md |
 | Visual and UX rules | `styles.css`, `design.html` | `DESIGN.md` |
 | Open ideas | | `TODO.md` |

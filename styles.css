@@ -1375,3 +1375,23 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1.5px so
 .review-row.is-unsure .review-mark { color: var(--accent-dark); }
 .review-row.is-missing { color: var(--muted); }
 .review-actions { display: flex; gap: 8px; padding: 8px 10px 4px; border-top: 1px solid var(--line); }
+
+/* Trip as text (desktop only: a text editor and a table need a keyboard and room) */
+@media (max-width: 760px), (pointer: coarse) { .plan-only { display: none !important; } }
+.plan-panel { width: min(1000px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; }
+.plan-panel h2 { margin: 0 0 4px; font-size: var(--text-xl); }
+.plan-grid { display: grid; grid-template-columns: minmax(280px, 2fr) 3fr; gap: 14px; margin: 8px 0; }
+.plan-edit { display: grid; gap: 8px; align-content: start; }
+.plan-text { width: 100%; min-height: 300px; padding: 10px; border: 2px solid var(--line); border-radius: var(--radius); background: var(--paper); color: var(--ink); font: 500 var(--text-md)/1.5 var(--mono); resize: vertical; }
+.plan-text:focus { border-color: var(--ink); outline: none; }
+.plan-table { min-width: 0; max-height: 420px; overflow: auto; }
+.plan-table table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.plan-table th { position: sticky; top: 0; padding: 4px 6px; background: var(--card); text-align: left; color: var(--muted); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.04em; }
+.plan-table td { padding: 4px 6px; border-top: 1px solid var(--line); vertical-align: top; }
+.plan-table td small { color: var(--muted); }
+.plan-table select { max-width: 100%; }
+.plan-warn { color: var(--accent-dark); font-weight: 700; }
+.plan-summary { margin: 0 0 6px; font-weight: 700; }
+.plan-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.plan-help { margin-top: 6px; }
+.plan-help code { padding: 0 4px; border-radius: 4px; background: var(--paper); font-family: var(--mono); }

@@ -25,6 +25,8 @@ import { followAt } from "../model/follow";
 import { runSeconds } from "../model/waits";
 import { setupSearch } from "./search";
 import { setupGuide } from "./guide";
+import { setupPlanDialog } from "./planDialog";
+import { applyPlan } from "../model/planText";
 import { setupPhotos, type PhotoPlan } from "./photos";
 import { ensureSheet, setupSheet } from "./sheet";
 import { setupShortcuts } from "./shortcuts";
@@ -659,6 +661,25 @@ export function setupEditor() {
     notify("load");
     setStatus(`Added ${planned.length} place${planned.length === 1 ? "" : "s"} from your photos${planned.length < plan.stops.length ? ` (a trip can have up to ${MAX_STOPS} stops)` : ""}. Check the travel modes on the legs.`, true);
   }
+  setupPlanDialog({
+    project, team: activeTeam,
+    shared: () => project().teams.some((other) => other !== activeTeam() && other.stopIds.some((id) => activeTeam().stopIds.includes(id))),
+    apply(slots, places, mode) {
+      selected = null;
+      setInsertAfter(null);
+      fitNext = true;
+      const result = applyPlan(project(), activeTeam(), slots, places, mode);
+      notify("route");
+      const bits = [
+        result.added ? `${result.added} added` : "",
+        result.removed ? `${result.removed} removed` : "",
+        result.legsReset ? `${result.legsReset} ${result.legsReset === 1 ? "leg" : "legs"} made new` : "",
+        result.skipped ? `${result.skipped} skipped (no place)` : "",
+      ].filter(Boolean);
+      setStatus(`Trip text applied${bits.length ? `: ${bits.join(", ")}` : ": nothing changed"}.`, true);
+      return result;
+    },
+  });
   const photos = setupPhotos({ hasTrip: () => activeTeam().stopIds.length > 0, apply: applyPhotos });
   $("#photos-item").addEventListener("click", () => photos.choose());
 
