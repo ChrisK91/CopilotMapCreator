@@ -1,5 +1,6 @@
 import { ambiguous, commaList, formatStopLine, parseList, parseStopLine, type PlanLine } from "../model/plan";
-import type { LatLng, Stop } from "../model/types";
+import { MODES } from "../model/modes";
+import type { LatLng, LegMode, Stop } from "../model/types";
 import { airportPairIn, clearlyAirportCodes, flightNumberIn, lookupAirport, lookupFlight, type Airport, type Flight } from "../services/flights";
 import { PlaceNotFound, searchPlaces, type Place } from "../services/geocoding";
 import { $, h, setBusy, setStatus } from "../view/dom";
@@ -19,6 +20,8 @@ export interface SearchHandlers {
   replace(stop: Stop, place: Place): void;
   /** Shows points on the map while a result is highlighted; null clears it. */
   preview(points: LatLng[] | null): void;
+  /** How the leg into the next added stop travels if the list doesn't say; null when there is none. */
+  nextMode(): LegMode | null;
   /** Stops "add after this stop" (the ✕ on its chip). */
   cancelInsert(): void;
 }
@@ -94,10 +97,15 @@ export function setupSearch(handlers: SearchHandlers) {
     const typed = input.value;
     putBack(lines);
     const boxed = input.value;
+    // A line without a mode travels like the one before it: each row says how.
+    let mode = handlers.nextMode();
     const rows = lines.map((line, i) => {
       const places = found[i];
       const detail = (place: Place) => [place.name, place.context].filter(Boolean).join(" · ");
       if (!places.length) return h("li", { class: "review-row is-missing" }, h("span", { class: "review-mark", "aria-hidden": "true" }, "⚠"), h("b", {}, line.name), h("span", {}, silent.has(line) ? "The search didn't answer: stays in the box" : "Not found: stays in the box"));
+      mode = line.mode ?? mode;
+      // The very first stop of a trip has no leg into it.
+      const by = mode && (i > 0 || handlers.nextMode()) ? h("span", { class: "review-mode" }, `Leg into it: ${MODES[mode].label}`) : null;
       const unsure = ambiguous(places);
       const mark = h("span", { class: "review-mark", "aria-hidden": "true" }, unsure ? "⚠" : "✓");
       const select = h("select", {
@@ -105,7 +113,7 @@ export function setupSearch(handlers: SearchHandlers) {
         on: { change: () => { picks[i] = places[Number(select.value)]; handlers.preview([[picks[i]!.lat, picks[i]!.lng]]); } },
       }, ...places.map((place, k) => h("option", { value: String(k) }, detail(place))));
       const choice = unsure ? select : h("span", {}, detail(places[0]));
-      return h("li", { class: `review-row${unsure ? " is-unsure" : ""}` }, mark, h("b", {}, line.name), choice);
+      return h("li", { class: `review-row${unsure ? " is-unsure" : ""}` }, mark, h("b", {}, line.name), choice, by);
     });
     const count = () => picks.filter(Boolean).length;
     const finish = (add: boolean) => {

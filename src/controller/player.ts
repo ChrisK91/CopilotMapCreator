@@ -33,6 +33,8 @@ export const MOVES_EVENT = "camera-moves-changed";
 export const WATCH_EVENT = "timeline-watch";
 /** A leg's card: open the preview at a moment, paused, with the Moment bar on what is there. */
 export const MOMENT_EVENT = "edit-moment";
+/** The list's note on sections: open the preview on the parts panel's team choice. */
+export const SECTION_TEAM_EVENT = "section-team";
 import { heavy3d } from "../model/view3d";
 import { autoCuts, partDuration, partTeam, partTitle, videoParts, type Part } from "../model/parts";
 import { isSectionCut, tidyMessage, tidySections } from "../model/sections";
@@ -863,6 +865,12 @@ export function setupPlayer() {
   document.addEventListener(MOMENT_EVENT, (event) => {
     if ($<HTMLButtonElement>("#preview-button").disabled || !player.hidden) return;
     open((event as CustomEvent<number>).detail, true);
+  });
+  document.addEventListener(SECTION_TEAM_EVENT, () => {
+    if ($<HTMLButtonElement>("#preview-button").disabled || !player.hidden) return;
+    open(undefined, true);
+    $("#parts-button").click();
+    panel.querySelector<HTMLSelectElement>(".parts-team")?.focus();
   });
   $("#close-player").addEventListener("click", close);
   playButton.addEventListener("click", () => (playing ? pause() : play()));

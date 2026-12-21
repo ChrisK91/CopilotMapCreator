@@ -92,10 +92,22 @@ export function parseStopLine(text: string): PlanLine {
   return { name: line };
 }
 
+const BULLET = /^[-*•–]\s+/;
+const NUMBERED = /^\d{1,3}[.)]\s+/;
+
+/**
+ * A pasted list without its bullets and numbering. Numbers go only when two entries have them, as a
+ * single name may start like that ("1. FC Köln Stadion").
+ */
+export function unlisted(entries: string[]): string[] {
+  const numbered = entries.filter((entry) => NUMBERED.test(entry)).length > 1;
+  return entries.map((entry) => entry.replace(BULLET, "").replace(numbered ? NUMBERED : BULLET, ""));
+}
+
 /** Several stops in one text, or null when the text is one stop (or a comma list: see `commaList`). */
 export function parseList(text: string): PlanLine[] | null {
   const parts = text.split(LIST_SEPARATORS).map((part) => part.trim()).filter(Boolean);
-  return parts.length > 1 ? parts.map(parseStopLine) : null;
+  return parts.length > 1 ? unlisted(parts).map(parseStopLine) : null;
 }
 
 /** "Berlin, Prague, Vienna" may be one address or three stops: the lines when it would be a list. */

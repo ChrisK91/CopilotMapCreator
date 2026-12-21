@@ -71,7 +71,7 @@ export function renderPartsPanel(root: HTMLElement, project: Project, parts: Par
     h("p", { class: "hint" }, "Status updates and short-video apps have length limits that change now and then; check the app you post to."),
     project.teams.length > 1 ? h("label", { class: "field" }, h("span", { class: "field-label" }, "Parts and sections follow"),
       (() => {
-        const select = h("select", { "aria-label": "The team whose stops the parts and sections follow", on: { change: () => { video.sectionTeam = select.value; actions.changed(true); } } },
+        const select = h("select", { class: "parts-team", "aria-label": "The team whose stops the parts and sections follow", on: { change: () => { video.sectionTeam = select.value; actions.changed(true); } } },
           ...project.teams.map((team) => h("option", { value: team.id, selected: team.id === (video.sectionTeam ?? project.teams[0].id) }, team.name)));
         return select;
       })()) : null,

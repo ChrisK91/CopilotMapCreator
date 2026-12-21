@@ -66,6 +66,7 @@ test("guide badges, menu, undo, history and versions, reorder, bend points, vide
   await settle(page);
   await expect(page.locator("#itinerary .stop")).toHaveCount(3);
   await expect(panel).toBeHidden();
+  await expect(page.locator("#menu summary")).toBeFocused();
   panel = await history();
   await panel.locator('.version-list button[aria-label^="Delete"]').click();
   await expect(panel.locator(".version-list li")).toHaveCount(0);

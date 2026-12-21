@@ -1,6 +1,6 @@
 import { changeMode, defaultLeg, MODES } from "./modes";
 import { partTeam } from "./parts";
-import { parseStopLine, type PlanLine } from "./plan";
+import { parseStopLine, unlisted, type PlanLine } from "./plan";
 import { createStop, MAX_PARTS, MAX_STOPS, pruneStops } from "./project";
 import { legRuns, syncRun } from "./runs";
 import { sectionsOf, SECTION_NAME_MAX, SECTION_START } from "./sections";
@@ -59,8 +59,8 @@ export function readPlan(text: string): PlanEntries {
   const entries: PlanEntry[] = [];
   const unused: string[] = [];
   let section: string | null = null;
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
+  // Bullets and numbering of a pasted list are not part of the names.
+  for (const line of unlisted(text.split(/\r?\n/).map((raw) => raw.trim()))) {
     if (!line) continue;
     if (line.startsWith("##")) {
       if (section !== null) unused.push(section);

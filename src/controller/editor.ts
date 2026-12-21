@@ -35,7 +35,7 @@ import { $, bindForms, h, isPhone, removeButton, setStatus, stepper } from "../v
 import { icon } from "../view/icons";
 import { EditorMap, type MapTarget } from "../view/EditorMap";
 import { pickImage, pickImages } from "../view/images";
-import { MOMENT_EVENT, MOVES_EVENT, WATCH_EVENT } from "./player";
+import { MOMENT_EVENT, MOVES_EVENT, SECTION_TEAM_EVENT, WATCH_EVENT } from "./player";
 import { itemMoments } from "../model/itemMoment";
 import { openCard, type CardKind } from "../view/itemCard";
 import { tidySwitches } from "../model/follow";
@@ -618,6 +618,12 @@ export function setupEditor() {
       addFlight(from, to, label);
     },
     preview: (points) => editorMap.preview(points),
+    nextMode() {
+      const team = activeTeam();
+      if (!team.stopIds.length) return null;
+      const at = insertAfter === null || insertAfter >= team.stopIds.length - 1 ? team.legs.length : insertAfter;
+      return team.legs[at - 1]?.mode ?? team.legs[at]?.mode ?? defaultLeg().mode;
+    },
     cancelInsert: () => setInsertAfter(null),
     replace(stop, place) {
       Object.assign(stop, { name: place.name, lat: place.lat, lng: place.lng });
@@ -716,6 +722,7 @@ export function setupEditor() {
       $("#search-input").focus();
     },
     importGpx: () => $("#gpx-trip").click(),
+    sectionTeam: () => document.dispatchEvent(new Event(SECTION_TEAM_EVENT)),
     fromPhotos: () => photos.choose(),
     stopChanged: (redraw) => notify(redraw ? "stops" : "look"),
     moveStop(from, to) {

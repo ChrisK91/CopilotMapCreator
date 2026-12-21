@@ -101,6 +101,8 @@ export interface ItineraryActions {
   teamsEnabled(): boolean;
   /** Several teams and the camera keeps all of them in view (not one team's legs). */
   followsAll(): boolean;
+  /** Opens the choice of the team that sections and parts follow. */
+  sectionTeam(): void;
   /** Points scoring is switched on (Video tab), so legs list their awards. */
   pointsOn(): boolean;
   /** The team whose list is shown, and whether there are several (for the marker hints). */
@@ -1376,7 +1378,8 @@ export function renderItinerary(list: HTMLElement, project: Project, team: Team,
   const owner = partTeam(project) === team;
   const sections = owner ? sectionsOf(project) : [];
   if (!owner && project.teams.length > 1 && sectionsOf(project).length) {
-    items.push(h("li", { class: "section-note" }, `Sections follow ${partTeam(project).name}. Change that under Export in parts.`));
+    items.push(h("li", { class: "section-note" }, `Sections follow ${partTeam(project).name}. `,
+      h("button", { type: "button", class: "link-button", on: { click: () => actions.sectionTeam() } }, "Change")));
   }
   const rowOf = (row: HTMLElement, section: Section | undefined) => {
     if (!section) return row;

@@ -1,3 +1,4 @@
+import { readPlan } from "../../../src/model/planText";
 import { describe, expect, it } from "vitest";
 import { ambiguous, commaList, formatStopLine, parseList, parseStopLine } from "../../../src/model/plan";
 
@@ -40,4 +41,10 @@ describe("trip text: one line is one stop", () => {
     expect(ambiguous([{ name: "Berlin", lat: 52.52, lng: 13.4 }, { name: "Berlin", lat: 52.53, lng: 13.41 }])).toBe(false);
     expect(ambiguous([{ name: "Berlin", lat: 52.52, lng: 13.4 }])).toBe(false);
   });
+});
+
+it("a pasted list loses its bullets and numbers; one numbered name keeps its own", () => {
+  expect(parseList("1. Berlin\n2) Dresden · rail\n- Prague\n• Vienna")?.map((line) => line.name)).toEqual(["Berlin", "Dresden", "Prague", "Vienna"]);
+  expect(parseList("1. FC Köln Stadion; Bonn")?.[0].name).toBe("1. FC Köln Stadion");
+  expect(readPlan("## South\n1. Berlin\n2. Prague").map((entry) => entry.name)).toEqual(["Berlin", "Prague"]);
 });

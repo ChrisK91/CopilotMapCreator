@@ -208,6 +208,10 @@ test("sections of two teams: made in the list of the team they follow, which can
   expect(await offered(3)).toBe(1);
   await page.locator(".team-chip", { hasText: "Blue" }).click();
   await expect(page.locator(".section-note")).toContainText("Sections follow Me");
+  await page.locator(".section-note button").click();
+  await expect(page.locator("#parts-panel .parts-team")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await page.click("#close-player");
   expect(await offered(1), "Blue's list shows no headers").toBe(0);
   // Its trip can't be edited as text while another team shares its stops: the dialog says why.
   await page.click("#menu summary");

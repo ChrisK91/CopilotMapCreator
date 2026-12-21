@@ -169,6 +169,8 @@ test("a list can say how to travel; a name that fits several places asks first",
   await search("rome; springfield; paris");
   await expect(page.locator(".review-row")).toHaveCount(3, { timeout: 20000 });
   await expect(page.locator(".stop")).toHaveCount(3);
+  // No mode on these lines: they travel like the leg before.
+  await expect(page.locator(".review-mode")).toHaveText(["Leg into it: Flight", "Leg into it: Flight", "Leg into it: Flight"]);
   const pick = page.locator('select[aria-label="Which springfield?"]');
   await expect(pick.locator("option")).toHaveCount(3);
   // The arrow keys pick in the select (they don't jump to the buttons under it).
