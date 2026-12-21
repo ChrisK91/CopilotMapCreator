@@ -94,6 +94,17 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
   expect(keys[0].at).toBe(0.5);
   expect(keys[0].zoom).not.toBeNull();
   await expect(moves.locator("summary")).toContainText("1 move");
+  // A fold stays as it was left when the leg is closed and opened again: open stays open, and a
+  // closed one stays closed even though it has moves (it used to open itself whenever it had items).
+  const isOpen = () => moves.evaluate((d: HTMLDetailsElement) => d.open);
+  await leg.locator(".leg-summary").click();
+  leg = await openLeg(page, 0);
+  expect(await isOpen()).toBe(true);
+  await moves.locator("summary").click();
+  await leg.locator(".leg-summary").click();
+  leg = await openLeg(page, 0);
+  expect(await isOpen()).toBe(false);
+  await moves.locator("summary").click();
   await moves.locator("text=Add a camera move").click();
   keys = (await saveProject(page)).teams[0].legs[0].keys;
   expect(keys).toHaveLength(2);
@@ -190,11 +201,13 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
   await bar.locator("details.stop-more > summary").click();
   const takes = bar.locator('input[aria-label="How long move 1 takes"]');
   await expect(bar.getByText("Ends here", { exact: true })).toBeHidden();
+  // "auto" is shown whole: the box was sized before the word was set and showed "a".
+  expect(await takes.evaluate((i: HTMLInputElement) => { const c = document.createElement("canvas").getContext("2d")!; c.font = getComputedStyle(i).font; return i.clientWidth - c.measureText(i.placeholder).width; })).toBeGreaterThanOrEqual(-1);
   await takes.fill("2"); await takes.press("Tab");
   await expect(bar.getByText("Ends here", { exact: true })).toBeVisible();
   // The leg's camera motion is a chip in the card too; "Play this move" plays up to it and pauses.
   const motion = bar.locator(".curve-chip");
-  await expect(motion).toContainText("Video setting");
+  await expect(motion).toContainText("Video");
   await motion.click();
   await page.getByRole("menuitemradio", { name: /Gentle/ }).click();
   await expect(motion).toContainText("Gentle");

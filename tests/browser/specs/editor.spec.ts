@@ -81,7 +81,8 @@ test("editor: selection, menus, leg details, styles, preview, export and saving"
   await expect(details).toContainText("Video setting");
   await details.locator("select").nth(2).selectOption("overview");
   await expect(details.locator("text=Use map zoom")).toBeHidden();
-  const pause = details.locator('input[aria-label="Pause at end"]');
+  // The pause sits beside the duration, above the fold.
+  const pause = page.locator(".leg").nth(0).locator('.leg-info input[aria-label="Pause at end"]');
   await pause.fill("1"); await pause.blur();
   await expect(async () => {
     const s = page.locator("#timeline .segment").first();

@@ -12,6 +12,8 @@ import { icon } from "../view/icons";
 
 export interface SearchHandlers {
   add(place: Place): void;
+  /** Adds places in a row as one change; says how many went in (a trip has at most 100 stops). */
+  addMany(places: Place[]): number;
   addFlight(from: Airport, to: Airport, label: string): void;
   replace(stop: Stop, place: Place): void;
   /** Shows points on the map while a result is highlighted; null clears it. */
@@ -66,20 +68,36 @@ export function setupSearch(handlers: SearchHandlers) {
   async function addList(names: string[]) {
     close();
     input.value = "";
+    let cancelled = false;
+    const found: { name: string; place: Place }[] = [];
     const missing: string[] = [];
+    // Each name takes the best match; the places go in together afterwards (one step to undo).
     for (const [i, name] of names.entries()) {
-      setBusy("search", `Adding ${i + 1} of ${names.length}: ${name}…`);
+      if (cancelled) break;
+      setBusy("search", `Looking up ${i + 1} of ${names.length}: ${name}…`, () => { cancelled = true; });
       try {
         const [place] = await searchPlaces(name, 3);
-        handlers.add(place);
+        if (!place) throw new Error("not found");
+        found.push({ name, place });
       } catch {
         missing.push(name);
       }
     }
     setBusy("search", "");
-    setStatus(missing.length
-      ? `Added ${names.length - missing.length} places. Not found: ${missing.join(", ")}.`
-      : `Added ${names.length} places. Wrong one? Pick “Find the right place” in the stop's ⋯ menu.`);
+    if (cancelled) {
+      // Nothing is lost: the list goes back into the box.
+      input.value = names.join("; ");
+      setStatus("Stopped. Nothing was added; the list is still in the search box.");
+      return;
+    }
+    const added = handlers.addMany(found.map((item) => item.place));
+    // What didn't go in (not found, or no room left) stays in the box, to fix and send again.
+    const left = names.filter((name) => missing.includes(name) || found.slice(added).some((item) => item.name === name));
+    input.value = left.join("; ");
+    const noRoom = found.length - added;
+    setStatus(left.length
+      ? `Added ${added} ${added === 1 ? "place" : "places"}.${missing.length ? ` Not found: ${missing.join(", ")}.` : ""}${noRoom ? ` No room for ${noRoom} more (a trip has up to 100 stops).` : ""} They are still in the search box.`
+      : `Added ${added} places. Wrong one? Pick “Find the right place” in the stop's ⋯ menu.`);
   }
 
   /** A result button; highlighting it (mouse or keyboard) previews it on the map. */

@@ -107,7 +107,7 @@ test("guide badges, menu, undo, history and versions, reorder, bend points, vide
   leg = await openLeg(page, 0);
   if (!(await leg.locator(".leg-more").evaluate((d: HTMLDetailsElement) => d.open))) await leg.locator(".leg-more > summary").click();
   await expect(leg).toContainText("Video setting: 9");
-  await expect(leg.locator("select").nth(2)).toContainText("Video setting (");
+  await expect(leg.locator("select").nth(2)).toContainText("Video (");
 
   // Mini preview: off by default, hidden while the full preview is open.
   await expect(page.locator("#mini-preview")).toBeHidden();

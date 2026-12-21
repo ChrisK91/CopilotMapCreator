@@ -72,6 +72,7 @@ export async function installFakes(context: BrowserContext, fakes: Fakes, origin
         const [lat, lng] = code === "FRA" ? [50.0379, 8.5622] : [40.6413, -73.7781];
         return json([{ lat: String(lat), lon: String(lng), name: `${code} Airport`, display_name: `${code} Airport`, category: "aeroway", type: "aerodrome", extratags: { iata: code } }]);
       }
+      if (q === "nowhereville") return json([]);
       const [lat, lng] = PLACES[q] ?? [50, 10];
       const title = q.replace(/\b\w/g, (c) => c.toUpperCase());
       return json([{ lat: String(lat), lon: String(lng), name: title, display_name: title }]);

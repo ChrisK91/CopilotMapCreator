@@ -29,7 +29,7 @@ test("team chips, flag marker, leg badge, timeline labels, folded video sections
   // The leg emoji explains what it does, and links to the marker.
   const leg = await openLeg(page, 0);
   if (!(await leg.locator(".leg-details").isVisible())) await leg.locator(".leg-more > summary").click();
-  await expect(leg.locator("select:has(option[value=combine]) option[value=auto]")).toHaveText("Video setting (Side by side)");
+  await expect(leg.locator("select:has(option[value=combine]) option[value=auto]")).toHaveText("Video (Side by side)");
   await expect(leg.locator(".emoji-field")).toContainText("badge");
   await row.click(); // close it
   await leg.locator(".emoji-field button", { hasText: "Marker settings" }).click();

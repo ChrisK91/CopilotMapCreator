@@ -335,7 +335,9 @@ svg.icon { flex: none; }
 .leg-line-dotted { background: radial-gradient(circle, var(--leg-color) 2.6px, transparent 3px) 0 0 / 6px 9px; border-radius: 0; }
 .leg-body { min-width: 0; }
 .modes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
-.leg-info { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-top: 10px; }
+.leg-info { display: grid; gap: 8px; margin-top: 10px; }
+/* Label on the left, control on the right: Duration and Pause line up. */
+.leg-info-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
 .mode {
   display: grid;
   justify-items: center;
@@ -374,6 +376,9 @@ svg.icon { flex: none; }
 .shape-from-field { display: grid; gap: 4px; justify-items: start; }
 .shape-from-field select { justify-self: stretch; }
 .shape-from-field .hint { margin: 0; }
+/* A rare action: quiet, so the marker shape stays the loudest thing in Look. */
+.shape-from-field .shape-from { color: var(--muted); font-size: var(--text-sm); font-weight: 600; text-underline-offset: 2px; }
+.shape-from-field .shape-from:hover { color: var(--ink); }
 .inline-form input { flex: 1; }
 .inline-form .hint { flex-basis: 100%; margin: 0; }
 
@@ -479,6 +484,8 @@ svg.icon { flex: none; }
 /* "Working…" chip over the map while a server is busy. */
 .map-busy { position: absolute; top: 12px; left: 12px; z-index: 3; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 24px); margin: 0; padding: 7px 12px 7px 10px; border-radius: var(--radius-pill); background: var(--ink); color: var(--paper); font-size: var(--text-md); font-weight: 600; box-shadow: var(--shadow-map); }
 .map-busy[hidden] { display: none; }
+.map-busy-cancel { flex: none; min-height: 28px; padding: 0 10px; border: 1px solid currentColor; border-radius: var(--radius-pill); background: none; color: inherit; font: inherit; font-size: var(--text-sm); cursor: pointer; }
+.map-busy-cancel[hidden] { display: none; }
 .spinner { flex: none; width: 14px; height: 14px; border: 2px solid color-mix(in srgb, var(--paper) 35%, transparent); border-top-color: var(--paper); border-radius: 50%; animation: spin 0.8s linear infinite; }
 .hint-busy { display: flex; align-items: center; gap: 6px; color: var(--ink); font-weight: 600; }
 .hint-busy::before { content: ""; flex: none; width: 10px; height: 10px; border: 2px solid var(--field-line); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
@@ -1183,7 +1190,7 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1.5px so
 
 /* ---- Leg settings: grouped (Look, Camera, Timing, Teams) ---------------------- */
 .leg-open .leg-details { display: grid; grid-template-columns: 1fr; gap: 12px; }
-.detail-group h3 { margin: 0 0 6px; font-size: var(--text-xs); font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.detail-group h3 { margin: 0 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--line); font-size: var(--text-md); font-weight: 800; color: var(--ink); }
 .detail-grid { display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 6px 10px; }
 .detail-grid > .field { margin: 0; }
 .detail-grid .field-wide, .detail-grid .shot-field, .detail-grid > form { grid-column: 1 / -1; }

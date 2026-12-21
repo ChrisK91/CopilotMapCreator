@@ -121,3 +121,24 @@ test("three stops, routed, with a busy chip while waiting for servers", async ({
   expect(seen.some((t) => t.includes("Searching")), String(seen.slice(0, 4))).toBe(true);
   await settle(page);
 });
+
+test("a typed list goes in as one step; names not found stay in the box; Cancel keeps the list", async ({ app: page }) => {
+  const stops = page.locator(".stop");
+  const search = async (text: string) => { await page.fill("#search-input", text); await page.press("#search-input", "Enter"); };
+  await search("berlin; nowhereville; prague");
+  await expect(stops).toHaveCount(2, { timeout: 15000 });
+  await expect(page.locator("#search-input")).toHaveValue("nowhereville");
+  await expect(page.locator("#status")).toContainText("Not found: nowhereville");
+  // Both places came in as one change: one Undo takes them out, one Redo brings them back.
+  await settle(page);
+  await page.click("#undo-button");
+  await expect(stops).toHaveCount(0);
+  await page.click("#redo-button");
+  await expect(stops).toHaveCount(2);
+  // Cancel while the places are looked up: nothing is added and the whole list is back in the box.
+  await search("vienna; rome; paris");
+  await page.locator("#map-busy-cancel").click();
+  await expect(page.locator("#search-input")).toHaveValue("vienna; rome; paris");
+  await expect(page.locator("#map-busy")).toBeHidden();
+  await expect(stops).toHaveCount(2);
+});

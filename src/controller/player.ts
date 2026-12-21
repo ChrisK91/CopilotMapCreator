@@ -563,7 +563,7 @@ export function setupPlayer() {
     const motionChip = curveChip({
       label: "Camera motion for this leg", title: "How the camera speeds up and slows down in this leg (moves, detours, camera step, moving on)",
       get: () => leg.curve, set: (curve) => { leg.curve = curve; movesChanged(spot.team, spot.leg); drawMove(); },
-      inherit: () => { const video = store.project.video.camera.curve; return { label: `Video setting (${CURVE_INFO[video].label})`, curve: video }; },
+      inherit: () => { const video = store.project.video.camera.curve; return { label: `Video (${CURVE_INFO[video].label})`, curve: video }; },
     });
     const takesPair = pair("Takes", timing.takes);
     const timingPair = pair("Timing", timing.anchors);

@@ -3,9 +3,12 @@ import { zoomName } from "../model/cameraPresets";
 import { MAX_PITCH } from "../model/view3d";
 import type { CameraStop, Leg, VideoSettings } from "../model/types";
 import { CURVE_INFO, curveChip } from "./curvePicker";
-import { h, removeButton, stepper } from "./dom";
+import { h, rememberFold, removeButton, stepper } from "./dom";
 import { icon } from "./icons";
 import type { ItineraryActions } from "./itinerary";
+
+/** The detour folds left open, per leg (kept while the leg lives). */
+const openDetours = new WeakSet<Leg>();
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 const round = (value: number, digits: number) => Math.round(value * 10 ** digits) / 10 ** digits;
@@ -198,7 +201,7 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
     more.append(field("Motion", curveChip({
       label: "Camera motion for this leg", title: "How the camera speeds up and slows down in this leg (moves, detours, camera step, moving on)",
       get: () => lead.curve, set: (curve) => { lead.curve = curve; changed(); },
-      inherit: () => { const video = actions.videoCamera().curve; return { label: `Video setting (${CURVE_INFO[video].label})`, curve: video }; },
+      inherit: () => { const video = actions.videoCamera().curve; return { label: `Video (${CURVE_INFO[video].label})`, curve: video }; },
     })));
     if (stop.view.look === "stop") {
       const view = stop.view;
@@ -310,10 +313,10 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
     details.open = true;
   });
 
-  const details = h("details", { class: "more camera-stops", open: stops.length > 0 },
+  const details = rememberFold(h("details", { class: "more camera-stops" },
     h("summary", {}, "Camera detours ", count),
     h("p", { class: "hint" }, "Moves change how the camera follows; detours take it away and bring it back. In the preview, Hold view under Moment adds one."),
-    list, add, addNote);
+    list, add, addNote), openDetours, lead);
   draw();
   return Object.assign(h("div", { class: "field field-wide" }, details), { refresh: () => { draw(); details.open = stops.length > 0 || details.open; }, refreshNotes });
 }

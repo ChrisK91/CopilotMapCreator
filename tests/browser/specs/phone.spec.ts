@@ -1,5 +1,6 @@
 import { expect, test } from "../fixtures";
 import { addStop, loadProject, openLeg, routeReady, saveProject, setBound, setMode, settle, stageIdle } from "../helpers";
+import { SELECT_FITS } from "../layout";
 
 // Phone layout: sheet, tabs, menu above the sheet, full-screen preview, the leg row's pills.
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
@@ -131,7 +132,9 @@ test.describe("leg rows", () => {
     const leg = await openLeg(page, 1);
     if (!(await leg.locator(".leg-more").evaluate((d: HTMLDetailsElement) => d.open))) await leg.locator(".leg-more > summary").tap();
     const first = await leg.locator(".leg-more-value").innerText();
-    const pause = leg.locator('input[aria-label="Pause at end"]');
+    // No option of a leg's selects is clipped on a phone (the inherited ones say "Video (…)").
+    expect(await leg.locator(".leg-details select:visible").evaluateAll(SELECT_FITS)).toEqual([]);
+    const pause = leg.locator('.leg-info input[aria-label="Pause at end"]');
     await pause.fill("0");
     await pause.dispatchEvent("change");
     await settle(page);

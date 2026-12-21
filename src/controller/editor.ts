@@ -18,6 +18,7 @@ import type { Airport } from "../services/flights";
 import { pathKm } from "../model/geo";
 import { applyPace } from "../model/pace";
 import { legRuns, syncRun, tidyRuns } from "../model/runs";
+import { tidyCuts } from "../model/parts";
 import { MAX_CAMERA_STOPS, pauseEndsVideo, playingStops, reconcileStops, replaceShot, stopHiddenSeconds, timedStops } from "../model/cameraStops";
 import { followAt } from "../model/follow";
 import { runSeconds } from "../model/waits";
@@ -97,7 +98,8 @@ function placeStop(team: Team, stop: Stop, mode?: LegMode) {
   if (insertAfter !== null) setInsertAfter(at);
 }
 
-function addStop(name: string, lat: number, lng: number, mode?: LegMode, label = "") {
+/** `quiet`: the caller adds several in a row and calls `notify` itself once (one undo step). */
+function addStop(name: string, lat: number, lng: number, mode?: LegMode, label = "", quiet = false) {
   if (project().stops.length >= MAX_STOPS) {
     setStatus(`A trip can have up to ${MAX_STOPS} stops.`);
     return null;
@@ -112,6 +114,7 @@ function addStop(name: string, lat: number, lng: number, mode?: LegMode, label =
     ? project().teams.filter((other) => other !== team && other.legs.some((_, i) => legKey(other, i) === legKey(team, at))).map((other) => other.name)
     : [];
   placeStop(team, stop, mode);
+  if (quiet) return stop;
   notify("route");
   // After the caller's own "Added …" message, which this note includes.
   if (splits.length) {
@@ -584,6 +587,17 @@ export function setupEditor() {
       fitNext = true;
       addStop(place.name, place.lat, place.lng);
     },
+    addMany(places) {
+      fitNext = true;
+      let added = 0;
+      // Every place goes in before anything is drawn or stored, so the list is one step in the history.
+      for (const place of places) {
+        if (!addStop(place.name, place.lat, place.lng, undefined, "", true)) break;
+        added += 1;
+      }
+      if (added) notify("route");
+      return added;
+    },
     addFlight(from, to, label) {
       fitNext = true;
       addFlight(from, to, label);
@@ -946,7 +960,8 @@ export function setupEditor() {
     const team = project().teams[teamIndex];
     if (!team) return;
     const fold = { move: ".camera-moves", hold: ".camera-stops", zoom: ".camera-stops", circle: ".camera-stops", wait: ".leg-waits", pause: "[data-edit='pause']", event: "[data-edit='event']", points: "[data-edit='points']" }[kind ?? ""];
-    if (fold) openLegSettings(team.id, legIndex);
+    // The pause sits above the fold, beside the duration: nothing to open for it.
+    if (fold && kind !== "pause") openLegSettings(team.id, legIndex);
     openInList(teamIndex, { kind: "leg", index: legIndex });
     const target = fold ? list.querySelector<HTMLElement>(`.is-open ${fold}`) : null;
     if (!target) return;
@@ -1194,6 +1209,11 @@ export function setupEditor() {
   onChange((change) => {
     // A leg into a bend point has no pause or camera step of its own (they belong to the end of the leg).
     if (change === "route" || change === "stops" || change === "load") tidyRuns(project());
+    // A part cut can't sit on a bend point (it would split a joined leg): it goes on to the end of the leg.
+    if (change === "route" || change === "stops" || change === "load") {
+      const { moved, dropped } = tidyCuts(project());
+      if (moved || dropped) window.setTimeout(() => setStatus(`${moved + dropped === 1 ? "A part cut sat" : `${moved + dropped} part cuts sat`} on a bend point: ${[moved ? `${moved} moved to the end of its joined leg` : "", dropped ? `${dropped} removed` : ""].filter(Boolean).join(", ")}.`, change !== "load"));
+    }
     if (change === "stops" || change === "route") {
       const dropped = project().teams.reduce((sum, team) => sum + reconcileStops(project(), team, runsSeen.get(team.id) ?? []), 0);
       if (dropped) window.setTimeout(() => setStatus(`The joined leg had more than ${MAX_CAMERA_STOPS} camera detours: ${dropped} ${dropped === 1 ? "was" : "were"} removed.`, true));

@@ -35,10 +35,38 @@ export function partTeam(project: Project): Team {
   return project.teams.find((team) => team.id === project.video.follow) ?? project.teams[0];
 }
 
-/** Stops where a cut can go: every stop of the part team except the first and the last. */
+/**
+ * Stops where a cut can go: every stop of the part team except the first and the last. Bend points
+ * are left out: the legs on both sides of one play as one leg, and a cut there would split it.
+ */
 export function cutCandidates(project: Project) {
   const stops = teamStops(project, partTeam(project));
-  return stops.slice(1, -1).map((stop, i) => ({ stop, legIndex: i + 1 }));
+  return stops.slice(1, -1).map((stop, i) => ({ stop, legIndex: i + 1 })).filter(({ stop }) => stop.showMarker);
+}
+
+/**
+ * A cut on a stop that became a bend point goes on to the end of its joined leg (the next stop with a
+ * marker), or is dropped when there is none or a cut already sits there. Says how many it moved and dropped.
+ */
+export function tidyCuts(project: Project): { moved: number; dropped: number } {
+  const stops = teamStops(project, partTeam(project));
+  const cuts: string[] = [];
+  let moved = 0;
+  let dropped = 0;
+  for (const id of project.video.cuts) {
+    const at = stops.findIndex((stop) => stop.id === id);
+    if (at < 1 || at > stops.length - 2 || stops[at].showMarker) {
+      if (!cuts.includes(id)) cuts.push(id);
+      continue;
+    }
+    let to = at + 1;
+    while (to < stops.length - 1 && !stops[to].showMarker) to += 1;
+    const target = stops[to];
+    if (to < stops.length - 1 && !cuts.includes(target.id) && !project.video.cuts.includes(target.id)) { cuts.push(target.id); moved += 1; }
+    else dropped += 1;
+  }
+  if (moved || dropped) project.video.cuts = cuts;
+  return { moved, dropped };
 }
 
 /** Video second at which a team leaves the start of leg `legIndex` (after any pause or wait). */

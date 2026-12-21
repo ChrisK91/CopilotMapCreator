@@ -28,9 +28,9 @@ test("curve chips: video camera motion, a leg's own, marker motion, undo", async
   const fold = leg.locator("details.leg-more");
   if (!(await fold.evaluate((d: HTMLDetailsElement) => d.open))) await fold.locator(":scope > summary").click();
   const legChip = leg.locator('.curve-chip[aria-label^="Camera motion for this leg"]');
-  await expect(legChip).toContainText("Video setting");
+  await expect(legChip).toContainText("Video");
   await legChip.click();
-  await expect(page.getByRole("menuitemradio", { name: /Video setting \(Gentle\)/ })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("menuitemradio", { name: /Video \(Gentle\)/ })).toHaveAttribute("aria-checked", "true");
   await page.getByRole("menuitemradio", { name: /Snappy/ }).click();
   await expect(legChip).toContainText("Snappy");
   await expect(leg.locator(".leg-more-value")).toContainText("snappy camera");
@@ -72,8 +72,8 @@ test("curve chips: video camera motion, a leg's own, marker motion, undo", async
 
   // Back to the video setting; undo restores the leg's own curve and the chip follows.
   await legChip.click();
-  await page.getByRole("menuitemradio", { name: /Video setting/ }).click();
-  await expect(legChip).toContainText("Video setting");
+  await page.getByRole("menuitemradio", { name: /Video \(/ }).click();
+  await expect(legChip).toContainText("Video");
   await page.click("#undo-button");
   await expect(legChip).toContainText("Snappy");
 

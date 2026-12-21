@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { autoCuts, cutCandidates, partDuration, videoParts } from "../../../src/model/parts";
+import { autoCuts, cutCandidates, partDuration, tidyCuts, videoParts } from "../../../src/model/parts";
 import { straightTrip } from "../../fixtures/trip";
 
 describe("parts", () => {
@@ -21,6 +21,31 @@ describe("parts", () => {
     expect(parts.map((p) => `${p.from}→${p.to}`)).toEqual(["Stop 1→Stop 2", "Stop 2→Stop 3", "Stop 3→Stop 4"]);
     expect(parts.map((p) => p.lastLeg)).toEqual([0, 1, null]);
     expect(parts.every((p) => p.count === 3)).toBe(true);
+  });
+
+  it("a bend point is no place for a cut: it isn't offered, and a cut that ends up there moves to the end of the joined leg", () => {
+    const { project } = straightTrip([5, 5, 5, 5]);
+    // Stops 1..5: stop 3 becomes a bend point; the cut sat on it.
+    project.stops[2].showMarker = false;
+    expect(cutCandidates(project).map((c) => c.stop.name)).toEqual(["Stop 2", "Stop 4"]);
+    project.video.cuts = [project.stops[2].id];
+    expect(tidyCuts(project)).toEqual({ moved: 1, dropped: 0 });
+    expect(project.video.cuts).toEqual([project.stops[3].id]);
+    // Nothing to tidy the second time.
+    expect(tidyCuts(project)).toEqual({ moved: 0, dropped: 0 });
+  });
+
+  it("a cut on a bend point is dropped when a cut already sits at the end of its joined leg, or none can", () => {
+    const { project } = straightTrip([5, 5, 5]);
+    project.stops[1].showMarker = false;
+    project.video.cuts = [project.stops[1].id, project.stops[2].id];
+    expect(tidyCuts(project)).toEqual({ moved: 0, dropped: 1 });
+    expect(project.video.cuts).toEqual([project.stops[2].id]);
+    // Joined all the way to the last stop: no visible stop left to move to.
+    project.stops[2].showMarker = false;
+    project.video.cuts = [project.stops[1].id];
+    expect(tidyCuts(project)).toEqual({ moved: 0, dropped: 1 });
+    expect(project.video.cuts).toEqual([]);
   });
 
   it("a part's own opening and ending count towards its length when they are on", () => {

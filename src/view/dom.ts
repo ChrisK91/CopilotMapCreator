@@ -84,14 +84,26 @@ export function stepper(options: { value: number; min: number | (() => number); 
   let fit = () => {};
   if (unit) {
     const longest = Math.min(5, Math.max(String(minOf()).length, String(max).length, String(options.value).length) + (decimals ? 2 : 0));
-    field.style.width = `calc(${longest + unit.length}ch + 20px)`;
+    // With the zero word ("auto") shown, the unit is hidden and the word needs the room.
+    field.style.width = `calc(${Math.max(longest + unit.length, zeroLabel?.length ?? 0)}ch + 20px)`;
     fit = () => { input.style.width = `${Math.max(1, Math.min(Math.max(longest, zeroLabel?.length ?? 0), input.value.length || (zeroLabel?.length ?? 1)))}ch`; };
     input.addEventListener("input", fit);
     fit();
   }
-  if (zeroLabel && options.value === 0) { input.value = ""; input.placeholder = zeroLabel; field.classList.add("is-zero"); }
+  // The box is sized after the zero word is set: sized before, it was 1ch wide and showed "a".
+  if (zeroLabel && options.value === 0) { input.value = ""; input.placeholder = zeroLabel; field.classList.add("is-zero"); fit(); }
   const control = h("span", { class: "stepper" }, button("remove", -step, "Less"), field, button("add", step, "More"));
   return Object.assign(words ? h("span", { class: "stepper-with-words" }, control, words) : control, { setValue });
+}
+
+/**
+ * Makes a <details> remember whether it is open for one object (e.g. a leg): it comes back as it was
+ * left when the list is drawn again, instead of opening on its own whenever it has items.
+ */
+export function rememberFold<K extends object>(details: HTMLDetailsElement, opened: WeakSet<K>, key: K) {
+  details.open = opened.has(key);
+  details.addEventListener("toggle", () => (details.open ? opened.add(key) : opened.delete(key)));
+  return details;
 }
 
 /** A phone or small tablet (touch, small screen): export defaults to 720p there. */
@@ -134,13 +146,20 @@ export function markPending(kind: string, on: boolean) {
   else waiting.delete(kind);
   showPending();
 }
-export function setBusy(kind: string, label: string) {
+const busyCancels = new Map<string, () => void>();
+/** `cancel`: gives the chip a Cancel button for work the person can stop (a list being looked up). */
+export function setBusy(kind: string, label: string, cancel?: () => void) {
   if (label) busyLabels.set(kind, label);
   else busyLabels.delete(kind);
+  if (label && cancel) busyCancels.set(kind, cancel);
+  else busyCancels.delete(kind);
   showPending();
   const chip = $("#map-busy");
   chip.hidden = !busyLabels.size;
   $("#map-busy-text").textContent = [...busyLabels.values()].join(" · ");
+  const button = $<HTMLButtonElement>("#map-busy-cancel");
+  button.hidden = !busyCancels.size;
+  button.onclick = () => { for (const stop of [...busyCancels.values()]) stop(); };
 }
 
 export function download(blob: Blob, filename: string) {
