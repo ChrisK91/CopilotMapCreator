@@ -169,10 +169,23 @@ test("a list can say how to travel; a name that fits several places asks first",
   const after = await saveProject(page);
   expect(Math.round(after.stops.find((s: any) => s.name === "Springfield").lat)).toBe(42); // the second hit: Massachusetts
 
+  // Closing the review any other way (Escape, a click on the map) loses nothing either.
+  await search("springfield; london");
+  await expect(page.locator(".review-row")).toHaveCount(2, { timeout: 20000 });
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".review-row")).toHaveCount(0);
+  await expect(page.locator("#search-input")).toHaveValue("springfield; london");
+
+  // What is typed during the lookups stays, before what is left of the list.
+  await search("nowhereville; rome");
+  await page.fill("#search-input", "munich");
+  await expect(page.locator(".stop")).toHaveCount(7, { timeout: 20000 });
+  await expect(page.locator("#search-input")).toHaveValue("munich; nowhereville");
+
   // Cancel in the review adds nothing and gives the list back.
   await search("springfield; london");
   await expect(page.locator(".review-row")).toHaveCount(2, { timeout: 20000 });
   await page.locator(".review-actions .button", { hasText: "Cancel" }).click();
-  await expect(page.locator(".stop")).toHaveCount(6);
+  await expect(page.locator(".stop")).toHaveCount(7);
   await expect(page.locator("#search-input")).toHaveValue("springfield; london");
 });

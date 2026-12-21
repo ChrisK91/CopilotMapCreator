@@ -65,6 +65,10 @@ export function setupSearch(handlers: SearchHandlers) {
 
   /** The list as text again (what goes back into the box when something is left). */
   const asText = (lines: PlanLine[]) => lines.map(formatStopLine).join("; ");
+  /** Puts a list back into the box, after what was typed there meanwhile. */
+  const putBack = (lines: PlanLine[]) => {
+    input.value = [input.value.trim(), asText(lines)].filter(Boolean).join("; ");
+  };
 
   /** Puts the chosen places in (one step to undo); what didn't go in stays in the box, to fix and send again. */
   function commit(lines: PlanLine[], picks: (Place | null)[]) {
@@ -72,7 +76,7 @@ export function setupSearch(handlers: SearchHandlers) {
     const missing = lines.filter((_, i) => !picks[i]);
     const added = handlers.addMany(index.map((i) => picks[i]!), index.map((i) => lines[i]));
     const left = [...missing, ...index.slice(added).map((i) => lines[i])];
-    input.value = asText(left);
+    putBack(left);
     const noRoom = index.length - added;
     setStatus(left.length
       ? `Added ${added} ${added === 1 ? "place" : "places"}.${missing.length ? ` Not found: ${missing.map((line) => line.name).join(", ")}.` : ""}${noRoom ? ` No room for ${noRoom} more (a trip has up to 100 stops).` : ""} The rest is still in the search box.`
@@ -82,6 +86,10 @@ export function setupSearch(handlers: SearchHandlers) {
   /** A list with a name that could be several places: each one's best match, to check before it goes in. */
   function review(lines: PlanLine[], found: Place[][]) {
     const picks: (Place | null)[] = found.map((places) => places[0] ?? null);
+    // The list is in the box while it is checked, so closing the results (Escape, a click on the map) loses nothing.
+    const typed = input.value;
+    putBack(lines);
+    const boxed = input.value;
     const rows = lines.map((line, i) => {
       const places = found[i];
       const detail = (place: Place) => [place.name, place.context].filter(Boolean).join(" · ");
@@ -98,8 +106,10 @@ export function setupSearch(handlers: SearchHandlers) {
     const count = () => picks.filter(Boolean).length;
     const finish = (add: boolean) => {
       close();
-      if (add) commit(lines, picks);
-      else { input.value = asText(lines); setStatus("Nothing was added; the list is still in the search box."); }
+      if (add) {
+        if (input.value === boxed) input.value = typed;
+        commit(lines, picks);
+      } else { setStatus("Nothing was added; the list is still in the search box."); }
     };
     results.replaceChildren(
       h("li", { class: "review-title" }, h("b", {}, "Check the places"), h("span", {}, "Some names fit more than one place. Pick the right one, then add.")),
@@ -131,7 +141,7 @@ export function setupSearch(handlers: SearchHandlers) {
     setBusy("search", "");
     if (cancelled) {
       // Nothing is lost: the list goes back into the box.
-      input.value = asText(lines);
+      putBack(lines);
       setStatus("Stopped. Nothing was added; the list is still in the search box.");
       return;
     }
