@@ -39,6 +39,8 @@ export interface TimelineMark {
   /** Camera detours: the flight there and back, as shares of the band. */
   flyIn?: number;
   flyOut?: number;
+  /** Camera moves, detours and waits: which one of its leg's (Edit opens its card). */
+  index?: number;
   /** Points: the change shown next to the cup ("+2"). */
   value?: string;
 }
@@ -177,7 +179,7 @@ export function timelineMarks(project: Project, t: number, schedules: LegTimes[]
       const length = inRun(run, span.end).value - from.value;
       const title = `Waits ${secs(wait.seconds)} on the way${wait.note ? `: “${wait.note}”` : ""}`;
       const detail = `The video goes on${when(from.value) ? ` · ${when(from.value)}` : ""}`;
-      add("wait", from.value, length, from.leg, title, detail, title);
+      add("wait", from.value, length, from.leg, title, detail, title, { index: w });
     });
   });
 
@@ -189,14 +191,14 @@ export function timelineMarks(project: Project, t: number, schedules: LegTimes[]
       const title = `Camera move ${index + 1}`;
       const at = when(spot.value);
       const detail = [at ? `at ${at}` : "", parts.join(", ")].filter(Boolean).join(" · ");
-      add("move", spot.value, 0, spot.leg, title, detail || "Changes how the camera follows", [title, detail].filter(Boolean).join(" · "));
+      add("move", spot.value, 0, spot.leg, title, detail || "Changes how the camera follows", [title, detail].filter(Boolean).join(" · "), { index });
     }
   }
   runs.forEach((run, i) => {
     const lead = team.legs[run.first];
     if (i !== run.first || !lead.cameraStops.length) return;
     const seconds = clock ? runSeconds(project, team, clock, i) : inRun(run, 0).travel;
-    lead.cameraStops.forEach((stop) => {
+    lead.cameraStops.forEach((stop, index) => {
       const spot = inRun(run, stopShare(lead, stop.at, seconds));
       const back = stopFlyOut(mode, stop);
       const window = stop.flyIn + stop.hold + back;
@@ -209,7 +211,7 @@ export function timelineMarks(project: Project, t: number, schedules: LegTimes[]
       const at = when(spot.value);
       const detail = `Stays ${secs(stop.hold)} · back on the route in ${secs(back)}${at ? ` · starts ${at}` : ""}`;
       const label = `Camera detour · ${what}${kind === "zoom" ? "" : ` · ${secs(stop.hold)}`}, back in ${secs(back)}`;
-      add(kind, spot.value, window * perVideoSecond, spot.leg, title, detail, label, { flyIn: stop.flyIn / window, flyOut: back / window });
+      add(kind, spot.value, window * perVideoSecond, spot.leg, title, detail, label, { index, flyIn: stop.flyIn / window, flyOut: back / window });
     });
   });
   for (const item of project.video.switches) {

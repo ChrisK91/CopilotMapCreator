@@ -31,6 +31,8 @@ import { renderExportsPanel } from "../view/exportsPanel";
 export const MOVES_EVENT = "camera-moves-changed";
 /** The timeline's Watch: open the preview at a moment (whole-video seconds in `detail`). */
 export const WATCH_EVENT = "timeline-watch";
+/** A leg's card: open the preview at a moment, paused, with the Moment bar on what is there. */
+export const MOMENT_EVENT = "edit-moment";
 import { heavy3d } from "../model/view3d";
 import { autoCuts, partDuration, partTeam, partTitle, videoParts, type Part } from "../model/parts";
 import { isSectionCut, tidyMessage, tidySections } from "../model/sections";
@@ -340,7 +342,7 @@ export function setupPlayer() {
     const team = store.project.teams[spot.team];
     const leg = team.legs[spot.leg];
     const several = store.project.teams.length > 1;
-    /** Changes the run's waits as the leg's Timing fold does: tidy, moves carried, run in step, one undo step. */
+    /** Changes the run's waits as the leg's wait cards do: tidy, moves carried, run in step, one undo step. */
     const edit = (mutate: (waits: typeof leg.waits) => void) => {
       const carried = editWaits(leg, mutate, spot.seconds);
       syncRun(store.project, team, spot.leg);
@@ -481,7 +483,7 @@ export function setupPlayer() {
     if (stop.view.look === "stop") {
       if (orbitMotion(mode, stop.view, stop.hold).flat) pairs.push(h("span", { class: "range-text" }, "pushes in (flat video)"));
       else pairs.push(pair("Turns", stepper({ value: stop.view.turnBy ?? ORBIT_TURN, min: -360, max: 360, step: 15, unit: "°", label: `How far camera detour ${on.index + 1} circles`,
-        // The degrees sit in the field, as in the leg's fold; beside it, which way round and how the map turns.
+        // The degrees sit in the field, as on the leg's card; beside it, which way round and how the map turns.
         describe: (value) => `${turnSide(value)} ${mapTurnWords(value)}`,
         // Turning by nothing does nothing: the stepper steps over zero.
         skipZero: true,
@@ -734,8 +736,8 @@ export function setupPlayer() {
     if (event.target === panel || (event.target as HTMLElement).closest("[data-close]")) panel.close();
   });
 
-  /** Opens the preview; with `at` (whole-video seconds, from the timeline's Watch) it plays from there. */
-  function open(at?: unknown) {
+  /** Opens the preview; with `at` (whole-video seconds, from the timeline's Watch) it plays from there; `still`: paused, with the Moment bar. */
+  function open(at?: unknown, still = false) {
     const from = typeof at === "number" ? at : null;
     // A moment outside the previewed part shows in the whole video.
     if (from !== null && part && (from < part.start || from > part.end)) { part = null; range = null; }
@@ -747,8 +749,8 @@ export function setupPlayer() {
     stage.setLook(store.project.theme, store.project.video);
     layout();
     show(from === null ? 0 : part ? from - part.start + part.intro : from);
-    play();
-    playButton.focus();
+    if (still) { toggleMoves(true); moveButton.focus(); }
+    else { play(); playButton.focus(); }
     // Phones often run out of graphics memory at high resolutions and record a gray video.
     const phone = isPhone();
     status.textContent = phone && store.project.video.quality > 720
@@ -857,6 +859,10 @@ export function setupPlayer() {
   document.addEventListener(WATCH_EVENT, (event) => {
     if ($<HTMLButtonElement>("#preview-button").disabled || !player.hidden) return;
     open((event as CustomEvent<number>).detail);
+  });
+  document.addEventListener(MOMENT_EVENT, (event) => {
+    if ($<HTMLButtonElement>("#preview-button").disabled || !player.hidden) return;
+    open((event as CustomEvent<number>).detail, true);
   });
   $("#close-player").addEventListener("click", close);
   playButton.addEventListener("click", () => (playing ? pause() : play()));

@@ -3,12 +3,10 @@ import { zoomName } from "../model/cameraPresets";
 import { MAX_PITCH } from "../model/view3d";
 import type { CameraStop, Leg, VideoSettings } from "../model/types";
 import { CURVE_INFO, curveChip } from "./curvePicker";
-import { h, rememberFold, removeButton, stepper } from "./dom";
+import { h, removeButton, segmented, stepper } from "./dom";
+import { cardGroup, forgetCard, itemCard, openCard } from "./itemCard";
 import { icon } from "./icons";
 import type { ItineraryActions } from "./itinerary";
-
-/** The detour folds left open, per leg (kept while the leg lives). */
-const openDetours = new WeakSet<Leg>();
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 const round = (value: number, digits: number) => Math.round(value * 10 ** digits) / 10 ** digits;
@@ -24,7 +22,7 @@ function field(label: string, control: Node | Node[], sub?: Node) {
 /**
  * The note that a short stay turns a circle less than asked ("Turns 45° in 1 s: at most 45°/s.
  * Stay 2 s for the full 90°."), with "Stay 2 s" as a one-tap fix. Hidden when the circle turns all
- * the way. Used by the leg's fold and the preview's bar.
+ * the way. Used by the leg's card and the preview's bar.
  */
 export function capNote(note: HTMLElement, mode: VideoSettings["view3d"]["mode"], stop: CameraStop, fix: (hold: number) => void) {
   const motion = orbitMotion(mode, stop.view, stop.hold);
@@ -43,22 +41,21 @@ export function capNote(note: HTMLElement, mode: VideoSettings["view3d"]["mode"]
 /**
  * Camera stops (expert): the camera leaves the route, flies to a view, stays there and flies
  * back. `lead` is the first leg of the run (legs joined at bend points), where the stops live;
- * `leadIndex` is its index. Folded away like the camera moves; its summary says how many.
+ * `leadIndex` is its index. Each is a one-line card, like the camera moves.
  */
 export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActions, afterChange: () => void = () => {}, setPause: ((seconds: number) => void) | null = null) {
   const stops = lead.cameraStops;
   const changed = () => { actions.legChanged(leadIndex, false); afterChange(); };
   const bends = actions.runOf(leadIndex) !== null;
-  const count = h("span", { class: "more-value" });
+  const cardLeg = actions.cardKey(leadIndex);
   const list = h("div", { class: "camera-keys stop-list" });
-  const add = h("button", { type: "button", class: "button button-small stop-add" }, "＋ Add a camera detour");
+  const add = h("button", { type: "button", class: "button button-small stop-add", "aria-label": "Add a camera detour" }, "＋ Add a detour");
   const addNote = h("p", { class: "hint", role: "status" });
   let info = actions.stopInfo(leadIndex);
   /** Texts that depend on timing: refreshed in place, so a stepper keeps its focus. */
   const notes: (() => void)[] = [];
 
   const drawSummary = () => {
-    count.textContent = stops.length ? `${stops.length} detour${stops.length === 1 ? "" : "s"}` : "none";
     const full = stops.length >= MAX_CAMERA_STOPS;
     const needsView = !full && actions.followsAll() && !actions.mapView();
     add.disabled = full || needsView;
@@ -66,7 +63,23 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
     addNote.textContent = full ? `A leg can have up to ${MAX_CAMERA_STOPS} camera detours.` : "With every team in view a detour needs a view: show the map where the camera should look first.";
   };
   /** Redraws every note and the add button in place (never the rows), so a stepper keeps its focus. */
-  const refreshNotes = () => { info = actions.stopInfo(leadIndex); notes.forEach((note) => note()); drawSummary(); };
+  const refreshNotes = () => { info = actions.stopInfo(leadIndex); notes.forEach((note) => note()); drawWatch(); drawSummary(); };
+
+  let cards: ReturnType<typeof itemCard>[] = [];
+  /** Which detours the preview's Moment bar can show. */
+  const drawWatch = () => {
+    if (!cards.length) return;
+    const { detours } = actions.moments(leadIndex);
+    cards.forEach((card, k) => card.canWatch(detours[k] != null));
+  };
+  const says = (stop: CameraStop, k: number) => {
+    const view = stop.view;
+    const by = view.zoomBy ?? ZOOM_STOP.by;
+    const what = view.look === "marker" ? `zooms ${by > 0 ? "in" : "out"} by ${Math.abs(by)}`
+      : view.look === "stop" ? (actions.viewMode() === "2d" ? "pushes in on the stop" : `circles the stop ${Math.abs(view.turnBy ?? ORBIT_TURN)}°`)
+      : view.name && view.name !== "Your view" ? `shows ${view.name}` : "holds a view";
+    return { title: `Detour ${k + 1} · ${stop.at >= 1 ? "on arrival" : `${Math.round(stop.at * 100)} %`}`, detail: `${what} · stays ${stop.hold} s` };
+  };
 
   const row = (stop: CameraStop, k: number) => {
     const number = k + 1;
@@ -81,8 +94,10 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
         const before = stops.indexOf(stop);
         stop.at = freeStopAt(stops, value / 100, stop) ?? stop.at;
         stops.sort((a, b) => a.at - b.at);
+        const now = stops.indexOf(stop);
+        if (now !== before) openCard(cardLeg, "detour", now);
         changed();
-        if (stops.indexOf(stop) !== before) draw(); else { refreshNotes(); }
+        if (now !== before) draw(); else { atStepper.setValue(Math.round(stop.at * 100)); refreshNotes(); }
       } });
     /** Sets how long the stop stays (from the stepper or a one-tap fix); a circle's way back follows. */
     const setHold = (value: number) => {
@@ -101,14 +116,11 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
       fitOrbitBack(actions.viewMode(), stop, before);
       backStepper.setValue(stop.flyOut, backMin());
     };
-    // Short names: on a phone the select is about 130 px of text wide.
-    const look = h("select", { "aria-label": `Camera detour ${number} looks at` },
-      h("option", { value: "place", selected: stop.view.look === "place" }, "This view"),
-      h("option", { value: "marker", selected: stop.view.look === "marker" }, "Zoom on marker"),
-      h("option", { value: "stop", selected: stop.view.look === "stop" }, "Circle the stop"));
-    look.addEventListener("change", () => {
-      if (look.value === "marker") stop.view = { look: "marker", zoomBy: ZOOM_STOP.by };
-      else if (look.value === "stop") {
+    // Short names, side by side over the card's whole width (that fits a phone).
+    const look = segmented<CameraStop["view"]["look"]>({ value: stop.view.look, label: `Camera detour ${number} looks at`,
+      choices: [{ value: "place", text: "This view" }, { value: "marker", text: "Zoom on marker" }, { value: "stop", text: "Circle the stop" }], onChange: (value) => {
+      if (value === "marker") stop.view = { look: "marker", zoomBy: ZOOM_STOP.by };
+      else if (value === "stop") {
         // A circle goes round the stop while the marker waits there: on arrival, as long as the pause.
         const circle = newOrbit(actions.viewMode(), actions.stopPause(leadIndex), actions.stopEndsVideo(leadIndex));
         stop.view = circle.view;
@@ -122,9 +134,10 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
         stop.view = view ? { look: "place", name: "Your view", ...view } : { look: "place", name: place.name, center: place.center, zoom: 10, pitch: 0, bearing: 0 };
         round2(stop);
       }
+      openCard(cardLeg, "detour", stops.indexOf(stop));
       changed();
       draw();
-    });
+    } });
 
     // What the stop looks at: one more label and control row, and the notes that go with it (one line each, only when true).
     const extra: HTMLElement[] = [];
@@ -227,6 +240,7 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
       // The same warning keeps the same nodes, so a fix's button isn't swapped under a tap.
       const key = note.text + (note.fix ? `|${note.fix.words}` : "");
       warn.hidden = !note.text;
+      card.warn(Boolean(note.text));
       if (warn.dataset.text === key) return;
       warn.dataset.text = key;
       if (!note.text) { warn.replaceChildren(); return; }
@@ -234,17 +248,18 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
       warn.replaceChildren(icon("warning", 16), note.text,
         ...(fix ? [h("button", { type: "button", class: "link-button stop-fix", on: { click: fix.run } }, fix.words), fix.after] : []));
     };
-    notes.push(drawWhen, drawWarn);
-    drawWhen();
-    drawWarn();
-
-    return h("div", { class: "camera-key camera-stop", "data-stop": k },
-      h("div", { class: "stop-head" }, h("b", { class: "stop-num", title: `Camera detour ${number}` }, String(number)), atStepper, when,
-        removeButton(`Remove camera detour ${number}`, () => { stops.splice(k, 1); changed(); draw(); }, "key-remove")),
-      field("Looks at", look),
+    const card = itemCard({ leg: cardLeg, kind: "detour", index: k, class: "camera-key camera-stop", data: { "data-stop": k }, says: () => says(stop, k),
+      watch: () => { const at = actions.moments(leadIndex).detours[k]; if (at != null) actions.editInPreview(at); } },
+      h("div", { class: "stop-head" }, atStepper, when,
+        removeButton(`Remove camera detour ${number}`, () => { stops.splice(k, 1); forgetCard(cardLeg); changed(); draw(); }, "key-remove")),
+      look,
       field("Stays", holdStepper),
       field("Back in", backStepper),
       ...extra, warn, more);
+    notes.push(drawWhen, drawWarn, card.refresh);
+    drawWhen();
+    drawWarn();
+    return card;
   };
   /** A stop that the video's end cuts short, or a circle whose marker travels on or sets off before it ends. */
   function orbitWarning(stop: CameraStop, k: number, setHold: (hold: number) => void): Warning {
@@ -290,7 +305,9 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
   function draw() {
     info = actions.stopInfo(leadIndex);
     notes.length = 0;
-    list.replaceChildren(...stops.map(row));
+    cards = stops.map(row);
+    list.replaceChildren(...cards);
+    drawWatch();
     drawSummary();
   }
   add.addEventListener("click", () => {
@@ -308,15 +325,11 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
     stops.push(stop);
     stops.sort((a, b) => a.at - b.at);
     round2(stop);
+    openCard(cardLeg, "detour", stops.indexOf(stop));
     changed();
     draw();
-    details.open = true;
   });
 
-  const details = rememberFold(h("details", { class: "more camera-stops" },
-    h("summary", {}, "Camera detours ", count),
-    h("p", { class: "hint" }, "Moves change how the camera follows; detours take it away and bring it back. In the preview, Hold view under Moment adds one."),
-    list, add, addNote), openDetours, lead);
   draw();
-  return Object.assign(h("div", { class: "field field-wide" }, details), { refresh: () => { draw(); details.open = stops.length > 0 || details.open; }, refreshNotes });
+  return Object.assign(cardGroup("camera-stops", "Camera detours", add, list, addNote), { refresh: draw, refreshNotes });
 }

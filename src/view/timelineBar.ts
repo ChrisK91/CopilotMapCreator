@@ -17,7 +17,7 @@ export interface TimelineActions {
   /** A drag or arrow key finished changing a leg's duration. */
   changed(): void;
   /** Edit what a mark shows: the leg and the right fold (or the Video tab for a follow switch). */
-  edit(teamIndex: number, legIndex: number, kind: MarkKind | null): void;
+  edit(teamIndex: number, legIndex: number, kind: MarkKind | null, index?: number): void;
   /** Open the preview at this video second. */
   watch(time: number): void;
   /** The video's timeline (null until the routes are known): points and the trip clock need it. */
@@ -134,16 +134,16 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
     }
     const items: MenuItem[] = [
       { label: mark.title, detail: mark.detail, icon: icon(MARK_ICONS[mark.kind], 18) },
-      editItem(mark.leg, mark.kind),
+      editItem(mark.leg, mark.kind, mark.index),
     ];
     if (mark.time !== null) items.push(watchItem(mark.time));
     showMenu(anchor, items, undefined, { className: "popover-mark" });
   };
   const leadTo = (leg: number) => destination(project, project.teams[active].stopIds[(legRuns(project, project.teams[active])[leg]?.last ?? leg) + 1]);
-  const editItem = (leg: number, kind: MarkKind | null): MenuItem => ({
+  const editItem = (leg: number, kind: MarkKind | null, index?: number): MenuItem => ({
     label: "Edit", icon: icon("edit", 16), row: true,
     aria: kind === "follow" ? "Edit who the camera follows (Video tab)" : `Edit in the leg${leadTo(leg) ? ` to ${leadTo(leg)}` : ""}`,
-    action: () => actions.edit(active, leg, kind),
+    action: () => actions.edit(active, leg, kind, index),
   });
   const watchItem = (time: number): MenuItem => ({ label: "Watch", icon: icon("play_arrow", 16), row: true, aria: `Watch from ${videoClock(time)} in the preview`, action: () => actions.watch(time) });
 
@@ -210,7 +210,7 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
         button("Previous mark", "chevron_left", { class: "timeline-step", "data-step": "-1", on: { click: () => go(-1) } }),
         button("Next mark", "chevron_right", { class: "timeline-step", "data-step": "1", on: { click: () => go(1) } }),
         button(kind === "follow" ? "Edit who the camera follows (Video tab)" : `Edit in the leg${leadTo(leg) ? ` to ${leadTo(leg)}` : ""}`, "edit",
-          { class: "button button-small timeline-edit", on: { click: () => actions.edit(active, leg, kind) } }, "Edit"),
+          { class: "button button-small timeline-edit", on: { click: () => actions.edit(active, leg, kind, item.mark?.index) } }, "Edit"),
         time === null ? null : button(`Watch from ${videoClock(time)} in the preview`, "play_arrow",
           { class: "button button-small button-light timeline-watch", on: { click: () => actions.watch(time!) } }, "Watch")));
     detail.hidden = false;

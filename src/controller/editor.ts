@@ -35,7 +35,9 @@ import { $, bindForms, h, isPhone, removeButton, setStatus, stepper } from "../v
 import { icon } from "../view/icons";
 import { EditorMap, type MapTarget } from "../view/EditorMap";
 import { pickImage, pickImages } from "../view/images";
-import { MOVES_EVENT, WATCH_EVENT } from "./player";
+import { MOMENT_EVENT, MOVES_EVENT, WATCH_EVENT } from "./player";
+import { itemMoments } from "../model/itemMoment";
+import { openCard, type CardKind } from "../view/itemCard";
 import { tidySwitches } from "../model/follow";
 import { markerLeaves } from "../model/camera";
 import { hasPicture, markerLook, markerPreview, markerSettings } from "../view/marker";
@@ -355,6 +357,9 @@ function renderFollow() {
   $("#points-field").hidden = teams.length < 2;
   $("#points-hint").hidden = teams.length < 2 || !video.points;
 }
+
+/** The key of a leg's cards ("team:first leg of its run"): it stays the same through undo, which makes new legs. */
+const cardKey = (team: Team, index: number) => `${team.id}:${legRuns(store.project, team)[index]?.first ?? index}`;
 
 export function setupEditor() {
   const editorMap = new EditorMap($("#editor-map"), {
@@ -847,7 +852,7 @@ export function setupEditor() {
       // The drawer shows in the next frame.
       requestAnimationFrame(() => {
         field?.scrollIntoView({ behavior: "smooth", block: "center" });
-        field?.querySelector<HTMLSelectElement>("select")?.focus({ preventScroll: true });
+        field?.querySelector<HTMLElement>("input:checked")?.focus({ preventScroll: true });
       });
     },
     findPlace: async (query) => {
@@ -858,6 +863,9 @@ export function setupEditor() {
     freeView: () => isFree(project().video),
     mapAngle: () => editorMap.angle,
     mapView: mapFrameView,
+    cardKey: (index) => cardKey(activeTeam(), index),
+    moments: (index) => (store.routes.length ? itemMoments(project(), buildTimeline(project(), store.routes, store.paths), store.activeTeam, index) : { moves: [], detours: [], waits: [] }),
+    editInPreview: (time) => document.dispatchEvent(new CustomEvent(MOMENT_EVENT, { detail: time })),
     runStart: (index) => legRuns(project(), activeTeam())[index]?.first ?? index,
     legPlace(index) {
       const stop = stopById(project(), activeTeam().stopIds[index + 1]);
@@ -1022,8 +1030,8 @@ export function setupEditor() {
     timeline: () => (store.routes.length ? buildTimeline(project(), store.routes, store.paths) : null),
   });
   const smooth = (): ScrollBehavior => (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
-  /** Edit from a timeline mark: the leg with the right fold open and in view (a follow switch: the Video tab). */
-  function editFromTimeline(teamIndex: number, legIndex: number, kind: string | null) {
+  /** Edit from a timeline mark: the leg with the right card open and in view (a follow switch: the Video tab). */
+  function editFromTimeline(teamIndex: number, legIndex: number, kind: string | null, index?: number) {
     if (kind === "follow") {
       showTab(2);
       const field = $("#follow-field");
@@ -1040,8 +1048,12 @@ export function setupEditor() {
     else if (fold) {
       openLegSettings(team.id, legIndex, { move: "Camera", hold: "Camera", zoom: "Camera", circle: "Camera", wait: "Timing", points: "Teams" }[kind ?? ""]);
     }
+    // A move, a detour or a wait: its own card opens.
+    const card = ({ move: "move", hold: "detour", zoom: "detour", circle: "detour", wait: "wait" } as Record<string, CardKind>)[kind ?? ""];
+    if (card && index !== undefined) openCard(cardKey(team, legIndex), card, index);
     openInList(teamIndex, { kind: "leg", index: legIndex });
-    const target = fold ? list.querySelector<HTMLElement>(`.is-open ${fold}`) : null;
+    const group = fold ? list.querySelector<HTMLElement>(`.is-open ${fold}`) : null;
+    const target = group?.querySelector<HTMLElement>("details[open]") ?? group;
     if (!target) return;
     for (let node: HTMLElement | null = target; node && node !== list; node = node.parentElement) if (node instanceof HTMLDetailsElement) node.open = true;
     requestAnimationFrame(() => {

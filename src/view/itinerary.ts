@@ -9,7 +9,9 @@ import { projectDuration, totalDuration } from "../model/timeline";
 import { cutCandidates, partTeam } from "../model/parts";
 import { sectionsOf, type Section } from "../model/sections";
 import type { CameraKey, Leg, LegMode, MapPicture, Project, Stop, Team, VideoCamera, VideoSettings } from "../model/types";
-import { h, rememberFold, removeButton, stepper } from "./dom";
+import { h, removeButton, segmented, stepper } from "./dom";
+import { cardGroup, forgetCard, itemCard, openCard } from "./itemCard";
+import type { ItemMoments } from "../model/itemMoment";
 import { icon, type IconName } from "./icons";
 import { stopsField } from "./stopsField";
 import { MAX_CAMERA_STOPS, newOrbit } from "../model/cameraStops";
@@ -71,6 +73,12 @@ export interface ItineraryActions {
   mapView(): { center: [number, number]; zoom: number; pitch: number; bearing: number } | null;
   /** The first leg of the run (legs joined at bend points) that leg `index` is part of. */
   runStart(index: number): number;
+  /** The key of a leg's cards (its camera moves, detours and waits belong to its whole run). */
+  cardKey(index: number): string;
+  /** Where the preview's Moment bar can edit each of the leg's moves, detours and waits (video seconds, or null). */
+  moments(index: number): ItemMoments;
+  /** Opens the preview at a time, paused, with the Moment bar on what is there. */
+  editInPreview(time: number): void;
   /** The leg's end stop, a starting place for a camera stop's view. */
   legPlace(index: number): { center: [number, number]; name: string };
   /** Per camera stop of the leg's run: video time, seconds a place view hides the marker, and why it doesn't play ("" = it does). */
@@ -144,12 +152,12 @@ const formatTime = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Ma
 const field = (label: string, control: HTMLElement, wide = false) =>
   h("label", { class: wide ? "field field-wide" : "field" }, h("span", { class: "field-label" }, label), control);
 
+/** The same for a group of controls (a segmented control names itself; a label can't hold several). */
+const groupField = (label: string, control: HTMLElement, wide = false) =>
+  h("div", { class: wide ? "field field-wide" : "field" }, h("span", { class: "field-label" }, label), control);
+
 /** Marks a field the timeline's Edit can jump to. */
 const editTarget = (name: string, element: HTMLElement) => { element.dataset.edit = name; return element; };
-
-/** The folds for a leg's camera moves and waits that were left open (kept while the leg lives). */
-const openMoves = new WeakSet<Leg>();
-const openWaits = new WeakSet<Leg>();
 
 /** A <details> whose open state survives re-rendering. */
 function remembered(set: Set<string>, key: string, summary: string | Node, ...content: HTMLElement[]) {
@@ -351,7 +359,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
   const look = () => { drawValue(); actions.legChanged(index, false); };
   const number = (key: "hold" | "width", label: string, min: number, max: number, step = 1, unit?: string) =>
     stepper({ value: leg[key], min, max, step, label, unit, onChange: (value) => { leg[key] = value; look(); } });
-  const select = <K extends "line" | "easing" | "camera" | "overlap" | "markerShape">(key: K, options: [Leg[K], string][], after?: () => void) => {
+  const select = <K extends "overlap" | "markerShape">(key: K, options: [Leg[K], string][], after?: () => void) => {
     const element = h("select", { on: { change: () => { (leg as any)[key] = element.value; after?.(); look(); } } },
       ...options.map(([value, text]) => h("option", { value, selected: leg[key] === value }, text)));
     return element;
@@ -405,25 +413,25 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
   const color = h("input", { type: "color", value: leg.color, "aria-label": "Line color", on: { input: () => { leg.color = color.value; look(); } } });
   const video = actions.videoCamera();
   const mode = () => (leg.camera === "auto" ? video.mode : leg.camera);
-  // Zoom: the video's (shown, with a way to set the leg's own) or the leg's own (with a way back).
-  const zoomRow = h("div", { class: "inline-form" });
-  const drawZoom = () => {
-    const useMapZoom = h("button", {
+  // Zoom: the video's, muted, until it is touched; then the leg's own, with a way back.
+  const zoomStepper = stepper({ value: leg.zoom ?? video.zoom, min: 1, max: 18, step: 0.5, label: "Zoom",
+    describe: (value) => (leg.zoom === null ? `Video (${zoomName(value)})` : zoomName(value)), onChange: (value) => setZoom(value) });
+  zoomStepper.querySelector("output")?.removeAttribute("aria-hidden");
+  const zoomBack = h("button", {
+    type: "button", class: "stepper-button inherit-back", title: "Back to the video's zoom", "aria-label": "Use the video's zoom", on: { click: () => setZoom(null) },
+  }, "↺");
+  const zoomRow = h("div", { class: "inline-form zoom-row" }, zoomStepper,
+    h("button", {
       type: "button", class: "button button-small button-ghost", title: "Use the zoom that the video frame shows on the map right now",
-      on: { click: () => { leg.zoom = actions.mapZoom(); drawZoom(); look(); } },
-    }, icon("my_location", 16), "Use map zoom");
+      on: { click: () => setZoom(actions.mapZoom()) },
+    }, icon("my_location", 16), "Use map zoom"), zoomBack);
+  const drawZoom = () => {
     zoomRow.classList.toggle("is-own", leg.zoom !== null);
-    zoomRow.replaceChildren(...(leg.zoom === null
-      ? [h("span", { class: "hint" }, `Video setting: ${video.zoom} (${zoomName(video.zoom)})`),
-        h("button", { type: "button", class: "button button-small", on: { click: () => { leg.zoom = video.zoom; drawZoom(); look(); } } }, "Set its own"),
-        useMapZoom]
-      : [stepper({ value: leg.zoom, min: 1, max: 18, step: 0.5, label: "Zoom", describe: zoomName, onChange: (value) => { leg.zoom = value; look(); } }),
-        useMapZoom,
-        h("button", {
-          type: "button", class: "stepper-button stepper-reset", title: "Back to the video's zoom", "aria-label": "Use the video's zoom",
-          on: { click: () => { leg.zoom = null; drawZoom(); look(); } },
-        }, "↺")]));
+    zoomStepper.classList.toggle("is-inherited", leg.zoom === null);
+    zoomBack.hidden = leg.zoom === null;
+    zoomStepper.setValue(leg.zoom ?? video.zoom);
   };
+  const setZoom = (value: number | null) => { leg.zoom = value; drawZoom(); look(); };
   drawZoom();
 
   // Grouped by what they change: how the leg looks, what the camera does, and the timing.
@@ -470,22 +478,23 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
     } },
   });
   const zoomField = h("div", { class: "field field-wide", hidden: mode() === "overview" }, h("span", { class: "field-label" }, "Zoom"), zoomRow, zoomEnd);
-  const camera = inherits(select("camera", [
-    ["auto", `Video (${video.mode === "follow" ? "follow" : "whole leg"})`],
-    ["follow", "Follow the marker"], ["overview", "Show the whole leg"], ["fixed", "Look at a fixed place"]],
-  () => {
+  const camera = segmented<Leg["camera"]>({ value: leg.camera, label: "View of this leg", inherited: "auto", choices: [
+    { value: "auto", text: `Video (${video.mode === "follow" ? "follow" : "whole leg"})`, title: "The video's setting" },
+    { value: "follow", text: "Follow", title: "Follow the marker" }, { value: "overview", text: "Whole leg", title: "Show the whole leg" },
+    { value: "fixed", text: "Fixed place", title: "Look at a fixed place" }],
+  onChange: (value) => {
+    leg.camera = value;
     placeForm.hidden = leg.camera !== "fixed";
     zoomEnd.hidden = mode() !== "follow";
     moves.refresh();
     // "Whole leg" fits the leg into the frame, so a zoom would do nothing there.
     zoomField.hidden = mode() === "overview";
-  }));
-  const flowingSelect = h("select", {
-    "aria-label": "Flowing camera moves in this leg",
-    on: { change: () => { leg.flowing = flowingSelect.value === "auto" ? null : flowingSelect.value === "on"; look(); } },
-  }, ...([["auto", `Video (${video.flowing ? "on" : "off"})`], ["on", "On: glide"], ["off", "Off: settle"]] as const)
-    .map(([value, text]) => h("option", { value, selected: value === "auto" ? leg.flowing === null : value === "on" ? leg.flowing === true : leg.flowing === false }, text)));
-  const flowing = inherits(flowingSelect);
+    look();
+  } });
+  const flowing = segmented<"auto" | "on" | "off">({ value: leg.flowing === null ? "auto" : leg.flowing ? "on" : "off", label: "Flowing camera moves in this leg", inherited: "auto", choices: [
+    { value: "auto", text: `Video (${video.flowing ? "on" : "off"})`, title: "The video's setting" },
+    { value: "on", text: "On", title: "The camera glides from move to move" }, { value: "off", text: "Off", title: "The camera settles at every move" }],
+  onChange: (value) => { leg.flowing = value === "auto" ? null : value === "on"; look(); } });
   const blendSelect = h("select", {
     "aria-label": "When the camera moves on to the next leg",
     on: { change: () => { leg.blend = blendSelect.value === "auto" ? null : Number(blendSelect.value); look(); } },
@@ -498,41 +507,42 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
   const shapeSource = actions.markerTeam().team.markerShape !== "auto" ? "Team" : "Video";
   // "From this leg on": the shape (or the default) for every later leg too, in one go.
   const shapeFrom = h("button", { type: "button", class: "link-button shape-from", on: { click: () => actions.setShapeFrom(index) } });
-  const shapeHint = h("p", { class: "hint" });
   const drawShapeFrom = () => {
     shapeFrom.textContent = leg.markerShape === "auto" ? `${shapeSource} setting for this and later legs` : "Use for this and all later legs";
     const { team, multi } = actions.markerTeam();
-    shapeHint.textContent = leg.markerShape === "auto"
+    shapeFrom.title = leg.markerShape === "auto"
       ? `Later legs with their own shape go back to the ${shapeSource.toLowerCase()} setting${multi ? `, for ${team.name} only` : ""}.`
       : `Later legs keep this shape even if the ${shapeSource.toLowerCase()}'s shape changes${multi ? `; ${team.name} only` : ""}.`;
   };
   drawShapeFrom();
   const shapeField = (_leg: Leg, at: number, from: ItineraryActions, control: HTMLElement) => (from.legsAfter(at) > 0
-    ? h("div", { class: "shape-from-field" }, control, shapeFrom, shapeHint) : control);
+    ? h("div", { class: "shape-from-field" }, control, shapeFrom) : control);
   const root = h("div", { class: "leg-details" },
     group("Look",
       emojiField(emoji, actions),
       field("Color", color),
       field("Marker shape", shapeField(leg, index, actions, inherits(select("markerShape", [["auto", `${shapeSource} (${SHAPE_NAMES[actions.markerOf().shape]})`], ...SHAPES.map((shape): [Leg["markerShape"], string] => [shape, SHAPE_NAMES[shape]])], () => drawShapeFrom()))), true),
-      field("Line", select("line", [["solid", "Solid"], ["dashed", "Dashed"], ["dotted", "Dotted"]])),
+      groupField("Line", segmented<Leg["line"]>({ value: leg.line, label: "Line", choices: [{ value: "solid", text: "Solid" }, { value: "dashed", text: "Dashed" }, { value: "dotted", text: "Dotted" }], onChange: (value) => { leg.line = value; look(); } })),
       field("Width", number("width", "Width", 1, 12))),
     group("Camera",
-      field("View", camera, true),
+      groupField("View", camera, true),
+      placeForm,
+      zoomField,
       field("Camera motion", curveChip({
         label: "Camera motion for this leg", title: "How the camera speeds up and slows down in this leg: moves, detours, camera step and moving on",
         get: () => leg.curve, set: (curve) => { leg.curve = curve; look(); },
         inherit: () => ({ label: `Video (${CURVE_INFO[video.curve].label})`, curve: video.curve }),
       })),
-      placeForm,
-      zoomField,
+      groupField("Flowing moves", flowing),
       moves,
-      field("Flowing moves", flowing),
       stops,
+      // The tab's one hint. With every team in view, one leg can't steer the camera alone: say what still counts.
+      h("p", { class: "hint field-wide" }, actions.followsAll()
+        ? "The camera keeps every team in view: this leg's camera can widen the frame, its zoom is the closest it goes. Its tilt and turn apply when the camera follows this team (Video tab)."
+        : "Moves change how the camera follows; detours take it away and bring it back. Play on a card, or Moment in the preview, edits them as you watch."),
       endsAtBend ? null : movesOn,
-      actions.runOf(index)?.endsAtBend ? null : (shot = shotField(leg, index, lead ?? leg, leadIndex, actions, () => stops.refresh())),
-      actions.freeView() ? angleFields(leg, index, actions) : null,
-      // With every team in view, one leg can't steer the camera alone: say what still counts.
-      actions.followsAll() ? h("p", { class: "hint field-wide" }, "The camera keeps every team in view: this leg's camera can widen the frame, its zoom is the closest it goes. Its tilt and turn apply when the camera follows this team (Video tab).") : null),
+      endsAtBend ? null : (shot = shotField(leg, index, lead ?? leg, leadIndex, actions, () => stops.refresh())),
+      actions.freeView() ? angleFields(leg, index, actions, inherits) : null),
     group("Timing",
       field("Marker motion", curveChip({ label: "Marker motion", title: "How the marker speeds up and slows down along this leg", get: () => leg.easing, set: (curve) => { leg.easing = curve ?? "ease"; look(); } })),
       waits),
@@ -540,7 +550,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
       field("Teams close together", inherits(select("overlap", [["auto", `Video (${OVERLAP_NAMES[actions.videoLegDefaults().overlap]})`], ["group", OVERLAP_NAMES.group], ["side", OVERLAP_NAMES.side], ["combine", OVERLAP_NAMES.combine]])), true),
       actions.pointsOn() ? pointsField(leg, index, actions) : null) : null,
   );
-  legRefreshers.add({ root, run: () => { stops.refreshNotes(); waits.refreshNote(); movesOn.hidden = leg.hold > 0; drawValue(); } });
+  legRefreshers.add({ root, run: () => { stops.refreshNotes(); moves.refreshNotes(); waits.refreshNote(); movesOn.hidden = leg.hold > 0; drawValue(); } });
   return Object.assign(root, { pauseItem, eventItem });
 }
 
@@ -657,23 +667,35 @@ function zoomEndField(leg: Leg, index: number, actions: ItineraryActions) {
 /**
  * Camera moves along a following leg (keyframes): at a share of the leg, the camera eases to a
  * new zoom, a new angle (Free 3D) or a place to look at, from the move before; after the last
- * it holds. Folded away like the other extras; its summary says how many there are.
+ * it holds. Each is a one-line card (`itemCard`) that opens its editor.
  */
 function keysField(leg: Leg, index: number, actions: ItineraryActions) {
   const changed = () => actions.legChanged(index, false);
   const video = actions.videoCamera();
   const follows = () => (leg.camera === "auto" ? video.mode : leg.camera) === "follow";
   const list = h("div", { class: "camera-keys" });
-  const count = h("span", { class: "more-value" });
-  const add = h("button", { type: "button", class: "button button-small" }, "＋ Add a camera move");
-  // With waits along the leg, moves are placed in its time, so one can happen while the marker waits.
-  const timeNote = h("p", { class: "hint moves-in-time" }, "This leg has waits: moves are placed in % of its time, so a move can happen while the marker waits.");
-  const draw = () => {
-    timeNote.hidden = !leg.waits.length;
-    count.textContent = leg.keys.length ? `${leg.keys.length} move${leg.keys.length === 1 ? "" : "s"}` : "none";
-    add.hidden = leg.keys.length >= MAX_CAMERA_KEYS;
-    list.replaceChildren(...leg.keys.map((key, k) => keyRow(key, k)));
+  const add = h("button", { type: "button", class: "button button-small", "aria-label": "Add a camera move" }, "＋ Add a move");
+  const cardLeg = actions.cardKey(index);
+  let cards: ReturnType<typeof keyRow>[] = [];
+  /** The cards' lines, and whether the preview can show each: in place, so a stepper keeps its focus. */
+  const refreshNotes = () => {
+    if (!cards.length) return;
+    const { moves } = actions.moments(index);
+    cards.forEach((card, k) => { card.refresh(); card.canWatch(moves[k] != null); });
   };
+  const draw = () => {
+    add.hidden = leg.keys.length >= MAX_CAMERA_KEYS;
+    cards = leg.keys.map((key, k) => keyRow(key, k));
+    list.replaceChildren(...cards);
+    refreshNotes();
+  };
+  // With waits along the leg, moves are placed in its time, so one can happen while the marker waits.
+  const inTime = () => (leg.waits.length ? " of the time" : "");
+  const says = (key: CameraKey, k: number) => ({
+    title: `Move ${k + 1} · ${Math.round(key.at * 100)} %${inTime()}`,
+    detail: [key.zoom !== null ? `zoom ${key.zoom} (${zoomName(key.zoom)})` : "", key.angle && actions.freeView() ? `tilt ${key.angle.pitch}°, turn ${key.angle.bearing}°` : "",
+      key.look ? `looks at ${key.look.name}` : "", key.seconds ? `takes ${key.seconds} s` : ""].filter(Boolean).join(" · ") || "follows the marker",
+  });
   /** Zoom the camera has just before `at` (for a new move's starting values). */
   const zoomBefore = (at: number) => [...leg.keys].reverse().find((key) => key.at <= at && key.zoom !== null)?.zoom ?? leg.zoom ?? video.zoom;
   const keyRow = (key: CameraKey, k: number) => {
@@ -686,9 +708,12 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
       changed();
     });
     // What the camera looks at: the marker, or a place (searched like a fixed view's place).
-    const target = h("select", { "aria-label": `Move ${k + 1}: the camera looks at` },
-      h("option", { value: "marker", selected: !key.look }, "The marker"),
-      h("option", { value: "place", selected: Boolean(key.look) }, "A place…"));
+    const target = segmented<"marker" | "place">({ value: key.look ? "place" : "marker", label: `Move ${k + 1}: the camera looks at`,
+      choices: [{ value: "marker", text: "The marker" }, { value: "place", text: "A place…" }],
+      onChange: (value) => {
+        placeForm.hidden = value !== "place";
+        if (value === "marker") { key.look = null; changed(); } else placeInput.focus();
+      } });
     const placeInput = h("input", { type: "search", placeholder: "e.g. Neuschwanstein, Lake Bled", value: key.look?.name ?? "", maxLength: 100, "aria-label": `Move ${k + 1}: place to look at` });
     const placeStatus = h("span", { class: "hint", role: "status" }, key.look ? "" : "Search a place: the camera turns to it and lets the marker go on.");
     const placeForm = h("form", {
@@ -708,10 +733,6 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
         }
       } },
     }, placeInput, h("button", { type: "submit", class: "button button-small" }, "Set"), placeStatus);
-    target.addEventListener("change", () => {
-      placeForm.hidden = target.value !== "place";
-      if (target.value === "marker") { key.look = null; changed(); } else placeInput.focus();
-    });
     // Free 3D: tilt and turn to the map's angle at this move.
     const angleRow = actions.freeView() ? (() => {
       const box = h("input", { type: "checkbox", checked: Boolean(key.angle), "aria-label": `Move ${k + 1}: change tilt and turn` });
@@ -735,13 +756,16 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
         // Moving past another move swaps their order; landing on one takes the next free step.
         key.at = freeKeyAt(leg.keys, value / 100, 0.01, key) ?? key.at;
         leg.keys.sort((a, b) => a.at - b.at);
+        const now = leg.keys.indexOf(key);
+        if (now !== k) openCard(cardLeg, "move", now);
         changed();
-        draw();
+        if (now !== k) draw(); else atStepper.setValue(Math.round(key.at * 100));
       } });
     const timing = moveTiming(key, `move ${k + 1}`, changed);
-    return h("div", { class: "camera-key", "data-key": k },
-      h("div", { class: "key-line" }, h("b", {}, `Move ${k + 1} at`), atStepper, leg.waits.length ? h("span", { class: "hint" }, "of the time") : null,
-        removeButton(`Remove move ${k + 1}`, () => { leg.keys.splice(k, 1); changed(); draw(); }, "key-remove")),
+    return itemCard({ leg: cardLeg, kind: "move", index: k, class: "camera-key", data: { "data-key": k }, says: () => says(key, k),
+      watch: () => { const at = actions.moments(index).moves[k]; if (at != null) actions.editInPreview(at); } },
+      h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "At"), atStepper, leg.waits.length ? h("span", { class: "hint moves-in-time", title: "This leg has waits: moves are placed in its time, so a move can happen while the marker waits." }, "of the leg's time") : null,
+        removeButton(`Remove move ${k + 1}`, () => { leg.keys.splice(k, 1); forgetCard(cardLeg); changed(); draw(); }, "key-remove")),
       h("div", { class: "key-line" }, h("label", { class: "switch" }, zoomBox, h("span", {}, "Zoom")), zoomStepper),
       h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "Looks at"), target),
       h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "Takes"), timing.takes, timing.anchors),
@@ -755,39 +779,37 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
     const at = freeKeyAt(leg.keys, Math.min(0.95, (last + 1) / 2));
     if (at === null) return;
     insertKey(leg, at, { zoom: Math.max(1, zoomBefore(at) - 2), angle: null, look: leg.keys.at(-1)?.look ?? null });
+    openCard(cardLeg, "move", leg.keys.findIndex((key) => key.at === at));
     changed();
     draw();
-    details.open = true;
   });
-  const details = rememberFold(h("details", { class: "more camera-moves" },
-    h("summary", {}, "Camera moves ", count),
-    h("p", { class: "hint" }, "Change the zoom, the angle or what the camera looks at along the leg. In the preview, Moment adds one where you are watching."),
-    timeNote, list, add), openMoves, leg);
+  const group = cardGroup("camera-moves", "Camera moves", add, list);
   // Moves only work while the leg follows the marker; switched to another view, they are kept
   // and the leg says so instead of hiding them.
   const idle = h("p", { class: "hint" });
-  const wrapper = Object.assign(h("div", { class: "field field-wide" }, details, idle), {
+  const wrapper = Object.assign(h("div", { class: "field field-wide" }, group, idle), {
+    refreshNotes,
     refresh() {
       draw();
-      details.hidden = !follows();
+      group.hidden = !follows();
       idle.hidden = follows() || !leg.keys.length;
       idle.textContent = `This leg has ${leg.keys.length} camera move${leg.keys.length === 1 ? "" : "s"}; they work when it follows the marker.`;
-      wrapper.hidden = details.hidden && idle.hidden;
+      wrapper.hidden = group.hidden && idle.hidden;
     },
   });
-  draw();
   wrapper.refresh();
   return wrapper;
 }
 
 /**
  * Waits along the leg (expert): the marker stops on the way for some seconds while the video and
- * the camera go on. Folded away like camera moves; its summary says how many and how long.
+ * the camera go on. One-line cards, like camera moves.
  */
 function waitsField(leg: Leg, index: number, actions: ItineraryActions, movesChanged: () => void) {
   const list = h("div", { class: "camera-keys wait-list" });
-  const count = h("span", { class: "more-value" });
   const add = h("button", { type: "button", class: "button button-small" }, "＋ Add a wait");
+  const cardLeg = actions.cardKey(index);
+  let cards: ReturnType<typeof itemCard>[] = [];
   const note = h("p", { class: "hint" });
   /** Applies a change to the waits, carrying camera moves over when the first wait comes or the last goes. */
   const change = (edit: () => void, rows = true) => {
@@ -798,31 +820,40 @@ function waitsField(leg: Leg, index: number, actions: ItineraryActions, movesCha
   };
   const draw = (rows = true) => {
     const total = leg.waits.reduce((sum, wait) => sum + wait.seconds, 0);
-    count.textContent = leg.waits.length ? `${leg.waits.length} wait${leg.waits.length === 1 ? "" : "s"}, ${total} s` : "none";
     add.hidden = leg.waits.length >= MAX_WAITS;
     const seconds = actions.runSeconds(index);
-    note.textContent = `The leg still lasts ${Math.round(seconds * 10) / 10} s: waits take their time from the travel${total > seconds * 0.8 ? ", so these are shortened to fit" : ""}.`;
-    note.hidden = !leg.waits.length;
-    if (!rows) return;
-    list.replaceChildren(...leg.waits.map((wait, k) => h("div", { class: "camera-key leg-wait", "data-wait": k },
-      h("div", { class: "key-line" }, h("b", {}, `Wait ${k + 1} at`),
+    // The tab's one hint: what a wait is, or (with one) where its time comes from.
+    note.textContent = !leg.waits.length ? "The marker stops on the way while the video goes on, e.g. while a camera move looks at a castle. A caption shows as a banner."
+      : `The leg still lasts ${Math.round(seconds * 10) / 10} s: waits take their time from the travel${total > seconds * 0.8 ? ", so these are shortened to fit" : ""}.`;
+    if (rows) {
+      cards = leg.waits.map(waitRow);
+      list.replaceChildren(...cards);
+    }
+    if (!cards.length) return;
+    const { waits } = actions.moments(index);
+    cards.forEach((card, k) => { card.refresh(); card.canWatch(waits[k] != null); });
+  };
+  const waitRow = (wait: Leg["waits"][number], k: number) => itemCard({ leg: cardLeg, kind: "wait", index: k, class: "camera-key leg-wait", data: { "data-wait": k },
+      says: () => ({ title: `Wait ${k + 1} · ${Math.round(wait.at * 100)} %`, detail: `${wait.seconds} s${wait.note ? ` · “${wait.note}”` : ""}` }),
+      watch: () => { const at = actions.moments(index).waits[k]; if (at != null) actions.editInPreview(at); } },
+      h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "At"),
         stepper({ value: Math.round(wait.at * 100), min: 5, max: 95, step: 5, unit: "%", label: `Where wait ${k + 1} is, in % of the way`,
           onChange: (value) => change(() => {
             // Two waits at the same place would be one: the next free step instead.
             const taken = (at: number) => leg.waits.some((other) => other !== wait && Math.abs(other.at - at) < 0.04);
             const steps = [0, 5, -5, 10, -10, 15, -15, 20, -20].map((d) => (value + d) / 100).filter((at) => at >= 0.05 && at <= 0.95);
             wait.at = steps.find((at) => !taken(at)) ?? wait.at;
+            openCard(cardLeg, "wait", leg.waits.filter((other) => other.at < wait.at).length);
           }) }),
         h("span", { class: "hint" }, "for"),
         stepper({ value: wait.seconds, min: 0.5, max: 30, step: 0.5, unit: "s", label: `How long wait ${k + 1} is`, onChange: (value) => change(() => { wait.seconds = value; }, false) }),
-        removeButton(`Remove wait ${k + 1}`, () => change(() => { leg.waits.splice(k, 1); }), "key-remove")),
+        removeButton(`Remove wait ${k + 1}`, () => { forgetCard(cardLeg); change(() => { leg.waits.splice(k, 1); }); }, "key-remove")),
       h("div", { class: "key-line" }, (() => {
         // A caption shows as a banner while the marker waits ("Lunch in Lyon").
         const caption = h("input", { type: "text", class: "wait-note", maxLength: WAIT_NOTE, value: wait.note, placeholder: "Caption (optional)", "aria-label": `Caption of wait ${k + 1}`,
           on: { change: () => change(() => { wait.note = caption.value.trim().slice(0, WAIT_NOTE); }, false) } }) as HTMLInputElement;
         return caption;
-      })()))));
-  };
+      })()));
   add.addEventListener("click", () => {
     // A new wait goes halfway between the last one and the end of the way, at a free 5 % step.
     const last = leg.waits.at(-1)?.at ?? 0;
@@ -831,15 +862,11 @@ function waitsField(leg: Leg, index: number, actions: ItineraryActions, movesCha
       .map((d) => Math.round((wanted + d) * 100) / 100)
       .find((at) => at >= 0.05 && at <= 0.95 && !leg.waits.some((wait) => Math.abs(wait.at - at) < 0.04));
     if (free === undefined) return;
+    openCard(cardLeg, "wait", leg.waits.filter((wait) => wait.at < free).length);
     change(() => { leg.waits.push({ at: free, seconds: 2, note: "" }); });
-    details.open = true;
   });
-  const details = rememberFold(h("details", { class: "more leg-waits" },
-    h("summary", {}, "Waits along the leg ", count),
-    h("p", { class: "hint" }, "The marker stops on the way while the video goes on, e.g. while a camera move looks at a castle. A caption shows as a banner."),
-    list, note, add), openWaits, leg);
   draw();
-  return Object.assign(h("div", { class: "field field-wide" }, details), { refreshNote: () => draw(false) });
+  return Object.assign(cardGroup("leg-waits", "Waits along the leg", add, list, note), { refreshNote: () => draw(false) });
 }
 
 /**
@@ -850,13 +877,10 @@ function shotField(leg: Leg, index: number, lead: Leg, leadIndex: number, action
   const clock = Boolean(actions.schedule());
   /** A circle on arrival (a camera stop at 100 % that looks at the stop). */
   const orbit = () => lead.cameraStops.find((stop) => stop.at >= 1 && stop.view.look === "stop");
-  const current = () => (leg.shot ? leg.shot.kind : orbit() ? "orbit" : "none");
-  const kind = h("select", { "aria-label": "Camera after arriving", class: "shot-kind" },
-    h("option", { value: "none" }, "Stay on the marker"),
-    h("option", { value: "orbit" }, "Circle the stop"),
-    h("option", { value: "area" }, "Show an area…"),
-    h("option", { value: "trip" }, "Show the whole trip")) as HTMLSelectElement;
-  kind.value = current();
+  const current = (): "none" | "orbit" | "area" | "trip" => (leg.shot ? leg.shot.kind : orbit() ? "orbit" : "none");
+  const kind = segmented<"none" | "orbit" | "area" | "trip">({ value: current(), label: "Camera after arriving", choices: [
+    { value: "none", text: "Stay", title: "Stay on the marker" }, { value: "orbit", text: "Circle", title: "Circle the stop" },
+    { value: "area", text: "Area…", title: "Show an area" }, { value: "trip", text: "Whole trip", title: "Show the whole trip" }], onChange: (value) => choose(value) });
   const input = h("input", { type: "search", placeholder: "e.g. Mallorca, Lake Garda, Vienna airport", value: leg.shot?.kind === "area" ? leg.shot.name : "", maxLength: 100, "aria-label": "Area to show" });
   const status = h("span", { class: "hint", role: "status" }, leg.shot?.kind === "area" ? "" : "Search a place: its whole area is shown (an island, a city, an airport).");
   const form = h("form", {
@@ -899,7 +923,7 @@ function shotField(leg: Leg, index: number, lead: Leg, leadIndex: number, action
   // Only a warning while it shows (checks count warnings on the page).
   const note = h("span", { class: "hint", role: "status", hidden: true });
   const drawExplain = () => {
-    const value = kind.value;
+    const value = kind.get();
     explain.hidden = value === "none";
     explain.textContent = value === "orbit"
       ? (actions.viewMode() === "2d" ? "In a flat video the camera pushes in on the stop while the marker waits, then flies back." : `The camera circles the stop while the marker waits${clock ? "" : " (3 s if there was no pause)"}, then flies back. Camera detours (above) has how far it turns.`)
@@ -907,12 +931,12 @@ function shotField(leg: Leg, index: number, lead: Leg, leadIndex: number, action
       : "The camera shows it during the pause at the end (3 s if there was none), then moves on.";
   };
   drawExplain();
-  kind.addEventListener("change", () => {
-    form.hidden = kind.value !== "area";
+  const choose = (value: "none" | "orbit" | "area" | "trip") => {
+    form.hidden = value !== "area";
     note.hidden = true;
     note.classList.remove("hint-warn");
     drawExplain();
-    if (kind.value === "none") {
+    if (value === "none") {
       leg.shot = null;
       const had = dropOrbit();
       if (leg !== lead) leg.cameraStops = structuredClone(lead.cameraStops);
@@ -920,8 +944,8 @@ function shotField(leg: Leg, index: number, lead: Leg, leadIndex: number, action
       if (had) stopsChanged();
       return;
     }
-    if (kind.value === "trip") { const had = dropOrbit(); leg.shot = { kind: "trip", name: "", bounds: null }; ensurePause(); if (had) stopsChanged(); return; }
-    if (kind.value === "orbit") {
+    if (value === "trip") { const had = dropOrbit(); leg.shot = { kind: "trip", name: "", bounds: null }; ensurePause(); if (had) stopsChanged(); return; }
+    if (value === "orbit") {
       // On arrival: an existing stop there becomes the circle, else a new one (a leg has at most four).
       const pauseBefore = clock || leg.hold >= 1;
       const pause = pauseBefore ? actions.stopPause(leadIndex) : 3;
@@ -932,7 +956,7 @@ function shotField(leg: Leg, index: number, lead: Leg, leadIndex: number, action
         note.textContent = `This leg already has ${MAX_CAMERA_STOPS} camera detours: remove one under Camera detours first.`;
         note.hidden = false;
         note.classList.add("hint-warn");
-        kind.value = current();
+        kind.setValue(current());
         drawExplain();
         return;
       } else lead.cameraStops.push(circle);
@@ -943,7 +967,7 @@ function shotField(leg: Leg, index: number, lead: Leg, leadIndex: number, action
       return;
     }
     input.focus();
-  });
+  };
   const field = h("div", { class: "field field-wide shot-field", "data-shot": index },
     h("span", { class: "field-label" }, "After arriving"),
     kind,
@@ -951,7 +975,7 @@ function shotField(leg: Leg, index: number, lead: Leg, leadIndex: number, action
     explain,
     note);
   // Camera stops changed (e.g. the circle removed there): show what plays now.
-  return Object.assign(field, { refresh: () => { if (kind.value !== "area" || leg.shot) { kind.value = current(); form.hidden = kind.value !== "area"; drawExplain(); } } });
+  return Object.assign(field, { refresh: () => { if (kind.get() !== "area" || leg.shot) { kind.setValue(current()); form.hidden = kind.get() !== "area"; drawExplain(); } } });
 }
 
 /**
@@ -964,32 +988,31 @@ function videoAngleWords(actions: ItineraryActions) {
   return `tilt ${pitch}°, ${turn === "route" ? "with the route" : `turn ${bearing}°`}`;
 }
 
-function angleFields(leg: Leg, index: number, actions: ItineraryActions) {
+function angleFields(leg: Leg, index: number, actions: ItineraryActions, inherits: (select: HTMLSelectElement) => HTMLElement) {
   const changed = () => actions.legChanged(index, false);
   const which = h("select", { "aria-label": "Camera angle of this leg" },
-    h("option", { value: "video", selected: !leg.angle }, `Video (${videoAngleWords(actions)})`),
+    h("option", { value: "auto", selected: !leg.angle }, `Video (${videoAngleWords(actions)})`),
     h("option", { value: "own", selected: Boolean(leg.angle) }, "Own angle"));
   const own = h("div", { class: "angle-fields field-wide", hidden: !leg.angle });
   const draw = () => {
     const angle = leg.angle;
     if (!angle) { own.replaceChildren(); return; }
-    const turnKind = h("select", { "aria-label": "Turn of this leg" },
-      h("option", { value: "fixed", selected: angle.bearing !== "route" }, "Fixed turn"),
-      h("option", { value: "route", selected: angle.bearing === "route" }, "With the route"));
-    turnKind.addEventListener("change", () => {
-      angle.bearing = turnKind.value === "route" ? "route" : actions.mapAngle().bearing;
-      draw();
-      changed();
-    });
+    const turnKind = segmented<"fixed" | "route">({ value: angle.bearing === "route" ? "route" : "fixed", label: "Turn of this leg",
+      choices: [{ value: "fixed", text: "Fixed" }, { value: "route", text: "With the route", title: "Faces the way the marker travels" }],
+      onChange: (value) => {
+        angle.bearing = value === "route" ? "route" : actions.mapAngle().bearing;
+        draw();
+        changed();
+      } });
     own.replaceChildren(
       h("label", { class: "mini-field" }, "Tilt", stepper({ value: angle.pitch, min: 0, max: MAX_PITCH, step: 5, unit: "°", label: "Tilt of this leg", onChange: (value) => { angle.pitch = value; changed(); } })),
-      h("label", { class: "mini-field" }, "Turn", turnKind),
+      h("div", { class: "mini-field" }, "Turn", turnKind),
       angle.bearing !== "route"
         ? h("label", { class: "mini-field" }, "Degrees", stepper({ value: angle.bearing, min: -180, max: 180, step: 5, unit: "°", label: "Turn of this leg", onChange: (value) => { angle.bearing = value; changed(); } }))
         : "",
       h("button", { type: "button", class: "button button-small button-ghost", title: "Take the tilt and turn the map shows now",
         on: { click: () => { const map = actions.mapAngle(); angle.pitch = map.pitch; if (angle.bearing !== "route") angle.bearing = map.bearing; draw(); changed(); } } }, icon("my_location", 16), "Use the map's angle"),
-      h("span", { class: "hint" }, "While this leg is open, the map shows its angle; tilt or turn the map to change it. “With the route” faces the way the marker travels."));
+      h("span", { class: "hint" }, "While this leg is open, the map shows its angle; tilt or turn the map to change it."));
   };
   which.addEventListener("change", () => {
     leg.angle = which.value === "own" ? { ...actions.mapAngle() } : null;
@@ -998,7 +1021,7 @@ function angleFields(leg: Leg, index: number, actions: ItineraryActions) {
     changed();
   });
   draw();
-  return h("div", { class: "field field-wide" }, h("span", { class: "field-label" }, "Camera angle"), which, own);
+  return h("div", { class: "field field-wide" }, h("span", { class: "field-label" }, "Camera angle"), inherits(which), own);
 }
 
 function legNote(leg: Leg, index: number, states: LegStates): [text: string, kind: string] {
@@ -1117,7 +1140,7 @@ function legBody(team: Team, leg: Leg, index: number, states: LegStates, actions
   const drawer = legDrawer(body, `Leg ${index + 1} · ${MODES[leg.mode].label}`, closeLegSettings);
   const opener = h("button", {
     type: "button", class: "leg-more-button", "aria-haspopup": "dialog", "aria-expanded": String(openDrawer === key),
-    on: { click: () => { openDrawer = key; drawer.show(); opener.setAttribute("aria-expanded", "true"); } },
+    on: { click: () => { openDrawer = key; drawer.show(); drawer.focusTab(); opener.setAttribute("aria-expanded", "true"); } },
   }, h("span", { class: "leg-more-title" }, "All settings", h("span", { class: "leg-more-arrow", "aria-hidden": "true" }, "›")), foldValue);
   drawer.onClose = () => { closeLegSettings(); opener.setAttribute("aria-expanded", "false"); opener.focus({ preventScroll: true }); };
   if (openDrawer === key) requestAnimationFrame(() => drawer.show());
@@ -1197,6 +1220,8 @@ function legDrawer(details: HTMLElement, title: string, closed: () => void) {
       select(drawerTab);
       for (const element of Array.from(document.querySelectorAll(".panel, .map-stage"))) sizes.observe(element);
     },
+    /** The person opened it: the keyboard goes on in it, at its tab. */
+    focusTab() { tabs.querySelector<HTMLElement>("[aria-selected=true]")?.focus({ preventScroll: true }); },
     hide(focus: boolean) { root.hidden = true; sizes.disconnect(); if (focus) api.onClose(); else closed(); },
   });
   root.addEventListener("keydown", (event) => { if (event.key === "Escape" && !root.hidden) { event.stopPropagation(); api.hide(true); } });

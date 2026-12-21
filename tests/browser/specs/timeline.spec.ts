@@ -69,7 +69,7 @@ test("marks, key, hover, popover with Edit and Watch, keyboard", async ({ app: p
   await pop.locator("button", { hasText: "Edit" }).click();
   await settle(page);
   expect(await page.$$eval(".leg", (els) => els.findIndex((e) => e.classList.contains("is-open")))).toBe(data.teams[0].legs.length - 1);
-  await expect(page.locator(".leg.is-open .camera-stops[open]")).toHaveCount(1);
+  await expect(page.locator(".leg.is-open .camera-stops details[open]")).toHaveCount(1);
 
   // Watch opens the preview at that moment.
   const when = Number(await hold.getAttribute("data-time"));
@@ -122,7 +122,7 @@ test.describe("on a phone", () => {
     await expect(page.locator("#timeline .timeline-detail-head strong")).toContainText("1 of 2");
     await page.locator("#timeline .timeline-edit").tap();
     await settle(page);
-    await expect(page.locator(".leg.is-open .camera-moves")).toHaveCount(1);
+    await expect(page.locator(".leg.is-open .camera-moves details[open]"), "the mark's own card").toHaveCount(1);
     expect(await page.$$eval(".leg", (els) => els.findIndex((e) => e.classList.contains("is-open")))).toBe(1);
   });
 });

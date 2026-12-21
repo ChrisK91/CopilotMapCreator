@@ -3,6 +3,7 @@ import { buildTimeline } from "../../../src/model/clock";
 import { checkTrip } from "../../../src/model/check";
 import { scoresAt, signed, timedAwards } from "../../../src/model/points";
 import { MAX_WAITS, carryMoves, editWaits, timedWaits, waitSpans, waitedProgress } from "../../../src/model/waits";
+import { itemMoments } from "../../../src/model/itemMoment";
 import { easedProgress } from "../../../src/model/geo";
 import type { Leg, LegWait } from "../../../src/model/types";
 import { straightTrip } from "../../fixtures/trip";
@@ -153,5 +154,37 @@ describe("trip check", () => {
     second.legs = [];
     project.teams.push(second);
     expect(checkTrip(project, none, null, 5).map((i) => i.text)).toContain("Team Two has no route yet (needs two stops).");
+  });
+});
+
+describe("where the preview's Moment bar edits a leg's moves, detours and waits", () => {
+  const setup = () => {
+    const { project, routes, paths } = straightTrip([5, 10, 5]);
+    const leg = project.teams[0].legs[1];
+    leg.duration = 10;
+    leg.easing = "ease";
+    leg.keys = [{ at: 0.2, zoom: 9, angle: null, look: null }, { at: 0.8, zoom: 7, angle: null, look: null }];
+    leg.cameraStops = [{ at: 0.4, hold: 1, flyIn: 0.5, flyOut: 0.5, view: { look: "marker", zoomBy: 2 } }];
+    const moments = () => itemMoments(project, buildTimeline(project, routes, paths), 0, 1);
+    return { project, leg, moments };
+  };
+  it("gives each a time in the leg, in order", () => {
+    const { leg, moments } = setup();
+    const plain = moments();
+    expect(plain.moves.every((time) => time !== null)).toBe(true);
+    expect(plain.moves[0]!).toBeLessThan(plain.detours[0]!);
+    expect(plain.detours[0]!).toBeLessThan(plain.moves[1]!);
+    leg.waits = [wait(0.5, 2)];
+    const waiting = moments();
+    expect([...waiting.moves, ...waiting.detours, ...waiting.waits].every((time) => time !== null)).toBe(true);
+  });
+  it("has none for what the bar can't show: moves of a leg shown whole, items of a team the camera isn't on", () => {
+    const { project, leg, moments } = setup();
+    leg.camera = "overview";
+    expect(moments().moves).toEqual([null, null]);
+    leg.camera = "auto";
+    project.teams.push({ ...structuredClone(project.teams[0]), id: "other", legs: [], stopIds: [] });
+    project.video.follow = "other";
+    expect(moments()).toEqual({ moves: [null, null], detours: [null], waits: [] });
   });
 });

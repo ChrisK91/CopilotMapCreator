@@ -13,7 +13,7 @@ The timeline under the editor map (`view/timelineBar.ts`, `view/timelineMarks.ts
 
 - **Marks** (`view/timelineMarks.ts`, data shared by desktop and phone) are Material icons (`view/icons.ts`, Apache-2.0) with `data-kind`: `move`, `hold`, `zoom`, `circle`, `follow`, `wait`, `points`, `event`; on the bar `pause` and `clockwait`. Waits on the way are a low band on the bar.
 - **Keyboard:** each band is one tab stop; ← → move between marks, Enter opens one.
-- **Desktop:** hover names a mark at once; a click opens a popover with **Edit** (opens the leg and the right fold; a follow switch opens the Video tab) and **Watch** (opens the preview at that moment, `WATCH_EVENT` in `controller/player.ts`).
+- **Desktop:** hover names a mark at once; a click opens a popover with **Edit** (opens the leg, its drawer tab and the mark's own card; a follow switch opens the Video tab) and **Watch** (opens the preview at that moment, `WATCH_EVENT` in `controller/player.ts`).
 - **Phones:** a header line with the total and the key, labels by free width (emoji, number, seconds), and one detail line under the bar with ‹ › Edit Watch (44 px). Marks closer than 22 px become a "+n" pill.
 - **The key** (ⓘ) lists only the marks the trip has.
 

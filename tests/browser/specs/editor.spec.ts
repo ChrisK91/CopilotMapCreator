@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "../fixtures";
-import { countPixels, exportTimeout, ffprobe, mapSettled, openLeg, openPreview, openStop, routeReady, setBound, setMode, settle, solidPng, stageIdle, stopMenu, threeStops, scrubTo, openLegPanel } from "../helpers";
+import { countPixels, exportTimeout, ffprobe, mapSettled, openLeg, openPreview, openStop, routeReady, setBound, setMode, settle, solidPng, stageIdle, stopMenu, threeStops, scrubTo, openLegPanel, pickSegment, segmentValue } from "../helpers";
 
 test.use({ permissions: ["clipboard-read", "clipboard-write"] });
 
@@ -66,9 +66,12 @@ test("editor: selection, menus, leg details, styles, preview, export and saving"
   // ---- Leg details ----
   await openLegPanel(await openLeg(page, 0), "Camera");
   const details = page.locator(".leg").nth(0).locator(".leg-details");
-  await expect(details.locator("select:visible").nth(0)).toHaveValue("auto");
-  await expect(details).toContainText("Video setting");
-  await details.locator("select:visible").nth(0).selectOption("follow");
+  await expect(segmentValue(details, "View of this leg")).toHaveValue("auto");
+  // The zoom reads like the other inherited values: muted, "Video (…)", until it is touched.
+  const zoom = details.locator(".zoom-row");
+  await expect(zoom.locator(".stepper-words")).toHaveText(/^Video \(.+\)$/);
+  await expect(zoom.locator(".is-inherited")).toHaveCount(1);
+  await pickSegment(details, "View of this leg", "follow");
   await mapSettled(page); // opening the leg flies the map to it; copy its zoom once it has landed
   const mapZoom = Number((await page.innerText("#zoom-readout")).split(/\s+/)[1]);
   await details.locator("text=Use map zoom").click();
@@ -77,9 +80,11 @@ test("editor: selection, menus, leg details, styles, preview, export and saving"
   expect(legZoom * 2, `leg ${legZoom}`).toBe(Math.round(legZoom * 2));
   expect(Math.abs(legZoom - mapZoom), `map ${mapZoom}, leg ${legZoom}`).toBeLessThanOrEqual(0.3);
   await details.locator('button[aria-label="Use the video\'s zoom"]').click();
-  await expect(details.locator('input[aria-label="Zoom"]')).toHaveCount(0);
-  await expect(details).toContainText("Video setting");
-  await details.locator("select").nth(2).selectOption("overview");
+  await expect(zoom.locator(".is-inherited")).toHaveCount(1);
+  await zoom.locator('button[aria-label="More Zoom"]').click();
+  await expect(zoom.locator(".stepper-words")).not.toContainText("Video");
+  await expect(details.locator('button[aria-label="Use the video\'s zoom"]')).toBeVisible();
+  await pickSegment(details, "View of this leg", "overview");
   await expect(details.locator("text=Use map zoom")).toBeHidden();
   // The pause sits beside the duration, above the fold.
   const pause = page.locator(".leg").nth(0).locator('.leg-info input[aria-label="Pause at end"]');

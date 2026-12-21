@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
-import { addStop, loadProject, openLeg, openPreview, routeReady, saveProject, scrubTo, setBound, settle, openLegPanel } from "../helpers";
+import { addStop, loadProject, openLeg, openPreview, routeReady, saveProject, scrubTo, setBound, settle, openLegPanel, openItemCard } from "../helpers";
 
 test.use({ permissions: ["clipboard-read", "clipboard-write"] });
 
@@ -273,8 +273,8 @@ test("editing: follow switches, perspectives, timecode, markers, points, news", 
   const followFold = async () => {
     const l = await openLeg(page, 0);
     await openLegPanel(l, "Camera");
-    const fold = l.locator("details.camera-stops");
-    if (!(await fold.evaluate((d: HTMLDetailsElement) => d.open))) await fold.locator(":scope > summary").click();
+    const fold = l.locator(".camera-stops");
+    await openItemCard(fold);
     return fold;
   };
   const beforeFollow = await (await followFold()).innerText();

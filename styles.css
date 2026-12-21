@@ -356,8 +356,6 @@ svg.icon { flex: none; }
 .mode[aria-checked="true"] { border-color: var(--leg-color); box-shadow: 0 2px 0 var(--leg-color); }
 .mode[aria-checked="true"] .mode-icon { filter: none; opacity: 1; }
 .mode[aria-checked="true"] .mode-name { color: var(--ink); }
-.leg-more { margin-top: 10px; }
-.leg-more summary { width: fit-content; font-size: var(--text-md); font-weight: 700; cursor: pointer; }
 .leg-details {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -956,7 +954,6 @@ a.menu-item { display: block; color: inherit; text-decoration: none; }
 .leg-open .file-button { margin: 10px 0 0; }
 .leg-open .leg-details { margin-top: 8px; padding: 10px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; }
 /* The fold's value (what the leg sets itself) on its own line under the title, so it never squeezes it. */
-.leg-more > summary .leg-more-value { display: block; margin: 2px 0 0 14px; font-weight: 500; }
 
 /* Empty trip */
 .empty-start { justify-items: stretch; gap: 12px; padding: 16px; color: var(--ink); }
@@ -1157,15 +1154,31 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1.5px so
 .label-lang { margin: 8px 0 0; }
 .zoom-change { display: grid; gap: 4px; margin-top: 4px; }
 .camera-keys { display: grid; gap: 8px; margin: 6px 0; }
-.camera-key { display: grid; gap: 6px; padding: 8px 10px; border: var(--border-soft) solid var(--line); border-radius: var(--radius-md); background: var(--card); }
+/* A camera move, detour or wait: a one-line card that opens its editor, with "Edit in Preview → Moment" beside the line. */
+.card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
+.card-head h4 { margin: 0; }
+.camera-keys:empty { display: none; }
+.item-card { position: relative; border: var(--border-soft) solid var(--line); border-radius: var(--radius-md); background: var(--card); }
+.item-card:has(> details[open]) { border-color: var(--ink); }
+.card-line { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 5px 8px 5px 10px; list-style: none; cursor: pointer; }
+.card-line::-webkit-details-marker { display: none; }
+.card-line > svg { flex: none; }
+.item-card:has(> .card-preview:not([hidden])) .card-line { margin-right: 38px; }
+.card-says { display: flex; flex: 1; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; font-size: var(--text-md); }
+.card-detail { min-width: 0; overflow-wrap: anywhere; color: var(--muted); font-size: var(--text-sm); }
+.card-warn { flex: none; display: inline-flex; color: var(--accent-dark); }
+.card-warn[hidden] { display: none; }
+.card-chevron { flex: none; display: inline-flex; color: var(--muted); }
+details[open] > .card-line .card-chevron { transform: rotate(180deg); }
+.card-preview { position: absolute; top: 3px; right: 4px; width: 34px; height: 34px; }
+.card-body { display: grid; gap: 6px; padding: 2px 10px 10px; }
+.camera-stop .card-body { gap: 8px; }
 .key-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .key-line select { flex: 1; min-width: 120px; }
 .key-line .wait-note { flex: 1; min-width: 120px; }
 .key-remove { margin-left: auto; }
-/* A camera detour in the leg list: a numbered head line, then label | control rows (labels in a fixed column, so nothing wraps under its label). */
-.camera-stop { gap: 8px; }
+/* A camera detour's editor: a head line, then label | control rows (labels in a fixed column, so nothing wraps under its label). */
 .stop-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.stop-num { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: var(--radius-pill); background: var(--ink); color: var(--card); font: 700 var(--text-sm)/1 var(--mono); }
 .stop-head .stop-when { flex: 1; min-width: 0; margin: 0; }
 .detour-field { display: grid; grid-template-columns: 88px minmax(0, 1fr); align-items: start; gap: 0 8px; }
 /* Top-aligned, the label's first line level with a 34 px stepper, so a control with words under it doesn't pull the label down. */
@@ -1181,7 +1194,6 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1.5px so
 .stop-more[open] { display: grid; gap: 6px; }
 .zoom-end { display: flex; align-items: center; gap: 6px; }
 .mini-label { font: 500 var(--text-sm) var(--mono); color: var(--muted); }
-.shot-field select { width: 100%; }
 .shot-field .inline-form { margin: 4px 0 0; }
 .part-options { display: grid; gap: 0; }
 .part-options .hint { margin: 2px 0 0; }
@@ -1349,7 +1361,14 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1.5px so
 .drawer-tab[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--ink); }
 .leg-drawer .leg-details, .leg-open .leg-drawer .leg-details { flex: 1; min-height: 0; margin: 0; padding: 12px; overflow-y: auto; overscroll-behavior: contain; border: 0; }
 .leg-drawer .detail-group h3 { display: none; }
-@media (max-width: 760px) { .drawer-tab { min-height: 44px; } .drawer-back { min-height: 44px; } }
+.leg-drawer .detail-group { padding-top: 0; border-top: 0; }
+@media (max-width: 760px) {
+  .drawer-tab, .drawer-back { min-height: 44px; }
+  .leg-drawer .segmented span { padding-block: 10px; }
+  .card-line { min-height: 48px; }
+  .card-preview { top: 2px; width: 44px; height: 44px; }
+  .item-card:has(> .card-preview:not([hidden])) .card-line { margin-right: 46px; }
+}
 
 /* Inherited and own values: muted while the video decides, plain with a ↺ once the leg has its own */
 .inherit-field { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -1357,7 +1376,16 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1.5px so
 .inherit-field select.is-inherited { color: var(--muted); border-style: dashed; }
 .shape-from-field .inherit-field { justify-self: stretch; }
 .drawer-tab.has-own::after { content: ""; display: inline-block; width: 7px; height: 7px; margin: 0 0 3px 6px; border-radius: 50%; background: var(--accent); }
-.inherit-field [hidden] { display: none; }
+.inherit-field [hidden], .zoom-row [hidden] { display: none; }
+/* The same for the zoom's stepper and for a segmented control whose first choice is the video's */
+.stepper-with-words.is-inherited .sfield { border-style: dashed; }
+.stepper-with-words.is-inherited .stepper-input, .stepper-with-words.is-inherited .stepper-words { color: var(--muted); }
+.segmented.is-inherited { border-color: var(--field-line); }
+.segmented.is-inherited input:checked + span { background: var(--paper); color: var(--muted); box-shadow: none; outline: 1.5px dashed var(--muted); outline-offset: -1px; }
+.segmented.is-inherited input:focus-visible + span { outline: 3px solid var(--focus); }
+/* Segments as wide as their words, so four of them fit a phone; in the drawer they fill their column. */
+.segmented-fit label { flex: 1 1 auto; }
+.segmented-fit span { padding-inline: 8px; white-space: nowrap; }
 
 /* Sections over the journey bar */
 .timeline-sections { grid-area: sections; position: relative; height: 18px; margin: 0 1.5px 4px; }

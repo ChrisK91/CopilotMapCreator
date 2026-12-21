@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { addStop, legMode, loadProject, openLeg, openPreview, routeReady, saveProject, setBound, setMode, settle, stopMenu, teamsOn, threeStops, openLegPanel } from "../helpers";
+import { addStop, legMode, loadProject, openLeg, openPreview, routeReady, saveProject, setBound, setMode, settle, stopMenu, teamsOn, threeStops, openLegPanel, segmentValue } from "../helpers";
 
 // Guided start, mini preview, history and versions, bend-point legs, video camera, teams extras.
 test("guide badges, menu, undo, history and versions, reorder, bend points, video camera, mini preview", async ({ app: page }) => {
@@ -106,8 +106,9 @@ test("guide badges, menu, undo, history and versions, reorder, bend points, vide
   await page.click("#tab-route");
   leg = await openLeg(page, 0);
   await openLegPanel(leg, "Camera");
-  await expect(leg).toContainText("Video setting: 9");
-  await expect(leg.locator("select").nth(2)).toContainText("Video (");
+  await expect(leg.locator('input[aria-label="Zoom"]')).toHaveValue("9");
+  await expect(leg.locator(".zoom-row")).toContainText("Video (");
+  await expect(segmentValue(leg, "View of this leg").locator("xpath=..")).toContainText("Video (");
 
   // Mini preview: off by default, hidden while the full preview is open.
   await expect(page.locator("#mini-preview")).toBeHidden();

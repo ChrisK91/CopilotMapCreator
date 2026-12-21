@@ -267,7 +267,7 @@ test("shapes: arrow, dot, team shape, fine-tuning, old files, from this leg on",
   await field.locator("select").selectOption("pin"); await settle(page);
   const button = field.locator("button.shape-from");
   await expect(button).toHaveText("Use for this and all later legs");
-  await expect(field.locator(".hint")).toContainText("Later legs keep this shape");
+  await expect(button).toHaveAttribute("title", /Later legs keep this shape/);
   await button.click(); await settle(page);
   expect(await shapesNow()).toEqual(["auto", "pin", "pin"]);
   await page.click("#undo-button"); await settle(page);

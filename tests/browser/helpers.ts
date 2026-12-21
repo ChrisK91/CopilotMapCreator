@@ -50,6 +50,17 @@ export async function openLegPanel(leg: Locator, tab?: string) {
   return details;
 }
 
+/** Picks a choice of a segmented control in the drawer, by its group's name and the choice's value. */
+export const pickSegment = (scope: Locator, label: string, value: string) =>
+  scope.locator(`[role=radiogroup][aria-label="${label}"] input[value="${value}"]`).check({ force: true });
+/** The value a segmented control shows. */
+export const segmentValue = (scope: Locator, label: string) => scope.locator(`[role=radiogroup][aria-label="${label}"] input:checked`);
+/** Opens card `k` of a group of cards (`.camera-moves`, `.camera-stops`, `.leg-waits`), if there is one and it is closed. */
+export async function openItemCard(group: Locator, k = 0) {
+  const card = group.locator(".item-card > details").nth(k);
+  if ((await card.count()) && !(await card.evaluate((d: HTMLDetailsElement) => d.open))) await card.locator(":scope > summary").click();
+}
+
 /** Sets a data-bind input that may sit in a closed section. */
 export const setBound = (page: Page, key: string, value: string | number) =>
   page.evaluate(([k, v]) => { const e = document.querySelector(`[data-bind="${k}"]`) as HTMLInputElement; e.value = v; e.dispatchEvent(new Event("change", { bubbles: true })); }, [key, String(value)]);

@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { openLeg, openPreview, routeReady, seconds, settle, openLegPanel } from "../helpers";
+import { openLeg, openPreview, routeReady, seconds, settle, openLegPanel, pickSegment } from "../helpers";
 
 test("pace marks, label language, camera steps along a leg, parts without overviews", async ({ app: page }) => {
   await page.locator("text=Start from the demo").click();
@@ -29,7 +29,7 @@ test("pace marks, label language, camera steps along a leg, parts without overvi
   // Camera steps: an area after arriving, and the zoom changing along a leg.
   await openLeg(page, 0);
   await openLegPanel(page.locator(".leg").nth(0), "Camera");
-  await page.locator('.leg.is-open select[aria-label="Camera after arriving"]').selectOption("area");
+  await pickSegment(page.locator(".leg.is-open"), "Camera after arriving", "area");
   await page.locator('.leg.is-open input[aria-label="Area to show"]').fill("mallorca");
   await page.locator(".leg.is-open .shot-field button", { hasText: "Set" }).click();
   await expect(page.locator('.leg [data-leg-flag="0"]')).toContainText("Mallorca");

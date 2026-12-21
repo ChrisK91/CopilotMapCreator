@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { loadProject, openLeg, routeReady, saveProject, settle, openLegPanel } from "../helpers";
+import { loadProject, openLeg, routeReady, saveProject, settle, openLegPanel, pickSegment } from "../helpers";
 
 // Camera motion: the video's curve chip, a leg's own camera motion, the marker motion chip, and undo.
 test("curve chips: video camera motion, a leg's own, marker motion, undo", async ({ app: page }) => {
@@ -41,15 +41,13 @@ test("curve chips: video camera motion, a leg's own, marker motion, undo", async
   await page.click("#tab-video");
   await page.locator('input[data-bind="video.camera.flowing"]').check({ force: true });
   await page.click("#tab-route");
-  await leg.locator('select[aria-label="Flowing camera moves in this leg"]').selectOption("off");
+  await pickSegment(leg, "Flowing camera moves in this leg", "off");
   saved = await saveProject(page);
   expect(saved.video.camera.flowing).toBe(true);
   expect(saved.teams[0].legs[0].flowing).toBe(false);
-  await leg.locator('select[aria-label="Flowing camera moves in this leg"]').selectOption("auto");
+  await pickSegment(leg, "Flowing camera moves in this leg", "auto");
 
   // A camera move with its own length and anchor (the leg's list; the Moment bar has the same controls).
-  const movesSummary = leg.locator("details > summary", { hasText: /^Camera moves/ });
-  if (await movesSummary.evaluate((el) => !(el.parentElement as HTMLDetailsElement).open)) await movesSummary.click();
   await leg.getByRole("button", { name: /Add a camera move/ }).click();
   const takes = leg.locator('input[aria-label="How long move 1 takes"]');
   await expect(takes).toHaveValue("");

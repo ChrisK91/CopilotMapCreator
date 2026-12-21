@@ -96,14 +96,27 @@ export function stepper(options: { value: number; min: number | (() => number); 
   return Object.assign(words ? h("span", { class: "stepper-with-words" }, control, words) : control, { setValue });
 }
 
+let segmentedGroups = 0;
 /**
- * Makes a <details> remember whether it is open for one object (e.g. a leg): it comes back as it was
- * left when the list is drawn again, instead of opening on its own whenever it has items.
+ * A few short choices side by side (radio buttons drawn as one pill). `inherited`: the choice that takes the
+ * video's value; while it is on, the control reads muted, and any other choice marks it as the leg's own (`is-own`).
  */
-export function rememberFold<K extends object>(details: HTMLDetailsElement, opened: WeakSet<K>, key: K) {
-  details.open = opened.has(key);
-  details.addEventListener("toggle", () => (details.open ? opened.add(key) : opened.delete(key)));
-  return details;
+export function segmented<T extends string>(options: { value: T; label: string; choices: { value: T; text: string; title?: string }[]; inherited?: T; onChange(value: T): void }) {
+  const name = `segmented-${(segmentedGroups += 1)}`;
+  const radios = options.choices.map((choice) => h("input", { type: "radio", name, value: choice.value,
+    on: { change: () => { mark(); options.onChange(choice.value); } } }));
+  const root = h("div", { class: "segmented segmented-small segmented-fit", role: "radiogroup", "aria-label": options.label },
+    ...options.choices.map((choice, i) => h("label", { title: choice.title }, radios[i], h("span", {}, choice.text))));
+  const value = () => radios.find((radio) => radio.checked)?.value as T;
+  const mark = () => {
+    if (options.inherited === undefined) return;
+    root.classList.toggle("is-inherited", value() === options.inherited);
+    root.classList.toggle("is-own", value() !== options.inherited);
+  };
+  /** Shows a choice that was made elsewhere. */
+  const setValue = (next: T) => { radios.forEach((radio) => { radio.checked = radio.value === next; }); mark(); };
+  setValue(options.value);
+  return Object.assign(root, { setValue, get: value });
 }
 
 /** A phone or small tablet (touch, small screen): export defaults to 720p there. */
