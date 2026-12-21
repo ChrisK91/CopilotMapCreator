@@ -58,7 +58,7 @@ CLAUDE.md (section 3) keeps only the general lessons; these are the area-specifi
 ## Data and services
 
 - When loading a project, cuts (part boundaries) must be remapped through the new ids, or the parts are lost.
-- **Undo restores through `readProject`, which gives stops new ids.** The current snapshot must be taken from the restored project, not the stored text, or every next Undo sees a "change" and gets stuck. Automatic changes after an edit (pace after routing) go into the current step (`absorb`), never a new one.
+- **Undo restores through `readProject`, which gives stops new ids.** The current snapshot must be taken from the restored project, not the stored text, or every next Undo sees a "change" and gets stuck. Never keep stop objects or ids across an undo: Undo is off while a dialog is open (`history.ts`), and the trip text dialog compares the trip before it applies. Automatic changes after an edit (pace after routing) go into the current step (`absorb`), never a new one.
 - Routing's "Route ready." is added after a note that is showing instead of replacing it (the note may carry an Undo button).
 - The Android system photo picker removes the location from photos (a privacy rule). On iPhone, the user must switch on *Options → Location* in the picker. Without a location, the app says why.
 - adsbdb's route data may not be copied into other databases: only look up what the user asks for.
