@@ -58,7 +58,19 @@ export function describeChange(before: string, after: string): string {
     if (!same("pictures")) return "Changed pictures";
     if (!same("theme")) return "Map style";
     if (!same("timing")) return "Timing";
-    if (!same("video")) return "Video settings";
+    if (!same("video")) {
+      // Only the sections changed: a few words on which way.
+      const sections = (p: any) => Object.keys(p.video.sections ?? {}).filter((key) => key !== "start" && p.video.cuts.includes(key));
+      const names = (p: any) => JSON.stringify(Object.values(p.video.sections ?? {}).map((section: any) => section.name));
+      const rest = (p: any) => JSON.stringify({ ...p.video, cuts: 0, sections: 0 });
+      if (rest(a) === rest(b)) {
+        const before = sections(a).length;
+        const after = sections(b).length;
+        if (after !== before) return after > before ? "Added a section" : "Joined sections";
+        return names(a) !== names(b) ? "Renamed a section" : "Changed the parts";
+      }
+      return "Video settings";
+    }
   } catch { /* unreadable: a generic label */ }
   return "Change";
 }

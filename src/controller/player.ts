@@ -32,7 +32,8 @@ export const MOVES_EVENT = "camera-moves-changed";
 /** The timeline's Watch: open the preview at a moment (whole-video seconds in `detail`). */
 export const WATCH_EVENT = "timeline-watch";
 import { heavy3d } from "../model/view3d";
-import { autoCuts, partDuration, videoParts, type Part } from "../model/parts";
+import { autoCuts, partDuration, partTeam, partTitle, videoParts, type Part } from "../model/parts";
+import { isSectionCut, tidyMessage, tidySections } from "../model/sections";
 import { renderPartsPanel } from "../view/partsPanel";
 
 /** Preview window: plays the video live, lets you scrub, and runs the export. */
@@ -681,7 +682,7 @@ export function setupPlayer() {
     partSelect.hidden = parts.length < 2;
     partSelect.replaceChildren(
       new Option(`Whole video · ${formatTime(buildTimeline(store.project, store.routes, store.paths).duration)}`, ""),
-      ...parts.map((candidate) => new Option(`Part ${candidate.index + 1}/${candidate.count} · ${candidate.from} → ${candidate.to} · ${formatTime(partDuration(store.project, candidate))}`, String(candidate.index))));
+      ...parts.map((candidate) => new Option(`Part ${candidate.index + 1}/${candidate.count} · ${partTitle(candidate)} · ${formatTime(partDuration(store.project, candidate))}`, String(candidate.index))));
     partSelect.value = part ? String(part.index) : "";
     drawRange();
     if (panel.open) drawPanel();
@@ -698,9 +699,18 @@ export function setupPlayer() {
   }
   function drawPanel() {
     renderPartsPanel(panel, store.project, parts, part, {
-      changed: () => notify("look"),
+      changed: () => {
+        // A new team for the sections can leave cuts on stops it doesn't visit: say so.
+        const result = tidySections(store.project);
+        const owner = partTeam(store.project).name;
+        const said = tidyMessage(result) || (result.ignored ? `${result.ignored === 1 ? "A cut sits" : `${result.ignored} cuts sit`} on a stop ${owner} doesn't visit, so it makes no part.` : "");
+        if (said) setStatus(said, true);
+        notify("look");
+      },
       autoSplit(maxSeconds) {
-        store.project.video.cuts = autoCuts(store.project, store.routes, store.paths, maxSeconds);
+        // Sections the person made stay; the automatic cuts are worked out again.
+        const sections = store.project.video.cuts.filter((id) => isSectionCut(store.project, id));
+        store.project.video.cuts = [...sections, ...autoCuts(store.project, store.routes, store.paths, maxSeconds).filter((id) => !sections.includes(id))];
         notify("look");
       },
       preview(next) {

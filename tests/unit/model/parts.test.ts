@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { autoCuts, cutCandidates, partDuration, tidyCuts, videoParts } from "../../../src/model/parts";
+import { autoCuts, cutCandidates, partDuration, videoParts } from "../../../src/model/parts";
+import { tidySections } from "../../../src/model/sections";
 import { straightTrip } from "../../fixtures/trip";
 
 describe("parts", () => {
@@ -29,22 +30,22 @@ describe("parts", () => {
     project.stops[2].showMarker = false;
     expect(cutCandidates(project).map((c) => c.stop.name)).toEqual(["Stop 2", "Stop 4"]);
     project.video.cuts = [project.stops[2].id];
-    expect(tidyCuts(project)).toEqual({ moved: 1, dropped: 0 });
+    expect(tidySections(project)).toMatchObject({ moved: 1, dropped: 0 });
     expect(project.video.cuts).toEqual([project.stops[3].id]);
     // Nothing to tidy the second time.
-    expect(tidyCuts(project)).toEqual({ moved: 0, dropped: 0 });
+    expect(tidySections(project)).toMatchObject({ moved: 0, dropped: 0 });
   });
 
   it("a cut on a bend point is dropped when a cut already sits at the end of its joined leg, or none can", () => {
     const { project } = straightTrip([5, 5, 5]);
     project.stops[1].showMarker = false;
     project.video.cuts = [project.stops[1].id, project.stops[2].id];
-    expect(tidyCuts(project)).toEqual({ moved: 0, dropped: 1 });
+    expect(tidySections(project)).toMatchObject({ moved: 0, dropped: 1 });
     expect(project.video.cuts).toEqual([project.stops[2].id]);
     // Joined all the way to the last stop: no visible stop left to move to.
     project.stops[2].showMarker = false;
     project.video.cuts = [project.stops[1].id];
-    expect(tidyCuts(project)).toEqual({ moved: 0, dropped: 1 });
+    expect(tidySections(project)).toMatchObject({ moved: 0, dropped: 1 });
     expect(project.video.cuts).toEqual([]);
   });
 

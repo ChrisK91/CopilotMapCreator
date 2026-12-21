@@ -6,6 +6,8 @@ import { editWaits, MAX_WAITS, WAIT_NOTE } from "../model/waits";
 import { cleanMark, MAX_CAMERA_KEYS, MAX_STOP_PHOTOS, MAX_TEAMS, sharedWith, teamStops, type JoinOption } from "../model/project";
 import { formatClock, type LegTimes } from "../model/clock";
 import { projectDuration, totalDuration } from "../model/timeline";
+import { cutCandidates, partTeam } from "../model/parts";
+import { sectionsOf, type Section } from "../model/sections";
 import type { CameraKey, Leg, LegMode, MapPicture, Project, Stop, Team, VideoCamera, VideoSettings } from "../model/types";
 import { h, rememberFold, removeButton, stepper } from "./dom";
 import { icon, type IconName } from "./icons";
@@ -97,6 +99,16 @@ export interface ItineraryActions {
   markerTeam(): { team: Team; multi: boolean };
   /** The video's marker shape and ring for a leg (its own shape, else the video's). */
   markerOf(leg?: Pick<Leg, "markerShape">, team?: Team): MarkerSettings;
+  /** Sections: parts of the trip the person names (they are the export cuts). Can one start at this stop? */
+  canStartSection(stopId: string): boolean;
+  startSection(stopId: string): void;
+  renameSection(key: string, name: string): void;
+  /** Takes away the cut that starts the section (the stops stay). */
+  joinSection(key: string): void;
+  /** Opens the preview where the section begins. */
+  watchSection(key: string): void;
+  /** Starts the section one stop earlier or later. */
+  moveSection(key: string, step: -1 | 1): void;
   /** Ways to meet or ride along with another team from the end of this route. */
   joinOptions(): JoinOption[];
   join(option: JoinOption): void;
@@ -153,6 +165,8 @@ function openItem(list: HTMLElement, item: HTMLElement | null) {
     other.querySelector("[aria-expanded]")?.setAttribute("aria-expanded", "false");
   });
   if (!item) return;
+  // An item in a folded section opens it again.
+  if (item.hidden && item.dataset.section) setFolded(list, item.dataset.section, false);
   item.classList.add("is-open");
   item.querySelector("[aria-expanded]")?.setAttribute("aria-expanded", "true");
   const body = item.querySelector(".item-body");
@@ -187,6 +201,7 @@ const sharedNote = (text: string, others: string[]) =>
 function stopMenu(stop: Stop, index: number, count: number, actions: ItineraryActions) {
   return [
     index < count - 1 ? { icon: "＋", label: "Add stops after this", detail: "New stops go in here, not at the end", action: () => actions.addAfter(index) } : null,
+    actions.canStartSection(stop.id) ? { icon: icon("content_cut", 18), label: "Start a new section here", detail: "Name a stretch of the trip; it is a part when you export in parts", action: () => actions.startSection(stop.id) } : null,
     { icon: "📍", label: "Find the right place", detail: "Wrong town? Search again; the stop moves", action: () => actions.findAgain(stop) },
     index > 0 ? { icon: icon("map", 18), label: "Show an area here…", detail: "The camera frames an island, a city… while the marker waits", action: () => actions.openShot(index) } : null,
     stop.showMarker
@@ -1104,6 +1119,70 @@ function legItem(team: Team, leg: Leg, index: number, states: LegStates, actions
   return item;
 }
 
+// --- Sections ---------------------------------------------------------------------------
+// A section is a named part of the trip: the stretch between two cuts for "Export in parts". Its header
+// sits between the stop where it begins and the leg out of it. With no sections there are no headers.
+
+/** Sections folded in the list ("team:key"): what is on screen, not part of the project or its undo history. */
+const folded = new Set<string>();
+const foldKey = (team: Team, key: string) => `${team.id}:${key}`;
+
+/** Folds or unfolds a section: its rows are hidden, its header says so. */
+function setFolded(list: HTMLElement, key: string, on: boolean) {
+  if (on) folded.add(key);
+  else folded.delete(key);
+  for (const row of Array.from(list.children) as HTMLElement[]) {
+    if (row.dataset.section === key) row.hidden = on;
+    if (row.dataset.sectionHead === key) {
+      row.classList.toggle("is-folded", on);
+      row.querySelector(".section-fold")?.setAttribute("aria-expanded", String(!on));
+    }
+  }
+}
+
+function sectionHead(project: Project, team: Team, section: Section, stops: Stop[], actions: ItineraryActions) {
+  const key = foldKey(team, section.key);
+  const legs = team.legs.slice(section.from, section.to);
+  const seconds = actions.schedule() ? null : legs.reduce((sum, leg) => sum + leg.duration + leg.hold, 0);
+  const count = stops.slice(section.from, section.to + 1).filter((stop) => stop.showMarker).length;
+  const route = `${stops[section.from].name} → ${stops[section.to].name}`;
+  const name = h("input", {
+    class: "section-name", value: section.name, maxLength: 40, placeholder: `Section ${section.number}`, "aria-label": `Name of section ${section.number}`,
+    on: { change: () => actions.renameSection(section.key, name.value) },
+  });
+  const fold = h("button", {
+    type: "button", class: "icon-button section-fold", "aria-expanded": String(!folded.has(key)), "aria-label": `Fold section ${section.number}`, title: "Fold or unfold this section",
+    on: { click: () => setFolded(head.parentElement!, key, !folded.has(key)) },
+  }, icon("expand_more", 20));
+  const more: HTMLButtonElement = h("button", {
+    type: "button", class: "icon-button", title: "More actions", "aria-label": `More actions for section ${section.number}`, "aria-haspopup": "menu",
+    on: { click: () => {
+      const places = cutCandidates(project);
+      const at = places.findIndex(({ stop }) => stop.id === section.key);
+      const free = (step: -1 | 1) => section.number > 1 && at >= 0 && places[at + step] && !project.video.cuts.includes(places[at + step].stop.id);
+      const list = head.parentElement!;
+      const heads = Array.from(list.children).filter((row) => (row as HTMLElement).dataset.sectionHead) as HTMLElement[];
+      const allFolded = heads.every((row) => row.classList.contains("is-folded"));
+      showMenu(more, [
+        { icon: icon("play_arrow", 18), label: "Watch from here", detail: "Opens the preview where this section begins", action: () => actions.watchSection(section.key) },
+        section.number > 1 ? { icon: icon("remove", 18), label: `Join with section ${section.number - 1}`, detail: "The stops stay; this section's name goes", action: () => actions.joinSection(section.key) } : null,
+        free(-1) ? { icon: "↑", label: "Start one stop earlier", action: () => actions.moveSection(section.key, -1) } : null,
+        free(1) ? { icon: "↓", label: "Start one stop later", action: () => actions.moveSection(section.key, 1) } : null,
+        { icon: icon("expand_more", 18), label: allFolded ? "Unfold all sections" : "Fold all sections", action: () => heads.forEach((row) => setFolded(list, row.dataset.sectionHead!, !allFolded)) },
+      ].filter(Boolean) as Parameters<typeof showMenu>[1], name.value || `Section ${section.number}`);
+    } },
+  }, "⋯");
+  const head = h("li", { class: `section-head${folded.has(key) ? " is-folded" : ""}`, "data-section-head": key, "aria-label": `Section ${section.number}` },
+    fold,
+    h("span", { class: "section-number", "aria-hidden": "true" }, String(section.number)),
+    name,
+    more,
+    h("span", { class: "section-info" }, route, " · ", `${count} ${count === 1 ? "stop" : "stops"}`, seconds === null ? "" : ` · ${formatTime(seconds)}`),
+    // Folded, the legs are told by their pictures.
+    h("span", { class: "section-icons", "aria-hidden": "true" }, legs.slice(0, 8).map((leg) => leg.icon).join("")));
+  return head;
+}
+
 // --- The list ------------------------------------------------------------------------
 
 /** A new, empty trip: three clear ways to start. */
@@ -1135,10 +1214,27 @@ export function renderItinerary(list: HTMLElement, project: Project, team: Team,
   }
   let number = 0;
   const items: HTMLElement[] = [];
+  // Sections (the cuts the person made as parts of the trip) belong to one team: headers show in its list.
+  const owner = partTeam(project) === team;
+  const sections = owner ? sectionsOf(project) : [];
+  if (!owner && project.teams.length > 1 && sectionsOf(project).length) {
+    items.push(h("li", { class: "section-note" }, `Sections follow ${partTeam(project).name}. Change that under Export in parts.`));
+  }
+  const rowOf = (row: HTMLElement, section: Section | undefined) => {
+    if (!section) return row;
+    const key = foldKey(team, section.key);
+    row.dataset.section = key;
+    row.hidden = folded.has(key);
+    return row;
+  };
+  if (sections[0]) items.push(sectionHead(project, team, sections[0], stops, actions));
   stops.forEach((stop, i) => {
     if (stop.showMarker) number += 1;
-    items.push(stopItem(project, team, stop, i, number, actions));
-    if (team.legs[i]) items.push(legItem(team, team.legs[i], i, states, actions));
+    items.push(rowOf(stopItem(project, team, stop, i, number, actions), sections.find((section) => i >= section.from && i <= section.to)));
+    // A section begins at the stop its team leaves: its header sits between that stop and the leg out of it.
+    const begins = sections.find((section) => section.number > 1 && section.from === i);
+    if (begins) items.push(sectionHead(project, team, begins, stops, actions));
+    if (team.legs[i]) items.push(rowOf(legItem(team, team.legs[i], i, states, actions), sections.find((section) => i >= section.from && i < section.to)));
   });
   const join = joinControl(team, actions);
   if (join) items.push(join);

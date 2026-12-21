@@ -55,6 +55,10 @@ The default app is a single traveller with seconds per leg; teams, the trip cloc
 - **Phones** (`controller/sheet.ts`): the layout container uses `overflow: clip`, so a browser scrolling a focused control into view can't slide the sheet away (hidden radio buttons used to sit outside the panel; Detail, Place names, Projection and "Draw as it goes" moved the sheet off the screen). the layout becomes a grid of top bar, map and a sheet whose height is a CSS variable (peek, half, full). The editor map's `ResizeObserver` resizes and redraws MapLibre in the same frame while the sheet moves: resizing clears the canvas, and drawing a frame later showed empty frames (flicker).
 - **Shortcuts** (`controller/shortcuts.ts`): single keys, ignored while typing, in the preview, or when a menu or control handles the key itself.
 
+### Sections in the list
+
+A section is a cut with a name (`video.sections`, key = the cut's stop id, or `start` for the first). Amateurs never see one: the list has no headers until the stop ⋯ menu's "Start a new section here" is used. Then each section gets a header (fold button, number, name field, ⋯ menu: Watch from here, Join with section N, start one stop earlier or later, fold or unfold all) and an info line. Folded sections hide their rows (`hidden`); `openItem` unfolds. `[` and `]` jump between headers. Another team's list shows only a note, as sections follow `sectionTeam`. A tip offers "Make sections" once for "Day N" labels (`sectionsFromDays`); it never migrates on its own. `tidySections` runs on route and stop changes, moves a cut off a bend point, drops dead ones, and reports it in the status line with Undo. Code: `model/sections.ts`, `sectionHead` in `view/itinerary.ts`.
+
 ### Legs with bend points
 
 A hidden stop (`showMarker: false`) is a bend point. The legs on both sides of it form a **run** (`legRuns` in `model/runs.ts`), which the video plays as one leg:

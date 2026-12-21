@@ -12,7 +12,7 @@ import { FADE_LEVELS, attributionFor, groundOnly, legEnds, videoTheme, pictureDa
 import type { OverlayInfo } from "./overlay";
 import { hasOwnMarker, markerLook, markerName, markerSettings } from "./marker";
 import { legRuns } from "../model/runs";
-import { partDuration, type Part } from "../model/parts";
+import { partDuration, partTitle, type Part } from "../model/parts";
 import { followAt, followBlends, withVisits } from "../model/follow";
 import { groundAt } from "../services/elevation";
 import { AWARD_SECONDS, scoresAt, signed, timedAwards } from "../model/points";
@@ -729,7 +729,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   }
   const clock = clockMode && timing.showClock ? timeline.clockAt(time) : null;
   if (part && part.count > 1 && video.partLabel && !toast && at < PART_LABEL_SECONDS) {
-    toast = { icon: "🎬", text: `Part ${part.index + 1}/${part.count} · ${part.from} → ${part.to}`, opacity: Math.min(1, at / 0.3, (PART_LABEL_SECONDS - at) / 0.4) };
+    toast = { icon: "🎬", text: `Part ${part.index + 1}/${part.count} · ${partTitle(part)}`, opacity: Math.min(1, at / 0.3, (PART_LABEL_SECONDS - at) / 0.4) };
   }
 
   // Ending card: distance (shared stretches once) and stops, split by travel mode.

@@ -7,6 +7,8 @@ import { closeMenu, menuIsOpen } from "../view/popover";
 export interface ShortcutHooks {
   /** Moves the selection to the next (+1) or previous (−1) stop or leg in the list. */
   step(direction: 1 | -1): void;
+  /** Moves to the next (+1) or previous (−1) section header in the list, if the trip has sections. */
+  section(direction: 1 | -1): void;
   /** Removes the selected stop, if a stop is selected. */
   removeSelected(): void;
   /** Closes the open stop or leg. */
@@ -18,6 +20,7 @@ export interface ShortcutHooks {
 const SHORTCUTS: [keys: string[], what: string][] = [
   [["/"], "Search a place"],
   [["J", "K"], "Next / previous stop or leg"],
+  [["[", "]"], "Previous / next section"],
   [["Delete"], "Remove the selected stop"],
   [["Esc"], "Close the open stop or leg"],
   [["E"], "Edit on map (click to add, drag pins)"],
@@ -55,6 +58,8 @@ export function setupShortcuts(hooks: ShortcutHooks) {
       "/": hooks.focusSearch,
       j: () => hooks.step(1),
       k: () => hooks.step(-1),
+      "[": () => hooks.section(-1),
+      "]": () => hooks.section(1),
       e: () => click("#edit-button"),
       f: () => click("#fit-button"),
       p: () => click("#preview-button"),

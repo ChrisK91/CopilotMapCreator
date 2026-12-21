@@ -1,6 +1,7 @@
 import { legRuns } from "./runs";
 import type { Timeline } from "./clock";
-import type { Part } from "./parts";
+import { cutDepartures, partTitle, type Part } from "./parts";
+import { SECTION_START, sectionsOf } from "./sections";
 import type { Project } from "./types";
 import { timecodeLabel, startFrame } from "./timecode";
 import { signed, timedAwards } from "./points";
@@ -12,7 +13,7 @@ export interface VideoMarker {
   /** Seconds into the exported file. */
   at: number;
   name: string;
-  kind: "opening" | "arrival" | "event" | "wait" | "stop" | "switch" | "points" | "ending";
+  kind: "opening" | "section" | "arrival" | "event" | "wait" | "stop" | "switch" | "points" | "ending";
 }
 
 /** The stretch of the whole video a file covers: the part (or all of it) and the in/out range. */
@@ -44,7 +45,14 @@ export function videoMarkers(project: Project, timeline: Timeline, clip: Clip): 
     add(0, video.headline.trim() || "Opening", "opening");
     if (video.outro) add(timeline.duration - video.outro, "Ending", "ending");
   }
-  if (clip.part) add(clip.part.start - clip.part.intro, `Part ${clip.part.index + 1}: ${clip.part.from} → ${clip.part.to}`, "opening");
+  // A named section is a chapter of the whole video (a part has its own opening marker).
+  if (hasTrip && !clip.part) {
+    const starts = cutDepartures(project, timeline);
+    for (const section of sectionsOf(project)) {
+      if (section.name) add(section.key === SECTION_START ? 0 : starts.get(section.key) ?? 0, section.name, "section");
+    }
+  }
+  if (clip.part) add(clip.part.start - clip.part.intro, `Part ${clip.part.index + 1}: ${partTitle(clip.part)}`, "opening");
   for (const arrival of timeline.arrivals) {
     const team = teams[arrival.team];
     const stop = project.stops.find((candidate) => candidate.id === arrival.stopId);
@@ -88,15 +96,19 @@ export const CHAPTER_MIN = 10;
 
 /**
  * Chapters for a video description ("0:00 Opening"), from the opening, the arrivals of the
- * followed team (or the first) and the ending. Too-short chapters are merged into the one
- * before. Null when there aren't three chapters of 10 s.
+ * followed team (or the first) and the ending; named sections stand in for the arrivals.
+ * Too-short chapters are merged into the one before. Null when there aren't three chapters of 10 s.
  */
 export function chapters(project: Project, markers: VideoMarker[], length: number): string | null {
   const followed = project.teams.find((team) => team.id === project.video.follow) ?? project.teams.find((team) => team.legs.length);
   const several = project.teams.filter((team) => team.legs.length).length > 1;
+  // With named sections, the chapters are the sections (and the ending); without, the arrivals.
+  const sectioned = markers.some((marker) => marker.kind === "section");
   const candidates = markers.filter((marker) => marker.kind === "opening" || marker.kind === "ending"
-    || (marker.kind === "arrival" && (!several || (followed && marker.name.startsWith(`${followed.name} arrives`)))));
-  const list: { at: number; name: string }[] = [{ at: 0, name: candidates[0]?.at === 0 ? candidates[0].name : "Start" }];
+    || (sectioned ? marker.kind === "section"
+      : marker.kind === "arrival" && (!several || (followed && marker.name.startsWith(`${followed.name} arrives`)))));
+  const first = candidates.find((marker) => marker.at === 0 && marker.kind === "section") ?? candidates[0];
+  const list: { at: number; name: string }[] = [{ at: 0, name: first?.at === 0 ? first.name : "Start" }];
   for (const marker of candidates) {
     if (marker.at - list[list.length - 1].at < CHAPTER_MIN) continue;
     if (length - marker.at < CHAPTER_MIN) break;

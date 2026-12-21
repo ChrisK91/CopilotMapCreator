@@ -367,6 +367,14 @@ export interface VideoSettings {
   photoSeconds: number;
   /** Export in parts: stops (ids) where a new part begins. Empty = one video. */
   cuts: string[];
+  /**
+   * Sections: the export cuts the person made as named parts of the trip. The key is a cut's stop id (the
+   * stop the team leaves when the section begins) or "start" for the first section. A cut with an entry
+   * is a section (it shows in the list); a cut without one is automatic ("Split automatically").
+   */
+  sections: Record<string, { name: string }>;
+  /** The team (id) whose stops the cuts and sections refer to; null = the first team. */
+  sectionTeam: string | null;
   /** Show "Part 2/4 · Berlin → Prague" at the start of each part. */
   partLabel: boolean;
   /** Each part starts / ends on an overview of its own stretch (else on the marker). */

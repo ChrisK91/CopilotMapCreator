@@ -17,6 +17,9 @@ export interface Part {
   /** Where the part starts and ends, for its label: "Berlin → Prague". */
   from: string;
   to: string;
+  /** The section the part is: "start" or the stop id of the cut it begins at, and its name ("" when it has none). */
+  key: string;
+  name: string;
   /** Points of every team's route travelled within the part, for the opening and ending view. */
   focus: LatLng[];
   /**
@@ -30,10 +33,16 @@ export interface Part {
   outro: number;
 }
 
-/** The team whose stops the cuts refer to: the one the camera follows, otherwise the first. */
+/** The team whose stops the cuts and sections refer to: the one chosen for them, otherwise the first. */
 export function partTeam(project: Project): Team {
-  return project.teams.find((team) => team.id === project.video.follow) ?? project.teams[0];
+  return project.teams.find((team) => team.id === project.video.sectionTeam) ?? project.teams[0];
 }
+
+/** "Berlin → Prague": where a part goes. */
+export const partRoute = (part: Pick<Part, "from" | "to">) => `${part.from} → ${part.to}`;
+
+/** What a part is called: its section's name, else where it goes. */
+export const partTitle = (part: Pick<Part, "from" | "to" | "name">) => part.name || partRoute(part);
 
 /**
  * Stops where a cut can go: every stop of the part team except the first and the last. Bend points
@@ -45,28 +54,19 @@ export function cutCandidates(project: Project) {
 }
 
 /**
- * A cut on a stop that became a bend point goes on to the end of its joined leg (the next stop with a
- * marker), or is dropped when there is none or a cut already sits there. Says how many it moved and dropped.
+ * When the part team leaves each cut stop (video seconds): where a section or part begins. The first
+ * section ("start") begins at the end of the opening.
  */
-export function tidyCuts(project: Project): { moved: number; dropped: number } {
-  const stops = teamStops(project, partTeam(project));
-  const cuts: string[] = [];
-  let moved = 0;
-  let dropped = 0;
-  for (const id of project.video.cuts) {
-    const at = stops.findIndex((stop) => stop.id === id);
-    if (at < 1 || at > stops.length - 2 || stops[at].showMarker) {
-      if (!cuts.includes(id)) cuts.push(id);
-      continue;
-    }
-    let to = at + 1;
-    while (to < stops.length - 1 && !stops[to].showMarker) to += 1;
-    const target = stops[to];
-    if (to < stops.length - 1 && !cuts.includes(target.id) && !project.video.cuts.includes(target.id)) { cuts.push(target.id); moved += 1; }
-    else dropped += 1;
+export function cutDepartures(project: Project, timeline: Timeline): Map<string, number> {
+  const hasTrip = project.teams.some((team) => team.legs.length);
+  const tripStart = hasTrip ? project.video.intro : 0;
+  const tripEnd = timeline.duration - (hasTrip ? project.video.outro : 0);
+  const teamIndex = project.teams.indexOf(partTeam(project));
+  const times = new Map<string, number>([["start", 0]]);
+  for (const { stop, legIndex } of cutCandidates(project)) {
+    if (project.video.cuts.includes(stop.id)) times.set(stop.id, departure(timeline, teamIndex, legIndex, tripStart, tripEnd));
   }
-  if (moved || dropped) project.video.cuts = cuts;
-  return { moved, dropped };
+  return times;
 }
 
 /** Video second at which a team leaves the start of leg `legIndex` (after any pause or wait). */
@@ -106,6 +106,7 @@ export function videoParts(project: Project, routes: Route[], paths: LatLng[][][
     .map(({ legIndex }) => legIndex);
   const bounds = [tripStart, ...cutLegs.map((legIndex) => departure(timeline, teamIndex, legIndex, tripStart, tripEnd)), tripEnd];
   const names = [stops[0]?.name ?? "", ...cutLegs.map((legIndex) => stops[legIndex].name), stops.at(-1)?.name ?? ""];
+  const keys = ["start", ...cutLegs.map((legIndex) => stops[legIndex].id)];
 
   const parts: Part[] = [];
   for (let i = 0; i < bounds.length - 1; i += 1) {
@@ -114,6 +115,7 @@ export function videoParts(project: Project, routes: Route[], paths: LatLng[][][
     if (end - start < 0.5) continue;
     parts.push({
       index: parts.length, count: 0, start, end, from: names[i], to: names[i + 1],
+      key: keys[i], name: project.video.sections[keys[i]]?.name ?? "",
       focus: focusPoints(project, routes, timeline, start, end),
       team: teamIndex, lastLeg: i < cutLegs.length ? cutLegs[i] - 1 : null,
       intro: project.video.partIntro ? project.video.intro : 0,

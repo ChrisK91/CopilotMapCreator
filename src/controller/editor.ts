@@ -18,7 +18,8 @@ import type { Airport } from "../services/flights";
 import { pathKm } from "../model/geo";
 import { applyPace } from "../model/pace";
 import { legRuns, syncRun, tidyRuns } from "../model/runs";
-import { tidyCuts } from "../model/parts";
+import { cutDepartures } from "../model/parts";
+import { canStartSection, joinSection, moveSection, renameSection, sectionsFromDays, sectionsOf, startSection, tidyMessage, tidySections } from "../model/sections";
 import { MAX_CAMERA_STOPS, pauseEndsVideo, playingStops, reconcileStops, replaceShot, stopHiddenSeconds, timedStops } from "../model/cameraStops";
 import { followAt } from "../model/follow";
 import { runSeconds } from "../model/waits";
@@ -704,6 +705,36 @@ export function setupEditor() {
     },
     findAgain: (stop) => search.replaceStop(stop),
     addAfter: (index) => setInsertAfter(index),
+    canStartSection: (stopId) => canStartSection(project(), stopId),
+    startSection(stopId) {
+      if (!startSection(project(), stopId)) return;
+      notify("stops");
+      const stop = stopById(project(), stopId);
+      setStatus(`A new section starts at ${stop?.name ?? "this stop"}. Name it in the list; each section is a part when you export in parts.`, true);
+      // The new header: its name is what comes next.
+      requestAnimationFrame(() => {
+        const heads = Array.from(list.querySelectorAll<HTMLElement>(".section-head"));
+        const at = sectionsOf(project()).findIndex((section) => section.key === stopId);
+        heads[at]?.querySelector<HTMLInputElement>(".section-name")?.focus();
+      });
+    },
+    renameSection(key, name) {
+      renameSection(project(), key, name);
+      notify("look");
+    },
+    joinSection(key) {
+      const name = joinSection(project(), key);
+      notify("stops");
+      setStatus(`Joined ${name ? `“${name}”` : "the section"} with the one before.`, true);
+    },
+    watchSection(key) {
+      const at = cutDepartures(project(), buildTimeline(project(), store.routes, store.paths)).get(key) ?? 0;
+      document.dispatchEvent(new CustomEvent(WATCH_EVENT, { detail: Math.max(0, at - 0.5) }));
+    },
+    moveSection(key, step) {
+      if (!moveSection(project(), key, step)) return;
+      notify("stops");
+    },
     videoCamera: () => project().video.camera,
     videoLegDefaults: () => { const { overlap, view3d } = project().video; return { overlap, pitch: view3d.pitch, bearing: view3d.bearing, turn: view3d.turn }; },
     otherTeamsAt(stopId) {
@@ -927,7 +958,13 @@ export function setupEditor() {
     renderItinerary(list, project(), activeTeam(), legStates(activeTeam()), actions, selected);
     onInsertChange();
     renderSummary($("#summary"), project(), activeTeam(), activeSchedule());
-    renderTip($("#tip"), project());
+    renderTip($("#tip"), project(), {
+      daySections() {
+        const made = sectionsFromDays(project());
+        notify("stops");
+        setStatus(made ? `Made ${made + 1} sections from your day labels. Rename or join them in the list.` : "No section could start at those labels.", made > 0);
+      },
+    });
     showSelection(false);
   };
   /** After a stop got its place name from the map: the list shows it, one undo step with the stop. */
@@ -1171,12 +1208,21 @@ export function setupEditor() {
 
   setupShortcuts({
     step(direction) {
-      const items = Array.from(list.querySelectorAll<HTMLElement>(":scope > [data-kind]"));
+      const items = Array.from(list.querySelectorAll<HTMLElement>(":scope > [data-kind]")).filter((item) => !item.hidden);
       if (!items.length) return;
       const now = items.findIndex((item) => item.classList.contains("is-open"));
       const next = items[now < 0 ? (direction > 0 ? 0 : items.length - 1) : Math.max(0, Math.min(items.length - 1, now + direction))];
       openInList(store.activeTeam, { kind: next.dataset.kind as "stop" | "leg", index: Number(next.dataset.index) });
       next.querySelector<HTMLElement>(".stop-badge, .leg-summary")?.focus();
+    },
+    section(direction) {
+      const heads = Array.from(list.querySelectorAll<HTMLElement>(".section-head"));
+      if (!heads.length) return;
+      const now = heads.findIndex((head) => head.contains(document.activeElement));
+      const next = heads[now < 0 ? (direction > 0 ? 0 : heads.length - 1) : Math.max(0, Math.min(heads.length - 1, now + direction))];
+      const button = next.querySelector<HTMLElement>(".section-fold");
+      button?.focus();
+      button?.scrollIntoView({ block: "nearest" });
     },
     removeSelected() {
       if (selected?.kind === "stop") actions.removeStop(selected.index);
@@ -1209,10 +1255,10 @@ export function setupEditor() {
   onChange((change) => {
     // A leg into a bend point has no pause or camera step of its own (they belong to the end of the leg).
     if (change === "route" || change === "stops" || change === "load") tidyRuns(project());
-    // A part cut can't sit on a bend point (it would split a joined leg): it goes on to the end of the leg.
+    // Part cuts and section names follow the stops: not on a bend point (it would split a joined leg), none on a stop that is gone.
     if (change === "route" || change === "stops" || change === "load") {
-      const { moved, dropped } = tidyCuts(project());
-      if (moved || dropped) window.setTimeout(() => setStatus(`${moved + dropped === 1 ? "A part cut sat" : `${moved + dropped} part cuts sat`} on a bend point: ${[moved ? `${moved} moved to the end of its joined leg` : "", dropped ? `${dropped} removed` : ""].filter(Boolean).join(", ")}.`, change !== "load"));
+      const said = tidyMessage(tidySections(project()));
+      if (said) window.setTimeout(() => setStatus(said, change !== "load"));
     }
     if (change === "stops" || change === "route") {
       const dropped = project().teams.reduce((sum, team) => sum + reconcileStops(project(), team, runsSeen.get(team.id) ?? []), 0);

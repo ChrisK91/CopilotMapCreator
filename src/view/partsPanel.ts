@@ -1,4 +1,5 @@
-import { cutCandidates, partDuration, type Part } from "../model/parts";
+import { cutCandidates, partDuration, partRoute, partTitle, type Part } from "../model/parts";
+import { isSectionCut } from "../model/sections";
 import type { Project } from "../model/types";
 import { h, stepper } from "./dom";
 import { icon } from "./icons";
@@ -22,9 +23,17 @@ export function renderPartsPanel(root: HTMLElement, project: Project, parts: Par
   const { video } = project;
   const candidates = cutCandidates(project);
   const split = parts.length > 1;
+  const sectionCuts = video.cuts.filter((id) => isSectionCut(project, id)).length;
+  const autoCuts = video.cuts.length - sectionCuts;
 
   const cutList = candidates.length
     ? h("ul", { class: "cut-list" }, ...candidates.map(({ stop }) => {
+      // A section made in the list keeps its name: it is changed or joined there, not by a tick here.
+      if (video.cuts.includes(stop.id) && isSectionCut(project, stop.id)) {
+        const name = video.sections[stop.id]?.name;
+        return h("li", {}, h("label", { class: "switch" }, h("input", { type: "checkbox", checked: true, disabled: true }),
+          h("span", {}, `${name ? `Section “${name}”` : "New section"} after ${stop.name} (change it in the list)`)));
+      }
       const box = h("input", {
         type: "checkbox", checked: video.cuts.includes(stop.id),
         on: { change: () => {
@@ -38,7 +47,7 @@ export function renderPartsPanel(root: HTMLElement, project: Project, parts: Par
 
   const partRows = parts.map((part) => h("li", { class: part === current || (current && part.index === current.index) ? "part-row is-current" : "part-row" },
     h("span", { class: "part-number" }, String(part.index + 1)),
-    h("span", { class: "part-name" }, `${part.from} → ${part.to}`),
+    h("span", { class: "part-name" }, partTitle(part), part.name ? h("span", { class: "part-route" }, partRoute(part)) : null),
     h("span", { class: "part-length" }, formatTime(partDuration(project, part))),
     h("button", { type: "button", class: "button button-small button-light", "aria-label": `Preview part ${part.index + 1}`, on: { click: () => actions.preview(part) } }, "▶"),
     h("button", { type: "button", class: "button button-small", "aria-label": `Export part ${part.index + 1}`, on: { click: () => actions.exportParts([part]) } }, "Export")));
@@ -60,6 +69,12 @@ export function renderPartsPanel(root: HTMLElement, project: Project, parts: Par
       stepper({ value: maxSeconds, min: 10, max: 180, step: 5, unit: "s", label: "Seconds per part", onChange: (value) => { maxSeconds = value; } }),
       h("button", { type: "button", class: "button button-small", on: { click: () => actions.autoSplit(maxSeconds) } }, "Split automatically")),
     h("p", { class: "hint" }, "Status updates and short-video apps have length limits that change now and then; check the app you post to."),
+    project.teams.length > 1 ? h("label", { class: "field" }, h("span", { class: "field-label" }, "Parts and sections follow"),
+      (() => {
+        const select = h("select", { "aria-label": "The team whose stops the parts and sections follow", on: { change: () => { video.sectionTeam = select.value; actions.changed(); } } },
+          ...project.teams.map((team) => h("option", { value: team.id, selected: team.id === (video.sectionTeam ?? project.teams[0].id) }, team.name)));
+        return select;
+      })()) : null,
     h("details", { class: "more", open: split },
       h("summary", {}, split ? `Cut at ${video.cuts.length} stop${video.cuts.length === 1 ? "" : "s"}` : "Choose the stops yourself"),
       cutList),
@@ -71,7 +86,8 @@ export function renderPartsPanel(root: HTMLElement, project: Project, parts: Par
       h("p", { class: "hint" }, "Off: the part starts or ends right on the marker, at the leg's own zoom.")) : null,
     split && longest > maxSeconds + 0.5 ? h("p", { class: "hint hint-warn" }, `A part is ${formatTime(longest)} long: a single leg can't be cut. Shorten it on its leg, or set a lower pace.`) : null,
     h("div", { class: "parts-actions" },
-      split ? h("button", { type: "button", class: "button button-ghost", on: { click: () => { video.cuts = []; actions.changed(); } } }, "One video again") : null,
+      // Sections made in the list stay; this takes away the automatic cuts only.
+      autoCuts ? h("button", { type: "button", class: "button button-ghost", on: { click: () => { video.cuts = video.cuts.filter((id) => isSectionCut(project, id)); actions.changed(); } } }, sectionCuts ? "Remove automatic cuts" : "One video again") : null,
       split ? h("button", { type: "button", class: "button button-primary", on: { click: () => actions.exportParts(parts) } }, `Export all ${parts.length} parts`) : null),
   ];
   root.replaceChildren(...content.filter((element): element is HTMLElement => Boolean(element)));
