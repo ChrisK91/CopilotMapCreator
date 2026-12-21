@@ -138,6 +138,13 @@ test.describe("leg rows", () => {
       await leg.locator(`.drawer-tab[data-tab="${tab}"]`).tap();
       expect(await leg.locator(".leg-details select:visible").evaluateAll(SELECT_FITS), tab).toEqual([]);
     }
+    // The sheet's handle stays free above it, and the drawer grows with the sheet.
+    const drawer = leg.locator(".leg-drawer");
+    const half = (await drawer.boundingBox())!.height;
+    await page.locator("#sheet-handle").tap();
+    await expect.poll(async () => (await drawer.boundingBox())!.height).toBeGreaterThan(half + 100);
+    await page.locator("#sheet-handle").tap();
+    await expect.poll(async () => (await drawer.boundingBox())!.height).toBeCloseTo(half, 0);
     await leg.locator('.drawer-tab[data-tab="Look"]').tap();
     await leg.locator("select:has(option[value=dashed])").selectOption("dashed");
     await settle(page);

@@ -127,13 +127,16 @@ export interface LegStates {
   failed: Set<number>;
 }
 
-/** Open settings drawers stay open across re-renders. */
-const openLegs = new Set<string>();
+/** The leg ("team:index") whose settings drawer is open: it stays open across re-renders, until its leg closes. */
+let openDrawer: string | null = null;
+const drawerKey = (teamId: string, index: number) => `${teamId}:${index}`;
 /** Opens a leg's settings drawer (on a tab) next time it is drawn. */
 export const openLegSettings = (teamId: string, index: number, tab?: string) => {
-  openLegs.add(`${teamId}:${index}`);
+  openDrawer = drawerKey(teamId, index);
   if (tab) drawerTab = tab;
 };
+/** Leaves the drawer closed next time the leg is drawn (to get at the card under it). */
+export const closeLegSettings = () => { openDrawer = null; };
 
 const formatTime = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}`;
 
@@ -181,6 +184,8 @@ function openItem(list: HTMLElement, item: HTMLElement | null) {
 function toggle(item: HTMLElement, selection: Selection, actions: ItineraryActions) {
   const list = item.parentElement!;
   const opening = !item.classList.contains("is-open");
+  // The drawer goes with its leg; opening the leg again shows the card.
+  closeLegSettings();
   if (opening) openItem(list, item);
   else {
     item.classList.remove("is-open");
@@ -1107,15 +1112,15 @@ function legBody(team: Team, leg: Leg, index: number, states: LegStates, actions
   const drawFoldValue = () => { foldValue.textContent = legOwnSettings(leg, actions); };
   drawFoldValue();
   const body = legDetails(leg, index, actions, team.legs[actions.runStart(index)], drawFoldValue);
-  const key = `${team.id}:${index}`;
+  const key = drawerKey(team.id, index);
   const run = actions.runOf(index);
-  const drawer = legDrawer(body, `Leg ${index + 1} · ${MODES[leg.mode].label}`, () => openLegs.delete(key));
+  const drawer = legDrawer(body, `Leg ${index + 1} · ${MODES[leg.mode].label}`, closeLegSettings);
   const opener = h("button", {
-    type: "button", class: "leg-more-button", "aria-haspopup": "dialog", "aria-expanded": String(openLegs.has(key)),
-    on: { click: () => { openLegs.add(key); drawer.show(); opener.setAttribute("aria-expanded", "true"); } },
+    type: "button", class: "leg-more-button", "aria-haspopup": "dialog", "aria-expanded": String(openDrawer === key),
+    on: { click: () => { openDrawer = key; drawer.show(); opener.setAttribute("aria-expanded", "true"); } },
   }, h("span", { class: "leg-more-title" }, "All settings", h("span", { class: "leg-more-arrow", "aria-hidden": "true" }, "›")), foldValue);
-  drawer.onClose = () => { openLegs.delete(key); opener.setAttribute("aria-expanded", "false"); opener.focus({ preventScroll: true }); };
-  if (openLegs.has(key)) requestAnimationFrame(() => drawer.show());
+  drawer.onClose = () => { closeLegSettings(); opener.setAttribute("aria-expanded", "false"); opener.focus({ preventScroll: true }); };
+  if (openDrawer === key) requestAnimationFrame(() => drawer.show());
   return h("div", { class: "leg-open" },
     modes,
     run ? h("p", { class: "hint leg-run-note" }, `Part of one leg from ${run.from} to ${run.to} through bend points: its look, camera and motion apply to all of it${run.endsAtBend ? ", and it pauses only at the end" : ""}.`) : null,
@@ -1170,15 +1175,19 @@ function legDrawer(details: HTMLElement, title: string, closed: () => void) {
     tabs, details);
   const place = () => {
     const panel = document.querySelector(".panel")?.getBoundingClientRect();
+    // On phones the sheet's handle stays free, to make the sheet (and the drawer with it) taller.
+    const handle = document.querySelector("#sheet-handle")?.getBoundingClientRect();
     if (!panel) return;
     const wide = window.innerWidth >= 1280;
     const width = wide ? Math.min(384, window.innerWidth - panel.right - 24) : panel.width;
     // Beside the list it stops above the timeline, so Play and the timeline stay in reach.
+    const top = handle?.height ? handle.bottom : panel.top;
     const bottom = wide ? document.querySelector(".map-stage")?.getBoundingClientRect().bottom ?? panel.bottom : panel.bottom;
-    root.style.cssText = `left:${wide ? panel.right : panel.left}px;top:${panel.top}px;width:${width}px;height:${bottom - panel.top}px`;
+    root.style.cssText = `left:${wide ? panel.right : panel.left}px;top:${top}px;width:${width}px;height:${bottom - top}px`;
     root.classList.toggle("is-overlay", wide);
   };
-  const onResize = () => { if (!root.isConnected) window.removeEventListener("resize", onResize); else if (!root.hidden) place(); };
+  // It follows the list and the map: the window, the phone's sheet or the timeline can change their size.
+  const sizes = new ResizeObserver(() => { if (!root.isConnected) sizes.disconnect(); else if (!root.hidden) place(); });
   const api = Object.assign(root, {
     onClose: closed,
     show() {
@@ -1186,9 +1195,9 @@ function legDrawer(details: HTMLElement, title: string, closed: () => void) {
       root.hidden = false;
       place();
       select(drawerTab);
-      window.addEventListener("resize", onResize);
+      for (const element of Array.from(document.querySelectorAll(".panel, .map-stage"))) sizes.observe(element);
     },
-    hide(focus: boolean) { root.hidden = true; if (focus) api.onClose(); else closed(); },
+    hide(focus: boolean) { root.hidden = true; sizes.disconnect(); if (focus) api.onClose(); else closed(); },
   });
   root.addEventListener("keydown", (event) => { if (event.key === "Escape" && !root.hidden) { event.stopPropagation(); api.hide(true); } });
   select(drawerTab);
@@ -1313,6 +1322,8 @@ function emptyState(project: Project, team: Team, actions: ItineraryActions) {
 
 export function renderItinerary(list: HTMLElement, project: Project, team: Team, states: LegStates, actions: ItineraryActions, selected: Selection) {
   listActions = actions;
+  // The drawer goes with its leg, however that was closed (Escape, another row, another team).
+  if (selected?.kind !== "leg" || openDrawer !== drawerKey(team.id, selected.index)) closeLegSettings();
   const stops = teamStops(project, team);
   list.classList.toggle("is-empty", !stops.length);
   if (!stops.length) {

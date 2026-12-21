@@ -40,7 +40,7 @@ import { tidySwitches } from "../model/follow";
 import { markerLeaves } from "../model/camera";
 import { hasPicture, markerLook, markerPreview, markerSettings } from "../view/marker";
 import { SHAPES, SHAPE_HINTS, SHAPE_NAMES } from "../view/markerShape";
-import { openLegSettings, openTeamSettings, refreshOpenLegs, renderItinerary, renderPictures, renderSummary, renderTeams, updateLegNotes, updateLegTimes, type ItineraryActions, type PictureActions, type Selection, type TeamActions } from "../view/itinerary";
+import { closeLegSettings, openLegSettings, openTeamSettings, refreshOpenLegs, renderItinerary, renderPictures, renderSummary, renderTeams, updateLegNotes, updateLegTimes, type ItineraryActions, type PictureActions, type Selection, type TeamActions } from "../view/itinerary";
 import { showMenu, type MenuItem } from "../view/popover";
 import { markTip, renderTip } from "../view/tips";
 import { routeData } from "../view/mapStyle";
@@ -841,11 +841,14 @@ export function setupEditor() {
     },
     openShot(stopIndex) {
       if (stopIndex < 1) return;
-      openLegSettings(activeTeam().id, stopIndex - 1);
+      openLegSettings(activeTeam().id, stopIndex - 1, "Camera");
       openInList(store.activeTeam, { kind: "leg", index: stopIndex - 1 });
       const field = list.querySelector<HTMLElement>(`[data-shot="${stopIndex - 1}"]`);
-      field?.scrollIntoView({ behavior: "smooth", block: "center" });
-      field?.querySelector<HTMLSelectElement>("select")?.focus();
+      // The drawer shows in the next frame.
+      requestAnimationFrame(() => {
+        field?.scrollIntoView({ behavior: "smooth", block: "center" });
+        field?.querySelector<HTMLSelectElement>("select")?.focus({ preventScroll: true });
+      });
     },
     findPlace: async (query) => {
       const { name, lat, lng } = await lookupPlace(query);
@@ -1031,8 +1034,10 @@ export function setupEditor() {
     const team = project().teams[teamIndex];
     if (!team) return;
     const fold = { move: ".camera-moves", hold: ".camera-stops", zoom: ".camera-stops", circle: ".camera-stops", wait: ".leg-waits", pause: "[data-edit='pause']", event: "[data-edit='event']", points: "[data-edit='points']" }[kind ?? ""];
-    // The pause and the event sit on the glance card: no drawer for them. The rest opens its tab.
-    if (fold && kind !== "pause" && kind !== "event") {
+    if (teamIndex !== store.activeTeam) teamActions.select(teamIndex);
+    // The pause and the event sit on the glance card: no drawer over them. The rest opens its tab.
+    if (kind === "pause" || kind === "event") closeLegSettings();
+    else if (fold) {
       openLegSettings(team.id, legIndex, { move: "Camera", hold: "Camera", zoom: "Camera", circle: "Camera", wait: "Timing", points: "Teams" }[kind ?? ""]);
     }
     openInList(teamIndex, { kind: "leg", index: legIndex });

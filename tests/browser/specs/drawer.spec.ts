@@ -63,6 +63,20 @@ test("leg drawer: glance card, tabs, J/K from leg to leg, Back, beside the list 
   const saved = await saveProject(page);
   expect(saved.teams[0].legs[0].line).toBe("dashed");
 
+  // The drawer goes with its leg: closed by Escape on the map, the leg opens again with just its card.
+  await openLegPanel(page.locator(".leg").nth(1), "Look");
+  await page.locator(".leg").nth(1).locator(".leg-summary").focus();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".leg.is-open")).toHaveCount(0);
+  await page.locator(".leg").nth(1).locator(".leg-summary").click();
+  await expect(page.locator(".leg").nth(1).locator(".leg-more-button")).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator(".leg-drawer:visible")).toHaveCount(0);
+  // "Show an area here" opens the tab its field is on, and goes to it.
+  await page.locator(".stop").nth(2).locator('button[title="More actions"]').click();
+  await page.locator(".popover-item", { hasText: "Show an area here" }).click();
+  await expect(page.locator('[data-shot="1"] select').first()).toBeFocused();
+  await page.locator(".leg-drawer:visible .drawer-back").click();
+
   // Narrow screen: the drawer replaces the list (same width, with a Back button).
   await page.setViewportSize({ width: 1100, height: 800 });
   await openLegPanel(page.locator(".leg").nth(1), "Camera");
@@ -70,5 +84,16 @@ test("leg drawer: glance card, tabs, J/K from leg to leg, Back, beside the list 
   const list = (await page.locator(".panel").boundingBox())!;
   expect(Math.abs(narrow.x - list.x) + Math.abs(narrow.width - list.width)).toBeLessThan(2);
   await page.locator(".leg-drawer:visible .drawer-back").click();
+  await expect(page.locator(".leg-drawer:visible")).toHaveCount(0);
+
+  // The timeline's Edit for an event goes to the card, so a drawer that covers it closes.
+  const event = page.locator(".leg").nth(1).locator(".leg-info input[aria-label^='Event']");
+  await event.fill("Pretzel");
+  await event.press("Tab");
+  await settle(page);
+  await openLegPanel(page.locator(".leg").nth(1), "Camera");
+  await page.locator("#timeline .tl-mark[data-kind=event]").click();
+  await page.locator(".popover, .tl-pop").locator("button", { hasText: "Edit" }).click();
+  await expect(event).toBeFocused();
   await expect(page.locator(".leg-drawer:visible")).toHaveCount(0);
 });
