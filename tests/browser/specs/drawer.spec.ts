@@ -33,6 +33,18 @@ test("leg drawer: glance card, tabs, J/K from leg to leg, Back, beside the list 
   await leg.locator("select:has(option[value=dashed])").selectOption("dashed");
   await settle(page);
 
+  // A value that comes from the video reads muted; the leg's own reads plain, has a ↺ and a dot on its tab.
+  const shape = leg.locator("select:has(option[value=auto]):has(option[value=pin])");
+  await expect(shape).toHaveClass(/is-inherited/);
+  await expect(leg.locator(".drawer-tab.has-own")).toHaveCount(0);
+  await shape.selectOption("pin");
+  await expect(shape).not.toHaveClass(/is-inherited/);
+  await expect(leg.locator('.drawer-tab[data-tab="Look"]')).toHaveClass(/has-own/);
+  await leg.locator('.inherit-field button[aria-label="Use the video\'s setting"]:visible').click();
+  await expect(shape).toHaveClass(/is-inherited/);
+  await expect(leg.locator(".drawer-tab.has-own")).toHaveCount(0);
+  await settle(page);
+
   // Wide screen: beside the list, over the map's edge. J and K go from leg to leg and keep it open.
   const panel = (await page.locator(".panel").boundingBox())!;
   const drawer = (await leg.locator(".leg-drawer").boundingBox())!;

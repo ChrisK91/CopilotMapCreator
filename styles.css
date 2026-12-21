@@ -1350,3 +1350,11 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1.5px so
 .leg-drawer .leg-details, .leg-open .leg-drawer .leg-details { flex: 1; min-height: 0; margin: 0; padding: 12px; overflow-y: auto; overscroll-behavior: contain; border: 0; }
 .leg-drawer .detail-group h3 { display: none; }
 @media (max-width: 760px) { .drawer-tab { min-height: 44px; } .drawer-back { min-height: 44px; } }
+
+/* Inherited and own values: muted while the video decides, plain with a ↺ once the leg has its own */
+.inherit-field { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.inherit-field select { flex: 1; min-width: 0; }
+.inherit-field select.is-inherited { color: var(--muted); border-style: dashed; }
+.shape-from-field .inherit-field { justify-self: stretch; }
+.drawer-tab.has-own::after { content: ""; display: inline-block; width: 7px; height: 7px; margin: 0 0 3px 6px; border-radius: 50%; background: var(--accent); }
+.inherit-field [hidden] { display: none; }

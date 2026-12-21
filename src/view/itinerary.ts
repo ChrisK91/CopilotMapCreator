@@ -351,6 +351,27 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
     return element;
   };
 
+  /**
+   * A select whose first option is the video's (or team's) value: while it is that, it reads muted ("inherited"); once the
+   * leg has its own value it reads plain, the field is marked (`is-own`, which puts a dot on its tab) and a ↺ goes back.
+   */
+  const inherits = <E extends HTMLSelectElement>(element: E) => {
+    const back = h("button", {
+      type: "button", class: "stepper-button stepper-reset", title: "Back to the video's setting", "aria-label": "Use the video's setting",
+      on: { click: () => { element.value = "auto"; element.dispatchEvent(new Event("change", { bubbles: true })); } },
+    }, "↺");
+    const wrap = h("div", { class: "inherit-field" }, element, back);
+    const mark = () => {
+      const own = element.value !== "auto";
+      element.classList.toggle("is-inherited", !own);
+      back.hidden = !own;
+      wrap.classList.toggle("is-own", own);
+    };
+    element.addEventListener("change", mark);
+    mark();
+    return wrap;
+  };
+
   const placeInput = h("input", { type: "search", placeholder: "Place to look at", value: leg.fixed?.name ?? "", maxLength: 100 });
   const placeStatus = h("span", { class: "hint", role: "status" }, leg.fixed ? "" : "Empty: middle of the leg. The camera stands still and zooms out if the whole leg wouldn't fit.");
   const placeForm = h("form", {
@@ -385,6 +406,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
       type: "button", class: "button button-small button-ghost", title: "Use the zoom that the video frame shows on the map right now",
       on: { click: () => { leg.zoom = actions.mapZoom(); drawZoom(); look(); } },
     }, icon("my_location", 16), "Use map zoom");
+    zoomRow.classList.toggle("is-own", leg.zoom !== null);
     zoomRow.replaceChildren(...(leg.zoom === null
       ? [h("span", { class: "hint" }, `Video setting: ${video.zoom} (${zoomName(video.zoom)})`),
         h("button", { type: "button", class: "button button-small", on: { click: () => { leg.zoom = video.zoom; drawZoom(); look(); } } }, "Set its own"),
@@ -442,7 +464,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
     } },
   });
   const zoomField = h("div", { class: "field field-wide", hidden: mode() === "overview" }, h("span", { class: "field-label" }, "Zoom"), zoomRow, zoomEnd);
-  const camera = select("camera", [
+  const camera = inherits(select("camera", [
     ["auto", `Video (${video.mode === "follow" ? "follow" : "whole leg"})`],
     ["follow", "Follow the marker"], ["overview", "Show the whole leg"], ["fixed", "Look at a fixed place"]],
   () => {
@@ -451,17 +473,19 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
     moves.refresh();
     // "Whole leg" fits the leg into the frame, so a zoom would do nothing there.
     zoomField.hidden = mode() === "overview";
-  });
-  const flowing = h("select", {
+  }));
+  const flowingSelect = h("select", {
     "aria-label": "Flowing camera moves in this leg",
-    on: { change: () => { leg.flowing = flowing.value === "auto" ? null : flowing.value === "on"; look(); } },
+    on: { change: () => { leg.flowing = flowingSelect.value === "auto" ? null : flowingSelect.value === "on"; look(); } },
   }, ...([["auto", `Video (${video.flowing ? "on" : "off"})`], ["on", "On: glide"], ["off", "Off: settle"]] as const)
     .map(([value, text]) => h("option", { value, selected: value === "auto" ? leg.flowing === null : value === "on" ? leg.flowing === true : leg.flowing === false }, text)));
-  const blend = h("select", {
+  const flowing = inherits(flowingSelect);
+  const blendSelect = h("select", {
     "aria-label": "When the camera moves on to the next leg",
-    on: { change: () => { leg.blend = blend.value === "auto" ? null : Number(blend.value); look(); } },
+    on: { change: () => { leg.blend = blendSelect.value === "auto" ? null : Number(blendSelect.value); look(); } },
   }, ...([["auto", `Video (last ${Math.round(video.blend * 100)} %)`], ["0.1", "Late (last 10 %)"], ["0.2", "Normal (last 20 %)"], ["0.35", "Early (last 35 %)"], ["0.5", "Very early (last half)"]] as const)
     .map(([value, text]) => h("option", { value, selected: value === "auto" ? leg.blend === null : leg.blend === Number(value) }, text)));
+  const blend = inherits(blendSelect);
   // Only without a pause: a pause is when the camera moves on. It follows the pause stepper through `refreshOpenLegs`.
   const movesOn = field("Moves on", blend, true);
   movesOn.hidden = leg.hold > 0;
@@ -483,7 +507,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
     group("Look",
       emojiField(emoji, actions),
       field("Color", color),
-      field("Marker shape", shapeField(leg, index, actions, select("markerShape", [["auto", `${shapeSource} (${SHAPE_NAMES[actions.markerOf().shape]})`], ...SHAPES.map((shape): [Leg["markerShape"], string] => [shape, SHAPE_NAMES[shape]])], () => drawShapeFrom())), true),
+      field("Marker shape", shapeField(leg, index, actions, inherits(select("markerShape", [["auto", `${shapeSource} (${SHAPE_NAMES[actions.markerOf().shape]})`], ...SHAPES.map((shape): [Leg["markerShape"], string] => [shape, SHAPE_NAMES[shape]])], () => drawShapeFrom()))), true),
       field("Line", select("line", [["solid", "Solid"], ["dashed", "Dashed"], ["dotted", "Dotted"]])),
       field("Width", number("width", "Width", 1, 12))),
     group("Camera",
@@ -507,7 +531,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
       field("Marker motion", curveChip({ label: "Marker motion", title: "How the marker speeds up and slows down along this leg", get: () => leg.easing, set: (curve) => { leg.easing = curve ?? "ease"; look(); } })),
       waits),
     actions.teamsEnabled() ? group("Teams",
-      field("Teams close together", select("overlap", [["auto", `Video (${OVERLAP_NAMES[actions.videoLegDefaults().overlap]})`], ["group", OVERLAP_NAMES.group], ["side", OVERLAP_NAMES.side], ["combine", OVERLAP_NAMES.combine]]), true),
+      field("Teams close together", inherits(select("overlap", [["auto", `Video (${OVERLAP_NAMES[actions.videoLegDefaults().overlap]})`], ["group", OVERLAP_NAMES.group], ["side", OVERLAP_NAMES.side], ["combine", OVERLAP_NAMES.combine]])), true),
       actions.pointsOn() ? pointsField(leg, index, actions) : null) : null,
   );
   legRefreshers.add({ root, run: () => { stops.refreshNotes(); waits.refreshNote(); movesOn.hidden = leg.hold > 0; drawValue(); } });
@@ -1125,6 +1149,10 @@ function legDrawer(details: HTMLElement, title: string, closed: () => void) {
       if (on && focus) tab.focus();
     });
   };
+  const dots = () => tabs.querySelectorAll<HTMLElement>("[role=tab]").forEach((tab) => {
+    const group = groups[names.indexOf(tab.dataset.tab!)];
+    tab.classList.toggle("has-own", Boolean(group?.querySelector(".is-own")));
+  });
   tabs.append(...names.map((name) => h("button", {
     type: "button", role: "tab", class: "drawer-tab", "data-tab": name, "aria-selected": "false",
     on: {
@@ -1163,6 +1191,9 @@ function legDrawer(details: HTMLElement, title: string, closed: () => void) {
   });
   root.addEventListener("keydown", (event) => { if (event.key === "Escape" && !root.hidden) { event.stopPropagation(); api.hide(true); } });
   select(drawerTab);
+  dots();
+  details.addEventListener("change", dots);
+  details.addEventListener("click", () => requestAnimationFrame(dots));
   return api;
 }
 
