@@ -315,7 +315,14 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
   };
   redrawDetail = drawDetail;
   observer?.disconnect();
-  observer = new ResizeObserver(() => layout());
+  // Only a new width moves the marks. Opening the detail line changes the height: drawing again then would
+  // replace the buttons under the finger (a lost tap or focus).
+  let width = root.clientWidth;
+  observer = new ResizeObserver(() => {
+    if (root.clientWidth === width) return;
+    width = root.clientWidth;
+    layout();
+  });
   observer.observe(root);
   layout();
 

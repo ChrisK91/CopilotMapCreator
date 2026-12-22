@@ -109,11 +109,21 @@ test.describe("on a phone", () => {
     const pill = page.locator("#timeline .timeline-lane .tl-cluster");
     await expect(pill).toHaveCount(1);
     await expect(pill).toHaveText("2");
+    // The line makes the timeline taller; that must not draw it again (it would replace the buttons under a finger).
+    const kept = await page.evaluate(async () => {
+      (document.querySelector("#timeline .tl-mark[data-kind=hold]") as HTMLElement).click();
+      const button = document.querySelector("#timeline .timeline-edit");
+      for (let i = 0; i < 3; i++) await new Promise((done) => requestAnimationFrame(done));
+      return !!button?.isConnected;
+    });
+    expect(kept, "the buttons stay when the line opens").toBe(true);
+    await page.locator("#timeline .timeline-detail-close").tap();
     await page.locator("#timeline .tl-mark[data-kind=hold] .tl-chip").tap();
     const detail = page.locator("#timeline .timeline-detail");
     await detail.waitFor();
     for (const w of ["Camera detour", "Edit", "Watch"]) await expect(detail).toContainText(w);
-    const sizes = await page.$$eval("#timeline .timeline-detail button", (els) => els.map((e) => Math.round(Math.min(e.getBoundingClientRect().height, e.getBoundingClientRect().width))));
+    // Found and measured in one step ($$eval takes two, and a redraw in between leaves detached buttons of size 0).
+    const sizes = await page.evaluate(() => [...document.querySelectorAll("#timeline .timeline-detail button")].map((e) => Math.round(Math.min(e.getBoundingClientRect().height, e.getBoundingClientRect().width))));
     expect(Math.min(...sizes)).toBeGreaterThanOrEqual(44);
     const title = await page.innerText("#timeline .timeline-detail-head strong");
     await page.locator("#timeline .timeline-step[data-step='-1']").tap();
