@@ -5,6 +5,7 @@ The route camera: the video-wide camera that legs inherit, leg cameras (follow, 
 ## Requirements
 
 - The Video tab's **Camera** section is the default for all legs ("Video setting"): follow or whole leg, zoom, marker position in the frame, look-ahead, and how it moves on to the next leg.
+- **Zoom is automatic** in a new trip: each leg gets a zoom from its length (close for a city walk, far for a flight), so the marker visibly moves. Choosing a zoom (or a preset with one) sets it for all legs; ↺ goes back to automatic. A leg's own zoom wins over both.
 - A leg's own camera follows the marker, shows the whole leg, or looks at a fixed place (which stands still for the whole leg). A followed leg can change its zoom along the way.
 - **Camera steps** (*After arriving*) show an area or the whole trip during the pause at the end of a leg.
 - The camera follows one team or keeps all teams in view; with all teams in view, each leg's camera still widens the frame, and tilt and turn stay the video's (the UI says so).
@@ -24,7 +25,9 @@ Each leg picks a camera: **follow** (smoothed position along the route, so small
 
 ### Video camera
 
-`video.camera` is the default for every leg: view (follow or whole leg), zoom, where the marker sits in the frame (`offsetX`, `offsetY`, shares of the frame), how far a following camera looks ahead along the route (`lookAhead`; the lead grows from nothing over three times its length after a run starts and shrinks the same way before it ends, so the camera arrives with the marker and never jumps ahead at the next leg) and how it moves on to the next leg (`blend`, the share of the leg, and `blendCurve`). Legs store `camera: "auto"`, `zoom: null` and `blend: null` for "Video setting"; `legMode` and `legZoom` resolve them. Files from before keep their explicit per-leg values. The offset is applied with `unproject`; tilted, a few correction rounds make the marker land where asked.
+`video.camera` is the default for every leg: view (follow or whole leg), zoom, where the marker sits in the frame (`offsetX`, `offsetY`, shares of the frame), how far a following camera looks ahead along the route (`lookAhead`; the lead grows from nothing over three times its length after a run starts and shrinks the same way before it ends, so the camera arrives with the marker and never jumps ahead at the next leg) and how it moves on to the next leg (`blend`, the share of the leg, and `blendCurve`). Legs store `camera: "auto"`, `zoom: null` and `blend: null` for "Video setting"; `legMode` and `legZoom` resolve them. Files from before keep their explicit per-leg values.
+
+**Automatic zoom** (`video.camera.zoom: null`, `autoZoom`): the zoom at which the run's length is 810 frame pixels (1.5 short sides), in half levels from 3 to 14. Length, not the area covered, so a round trip is shown close too; legs joined at bend points share it. It depends only on the route, so preview, export and every frame shape agree. `null` is written to the file; files from before have a number (or none, read as 6), so they play as before. Because legs now differ, a flight followed by a walk zooms in by many levels: the move on and the speed limit carry it. The offset is applied with `unproject`; tilted, a few correction rounds make the marker land where asked.
 
 ### Camera steps, fixed views and blends
 

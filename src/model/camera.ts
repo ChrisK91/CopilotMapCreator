@@ -66,7 +66,36 @@ export function markerLeaves(camera: Pick<VideoCamera, "offsetX" | "offsetY" | "
   return sides;
 }
 
-export const legZoom = (leg: Leg, frame: Pick<FrameSize, "camera">) => leg.zoom ?? frame.camera?.zoom ?? 6;
+/** Automatic zoom: how far the marker travels on screen over a leg, in frame pixels (1.5 short sides). */
+const AUTO_TRAVEL = 810;
+const autoCache = new WeakMap<Route, Map<string, number>>();
+/**
+ * The zoom that suits a stretch of the route (progress `from`..`to`): close for a walk across
+ * town, far for a flight, so the marker visibly moves. It follows the length travelled, not the
+ * area covered, so a round trip is shown close too. Whole and half levels, 3 to 14.
+ */
+export function autoZoom(route: Route, from: number, to: number): number {
+  let cache = autoCache.get(route);
+  if (!cache) autoCache.set(route, (cache = new Map()));
+  const key = `${from}-${to}`;
+  let zoom = cache.get(key);
+  if (zoom === undefined) {
+    const points = route.between(from, to).map(toWorld);
+    let length = 0;
+    for (let i = 1; i < points.length; i += 1) {
+      // The short way round the date line.
+      const dx = points[i][0] - points[i - 1][0];
+      length += Math.hypot(dx - Math.round(dx), points[i][1] - points[i - 1][1]);
+    }
+    zoom = length > 0 ? Math.max(3, Math.min(14, Math.round(2 * Math.log2(AUTO_TRAVEL / (length * TILE))) / 2)) : 12;
+    cache.set(key, zoom);
+  }
+  return zoom;
+}
+
+/** The zoom a leg actually uses: its own, or the video's, or the automatic one for its run. */
+export const legZoom = (leg: Leg, frame: Pick<FrameSize, "camera">, route: Route, run: Run) =>
+  leg.zoom ?? frame.camera?.zoom ?? autoZoom(route, route.legStarts[run.first], route.legStarts[run.last + 1]);
 
 /** Overviews tilt less, so a whole leg or trip stays readable. */
 export const overviewFrame = (frame: FrameSize): FrameSize => ({ ...frame, pitch: Math.min(frame.pitch, OVERVIEW_PITCH) });
@@ -335,7 +364,7 @@ function legCamera(index: number, progress: number, legs: Leg[], route: Route, f
   // Overviews and fixed views don't travel, so "with the route" keeps the video's turn there.
   const bearing = typeof turn === "number" ? turn : frame.bearing;
   const mode = legMode(leg, frame);
-  const baseZoom = legZoom(leg, frame);
+  const baseZoom = legZoom(leg, frame, route, run);
   if (mode === "overview") {
     const view = own ? { ...frame, pitch, bearing } : overviewFrame({ ...frame, bearing });
     const key = `${run.first}-${run.last}|${view.width}|${view.height}|${view.insetTop}|${view.pitch}|${view.bearing}`;

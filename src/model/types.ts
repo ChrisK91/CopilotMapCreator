@@ -163,7 +163,8 @@ export interface FollowSwitch {
 export interface VideoCamera {
   /** Follow the marker, or show each whole leg. */
   mode: "follow" | "overview";
-  zoom: number;
+  /** null: automatic, a zoom for each leg from its length (`autoZoom`). */
+  zoom: number | null;
   /** Where the followed marker sits in the frame, as a share of its width and height from the middle (−0.35..0.35). */
   offsetX: number;
   offsetY: number;

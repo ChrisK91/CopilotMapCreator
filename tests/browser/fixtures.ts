@@ -4,12 +4,17 @@ import { installFakes, newFakes, type Fakes } from "./fakes/api";
 /** Console errors and uncaught exceptions of the page that are not just a fake server answering "down" on purpose. */
 const harmless = (text: string) => text.includes("ERR_FAILED") || text.includes("net::") || text.includes("503") || text.includes("400 (Bad Request)");
 
+/** The routes that come with the demo trips; `unroute` it to use them. */
+export const DEMO_PATHS = "**/assets/examplePaths-*.js";
+
 export const test = base.extend<{ fakes: Fakes; app: Page; errors: string[] }>({
   fakes: async ({}, use) => use(newFakes()),
   errors: async ({}, use) => use([]),
   /** The app, open on an empty project, with the fake servers behind it. */
   app: async ({ context, page, baseURL, fakes, errors }, use) => {
     await installFakes(context, fakes, baseURL!);
+    // The demo's shipped routes are real ones: tests route the demo in the fake world instead.
+    await context.route(DEMO_PATHS, (route) => route.fulfill({ contentType: "text/javascript", body: "export default {};" }));
     // The chip over the map: what it said while the page waited for a server (window.__busySeen).
     await context.addInitScript(() => {
       (window as any).__busySeen = [];

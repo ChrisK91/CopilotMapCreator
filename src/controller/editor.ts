@@ -8,11 +8,12 @@ import { applyPreset, CAMERA_PRESETS, isStandardCamera, matchingPreset } from ".
 import { VIEW3D_EVENT } from "../view/stylePanel";
 import { mountCameraMotion } from "../view/curvePicker";
 import { exampleProject } from "../model/example";
+import { rememberPaths } from "../services/routing";
 import { parseGpx, MAX_GPX_BYTES } from "../model/gpx";
 import { changeMode, defaultLeg } from "../model/modes";
 import { createStop, createTeam, joinOptions, joinTeam, legKey, moveStopInTeam, removeStopFromTeam, MARKER_FINE, MAX_PICTURES, MAX_STOP_PHOTOS, MAX_STOPS, newId, pruneStops, stopById, syncSharedLeg, teamStops } from "../model/project";
 import { activeTeam, allRoutePoints, notify, onChange, photosEnabled, store, teamsEnabled } from "../model/store";
-import type { Leg, LegMode, Stop, Team } from "../model/types";
+import type { Leg, LegMode, Stop, Team, LatLng } from "../model/types";
 import { lookupPlace, placeNameAt } from "../services/geocoding";
 import type { Airport } from "../services/flights";
 import { pathKm } from "../model/geo";
@@ -39,7 +40,7 @@ import { MOMENT_EVENT, MOVES_EVENT, SECTION_TEAM_EVENT, WATCH_EVENT } from "./pl
 import { itemMoments } from "../model/itemMoment";
 import { openCard, type CardKind } from "../view/itemCard";
 import { tidySwitches } from "../model/follow";
-import { markerLeaves } from "../model/camera";
+import { autoZoom, markerLeaves } from "../model/camera";
 import { hasPicture, markerLook, markerPreview, markerSettings } from "../view/marker";
 import { SHAPES, SHAPE_HINTS, SHAPE_NAMES } from "../view/markerShape";
 import { closeLegSettings, openLegSettings, openTeamSettings, refreshOpenLegs, renderItinerary, renderPictures, renderSummary, renderTeams, updateLegNotes, updateLegTimes, updateSectionInfos, type ItineraryActions, type PictureActions, type Selection, type TeamActions } from "../view/itinerary";
@@ -432,6 +433,28 @@ export function setupEditor() {
     notify(path === "timing.mode" ? "stops" : "look");
   });
 
+  /** The video's zoom on leg `index` of the active team: the set one, or the automatic one. */
+  function videoZoom(index: number) {
+    const route = store.routes[store.activeTeam];
+    const set = project().video.camera.zoom;
+    if (set !== null || !route || route.isEmpty || index + 1 >= route.legStarts.length) return set ?? 6;
+    const run = legRuns(project(), activeTeam())[index] ?? { first: index, last: index };
+    return autoZoom(route, route.legStarts[run.first], route.legStarts[run.last + 1]);
+  }
+  /** The Video tab's zoom: "Auto" while it is automatic, and a way back to that once set. */
+  function drawVideoZoom() {
+    const input = $<HTMLInputElement>('[data-bind="video.camera.zoom"]');
+    // What − and + start from while the box is empty.
+    input.dataset.auto = String(videoZoom(0));
+    $("#camera-zoom-auto").hidden = project().video.camera.zoom === null;
+  }
+  $("#camera-zoom-auto").addEventListener("click", () => {
+    project().video.camera.zoom = null;
+    refreshForms();
+    drawList();
+    notify("look");
+  });
+
   $("#camera-map-zoom").addEventListener("click", () => {
     project().video.camera.zoom = frameZoom();
     refreshForms();
@@ -512,7 +535,7 @@ export function setupEditor() {
     // A matching preset needs no words (its card is pressed); "legs keep their own camera" is the cards' title.
     const presetHint = $("#camera-preset-hint");
     presetHint.textContent = [
-      current ? "" : isStandardCamera(video) ? "The standard camera: follows the marker at country scale, flat." : "Your own camera (Fine-tuning → Camera).",
+      current ? "" : isStandardCamera(video) ? "The standard camera: follows the marker, zoomed to fit each leg, flat." : "Your own camera (Fine-tuning → Camera).",
       tilted && terrainOn(video) ? "Terrain makes exports several times slower (Map style → 3D view)." : "",
       tilted && project().teams.length > 1 && video.follow === "all" ? "Tilt and turn apply when the camera follows one team." : "",
     ].filter(Boolean).join(" ");
@@ -588,7 +611,12 @@ export function setupEditor() {
     section.querySelector<HTMLInputElement>("input:checked")?.focus({ preventScroll: true });
   });
   drawPresets();
-  onChange((change) => { if (change === "look" || change === "load" || change === "history" || change === "team" || change === "route") drawPresets(); });
+  drawVideoZoom();
+  onChange((change) => {
+    if (change === "look" || change === "load" || change === "history" || change === "team" || change === "route") drawPresets();
+    // The automatic zoom follows the routes too.
+    if (change !== "notes") drawVideoZoom();
+  });
 
   const search = setupSearch({
     add(place) {
@@ -789,6 +817,7 @@ export function setupEditor() {
       focusSection(at, SECTION_MORE);
     },
     videoCamera: () => project().video.camera,
+    videoZoom: (index) => videoZoom(index),
     videoLegDefaults: () => { const { overlap, view3d } = project().video; return { overlap, pitch: view3d.pitch, bearing: view3d.bearing, turn: view3d.turn }; },
     otherTeamsAt(stopId) {
       return project().teams.filter((team) => team !== activeTeam() && team.stopIds.includes(stopId)).map((team) => team.name);
@@ -931,7 +960,10 @@ export function setupEditor() {
     schedule: activeSchedule,
     runSeconds: (index) => runSeconds(project(), activeTeam(), activeSchedule(), index),
     departures: (index) => departuresFrom(project(), schedules() ?? [], activeTeam(), index),
-    loadExample(kind) {
+    async loadExample(kind) {
+      // The demo's routes come with the app; without them (offline) they are asked for as usual.
+      const paths = await import("../model/examplePaths.json").catch(() => null);
+      if (paths) rememberPaths(paths.default as unknown as Record<string, LatLng[]>);
       store.project = exampleProject(kind);
       if (isPhone()) store.project.video.quality = 720;
       store.activeTeam = 0;

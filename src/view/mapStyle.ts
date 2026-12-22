@@ -230,6 +230,10 @@ function tripLayers(theme: MapTheme, extras: Look3D): LayerSpecification[] {
     lineLayer("route-dashed", [2, 1.5], "butt"),
     lineLayer("route-dotted", [0, 2], "round"),
     ...(theme.effects.routeOnTop ? [] : nameLayers(theme)),
+    // Invisible, only for label placement: it keeps the map's own place name from showing half
+    // hidden under a named stop, a second time beside the stop's name. Stop names lie above it
+    // (placed first), so it never hides them.
+    { id: "stop-clear", type: "symbol", source: "stops", filter: ["has", "title"], layout: { "text-field": "MM", "text-font": BOLD, "text-size": 16, "text-padding": 8, "text-allow-overlap": true }, paint: { "text-opacity": 0 } },
     { id: "stops", type: "circle", source: "stops", filter: ["!", ["has", "icon"]], paint: { "circle-radius": 6, "circle-color": "#ffffff", "circle-stroke-color": ink, "circle-stroke-width": 2.5 } },
     { id: "stop-images", type: "symbol", source: "stops", filter: ["has", "icon"], layout: { "icon-image": ["get", "icon"], ...always } },
     { id: "stop-names", type: "symbol", source: "stops", filter: ["has", "title"], layout: { "text-field": ["get", "title"], "text-font": BOLD, "text-size": STOP_TEXT, ...stopNameLayout(extras.stopNamePlace ?? "right", extras.markerSize ?? 0), "text-optional": true }, paint: { "text-color": ink, "text-halo-color": theme.land, "text-halo-width": 2 } },

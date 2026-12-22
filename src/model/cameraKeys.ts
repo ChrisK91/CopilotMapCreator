@@ -1,3 +1,4 @@
+import type { Route } from "./Route";
 import { pace, track } from "./cameraTracks";
 import { followAt } from "./follow";
 import { legMode, legZoom, zoomAlong } from "./camera";
@@ -100,7 +101,7 @@ export function travelSpot(project: Project, timeline: Timeline, at: number, par
  * The camera move a preview at `at` seconds (of the whole video or of `part`) would add or edit.
  * Moves belong to travel: the opening, the ending, pauses and waits have none.
  */
-export function moveSpot(project: Project, timeline: Timeline, at: number, part: Part | null, team: number): MoveSpot {
+export function moveSpot(project: Project, timeline: Timeline, at: number, part: Part | null, team: number, routes: Route[] = []): MoveSpot {
   const spot = travelSpot(project, timeline, at, part, team, "camera move");
   if (!spot.ok) return spot;
   const { run } = spot;
@@ -112,7 +113,7 @@ export function moveSpot(project: Project, timeline: Timeline, at: number, part:
   const share = Math.max(0.01, Math.min(0.99, run.t));
   // An existing move at (about) this point is edited instead of adding a second one.
   const key = leg.keys.find((candidate) => Math.abs(candidate.at - share) < 0.006) ?? null;
-  return { ok: true, team, leg: run.first, at: key?.at ?? share, zoom: key?.zoom ?? zoomAlong(leg, share, legZoom(leg, { camera: project.video.camera }), pace(leg, project.video.camera)), key };
+  return { ok: true, team, leg: run.first, at: key?.at ?? share, zoom: key?.zoom ?? zoomAlong(leg, share, (routes[team] ? legZoom(leg, { camera: project.video.camera }, routes[team], run) : leg.zoom ?? project.video.camera.zoom ?? 6), pace(leg, project.video.camera)), key };
 }
 
 /** Where a preview moment falls for waits along a leg: a new wait's place, the wait that is here, or why not. */

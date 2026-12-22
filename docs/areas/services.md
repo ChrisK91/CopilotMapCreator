@@ -34,6 +34,8 @@ The public routers are slow and rate-limited, so `services/routing.ts` keeps req
 - **Rail splitting.** BRouter's rail search sometimes can't get through a station on its own, though it finds both halves when that station is a waypoint (e.g. Hengelo–Osnabrück fails, Hengelo–Bad Bentheim and Bad Bentheim–Osnabrück work). If a run of rail legs fails, each leg is routed alone; a leg that still fails is split at the main station closest to its middle (Overpass), up to three times. Only legs that fail after that are drawn straight.
 - **Rail** first moves each visible stop to the nearest train station within 4 km (one Overpass request), because BRouter only finds a route when a waypoint lies next to a track. Hidden shaping points stay where they are. BRouter gets up to 65 s, matching its own one-minute limit for long routes.
 
+The demo trips' routes ship with the app (`model/examplePaths.json`, OpenStreetMap data routed with BRouter, simplified to about 9 m, loaded only with a demo; `rememberPaths`), so a first visit asks no routing server. Keys are `mode|from|to`: moving a demo stop routes that leg as usual. Browser tests replace the file with an empty one (`DEMO_PATHS` in `tests/browser/fixtures.ts`), so the demo routes in the fake world.
+
 While a leg waits, its note in the itinerary says so and a chip on the map shows; the notes update in place so typing in the list isn't interrupted.
 
 ### Trip from photos

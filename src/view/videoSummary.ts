@@ -55,7 +55,7 @@ export function renderVideoSummaries(project: Project, photos: boolean) {
       `last frame ${video.endHold} s`,
     ].join(" · "),
     camera: [
-      video.camera.mode === "follow" ? `Follow · zoom ${video.camera.zoom}` : "Whole legs",
+      video.camera.mode === "follow" ? video.camera.zoom === null ? "Follow · automatic zoom" : `Follow · zoom ${video.camera.zoom}` : "Whole legs",
       video.camera.mode === "follow" && (video.camera.offsetX || video.camera.offsetY) ? "off-centre" : "",
       video.camera.mode === "follow" && video.camera.lookAhead ? "looks ahead" : "",
       video.camera.mode === "follow" && !video.camera.maxSpeed ? "keeps zoom on fast legs" : "",

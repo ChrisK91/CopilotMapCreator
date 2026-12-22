@@ -69,7 +69,7 @@ test("editor: selection, menus, leg details, styles, preview, export and saving"
   await expect(segmentValue(details, "View of this leg")).toHaveValue("auto");
   // The zoom reads like the other inherited values: muted, "Video (…)", until it is touched.
   const zoom = details.locator(".zoom-row");
-  await expect(zoom.locator(".stepper-words")).toHaveText(/^Video \(.+\)$/);
+  await expect(zoom.locator(".stepper-words")).toHaveText(/^Auto \(.+\)$/);
   await expect(zoom.locator(".is-inherited")).toHaveCount(1);
   await pickSegment(details, "View of this leg", "follow");
   await mapSettled(page); // opening the leg flies the map to it; copy its zoom once it has landed

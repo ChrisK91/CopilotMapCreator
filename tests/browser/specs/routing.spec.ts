@@ -1,4 +1,4 @@
-import { expect, test } from "../fixtures";
+import { DEMO_PATHS, expect, test } from "../fixtures";
 import { legMode, setMode, settle, statusSays, stopMenu, threeStops } from "../helpers";
 
 // Modes, rail snapping and splitting, request reuse, failures and retries.
@@ -64,6 +64,14 @@ test("modes, rail snapping, reuse, reload, splitting a long rail leg, failures a
   expect(await page.innerText("#status")).toContain("Trying again");
   const flag = page.locator(".leg").nth(1).locator(".leg-flag");
   await expect(flag).toContainText("straight");
+  // A second attempt is still to come: the preview says so, and Export waits for the route.
+  await page.click("#preview-button");
+  await expect(page.locator("#export-status")).toContainText("Still routing 1 leg");
+  await page.click("#export-button");
+  await expect(page.locator("#export-status")).toContainText("Waiting for the route");
+  await page.click("#export-button");
+  await expect(page.locator("#export-button")).toHaveText("Export MP4");
+  await page.click("#close-player");
   await expect(page.locator("#trip-check.is-warn")).toBeVisible();
   await expect(flag.locator("svg.icon")).toHaveCount(1);
   expect(await flag.innerText()).not.toContain("⚠");
@@ -81,4 +89,13 @@ test("modes, rail snapping, reuse, reload, splitting a long rail leg, failures a
   await setMode(page, 1, "Rail");
   await settle(page);
   await statusSays(page, "Route ready");
+});
+
+// The demo's routes come with the app, so a first visit asks no routing server.
+test("the demo trips are routed without asking any server", async ({ app: page, fakes }) => {
+  await page.context().unroute(DEMO_PATHS);
+  await page.locator("text=Start from the demo").click();
+  await statusSays(page, "Route ready");
+  await expect(page.locator(".leg")).toHaveCount(4);
+  expect(fakes.requests.filter((u) => u.includes("brouter") || u.includes("route/v1") || u.includes("overpass"))).toEqual([]);
 });

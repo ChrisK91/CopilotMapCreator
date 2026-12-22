@@ -212,6 +212,17 @@ export function knownPath(mode: LegMode, from: LatLng, to: LatLng): LatLng[] | n
 }
 
 /**
+ * Paths that come with the app (the demo trips'), so they show routed at once and the
+ * community servers aren't asked for them by every first visitor. Keyed like the cache.
+ */
+export function rememberPaths(paths: Record<string, LatLng[]>) {
+  const added = Object.entries(paths).filter(([key]) => !cache.has(key));
+  for (const [key, path] of added) cache.set(key, path);
+  // Kept like routed legs, so the demo is still routed after a reload.
+  void storePaths(added.map(([key, path]) => ({ key, path })));
+}
+
+/**
  * The legs of a run from this browser's store if it has all of them, else from the server (one
  * request), keeping what it answers.
  */
