@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Camera, type FrameSize, mix, speedLimit, steadyLevel, turnBetween, wholeZoom } from "../../../src/model/camera";
+import { autoZoom, type Camera, type FrameSize, mix, speedLimit, steadyLevel, turnBetween, wholeZoom } from "../../../src/model/camera";
 import { Route } from "../../../src/model/Route";
 
 const frame: FrameSize = { width: 1280, height: 720, insetTop: 0, pitch: 0, bearing: 0 };
@@ -134,5 +134,23 @@ describe("speedLimit", () => {
   });
   it("a faster marker needs a lower zoom", () => {
     expect(speedLimit(15, route, 0.5, 0.1, 480)).toBeLessThan(speedLimit(15, route, 0.5, 0.05, 480));
+  });
+});
+
+describe("automatic zoom", () => {
+  const zoomFor = (...path: [number, number][]) => autoZoom(new Route([path]), 0, 1);
+  it("is close for a walk, far for a flight, and stays within 3 and 14", () => {
+    const walk = zoomFor([48.8606, 2.3376], [48.8584, 2.2945]);
+    const train = zoomFor([48.8566, 2.3522], [45.764, 4.8357]);
+    expect(walk).toBeGreaterThanOrEqual(12);
+    expect(train).toBeGreaterThan(5.5);
+    expect(train).toBeLessThan(8);
+    expect(zoomFor([51.5, -0.1], [-33.9, 151.2])).toBe(3);
+    expect(zoomFor([48, 2], [48, 2.00001])).toBe(14);
+    // Across the date line it is as short as anywhere else.
+    expect(zoomFor([0, 179.9], [0, -179.9])).toBe(zoomFor([0, 10], [0, 10.2]));
+  });
+  it("follows the length travelled, so a round trip is close too", () => {
+    expect(zoomFor([48, 2], [48, 2.02], [48, 2])).toBe(zoomFor([48, 2], [48, 2.04]));
   });
 });

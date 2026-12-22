@@ -36,6 +36,8 @@ export const legStates = (team: Team) => ({
 
 let run = 0;
 let timer = 0;
+/** Failed legs are waiting for their automatic second attempt. */
+let retrying = false;
 /** Failed legs get one more automatic attempt a little later (servers are often only busy). */
 const AUTO_RETRY_MS = 20000;
 let autoRetries = 1;
@@ -45,6 +47,16 @@ function publish(paths: LatLng[][][]) {
   store.paths = paths;
   store.routes = paths.map((teamPaths) => new Route(teamPaths));
   notify("geometry");
+}
+
+/**
+ * What of the route isn't the real one yet: `waiting` legs a server is still asked for (a
+ * scheduled second attempt counts), and `straight` legs that stay straight lines.
+ */
+export function routeState() {
+  const count = (sets: Map<string, Set<number>>) => [...sets.values()].reduce((sum, set) => sum + set.size, 0);
+  const lost = count(failed);
+  return { waiting: count(pending) + (retrying ? lost : 0), straight: retrying ? 0 : lost };
 }
 
 /** Recalculates leg paths shortly after the last change (typing, dragging). */
@@ -82,6 +94,7 @@ const showBusy = () => {
 
 async function recalculate() {
   const id = ++run;
+  retrying = false;
   controller?.abort();
   controller = new AbortController();
   const { signal } = controller;
@@ -145,10 +158,14 @@ async function recalculate() {
   if (id !== run) return;
   const failures = project.teams.flatMap((team) => [...failed.get(team.id)!].map((i) =>
     `${project.teams.length > 1 ? `${team.name} ` : ""}leg ${i + 1} (${MODES[team.legs[i].mode].label.toLowerCase()})`));
+  if (failures.length && autoRetries > 0) retrying = true;
+  // The last answer's notes, now that it is known whether failed legs are tried again.
+  notify("notes");
   if (!failures.length) {
     routingStatus("Route ready.");
   } else if (autoRetries > 0) {
     autoRetries -= 1;
+    retrying = true;
     timer = window.setTimeout(recalculate, AUTO_RETRY_MS);
     setStatus(`Routing failed for ${failures.join(", ")}; drawn straight for now. Trying again in ${AUTO_RETRY_MS / 1000} s…`);
   } else {

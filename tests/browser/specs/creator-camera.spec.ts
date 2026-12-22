@@ -19,7 +19,9 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
   expect(Math.log2(540 / box0)).toBeGreaterThan(0.4);
   expect(z0 * 2).toBe(Math.round(z0 * 2));
   expect(Math.abs(z0 - (shown0 + Math.log2(540 / box0))), `${z0} vs ${shown0} + log2(540/${box0})`).toBeLessThan(0.35);
-  await setBound(page, "video.camera.zoom", 6); await page.setViewportSize({ width: 1440, height: 900 }); await settle(page);
+  // Back to the automatic zoom of a new trip (the button is in the folded Camera section).
+  await page.evaluate("document.querySelector('#camera-zoom-auto').click()"); await page.setViewportSize({ width: 1440, height: 900 }); await settle(page);
+  expect((await saveProject(page)).video.camera.zoom).toBeNull();
   const presets = page.locator("#camera-presets .preset-button");
   await expect(presets).toHaveCount(4);
   await expect(presets.nth(0)).toBeVisible();

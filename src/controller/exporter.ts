@@ -1,3 +1,5 @@
+import type { LatLng } from "../model/types";
+import type { Route } from "../model/Route";
 import type { Project } from "../model/types";
 import { addTimecodeTrack, startFrame } from "../model/timecode";
 import { store } from "../model/store";
@@ -106,7 +108,9 @@ export async function exportVideo(stage: Stage, onProgress: (share: number) => v
   const quality = new Quality(BITRATE_QUALITY[bitrate] + fpsBoost(fps));
   const source = new CanvasSource(canvas, { codec, bitrate: quality, keyFrameInterval: bitrate === "high" ? 1 : 2 });
   output.addVideoTrack(source, { frameRate: fps });
-  const duration = part ? partDuration(project, part) : buildTimeline(project, store.routes, store.paths).duration;
+  // The routes as they are now: one that arrives while rendering would jump into the video.
+  const { routes, paths } = store;
+  const duration = part ? partDuration(project, part) : buildTimeline(project, routes, paths).duration;
 
   const previousRatio = stage.map.getPixelRatio();
   stage.setPixelRatio(scale);
@@ -123,7 +127,7 @@ export async function exportVideo(stage: Stage, onProgress: (share: number) => v
     frames = Math.max(1, Math.ceil((to - from + (range ? 0 : project.video.endHold)) * fps));
     for (let i = 0; i < frames; i += 1) {
       if (signal.aborted) throw new DOMException("Export cancelled.", "AbortError");
-      stage.render(await completeFrame(project, Math.min(to, from + i / fps), part));
+      stage.render(await completeFrame(project, routes, paths, Math.min(to, from + i / fps), part));
       if (!(await stage.settle())) slowFrames += 1;
       stage.composite(context, scale);
       await source.add(i / fps, 1 / fps);
@@ -151,13 +155,13 @@ export async function exportVideo(stage: Stage, onProgress: (share: number) => v
 }
 
 /** A frame whose ground heights have all arrived (on terrain the camera's height needs them). */
-async function completeFrame(project: Project, time: number, part: Part | null) {
-  let frame = describeFrame(project, store.routes, store.paths, time, part);
+async function completeFrame(project: Project, routes: Route[], paths: LatLng[][][], time: number, part: Part | null) {
+  let frame = describeFrame(project, routes, paths, time, part);
   for (let tries = 0; frame.heightsMissing && tries < 3; tries++) {
     const loading = heightsLoading();
     if (!loading) break;
     await loading;
-    frame = describeFrame(project, store.routes, store.paths, time, part);
+    frame = describeFrame(project, routes, paths, time, part);
   }
   return frame;
 }
@@ -173,7 +177,7 @@ export async function exportStill(stage: Stage, time: number, part: Part | null 
   const previousRatio = stage.map.getPixelRatio();
   stage.setPixelRatio(scale);
   try {
-    stage.render(await completeFrame(project, time, part));
+    stage.render(await completeFrame(project, store.routes, store.paths, time, part));
     await stage.settle();
     stage.composite(canvas.getContext("2d")!, scale);
   } finally {

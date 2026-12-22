@@ -1,5 +1,6 @@
 import { notify, onChange, store } from "../model/store";
 import { buildTimeline } from "../model/clock";
+import { routeState } from "./routing";
 import { $, download, h, isPhone, removeButton, setStatus, stepper } from "../view/dom";
 import { icon } from "../view/icons";
 import { cameraTeam, insertKey, moveSpan, moveSpot, takeView, waitSpot } from "../model/cameraKeys";
@@ -84,6 +85,43 @@ export function setupPlayer() {
     return `${what} at ${quality === 2160 ? "4K" : `${quality}p`}${fps !== 30 ? ` ${fps} fps` : ""}: ${measured ? "" : "roughly "}${time} to render, about ${size}. Keep this tab open while it renders.`;
   }
 
+  /** Says which legs on screen aren't the real route (yet), or "". */
+  function routeNote() {
+    const { waiting, straight } = routeState();
+    const legs = (n: number) => `${n} leg${n > 1 ? "s" : ""}`;
+    if (waiting) return `Still routing ${legs(waiting)}: a straight line for now. `;
+    return straight ? `${legs(straight)} couldn't be routed and ${straight > 1 ? "are straight lines" : "is a straight line"}. ` : "";
+  }
+  const idleText = () => routeNote() + estimate();
+  /** What the status line said when it last showed the estimate, so a later note only replaces that. */
+  let idleShown = "";
+  const showIdle = () => { status.textContent = idleShown = idleText(); };
+
+  /** Ends a wait for the route: export now, or not. */
+  let endWait: ((go: boolean) => void) | null = null;
+  /** Holds the export back while legs are still being routed; true: go ahead. */
+  function waitForRoute(): Promise<boolean> {
+    return new Promise((resolve) => {
+      endWait = (go) => {
+        endWait = null;
+        drawRange();
+        if (!go) showIdle();
+        resolve(go);
+      };
+      exportButton.textContent = "Cancel";
+      status.replaceChildren("Waiting for the route, then exporting… ",
+        h("button", { type: "button", class: "link-button", on: { click: () => endWait?.(true) } }, "Export now with straight lines"));
+    });
+  }
+  /** The route arrived, or failed, while an export waited for it. */
+  function checkWait() {
+    const { waiting, straight } = routeState();
+    if (!endWait || waiting) return;
+    if (!straight) return endWait(true);
+    // Not without asking: the person presses Export again to take the straight lines.
+    endWait(false);
+  }
+
   /** Fits the frame into the available space; the map keeps its own size, only the view is scaled. */
   function layout() {
     const { width, height } = frameSize(store.project);
@@ -126,12 +164,12 @@ export function setupPlayer() {
     if (which === "in") range = { from: at, to: range && range.to > at ? range.to : length };
     else range = { from: range && range.from < at ? range.from : 0, to: at };
     drawRange();
-    status.textContent = estimate();
+    showIdle();
   }
   function clearRange() {
     range = null;
     drawRange();
-    status.textContent = estimate();
+    showIdle();
   }
   rangeButton.addEventListener("click", () => {
     rangeBar.hidden = !rangeBar.hidden;
@@ -512,7 +550,7 @@ export function setupPlayer() {
 
   /** Why there can't be a camera move here, "Add a camera move here", or the move that is here. */
   function moveControls(): Offer {
-    const spot = moveSpot(store.project, buildTimeline(store.project, store.routes, store.paths), time, part, cameraTeam(store.project, store.activeTeam, videoTime()));
+    const spot = moveSpot(store.project, buildTimeline(store.project, store.routes, store.paths), time, part, cameraTeam(store.project, store.activeTeam, videoTime()), store.routes);
     if (!spot.ok) return { why: spot.reason };
     const team = store.project.teams[spot.team];
     const leg = team.legs[spot.leg];
@@ -699,7 +737,7 @@ export function setupPlayer() {
     updateParts();
     show(0);
     drawMove();
-    status.textContent = estimate();
+    showIdle();
   }
   function drawPanel() {
     renderPartsPanel(panel, store.project, parts, part, {
@@ -757,11 +795,12 @@ export function setupPlayer() {
     const phone = isPhone();
     status.textContent = phone && store.project.video.quality > 720
       ? "Tip: on phones, export at 1080p or 4K may fail or come out gray. Pick 720p in the Video tab, or export on a computer."
-      : estimate();
+      : (idleShown = idleText());
   }
 
   function close() {
     if (exporting) return;
+    endWait?.(false);
     pause();
     player.hidden = true;
     $("#preview-button").focus();
@@ -791,12 +830,20 @@ export function setupPlayer() {
   interface Job { part: Part | null; follow?: string; range?: Range | null; name?: string }
 
   /** Exports the whole video or the previewed part, or a list of parts or teams one after another. */
-  async function runExport(list: Job[] = [{ part, range }]) {
+  async function runExport(jobs?: Job[]) {
     shareButton.hidden = true;
     if (exporting) {
       exporting.abort();
       return;
     }
+    if (endWait) return endWait(false);
+    if (routeState().waiting) {
+      pause();
+      if (!(await waitForRoute())) return;
+      // Parts were measured on the straight lines.
+      if (jobs?.some((job) => job.part)) return showIdle();
+    }
+    const list: Job[] = jobs ?? [{ part, range }];
     pause();
     exporting = new AbortController();
     exportButton.textContent = "Cancel";
@@ -837,7 +884,8 @@ export function setupPlayer() {
         ? `Done in ${seconds} s · ${files.length} MP4s, ${(size / 1e6).toFixed(1)} MB together.`
         : `Done in ${seconds} s · ${(size / 1e6).toFixed(1)} MB MP4.`)
         // A frame that didn't finish loading may show empty map tiles: say so instead of hiding it.
-        + (slowFrames ? ` ${slowFrames} frame${slowFrames === 1 ? "" : "s"} didn't finish loading the map in time (slow connection?) and may show gaps: watch the video, and export again if it does.` : "");
+        + (slowFrames ? ` ${slowFrames} frame${slowFrames === 1 ? "" : "s"} didn't finish loading the map in time (slow connection?) and may show gaps: watch the video, and export again if it does.` : "")
+        + (routeState().straight || routeState().waiting ? ` ${routeNote().trim()}` : "");
       window.dispatchEvent(new Event(EXPORTED_EVENT));
     } catch (error) {
       if (files.length) offerShare(files);
@@ -987,6 +1035,12 @@ export function setupPlayer() {
   new ResizeObserver(() => { if (!player.hidden) layout(); }).observe(screen);
 
   onChange((change) => {
+    // Routing notes come after each answer: say what is still straight, and go on if waiting.
+    if (change === "notes") {
+      if (player.hidden || exporting) return;
+      if (endWait) return checkWait();
+      return status.textContent === idleShown ? showIdle() : undefined;
+    }
     const ready = store.project.teams.some((team, t) => team.legs.length > 0 && store.routes[t] && !store.routes[t].isEmpty);
     $<HTMLButtonElement>("#preview-button").disabled = !ready;
     if (player.hidden || exporting) return;

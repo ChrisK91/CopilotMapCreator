@@ -119,7 +119,7 @@ export function setupChrome() {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-step]");
     const input = button?.parentElement?.querySelector<HTMLInputElement>("input[type=number]");
     if (!button || !input) return;
-    const next = Number(input.value) + Number(button.dataset.step);
+    const next = Number(input.value || input.dataset.auto || 0) + Number(button.dataset.step);
     input.value = String(Math.max(Number(input.min), Math.min(Number(input.max), next)));
     input.dispatchEvent(new Event("change", { bubbles: true }));
   });

@@ -136,3 +136,12 @@ describe("editing the stops of a team", () => {
     expect(joinOptions(project, project.teams[0])).toEqual([]);
   });
 });
+
+describe("the video's zoom", () => {
+  it("is automatic in a new trip; files from before keep a number", () => {
+    expect(emptyProject().video.camera.zoom).toBeNull();
+    expect(readProject(serializeProject(emptyProject())).video.camera.zoom).toBeNull();
+    expect(readProject(file()).video.camera.zoom).toBe(6);
+    expect(readProject(file({ video: { camera: { zoom: 9 } } })).video.camera.zoom).toBe(9);
+  });
+});

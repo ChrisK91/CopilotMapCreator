@@ -108,7 +108,7 @@ export function defaultVideo(): VideoSettings {
 /** The shortest and longest time a camera move may take (video seconds). */
 export const MIN_MOVE_SECONDS = 0.5;
 export const MAX_MOVE_SECONDS = 10;
-export const defaultVideoCamera = (): VideoCamera => ({ mode: "follow", zoom: 6, offsetX: 0, offsetY: 0, lookAhead: 0, blend: 0.2, blendCurve: "ease", curve: "ease", flowing: false, maxSpeed: 480, damping: 0 });
+export const defaultVideoCamera = (): VideoCamera => ({ mode: "follow", zoom: null, offsetX: 0, offsetY: 0, lookAhead: 0, blend: 0.2, blendCurve: "ease", curve: "ease", flowing: false, maxSpeed: 480, damping: 0 });
 
 export function defaultTiming(): TimingSettings {
   return { mode: "seconds", pace: "distance", paceFactor: 1, scale: 8, skipQuiet: true, showClock: true, showWaiting: true, showMeetups: true };
@@ -454,7 +454,8 @@ function readVideoCamera(raw: any = {}): VideoCamera {
   const base = defaultVideoCamera();
   return {
     mode: oneOf(raw?.mode, ["follow", "overview"] as const, base.mode),
-    zoom: number(raw?.zoom, 1, 18, base.zoom),
+    // null is automatic; files from before it have a number, or (very old) none: country scale.
+    zoom: raw?.zoom === null ? null : number(raw?.zoom, 1, 18, 6),
     offsetX: number(raw?.offsetX, -0.35, 0.35, 0),
     offsetY: number(raw?.offsetY, -0.35, 0.35, 0),
     lookAhead: number(raw?.lookAhead, 0, 0.35, 0),

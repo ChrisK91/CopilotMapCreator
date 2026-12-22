@@ -194,6 +194,8 @@ function setPath(target: any, path: string[], value: unknown) {
 
 function readInput(input: HTMLInputElement | HTMLSelectElement): unknown {
   if (input instanceof HTMLInputElement && input.type === "checkbox") return input.checked;
+  // A number box that may be left empty for "automatic".
+  if (input.dataset.empty === "auto" && input.value === "") return null;
   if (input.type === "range" || input.type === "number" || input.dataset.type === "number") return Number(input.value);
   return input.value;
 }
@@ -208,7 +210,7 @@ function showReadout(input: HTMLInputElement | HTMLSelectElement) {
   const output = input.nextElementSibling instanceof HTMLOutputElement ? input.nextElementSibling : input.closest(".stepper")?.nextElementSibling;
   if (!kind || !(output instanceof HTMLOutputElement)) return;
   const value = Number(input.value);
-  if (kind === "zoom") { output.value = zoomName(value); return; }
+  if (kind === "zoom") { output.value = input.value === "" && input.dataset.empty === "auto" ? "Fits each leg" : zoomName(value); return; }
   const share = Math.round(Math.abs(value) * 100);
   output.value = kind === "times" ? `${value.toFixed(1)}×`
     : kind === "percent" ? `${share} %`

@@ -36,5 +36,6 @@ The moving marker and everything drawn over the map in the video: the overlay, t
 ### Stop names and layer order
 
 - Stop names sit right of their stop by default; *Route & photos → Stop names* puts them left, above, below or "where there is room" (MapLibre's variable anchors). The moving marker is drawn on the overlay, so the map can't avoid it: the name's offset clears the marker's size instead (`stopNameLayout`, from `styleExtras`). It used to cover the start of the name when the marker arrived ("raha hl.n."). The editor map uses the same style, so it matches the video.
+- **The map's own name under a stop is hidden** (`stop-clear` in `view/mapStyle.ts`): the map's city label sat half under the stop's dot, beside the stop's name ("L·n Lyon"). An invisible symbol at each named stop takes part in label placement above the map's names, so a colliding one gives way, at every zoom and without matching names. With stop names off, the map's labels stay.
 - Layer order: the map's place names lie over the route (towns stay readable). *Style → Fine-tune every layer → Route → Route over place names* (`theme.effects.routeOnTop`) swaps them; it is part of the look, so style files carry it.
 - **Editor details:** sliders show their value in words next to them (`data-readout`); the credits switch's `title` says why credits are required.

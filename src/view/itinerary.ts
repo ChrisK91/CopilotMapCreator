@@ -65,6 +65,8 @@ export interface ItineraryActions {
   openShot(stopIndex: number): void;
   /** Zoom of the editor map, for "use the map's zoom". */
   mapZoom(): number;
+  /** The zoom the video gives leg `index`: the video's, or the automatic one for its length. */
+  videoZoom(index: number): number;
   /** Free 3D is on, so legs can have their own angle. */
   freeView(): boolean;
   /** Tilt and turn of the editor map, for "use the map's angle". */
@@ -416,8 +418,9 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
   const video = actions.videoCamera();
   const mode = () => (leg.camera === "auto" ? video.mode : leg.camera);
   // Zoom: the video's, muted, until it is touched; then the leg's own, with a way back.
-  const zoomStepper = stepper({ value: leg.zoom ?? video.zoom, min: 1, max: 18, step: 0.5, label: "Zoom",
-    describe: (value) => (leg.zoom === null ? `Video (${zoomName(value)})` : zoomName(value)), onChange: (value) => setZoom(value) });
+  const videoZoom = () => actions.videoZoom(index);
+  const zoomStepper = stepper({ value: leg.zoom ?? videoZoom(), min: 1, max: 18, step: 0.5, label: "Zoom",
+    describe: (value) => (leg.zoom !== null ? zoomName(value) : `${video.zoom === null ? "Auto" : "Video"} (${zoomName(value)})`), onChange: (value) => setZoom(value) });
   zoomStepper.querySelector("output")?.removeAttribute("aria-hidden");
   const zoomBack = h("button", {
     type: "button", class: "stepper-button inherit-back", title: "Back to the video's zoom", "aria-label": "Use the video's zoom", on: { click: () => setZoom(null) },
@@ -431,7 +434,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
     zoomRow.classList.toggle("is-own", leg.zoom !== null);
     zoomStepper.classList.toggle("is-inherited", leg.zoom === null);
     zoomBack.hidden = leg.zoom === null;
-    zoomStepper.setValue(leg.zoom ?? video.zoom);
+    zoomStepper.setValue(leg.zoom ?? videoZoom());
   };
   const setZoom = (value: number | null) => { leg.zoom = value; drawZoom(); look(); };
   drawZoom();
@@ -650,7 +653,7 @@ function emojiField(icon: HTMLInputElement, actions: ItineraryActions) {
 function zoomEndField(leg: Leg, index: number, actions: ItineraryActions) {
   const changed = () => actions.legChanged(index, false);
   const video = actions.videoCamera();
-  const baseZoom = () => leg.zoom ?? video.zoom;
+  const baseZoom = () => leg.zoom ?? actions.videoZoom(index);
   const end = h("span", { class: "zoom-end", hidden: leg.zoomEnd === null },
     h("span", { class: "mini-label" }, "→ at the end"),
     stepper({ value: leg.zoomEnd ?? baseZoom(), min: 1, max: 18, step: 0.5, label: "Zoom at the end of the leg", describe: zoomName, onChange: (value) => { leg.zoomEnd = value; changed(); } }));
@@ -699,7 +702,7 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
       key.look ? `looks at ${key.look.name}` : "", key.seconds ? `takes ${key.seconds} s` : ""].filter(Boolean).join(" · ") || "follows the marker",
   });
   /** Zoom the camera has just before `at` (for a new move's starting values). */
-  const zoomBefore = (at: number) => [...leg.keys].reverse().find((key) => key.at <= at && key.zoom !== null)?.zoom ?? leg.zoom ?? video.zoom;
+  const zoomBefore = (at: number) => [...leg.keys].reverse().find((key) => key.at <= at && key.zoom !== null)?.zoom ?? leg.zoom ?? actions.videoZoom(index);
   const keyRow = (key: CameraKey, k: number) => {
     const zoomBox = h("input", { type: "checkbox", checked: key.zoom !== null, "aria-label": `Move ${k + 1}: change the zoom` });
     const zoomStepper = stepper({ value: key.zoom ?? zoomBefore(key.at), min: 1, max: 18, step: 0.5, label: `Zoom of move ${k + 1}`, describe: zoomName, onChange: (value) => { key.zoom = value; changed(); } });
