@@ -123,7 +123,7 @@ test.describe("on a phone", () => {
     await detail.waitFor();
     for (const w of ["Camera detour", "Edit", "Watch"]) await expect(detail).toContainText(w);
     // Found and measured in one step ($$eval takes two, and a redraw in between leaves detached buttons of size 0).
-    const sizes = await page.evaluate(() => [...document.querySelectorAll("#timeline .timeline-detail button")].map((e) => Math.round(Math.min(e.getBoundingClientRect().height, e.getBoundingClientRect().width))));
+    const sizes = await page.evaluate(() => Array.from(document.querySelectorAll("#timeline .timeline-detail button")).map((e) => Math.round(Math.min(e.getBoundingClientRect().height, e.getBoundingClientRect().width))));
     expect(Math.min(...sizes)).toBeGreaterThanOrEqual(44);
     const title = await page.innerText("#timeline .timeline-detail-head strong");
     await page.locator("#timeline .timeline-step[data-step='-1']").tap();

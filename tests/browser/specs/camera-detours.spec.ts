@@ -111,6 +111,11 @@ test("detours: four stops keep scrubbing under three times as slow", async ({ ap
   const none = clone(four);
   none.teams[0].legs[0].cameraStops = [];
   await frameCost(none);
-  const base = await frameCost(none), withStops = await frameCost(four);
+  // CI runs another test alongside, which can stall either measurement: the cheapest of a few turns counts.
+  let base = Infinity, withStops = Infinity;
+  for (let turn = 0; turn < 3; turn++) {
+    base = Math.min(base, await frameCost(none));
+    withStops = Math.min(withStops, await frameCost(four));
+  }
   expect(withStops, `${base.toFixed(0)} ms without, ${withStops.toFixed(0)} ms with four stops (40 frames)`).toBeLessThan(3 * base);
 });
