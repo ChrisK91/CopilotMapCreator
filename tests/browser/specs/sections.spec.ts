@@ -125,6 +125,8 @@ test("section titles: a card as the team leaves, off by default, named bands on 
   const data = { ...trip(), video: { headline: "A long summer through the middle of Europe" } };
   await loadProject(page, data);
   await stopMenu(page, 2, "Start a new section here");
+  // The new header's name is focused a frame later: typing before that was lost on a slow machine.
+  await expect(page.locator(".section-head").nth(1).locator(".section-name")).toBeFocused();
   await page.keyboard.type("Mountains");
   await page.keyboard.press("Tab");
   const heads = page.locator(".section-head");
