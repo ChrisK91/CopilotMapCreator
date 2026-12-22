@@ -1,7 +1,7 @@
 import { expect, test } from "../fixtures";
 import { creatorDetourTrip, creatorStart, creatorTrip, scrubSeconds } from "../creator";
-import { FITS, PLAYER_BAR_FITS, SAME_LINE, SELECT_FITS, UNIT_GAP, inkOffset } from "../layout";
-import { loadProject, openLeg, openPreview, saveProject, settle, stageIdle, stopMenu } from "../helpers";
+import { FITS, PLAYER_BAR_FITS, SAME_LINE, UNIT_GAP, inkOffset } from "../layout";
+import { loadProject, openLeg, openPreview, saveProject, settle, stageIdle, stopMenu, openLegPanel, openItemCard, pickSegment } from "../helpers";
 
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 const play = async (page: any) => { await openPreview(page); await page.click("#play-button"); };
@@ -153,40 +153,39 @@ test("creator detours: the preview's bar and the detours in the leg list", async
   expect(split[0].cameraStops).toHaveLength(1);
   expect(split[1].cameraStops).toEqual([]);
 
-  // Camera stops in the leg list: the fold in the leg row.
+  // Camera stops in the leg list: their cards in the leg's drawer.
   const stopsFold = async (i = 0) => {
     const leg = await openLeg(page, i);
-    if (!(await leg.locator(".leg-details").isVisible())) await leg.locator(".leg-more > summary").click();
-    const fold = leg.locator("details.camera-stops");
-    if (!(await fold.evaluate((d: HTMLDetailsElement) => d.open))) await fold.locator(":scope > summary").click();
+    await openLegPanel(leg, "Camera");
+    const fold = leg.locator(".camera-stops");
+    await openItemCard(fold);
     return { leg, fold };
   };
   const stopsOf = async () => (await saveProject(page)).teams[0].legs[0].cameraStops;
   await loadProject(page, cs);
   await page.click("#tab-route");
   let leg = await openLeg(page, 0);
-  if (!(await leg.locator(".leg-details").isVisible())) await leg.locator(".leg-more > summary").click();
-  let fold = leg.locator("details.camera-stops");
+  await openLegPanel(leg, "Camera");
+  let fold = leg.locator(".camera-stops");
   await expect(fold).toBeVisible();
-  expect(await fold.evaluate((d: HTMLDetailsElement) => d.open)).toBe(false);
-  await expect(fold.locator(":scope > summary")).toContainText("none");
-  await fold.locator(":scope > summary").click();
-  await expect(fold).toContainText("detours take it away and bring it back");
+  await expect(fold.locator(".item-card")).toHaveCount(0);
+  await expect(leg.locator(".leg-details")).toContainText("detours take it away and bring it back");
   await fold.locator(".stop-add").click();
   const addedList = await stopsOf();
   expect(addedList).toHaveLength(1);
   expect(addedList[0].view).toEqual({ look: "marker", zoomBy: 2 });
   expect(addedList[0].hold).toBe(2);
   expect(addedList[0].at).toBe(0.5);
-  await expect(fold.locator(":scope > summary")).toContainText("1 detour");
+  // One card, open after adding: its line says where it starts and what it does.
+  await expect(fold.locator(".card-title")).toHaveText("Detour 1 · 50 %");
+  await expect(fold.locator(".card-detail")).toHaveText("zooms in by 2 · stays 2 s");
   expect(await fold.locator(".stop-when").innerText()).toMatch(/of the way · \d+:\d\d$/);
   // Icons, not emoji: the fold's buttons are icons beside words or with an aria-label saying what.
   const legText = await leg.innerText();
   expect(Array.from(ICON_GLYPHS).filter((g) => legText.includes(g))).toEqual([]);
   await expect(fold.locator('button[aria-label="Remove camera detour 1"] svg.icon')).toHaveCount(1);
-  expect(await fold.locator(":scope > summary").innerText()).toMatch(/^Camera detours/);
+  expect((await fold.locator("h4").innerText()).toLowerCase()).toBe("camera detours");
   expect(legText.toLowerCase()).not.toContain("camera stop");
-  await expect(fold.locator(".stop-num")).toHaveText("1");
   // Steppers: the unit sits inside the number's box, and the digits and the − / + sit in the middle.
   const staysIn = fold.locator('input[aria-label="How long camera detour 1 stays"]');
   expect(await staysIn.evaluate((i) => i.parentElement!.classList.contains("sfield") && i.parentElement!.querySelector(".stepper-unit")?.textContent === "s")).toBe(true);
@@ -215,9 +214,10 @@ test("creator detours: the preview's bar and the detours in the leg list", async
   // Three clicks in one go: separate Playwright clicks can be more than the history's 0.5 s apart on a busy machine.
   await fold.locator('button[aria-label="More How long camera detour 1 stays"]').evaluate((b: HTMLElement) => { b.click(); b.click(); b.click(); });
   expect((await stopsOf())[0].hold).toBe(3.5);
-  expect(await fold.evaluate((d: HTMLDetailsElement) => d.open)).toBe(true);
+  await expect(fold.locator(".card-detail")).toHaveText("zooms in by 2 · stays 3.5 s");
   await page.click("#undo-button"); await settle(page);
   expect((await stopsOf())[0].hold, "three quick clicks are one undo step").toBe(2);
+  await expect(fold.locator(".item-card > details"), "the card stays open through undo").toHaveAttribute("open", "");
   ({ leg, fold } = await stopsFold());
   await fold.locator('button[aria-label="More How long camera detour 1 takes back to the route"]').click();
   await fold.locator('button[aria-label="More How much closer camera detour 1 zooms"]').click();
@@ -227,7 +227,7 @@ test("creator detours: the preview's bar and the detours in the leg list", async
   for (let i = 0; i < 5; i++) await fold.locator('button[aria-label="Less How much closer camera detour 1 zooms"]').click();
   expect((await stopsOf())[0].view.zoomBy, "zooming by nothing is skipped").toBe(-0.5);
   // "Looks at: This view" and "Use the map's view": the zoom is the video frame's, as for the start view.
-  await fold.locator('select[aria-label="Camera detour 1 looks at"]').selectOption("place");
+  await pickSegment(fold, "Camera detour 1 looks at", "place");
   const placed = (await stopsOf())[0];
   expect(placed.view.look).toBe("place");
   expect(placed.view).toHaveProperty("center");
@@ -261,6 +261,8 @@ test("creator detours: the preview's bar and the detours in the leg list", async
   const warn = fold.locator(".camera-stop .hint-warn");
   await expect(warn).toBeVisible();
   await expect(warn).toContainText("out of the picture for 3 s of the 3 s hold");
+  // Closed, the card still says that something needs a look.
+  await expect(fold.locator(".card-warn")).toBeVisible();
   const near = clone(far);
   const startStop = near.stops.find((st: any) => st.id === near.teams[0].stopIds[0]);
   Object.assign(near.teams[0].legs[0].cameraStops[0].view, { center: [startStop.lat, startStop.lng], zoom: 3 });
@@ -283,10 +285,14 @@ test("creator detours: the preview's bar and the detours in the leg list", async
   ({ leg, fold } = await stopsFold());
   await expect(fold.locator(".stop-add")).toBeDisabled();
   await expect(fold).toContainText("up to 4");
-  await expect(fold.locator(":scope > summary")).toContainText("4 detours");
-  for (let i = 0; i < 4; i++) await fold.locator(".camera-stop button.key-remove").first().click();
+  await expect(fold.locator(".item-card")).toHaveCount(4);
+  // One card open at a time: opening the third closes the first.
+  await openItemCard(fold, 2);
+  await expect(fold.locator(".item-card > details[open]")).toHaveCount(1);
+  await expect(fold.locator('input[aria-label="How long camera detour 3 stays"]')).toBeVisible();
+  for (let i = 0; i < 4; i++) { await openItemCard(fold); await fold.locator(".camera-stop button.key-remove").first().click(); }
   expect(await stopsOf()).toEqual([]);
-  await expect(fold.locator(":scope > summary")).toContainText("none");
+  await expect(fold.locator(".item-card")).toHaveCount(0);
   // Legs joined at a bend point: stops are kept on every part, edited from either.
   const bend = clone(cs);
   const hid = bend.teams[0].stopIds[1];
@@ -318,9 +324,9 @@ test.describe("on a phone", () => {
     const openFold = async () => {
       const first = page.locator(".leg").first();
       await first.locator(".leg-summary").tap();
-      if (!(await first.locator(".leg-details").isVisible())) await first.locator(".leg-more > summary").tap();
-      const f = page.locator("details.camera-stops");
-      if (!(await f.evaluate((d: HTMLDetailsElement) => d.open))) await f.locator(":scope > summary").tap();
+      await openLegPanel(first, "Camera");
+      const f = page.locator(".camera-stops");
+      await openItemCard(f);
       return f;
     };
     await loadProject(page, far);
@@ -335,9 +341,7 @@ test.describe("on a phone", () => {
     await pfold.locator(".camera-stop").scrollIntoViewIfNeeded();
     expect(await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")).toBe(true);
     expect(await pfold.locator(".camera-stop").evaluate((e) => e.getBoundingClientRect().right <= window.innerWidth + 1)).toBe(true);
-    const clipped = await pfold.locator(".camera-stop select").evaluateAll(SELECT_FITS);
-    expect(clipped, "every option of the detour row's selects fits its field").toEqual([]);
-    expect(await pfold.locator(".camera-stop select").count()).toBeGreaterThanOrEqual(1);
+    expect(await pfold.locator(".camera-stop .segmented, .camera-stop .segmented span").evaluateAll(FITS), "every choice of what the detour looks at fits").toEqual([]);
     expect(await pfold.evaluate(SAME_LINE, ["Stays", "Back in", "Turns"])).toEqual([]);
     expect(await pfold.locator(".camera-stop, .detour-field").evaluateAll(FITS)).toEqual([]);
     expect(await pfold.evaluate((d) => d.scrollWidth <= d.clientWidth + 1)).toBe(true);

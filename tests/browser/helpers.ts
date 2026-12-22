@@ -1,16 +1,20 @@
 import { png } from "./fakes/dem";
 import { execFileSync } from "node:child_process";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+
+// The waits below are for signals in the page. Their deadlines stretch like the config's own on a slow
+// machine (E2E_SLOW, set in CI), or a busy runner fails a test that was only slow.
+const slow = Number(process.env.E2E_SLOW ?? 1);
 
 /** Waits until the page has nothing left to do: no routing or search under way, no debounce before an undo step
  *  (`<html data-pending>` is 0), the chip over the map hidden, and two animation frames painted. */
 export async function settle(page: Page, timeout = 5000) {
-  await page.waitForFunction("(document.documentElement.dataset.pending || '0') === '0' && (document.querySelector('#map-busy')?.hidden ?? true)", undefined, { timeout }).catch(() => {});
+  await page.waitForFunction("(document.documentElement.dataset.pending || '0') === '0' && (document.querySelector('#map-busy')?.hidden ?? true)", undefined, { timeout: timeout * slow }).catch(() => {});
   await page.evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))");
 }
 
 /** Waits for "Route ready" in the status line (the fake routers answer at once). */
-export const routeReady = (page: Page, timeout = 8000) => page.waitForFunction("document.querySelector('#status').textContent.includes('Route ready')", undefined, { timeout });
+export const routeReady = (page: Page, timeout = 8000) => page.waitForFunction("document.querySelector('#status').textContent.includes('Route ready')", undefined, { timeout: timeout * slow });
 
 /** Turns the teams switch on in the ⋯ menu. */
 export async function teamsOn(page: Page) {
@@ -29,7 +33,7 @@ export async function newProject(page: Page) {
 export const openPreview = async (page: Page) => {
   const before = (await page.locator("#scrubber").getAttribute("data-time")) ?? "";
   await page.click("#preview-button");
-  await page.waitForFunction((b) => (document.querySelector("#scrubber") as HTMLElement).dataset.time !== b, before, { timeout: 5000 }).catch(() => {});
+  await page.waitForFunction((b) => (document.querySelector("#scrubber") as HTMLElement).dataset.time !== b, before, { timeout: 5000 * slow }).catch(() => {});
 };
 
 /** Opens leg `i` in the list (a click on a leg that is open would close it) and returns it. */
@@ -37,6 +41,28 @@ export async function openLeg(page: Page, i: number) {
   const leg = page.locator(".leg").nth(i);
   if (!((await leg.getAttribute("class")) ?? "").includes("is-open")) await leg.locator(".leg-summary").click();
   return leg;
+}
+
+/**
+ * Opens a leg's settings drawer (the "All settings" button) and, with `tab`, its tab: Look, Camera, Timing or
+ * Teams. Without a tab it stays on the one the drawer shows. Returns the drawer's details (`.leg-details`).
+ */
+export async function openLegPanel(leg: Locator, tab?: string) {
+  const details = leg.locator(".leg-details");
+  if (!(await details.isVisible())) await leg.locator(".leg-more-button").click();
+  if (tab) await leg.locator(`.drawer-tab[data-tab="${tab}"]`).click();
+  return details;
+}
+
+/** Picks a choice of a segmented control in the drawer, by its group's name and the choice's value. */
+export const pickSegment = (scope: Locator, label: string, value: string) =>
+  scope.locator(`[role=radiogroup][aria-label="${label}"] input[value="${value}"]`).check({ force: true });
+/** The value a segmented control shows. */
+export const segmentValue = (scope: Locator, label: string) => scope.locator(`[role=radiogroup][aria-label="${label}"] input:checked`);
+/** Opens card `k` of a group of cards (`.camera-moves`, `.camera-stops`, `.leg-waits`), if there is one and it is closed. */
+export async function openItemCard(group: Locator, k = 0) {
+  const card = group.locator(".item-card > details").nth(k);
+  if ((await card.count()) && !(await card.evaluate((d: HTMLDetailsElement) => d.open))) await card.locator(":scope > summary").click();
 }
 
 /** Sets a data-bind input that may sit in a closed section. */
@@ -74,14 +100,14 @@ export async function loadProject(page: Page, data: unknown, timeout = 5000) {
   await page.evaluate("document.querySelector('#status').textContent = ''");
   await page.setInputFiles("#project-file", { name: "f.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(data)) });
   const routed = (data as any).teams?.some((t: any) => t.legs?.length) ?? false;
-  await page.waitForFunction((r) => { const s = document.querySelector("#status")!.textContent!; return ((s.includes("Opened") && (!r || s.includes("Route ready"))) || s.includes("Routing failed")) && (document.querySelector("#map-busy") as HTMLElement).hidden; }, routed, { timeout });
+  await page.waitForFunction((r) => { const s = document.querySelector("#status")!.textContent!; return ((s.includes("Opened") && (!r || s.includes("Route ready"))) || s.includes("Routing failed")) && (document.querySelector("#map-busy") as HTMLElement).hidden; }, routed, { timeout: timeout * slow });
 }
 
 /** Searches for a place and waits until the list has `count` stops. */
 export async function addStop(page: Page, name: string, count: number) {
   await page.fill("#search-input", name);
   await page.press("#search-input", "Enter");
-  await page.waitForFunction((n) => document.querySelectorAll(".stop").length === n, count, { timeout: 8000 });
+  await page.waitForFunction((n) => document.querySelectorAll(".stop").length === n, count, { timeout: 8000 * slow });
 }
 
 /** Picks a travel mode on leg `i`. */
@@ -133,7 +159,7 @@ export async function stopMenu(page: Page, i: number, label: string) {
 }
 
 /** Waits for the status line to say the route is ready (or, with `orFailed`, that it failed). */
-export const statusSays = (page: Page, text: string, timeout = 10000) => page.waitForFunction((t) => document.querySelector("#status")!.textContent!.includes(t), text, { timeout });
+export const statusSays = (page: Page, text: string, timeout = 10000) => page.waitForFunction((t) => document.querySelector("#status")!.textContent!.includes(t), text, { timeout: timeout * slow });
 
 export const legSeconds = async (page: Page, i: number) => Number((await page.locator(".leg").nth(i).locator(".leg-time").innerText()).split(" s")[0]);
 export const legAuto = async (page: Page, i: number) => !(await page.locator(".leg").nth(i).locator(".leg-time").innerText()).includes("✎");
@@ -182,7 +208,7 @@ export async function mapSettled(page: Page, timeout = 10000) {
     const t = document.querySelector("#zoom-readout")!.textContent, w = (window as any).__settle;
     if (w.t === t) w.n++; else { w.t = t; w.n = 0; }
     return w.n >= 10;
-  }, undefined, { polling: 100, timeout }).catch(() => {});
+  }, undefined, { polling: 100, timeout: timeout * slow }).catch(() => {});
 }
 
 /** Counts pixels of a PNG (decoded in the page) that match a test on [r, g, b]. */

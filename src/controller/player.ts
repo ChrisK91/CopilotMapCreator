@@ -31,8 +31,13 @@ import { renderExportsPanel } from "../view/exportsPanel";
 export const MOVES_EVENT = "camera-moves-changed";
 /** The timeline's Watch: open the preview at a moment (whole-video seconds in `detail`). */
 export const WATCH_EVENT = "timeline-watch";
+/** A leg's card: open the preview at a moment, paused, with the Moment bar on what is there. */
+export const MOMENT_EVENT = "edit-moment";
+/** The list's note on sections: open the preview on the parts panel's team choice. */
+export const SECTION_TEAM_EVENT = "section-team";
 import { heavy3d } from "../model/view3d";
-import { autoCuts, partDuration, videoParts, type Part } from "../model/parts";
+import { autoCuts, partDuration, partTeam, partTitle, videoParts, type Part } from "../model/parts";
+import { isSectionCut, tidyMessage, tidySections } from "../model/sections";
 import { renderPartsPanel } from "../view/partsPanel";
 
 /** Preview window: plays the video live, lets you scrub, and runs the export. */
@@ -339,7 +344,7 @@ export function setupPlayer() {
     const team = store.project.teams[spot.team];
     const leg = team.legs[spot.leg];
     const several = store.project.teams.length > 1;
-    /** Changes the run's waits as the leg's Timing fold does: tidy, moves carried, run in step, one undo step. */
+    /** Changes the run's waits as the leg's wait cards do: tidy, moves carried, run in step, one undo step. */
     const edit = (mutate: (waits: typeof leg.waits) => void) => {
       const carried = editWaits(leg, mutate, spot.seconds);
       syncRun(store.project, team, spot.leg);
@@ -480,7 +485,7 @@ export function setupPlayer() {
     if (stop.view.look === "stop") {
       if (orbitMotion(mode, stop.view, stop.hold).flat) pairs.push(h("span", { class: "range-text" }, "pushes in (flat video)"));
       else pairs.push(pair("Turns", stepper({ value: stop.view.turnBy ?? ORBIT_TURN, min: -360, max: 360, step: 15, unit: "°", label: `How far camera detour ${on.index + 1} circles`,
-        // The degrees sit in the field, as in the leg's fold; beside it, which way round and how the map turns.
+        // The degrees sit in the field, as on the leg's card; beside it, which way round and how the map turns.
         describe: (value) => `${turnSide(value)} ${mapTurnWords(value)}`,
         // Turning by nothing does nothing: the stepper steps over zero.
         skipZero: true,
@@ -563,7 +568,7 @@ export function setupPlayer() {
     const motionChip = curveChip({
       label: "Camera motion for this leg", title: "How the camera speeds up and slows down in this leg (moves, detours, camera step, moving on)",
       get: () => leg.curve, set: (curve) => { leg.curve = curve; movesChanged(spot.team, spot.leg); drawMove(); },
-      inherit: () => { const video = store.project.video.camera.curve; return { label: `Video setting (${CURVE_INFO[video].label})`, curve: video }; },
+      inherit: () => { const video = store.project.video.camera.curve; return { label: `Video (${CURVE_INFO[video].label})`, curve: video }; },
     });
     const takesPair = pair("Takes", timing.takes);
     const timingPair = pair("Timing", timing.anchors);
@@ -681,7 +686,7 @@ export function setupPlayer() {
     partSelect.hidden = parts.length < 2;
     partSelect.replaceChildren(
       new Option(`Whole video · ${formatTime(buildTimeline(store.project, store.routes, store.paths).duration)}`, ""),
-      ...parts.map((candidate) => new Option(`Part ${candidate.index + 1}/${candidate.count} · ${candidate.from} → ${candidate.to} · ${formatTime(partDuration(store.project, candidate))}`, String(candidate.index))));
+      ...parts.map((candidate) => new Option(`Part ${candidate.index + 1}/${candidate.count} · ${partTitle(candidate)} · ${formatTime(partDuration(store.project, candidate))}`, String(candidate.index))));
     partSelect.value = part ? String(part.index) : "";
     drawRange();
     if (panel.open) drawPanel();
@@ -698,9 +703,18 @@ export function setupPlayer() {
   }
   function drawPanel() {
     renderPartsPanel(panel, store.project, parts, part, {
-      changed: () => notify("look"),
+      changed: (newOwner) => {
+        // A new team for the sections can leave cuts on stops it doesn't visit: say so.
+        const result = tidySections(store.project);
+        const owner = partTeam(store.project).name;
+        const said = tidyMessage(result) || (result.ignored ? `${result.ignored === 1 ? "A cut sits" : `${result.ignored} cuts sit`} on a stop ${owner} doesn't visit, so it makes no part.` : "");
+        if (said) setStatus(said, true);
+        notify(newOwner ? "stops" : "look");
+      },
       autoSplit(maxSeconds) {
-        store.project.video.cuts = autoCuts(store.project, store.routes, store.paths, maxSeconds);
+        // Sections the person made stay; the automatic cuts are worked out again.
+        const sections = store.project.video.cuts.filter((id) => isSectionCut(store.project, id));
+        store.project.video.cuts = [...sections, ...autoCuts(store.project, store.routes, store.paths, maxSeconds).filter((id) => !sections.includes(id))];
         notify("look");
       },
       preview(next) {
@@ -724,8 +738,8 @@ export function setupPlayer() {
     if (event.target === panel || (event.target as HTMLElement).closest("[data-close]")) panel.close();
   });
 
-  /** Opens the preview; with `at` (whole-video seconds, from the timeline's Watch) it plays from there. */
-  function open(at?: unknown) {
+  /** Opens the preview; with `at` (whole-video seconds, from the timeline's Watch) it plays from there; `still`: paused, with the Moment bar. */
+  function open(at?: unknown, still = false) {
     const from = typeof at === "number" ? at : null;
     // A moment outside the previewed part shows in the whole video.
     if (from !== null && part && (from < part.start || from > part.end)) { part = null; range = null; }
@@ -737,8 +751,8 @@ export function setupPlayer() {
     stage.setLook(store.project.theme, store.project.video);
     layout();
     show(from === null ? 0 : part ? from - part.start + part.intro : from);
-    play();
-    playButton.focus();
+    if (still) { toggleMoves(true); moveButton.focus(); }
+    else { play(); playButton.focus(); }
     // Phones often run out of graphics memory at high resolutions and record a gray video.
     const phone = isPhone();
     status.textContent = phone && store.project.video.quality > 720
@@ -847,6 +861,16 @@ export function setupPlayer() {
   document.addEventListener(WATCH_EVENT, (event) => {
     if ($<HTMLButtonElement>("#preview-button").disabled || !player.hidden) return;
     open((event as CustomEvent<number>).detail);
+  });
+  document.addEventListener(MOMENT_EVENT, (event) => {
+    if ($<HTMLButtonElement>("#preview-button").disabled || !player.hidden) return;
+    open((event as CustomEvent<number>).detail, true);
+  });
+  document.addEventListener(SECTION_TEAM_EVENT, () => {
+    if ($<HTMLButtonElement>("#preview-button").disabled || !player.hidden) return;
+    open(undefined, true);
+    $("#parts-button").click();
+    panel.querySelector<HTMLSelectElement>(".parts-team")?.focus();
   });
   $("#close-player").addEventListener("click", close);
   playButton.addEventListener("click", () => (playing ? pause() : play()));

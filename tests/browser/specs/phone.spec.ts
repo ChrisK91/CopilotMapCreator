@@ -1,5 +1,6 @@
 import { expect, test } from "../fixtures";
-import { addStop, loadProject, openLeg, routeReady, saveProject, setBound, setMode, settle, stageIdle } from "../helpers";
+import { addStop, loadProject, openLeg, routeReady, saveProject, setBound, setMode, settle, stageIdle, openLegPanel, pickSegment } from "../helpers";
+import { FITS, SELECT_FITS } from "../layout";
 
 // Phone layout: sheet, tabs, menu above the sheet, full-screen preview, the leg row's pills.
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
@@ -103,7 +104,7 @@ test("sheet, tabs, menu, preview and notes on a phone", async ({ app: page }) =>
 });
 
 // Closed leg rows say what each leg has: up to three pills ("+n" for the rest), all of it in words for screen readers;
-// the open leg's "Style, camera & more" says what the leg sets itself, on its own line.
+// the open leg's "All settings" says what the leg sets itself, on its own line.
 test.describe("leg rows", () => {
   test.use({ deviceScaleFactor: 1 });
   test("pills on a closed row, words for screen readers, the fold's value", async ({ app: page }) => {
@@ -116,6 +117,7 @@ test.describe("leg rows", () => {
       waits: [{ at: 0.5, seconds: 2, caption: "" }],
       cameraStops: [{ at: 0.4, hold: 2, flyIn: 1, flyOut: 1, view: { look: "marker", zoomBy: 2 } }, { at: 0.8, hold: 2, flyIn: 1, flyOut: 1, view: { look: "marker", zoomBy: 2 } }] });
     Object.assign(legs[1], { hold: 2 });
+    Object.assign(demo.video.view3d, { mode: "free", pitch: 50, bearing: 0 });
     await loadProject(page, demo, 15000);
     const row = page.locator(".leg").nth(0);
     const pills = (await row.locator(".leg-pill").allInnerTexts()).map((p) => p.replace(/\u00a0/g, " "));
@@ -129,15 +131,54 @@ test.describe("leg rows", () => {
     expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
 
     const leg = await openLeg(page, 1);
-    if (!(await leg.locator(".leg-more").evaluate((d: HTMLDetailsElement) => d.open))) await leg.locator(".leg-more > summary").tap();
     const first = await leg.locator(".leg-more-value").innerText();
-    const pause = leg.locator('input[aria-label="Pause at end"]');
+    // The drawer is a page over the sheet (with a Back button); no option of its selects is clipped on a phone
+    // (the inherited ones say "Video (…)"), on any tab.
+    await openLegPanel(leg);
+    for (const tab of ["Look", "Camera", "Timing"]) {
+      await leg.locator(`.drawer-tab[data-tab="${tab}"]`).tap();
+      expect(await leg.locator(".leg-details select:visible").evaluateAll(SELECT_FITS), tab).toEqual([]);
+      expect(await leg.locator(".leg-details .segmented:visible, .leg-details .segmented:visible span").evaluateAll(FITS), tab).toEqual([]);
+      expect(await leg.locator(".leg-details").evaluateAll(FITS), tab).toEqual([]);
+    }
+    // The map stays in view above the drawer, and its zoom and angle can be taken for the leg.
+    await openLegPanel(leg, "Camera");
+    const mapBox = (await page.locator("#editor-map").boundingBox())!;
+    expect(mapBox.height, "map above the drawer").toBeGreaterThan(150);
+    expect((await leg.locator(".leg-drawer").boundingBox())!.y).toBeGreaterThanOrEqual(mapBox.y + mapBox.height - 1);
+    await leg.locator('button[aria-label="Less Zoom"]').tap();
+    await leg.getByRole("button", { name: "Use map zoom" }).tap();
+    const shown = Number((await page.innerText("#zoom-readout")).split(/\s+/)[1]);
+    // The video frame is larger than the phone's map, so the same view is a higher zoom there.
+    const taken = Number(await leg.locator('input[aria-label="Zoom"]').inputValue());
+    expect(taken, `map ${shown}`).toBeGreaterThan(shown);
+    expect(taken, `map ${shown}`).toBeLessThan(shown + 2.5);
+    await leg.locator('button[aria-label="Use the video\'s zoom"]').tap();
+    await leg.locator('select[aria-label="Camera angle of this leg"]').selectOption("own");
+    await leg.locator('button[aria-label="Less Tilt of this leg"]').tap();
+    await expect(leg.locator('input[aria-label="Tilt of this leg"]')).toHaveValue("45");
+    await page.locator("#editor-map canvas").focus();
+    await page.keyboard.press("Shift+ArrowUp");
+    await leg.getByRole("button", { name: "Use the map's angle" }).tap();
+    await expect(leg.locator('input[aria-label="Tilt of this leg"]')).not.toHaveValue("45");
+    await leg.locator('.inherit-field button[aria-label="Use the video\'s setting"]:visible').tap();
+    // The sheet's handle stays free above it, and the drawer grows with the sheet.
+    const drawer = leg.locator(".leg-drawer");
+    const half = (await drawer.boundingBox())!.height;
+    await page.locator("#sheet-handle").tap();
+    await expect.poll(async () => (await drawer.boundingBox())!.height).toBeGreaterThan(half + 100);
+    await page.locator("#sheet-handle").tap();
+    await expect.poll(async () => (await drawer.boundingBox())!.height).toBeCloseTo(half, 0);
+    await leg.locator('.drawer-tab[data-tab="Look"]').tap();
+    await pickSegment(leg, "Line", "dashed");
+    await settle(page);
+    await leg.locator(".drawer-back").tap();
+    await expect(leg.locator(".leg-drawer")).toBeHidden();
+    const pause = leg.locator('.leg-info input[aria-label="Pause at end"]');
     await pause.fill("0");
     await pause.dispatchEvent("change");
     await settle(page);
     await expect(page.locator(".leg").nth(1).locator(".leg-pill")).toHaveCount(0); // a changed pause redraws the row in place
-    await leg.locator("select:has(option[value=dashed])").selectOption("dashed");
-    await settle(page);
     const offset = await page.evaluate(() => { const v = document.querySelector(".leg.is-open .leg-more-value") as HTMLElement | null; return v ? v.getBoundingClientRect().top - v.parentElement!.getClientRects()[0].top : 0; });
     expect(first).toBe("video settings");
     await expect(leg.locator(".leg-more-value")).toHaveText("dashed line");

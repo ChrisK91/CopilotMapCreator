@@ -3,6 +3,8 @@ import { legKey, stopById } from "../model/project";
 import { markerLook, markerPreview, markerSettings } from "./marker";
 import { totalDuration, projectDuration } from "../model/timeline";
 import { legRuns } from "../model/runs";
+import { partTeam } from "../model/parts";
+import { sectionsOf } from "../model/sections";
 import type { Project } from "../model/types";
 import { h } from "./dom";
 import { icon, type IconName } from "./icons";
@@ -15,7 +17,7 @@ export interface TimelineActions {
   /** A drag or arrow key finished changing a leg's duration. */
   changed(): void;
   /** Edit what a mark shows: the leg and the right fold (or the Video tab for a follow switch). */
-  edit(teamIndex: number, legIndex: number, kind: MarkKind | null): void;
+  edit(teamIndex: number, legIndex: number, kind: MarkKind | null, index?: number): void;
   /** Open the preview at this video second. */
   watch(time: number): void;
   /** The video's timeline (null until the routes are known): points and the trip clock need it. */
@@ -83,6 +85,9 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
   const lane = band("lane", marks.filter((mark) => mark.band === "lane"), "Camera marks");
   const strip = band("strip", marks.filter((mark) => mark.band === "strip"), "Waits, points and events");
   if (row) {
+    // The trip's sections, named above the camera lane (seconds mode, on the team the sections follow).
+    const sections = !schedules && project.teams[active] === partTeam(project) ? sectionBands(project, longest) : null;
+    if (sections) row.element.prepend(sections);
     row.element.prepend(lane.element);
     row.element.append(strip.element);
     // Pauses, waits and the trip clock's waiting are drawn on the bar itself (stripes: the marker stands still).
@@ -129,16 +134,16 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
     }
     const items: MenuItem[] = [
       { label: mark.title, detail: mark.detail, icon: icon(MARK_ICONS[mark.kind], 18) },
-      editItem(mark.leg, mark.kind),
+      editItem(mark.leg, mark.kind, mark.index),
     ];
     if (mark.time !== null) items.push(watchItem(mark.time));
     showMenu(anchor, items, undefined, { className: "popover-mark" });
   };
   const leadTo = (leg: number) => destination(project, project.teams[active].stopIds[(legRuns(project, project.teams[active])[leg]?.last ?? leg) + 1]);
-  const editItem = (leg: number, kind: MarkKind | null): MenuItem => ({
+  const editItem = (leg: number, kind: MarkKind | null, index?: number): MenuItem => ({
     label: "Edit", icon: icon("edit", 16), row: true,
     aria: kind === "follow" ? "Edit who the camera follows (Video tab)" : `Edit in the leg${leadTo(leg) ? ` to ${leadTo(leg)}` : ""}`,
-    action: () => actions.edit(active, leg, kind),
+    action: () => actions.edit(active, leg, kind, index),
   });
   const watchItem = (time: number): MenuItem => ({ label: "Watch", icon: icon("play_arrow", 16), row: true, aria: `Watch from ${videoClock(time)} in the preview`, action: () => actions.watch(time) });
 
@@ -205,7 +210,7 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
         button("Previous mark", "chevron_left", { class: "timeline-step", "data-step": "-1", on: { click: () => go(-1) } }),
         button("Next mark", "chevron_right", { class: "timeline-step", "data-step": "1", on: { click: () => go(1) } }),
         button(kind === "follow" ? "Edit who the camera follows (Video tab)" : `Edit in the leg${leadTo(leg) ? ` to ${leadTo(leg)}` : ""}`, "edit",
-          { class: "button button-small timeline-edit", on: { click: () => actions.edit(active, leg, kind) } }, "Edit"),
+          { class: "button button-small timeline-edit", on: { click: () => actions.edit(active, leg, kind, item.mark?.index) } }, "Edit"),
         time === null ? null : button(`Watch from ${videoClock(time)} in the preview`, "play_arrow",
           { class: "button button-small button-light timeline-watch", on: { click: () => actions.watch(time!) } }, "Watch")));
     detail.hidden = false;
@@ -310,7 +315,14 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
   };
   redrawDetail = drawDetail;
   observer?.disconnect();
-  observer = new ResizeObserver(() => layout());
+  // Only a new width moves the marks. Opening the detail line changes the height: drawing again then would
+  // replace the buttons under the finger (a lost tap or focus).
+  let width = root.clientWidth;
+  observer = new ResizeObserver(() => {
+    if (root.clientWidth === width) return;
+    width = root.clientWidth;
+    layout();
+  });
   observer.observe(root);
   layout();
 
@@ -370,6 +382,23 @@ interface Row {
   /** Where each leg starts, as a share of the track, and its video second (null when unknown). */
   legStarts: number[];
   legTimes: (number | null)[];
+}
+
+/** The sections as named bands over the journey bar, drawn from the legs' own lengths. */
+function sectionBands(project: Project, longest: number): HTMLElement | null {
+  const sections = sectionsOf(project);
+  if (!sections.length || !longest) return null;
+  const team = partTeam(project);
+  const at = (leg: number) => team.legs.slice(0, leg).reduce((sum, item) => sum + item.duration + item.hold, 0);
+  return h("div", { class: "timeline-sections", "aria-label": "Sections", role: "group" }, ...sections.map((section) => {
+    const from = (at(section.from) / longest) * 100;
+    const width = ((at(section.to) - at(section.from)) / longest) * 100;
+    const name = section.name || `Section ${section.number}`;
+    return h("span", {
+      class: `timeline-section${section.number % 2 ? "" : " is-even"}`, style: `left:${from}%;width:${width}%`,
+      title: `Section ${section.number}${section.name ? `: ${name}` : ""}${section.title ? " (title card)" : ""}`,
+    }, section.name ? `${section.number} · ${name}` : name);
+  }));
 }
 
 /** Seconds mode: a segment per leg, with its pause, and a handle to drag its length. */

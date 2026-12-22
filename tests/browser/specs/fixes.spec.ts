@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { openLeg, openPreview, routeReady, seconds, settle } from "../helpers";
+import { openLeg, openPreview, routeReady, seconds, settle, openLegPanel, pickSegment } from "../helpers";
 
 test("pace marks, label language, camera steps along a leg, parts without overviews", async ({ app: page }) => {
   await page.locator("text=Start from the demo").click();
@@ -28,9 +28,8 @@ test("pace marks, label language, camera steps along a leg, parts without overvi
 
   // Camera steps: an area after arriving, and the zoom changing along a leg.
   await openLeg(page, 0);
-  const more = page.locator(".leg").nth(0).locator(".leg-more");
-  if (!(await more.evaluate((d: HTMLDetailsElement) => d.open))) await more.locator(":scope > summary").click();
-  await page.locator('.leg.is-open select[aria-label="Camera after arriving"]').selectOption("area");
+  await openLegPanel(page.locator(".leg").nth(0), "Camera");
+  await pickSegment(page.locator(".leg.is-open"), "Camera after arriving", "area");
   await page.locator('.leg.is-open input[aria-label="Area to show"]').fill("mallorca");
   await page.locator(".leg.is-open .shot-field button", { hasText: "Set" }).click();
   await expect(page.locator('.leg [data-leg-flag="0"]')).toContainText("Mallorca");
@@ -41,8 +40,7 @@ test("pace marks, label language, camera steps along a leg, parts without overvi
   expect(((await page.locator("#timeline .segment").first().getAttribute("title")) ?? "").replace(/\u00a0/g, " ")).toContain("pause 3 s");
 
   await openLeg(page, 1);
-  const more1 = page.locator(".leg").nth(1).locator(".leg-more");
-  if (!(await more1.evaluate((d: HTMLDetailsElement) => d.open))) await more1.locator(":scope > summary").click();
+  await openLegPanel(page.locator(".leg").nth(1), "Camera");
   await page.locator(".leg.is-open .zoom-change input[type=checkbox]").check();
   await expect(page.locator(".leg.is-open .zoom-end")).toBeVisible();
 

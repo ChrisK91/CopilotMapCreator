@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { loadProject, openLeg, routeReady, saveProject, settle } from "../helpers";
+import { loadProject, openLeg, routeReady, saveProject, settle, openLegPanel, pickSegment } from "../helpers";
 
 // Camera motion: the video's curve chip, a leg's own camera motion, the marker motion chip, and undo.
 test("curve chips: video camera motion, a leg's own, marker motion, undo", async ({ app: page }) => {
@@ -25,12 +25,11 @@ test("curve chips: video camera motion, a leg's own, marker motion, undo", async
   // A leg's own camera motion: first item is the video's, pick another, then give it back.
   await page.click("#tab-route");
   const leg = await openLeg(page, 0);
-  const fold = leg.locator("details.leg-more");
-  if (!(await fold.evaluate((d: HTMLDetailsElement) => d.open))) await fold.locator(":scope > summary").click();
+  await openLegPanel(leg, "Camera");
   const legChip = leg.locator('.curve-chip[aria-label^="Camera motion for this leg"]');
-  await expect(legChip).toContainText("Video setting");
+  await expect(legChip).toContainText("Video");
   await legChip.click();
-  await expect(page.getByRole("menuitemradio", { name: /Video setting \(Gentle\)/ })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("menuitemradio", { name: /Video \(Gentle\)/ })).toHaveAttribute("aria-checked", "true");
   await page.getByRole("menuitemradio", { name: /Snappy/ }).click();
   await expect(legChip).toContainText("Snappy");
   await expect(leg.locator(".leg-more-value")).toContainText("snappy camera");
@@ -42,15 +41,13 @@ test("curve chips: video camera motion, a leg's own, marker motion, undo", async
   await page.click("#tab-video");
   await page.locator('input[data-bind="video.camera.flowing"]').check({ force: true });
   await page.click("#tab-route");
-  await leg.locator('select[aria-label="Flowing camera moves in this leg"]').selectOption("off");
+  await pickSegment(leg, "Flowing camera moves in this leg", "off");
   saved = await saveProject(page);
   expect(saved.video.camera.flowing).toBe(true);
   expect(saved.teams[0].legs[0].flowing).toBe(false);
-  await leg.locator('select[aria-label="Flowing camera moves in this leg"]').selectOption("auto");
+  await pickSegment(leg, "Flowing camera moves in this leg", "auto");
 
   // A camera move with its own length and anchor (the leg's list; the Moment bar has the same controls).
-  const movesSummary = leg.locator("details > summary", { hasText: /^Camera moves/ });
-  if (await movesSummary.evaluate((el) => !(el.parentElement as HTMLDetailsElement).open)) await movesSummary.click();
   await leg.getByRole("button", { name: /Add a camera move/ }).click();
   const takes = leg.locator('input[aria-label="How long move 1 takes"]');
   await expect(takes).toHaveValue("");
@@ -64,6 +61,7 @@ test("curve chips: video camera motion, a leg's own, marker motion, undo", async
   expect(saved.teams[0].legs[0].keys[0].seconds).toBeUndefined();
 
   // The marker's own motion is the same chip.
+  await openLegPanel(leg, "Timing");
   await leg.locator('.curve-chip[aria-label^="Marker motion"]').click();
   await page.getByRole("menuitemradio", { name: /Steady/ }).click();
   await settle(page);
@@ -71,9 +69,10 @@ test("curve chips: video camera motion, a leg's own, marker motion, undo", async
   expect(saved.teams[0].legs[0].easing).toBe("linear");
 
   // Back to the video setting; undo restores the leg's own curve and the chip follows.
+  await openLegPanel(leg, "Camera");
   await legChip.click();
-  await page.getByRole("menuitemradio", { name: /Video setting/ }).click();
-  await expect(legChip).toContainText("Video setting");
+  await page.getByRole("menuitemradio", { name: /Video \(/ }).click();
+  await expect(legChip).toContainText("Video");
   await page.click("#undo-button");
   await expect(legChip).toContainText("Snappy");
 

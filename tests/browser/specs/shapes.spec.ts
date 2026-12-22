@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { loadProject, openLeg, openPreview, saveProject, scrubTo, settle, stageIdle, stopMenu, threeStops } from "../helpers";
+import { loadProject, openLeg, openPreview, saveProject, scrubTo, settle, stageIdle, stopMenu, threeStops, openLegPanel } from "../helpers";
 
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 const at450 = (page: any) => stageIdle(page, () => scrubTo(page, 450));
@@ -59,8 +59,8 @@ test("shapes: the picker, where each shape stands, the picture section", async (
   await page.locator("#marker-shapes [data-shape=round]").click();
   await page.click("#tab-route");
   await page.locator("#itinerary .leg").first().click();
-  await page.locator("#itinerary .leg").first().locator(".leg-more > summary").click();
-  await expect(page.locator("#itinerary .leg").first().locator("select").filter({ has: page.locator("option", { hasText: "Video setting (Round)" }) })).toHaveCount(1);
+  await openLegPanel(page.locator("#itinerary .leg").first());
+  await expect(page.locator("#itinerary .leg").first().locator("select").filter({ has: page.locator("option", { hasText: "Video (Round)" }) })).toHaveCount(1);
   // A team with a picture: the ring switch and the picture section appear.
   await page.click("#tab-video");
   await expect(page.locator("#marker-ring-field")).toBeHidden();
@@ -169,14 +169,14 @@ test("shapes: arrow, dot, team shape, fine-tuning, old files, from this leg on",
   if (!(await settings.evaluate((e: HTMLDetailsElement) => e.open))) await settings.locator("summary").first().click();
   let teamShape = settings.locator("select.team-shape");
   await expect(teamShape).toHaveCount(1);
-  expect(await teamShape.locator("option").first().textContent()).toContain("Video setting (Round)");
+  expect(await teamShape.locator("option").first().textContent()).toContain("Video (Round)");
   await teamShape.selectOption("pin"); await settle(page);
   await openPreview(page); await scrub(300);
   const teamIcon = (await ink()).icon;
   await page.click("#close-player");
   let leg = await openLeg(page, 0);
-  if (!(await leg.locator(".leg-details").isVisible())) await leg.locator(".leg-more > summary").click();
-  const legShape = leg.locator("select").filter({ has: page.locator("option", { hasText: "Team setting (Pin)" }) });
+  await openLegPanel(leg);
+  const legShape = leg.locator("select").filter({ has: page.locator("option", { hasText: "Team (Pin)" }) });
   await expect(legShape).toHaveCount(1);
   await legShape.selectOption("flag"); await settle(page);
   await openPreview(page); await scrub(150);
@@ -259,7 +259,7 @@ test("shapes: arrow, dot, team shape, fine-tuning, old files, from this leg on",
   await page.click("#tab-route");
   const shapeFrom = async (i: number) => {
     const l = await openLeg(page, i);
-    if (!(await l.locator(".leg-details").isVisible())) await l.locator(".leg-more > summary").click();
+    await openLegPanel(l);
     return l.locator(".shape-from-field");
   };
   const shapesNow = async () => (await saveProject(page)).teams[0].legs.map((l: any) => l.markerShape);
@@ -267,7 +267,7 @@ test("shapes: arrow, dot, team shape, fine-tuning, old files, from this leg on",
   await field.locator("select").selectOption("pin"); await settle(page);
   const button = field.locator("button.shape-from");
   await expect(button).toHaveText("Use for this and all later legs");
-  await expect(field.locator(".hint")).toContainText("Later legs keep this shape");
+  await expect(button).toHaveAttribute("title", /Later legs keep this shape/);
   await button.click(); await settle(page);
   expect(await shapesNow()).toEqual(["auto", "pin", "pin"]);
   await page.click("#undo-button"); await settle(page);

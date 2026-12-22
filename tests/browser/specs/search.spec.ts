@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { addStop, legAuto, legSeconds, routeReady, settle, stopMenu, stopNames, threeStops } from "../helpers";
+import { addStop, legAuto, legSeconds, routeReady, saveProject, settle, stopMenu, stopNames, threeStops } from "../helpers";
 
 // Empty start, search, lists, stations, flights, reorder, remove with undo.
 test("empty start, search and choices, lists, reorder, undo, stations, add after, flights", async ({ app: page, fakes }) => {
@@ -120,4 +120,88 @@ test("three stops, routed, with a busy chip while waiting for servers", async ({
   expect(seen.some((t) => t.includes("Routing")), String(seen.slice(0, 4))).toBe(true);
   expect(seen.some((t) => t.includes("Searching")), String(seen.slice(0, 4))).toBe(true);
   await settle(page);
+});
+
+test("a typed list goes in as one step; names not found stay in the box; Cancel keeps the list", async ({ app: page }) => {
+  const stops = page.locator(".stop");
+  const search = async (text: string) => { await page.fill("#search-input", text); await page.press("#search-input", "Enter"); };
+  await search("berlin; nowhereville; prague");
+  await expect(stops).toHaveCount(2, { timeout: 15000 });
+  await expect(page.locator("#search-input")).toHaveValue("nowhereville");
+  await expect(page.locator("#status")).toContainText("Not found: nowhereville");
+  // Both places came in as one change: one Undo takes them out, one Redo brings them back.
+  await settle(page);
+  await page.click("#undo-button");
+  await expect(stops).toHaveCount(0);
+  await page.click("#redo-button");
+  await expect(stops).toHaveCount(2);
+  // A search that gave no answer is not "not found".
+  await page.route(/nominatim.*q=vienna/, (route) => route.fulfill({ status: 503, body: "" }));
+  await search("vienna; nowhereville");
+  await expect(page.locator("#status")).toContainText("Not found: nowhereville. The search didn't answer for vienna: try again.", { timeout: 20000 });
+  await expect(page.locator("#search-input")).toHaveValue("vienna; nowhereville");
+  await page.unroute(/nominatim.*q=vienna/);
+  // Cancel while the places are looked up: nothing is added and the whole list is back in the box.
+  await search("vienna; rome; paris");
+  // The chip lies beside the map's tools, not over them.
+  const chip = (await page.locator("#map-busy").boundingBox())!, tools = (await page.locator(".map-tools").boundingBox())!;
+  expect(chip.y).toBeGreaterThanOrEqual(tools.y + tools.height);
+  await page.locator("#map-busy-cancel").click();
+  await expect(page.locator("#search-input")).toHaveValue("vienna; rome; paris");
+  await expect(page.locator("#map-busy")).toBeHidden();
+  await expect(stops).toHaveCount(2);
+});
+
+test("a list can say how to travel; a name that fits several places asks first", async ({ app: page }) => {
+  test.setTimeout(90_000);
+  const search = async (text: string) => { await page.fill("#search-input", text); await page.press("#search-input", "Enter"); };
+  // Modes, seconds and a pause after `·` or `@` belong to the leg into that stop; a clean list needs no review.
+  await search("berlin; prague · rail 5s pause 2s; vienna @ flight");
+  await expect(page.locator(".stop")).toHaveCount(3, { timeout: 20000 });
+  await expect(page.locator("#search-results")).toBeHidden();
+  const saved = await saveProject(page);
+  const legs = saved.teams[0].legs;
+  expect([legs[0].mode, legs[0].duration, legs[0].hold]).toEqual(["rail", 5, 2]);
+  expect(legs[1].mode).toBe("flight");
+  await settle(page);
+
+  // "Springfield" is several places far apart: the list waits for a pick (one step to undo, as any list).
+  await search("rome; springfield; paris");
+  await expect(page.locator(".review-row")).toHaveCount(3, { timeout: 20000 });
+  await expect(page.locator(".stop")).toHaveCount(3);
+  // No mode on these lines: they travel like the leg before.
+  await expect(page.locator(".review-mode")).toHaveText(["Leg into it: Flight", "Leg into it: Flight", "Leg into it: Flight"]);
+  const pick = page.locator('select[aria-label="Which springfield?"]');
+  await expect(pick.locator("option")).toHaveCount(3);
+  // The arrow keys pick in the select (they don't jump to the buttons under it).
+  await expect(pick).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(pick).toBeFocused();
+  await pick.selectOption({ index: 1 });
+  await page.locator(".review-actions .button", { hasText: "Add 3 stops" }).click();
+  await expect(page.locator(".stop")).toHaveCount(6);
+  await expect(page.locator("#search-input")).toBeFocused();
+  await expect(page.locator(".stop-name").nth(4)).toHaveValue("Springfield");
+  const after = await saveProject(page);
+  expect(Math.round(after.stops.find((s: any) => s.name === "Springfield").lat)).toBe(42); // the second hit: Massachusetts
+
+  // Closing the review any other way (Escape, a click on the map) loses nothing either.
+  await search("springfield; london");
+  await expect(page.locator(".review-row")).toHaveCount(2, { timeout: 20000 });
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".review-row")).toHaveCount(0);
+  await expect(page.locator("#search-input")).toHaveValue("springfield; london");
+
+  // What is typed during the lookups stays, before what is left of the list.
+  await search("nowhereville; rome");
+  await page.fill("#search-input", "munich");
+  await expect(page.locator(".stop")).toHaveCount(7, { timeout: 20000 });
+  await expect(page.locator("#search-input")).toHaveValue("munich; nowhereville");
+
+  // Cancel in the review adds nothing and gives the list back.
+  await search("springfield; london");
+  await expect(page.locator(".review-row")).toHaveCount(2, { timeout: 20000 });
+  await page.locator(".review-actions .button", { hasText: "Cancel" }).click();
+  await expect(page.locator(".stop")).toHaveCount(7);
+  await expect(page.locator("#search-input")).toHaveValue("springfield; london");
 });

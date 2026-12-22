@@ -1,3 +1,4 @@
+import { daySectionPlan } from "../model/sections";
 import type { Project } from "../model/types";
 import { h } from "./dom";
 import { icon } from "./icons";
@@ -12,9 +13,12 @@ interface Tip {
   /** When the hint is useful. */
   when(project: Project): boolean;
   text: string;
+  /** A button that does what the hint suggests (the editor gives what it does, by name). */
+  action?: { label: string; run: "daySections" };
 }
 
 const TIPS: Tip[] = [
+  { id: "day-sections", when: (p) => daySectionPlan(p).starts.length > 0, text: "Your stops have day labels. Make sections of them, to export the trip day by day?", action: { label: "Make sections", run: "daySections" } },
   { id: "second-stop", when: (p) => p.teams[0].stopIds.length === 1, text: "Add a second place: the marker travels from stop to stop. “Berlin; Prague; Vienna” adds several at once." },
   { id: "open-leg", when: (p) => p.teams.some((team) => team.legs.length > 0), text: "Tap a leg (the row between two stops) to pick train, flight, ferry… and how long it takes." },
   { id: "map-menu", when: (p) => p.teams.some((team) => team.legs.length > 1), text: "Right-click the map (long-press on phones) to put a stop right there, or to shape a leg." },
@@ -39,7 +43,7 @@ export function markTip(id: string) {
 }
 
 /** Shows the first useful hint that hasn't been dismissed, or nothing. */
-export function renderTip(root: HTMLElement, project: Project) {
+export function renderTip(root: HTMLElement, project: Project, actions: Partial<Record<"daySections", () => void>> = {}) {
   const seen = dismissed();
   const tip = TIPS.find((candidate) => !seen.has(candidate.id) && candidate.when(project));
   if (!tip) {
@@ -48,9 +52,11 @@ export function renderTip(root: HTMLElement, project: Project) {
     return;
   }
   root.hidden = false;
+  const action = tip.action && actions[tip.action.run];
   root.replaceChildren(
     h("span", { class: "tip-icon", "aria-hidden": "true" }, "💡"),
     h("p", {}, tip.text),
+    ...(action ? [h("button", { type: "button", class: "button button-small", on: { click: () => { markTip(tip.id); action(); } } }, tip.action!.label)] : []),
     h("button", {
       type: "button", class: "icon-button", title: "Got it", "aria-label": "Dismiss hint",
       on: { click: () => { markTip(tip.id); renderTip(root, project); } },

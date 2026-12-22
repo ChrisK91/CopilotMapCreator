@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { exportTimeout, loadProject, openLeg, openPreview, routeReady, saveProject, scrubTo, setBound, settle, stageIdle } from "../helpers";
+import { exportTimeout, loadProject, openLeg, openPreview, routeReady, saveProject, scrubTo, setBound, settle, stageIdle, openLegPanel } from "../helpers";
 
 // 3D: tilted and free views, angles in the video, turning with the route, per-leg angles, heights on terrain, flight arcs.
 test("3D views, angles, turning, per-leg angle, smoothed heights, flight arcs", async ({ app: page }, info) => {
@@ -74,7 +74,7 @@ test("3D views, angles, turning, per-leg angle, smoothed heights, flight arcs", 
 
   // A leg's own angle: shown on the map while the leg is open, edited by tilting the map.
   await page.click("#tab-route");
-  await (await openLeg(page, 1)).locator(".leg-more > summary").click();
+  await openLegPanel(await openLeg(page, 1), "Camera");
   await page.locator('select[aria-label="Camera angle of this leg"]').selectOption("own");
   const tilt = page.locator('input[aria-label="Tilt of this leg"]');
   await tilt.fill("20"); await tilt.blur();

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "../fixtures";
 import { creatorTrip, scrubSeconds } from "../creator";
-import { MAGENTA_MARKER, countPixels, loadProject, openLeg, openPreview, routeReady, saveProject, setBound, settle, stageIdle, stopMenu } from "../helpers";
+import { MAGENTA_MARKER, countPixels, loadProject, openLeg, openPreview, routeReady, saveProject, setBound, settle, stageIdle, stopMenu, openLegPanel, openItemCard, pickSegment } from "../helpers";
 
 const cameraZoom = async (page: any) => Number((await page.innerText("#camera-zoom")).split("Zoom ")[1].split(" ")[0]);
 
@@ -78,13 +78,12 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
   // Camera moves along a leg.
   await page.click("#tab-route");
   let leg = await openLeg(page, 0);
-  if (!(await leg.locator(".leg-details").isVisible())) await leg.locator(".leg-more > summary").click();
-  const moves = leg.locator("details.camera-moves");
+  await openLegPanel(leg, "Camera");
+  const moves = leg.locator(".camera-moves");
+  const addMove = moves.getByRole("button", { name: "Add a camera move" });
   await expect(moves).toBeVisible();
-  expect(await moves.evaluate((d: HTMLDetailsElement) => d.open)).toBe(false);
-  await expect(moves.locator("summary")).toContainText("none");
-  await moves.locator("summary").click();
-  await moves.locator("text=Add a camera move").click();
+  await expect(moves.locator(".item-card")).toHaveCount(0);
+  await addMove.click();
   const key = moves.locator(".camera-key");
   await key.locator("input[type=checkbox]").first().check();
   data = await saveProject(page);
@@ -93,8 +92,20 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
   expect(keys).toHaveLength(1);
   expect(keys[0].at).toBe(0.5);
   expect(keys[0].zoom).not.toBeNull();
-  await expect(moves.locator("summary")).toContainText("1 move");
-  await moves.locator("text=Add a camera move").click();
+  await expect(moves.locator(".card-title")).toHaveText("Move 1 · 50 %");
+  await expect(moves.locator(".card-detail")).toContainText(`zoom ${keys[0].zoom} (`);
+  // A card stays as it was left when the leg is closed and opened again.
+  const isOpen = () => moves.locator(".item-card > details").first().evaluate((d: HTMLDetailsElement) => d.open);
+  await leg.locator(".leg-summary").click();
+  leg = await openLeg(page, 0);
+  expect(await isOpen()).toBe(true);
+  await openLegPanel(leg, "Camera");
+  await moves.locator("summary").first().click();
+  await leg.locator(".leg-summary").click();
+  leg = await openLeg(page, 0);
+  expect(await isOpen()).toBe(false);
+  await openLegPanel(leg, "Camera");
+  await addMove.click();
   keys = (await saveProject(page)).teams[0].legs[0].keys;
   expect(keys).toHaveLength(2);
   expect(keys[0].at).not.toBe(keys[1].at);
@@ -105,28 +116,32 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
   const ticks = page.locator("#timeline .move-tick");
   await expect(ticks).toHaveCount(2);
   expect((await ticks.first().getAttribute("aria-label")) ?? "").toMatch(/^Camera move 1/);
-  await leg.locator("select:has(option[value=overview])").selectOption("overview");
+  await pickSegment(leg, "View of this leg", "overview");
   const note = leg.locator("p.hint", { hasText: "camera moves" });
   await expect(note).toBeVisible();
   await expect(moves).toBeHidden();
   expect(await note.innerText()).toContain("follows the marker");
-  await leg.locator("select:has(option[value=overview])").selectOption("auto");
+  await pickSegment(leg, "View of this leg", "auto");
 
-  // Waits along a leg: folded and empty by default; adding one carries the camera moves over to the leg's time.
-  let waits = leg.locator("details.leg-waits");
+  // Waits along a leg: none by default; adding one carries the camera moves over to the leg's time.
+  await openLegPanel(leg, "Timing");
+  let waits = leg.locator(".leg-waits");
   await expect(waits).toBeVisible();
-  expect(await waits.evaluate((d: HTMLDetailsElement) => d.open)).toBe(false);
-  await expect(waits.locator("summary")).toContainText("none");
-  await waits.locator("summary").click();
+  await expect(waits.locator(".item-card")).toHaveCount(0);
   await waits.locator("text=Add a wait").click();
   let saved = (await saveProject(page)).teams[0].legs;
   expect(saved[0].waits).toEqual([{ at: 0.5, seconds: 2, note: "" }]);
-  await expect(waits.locator("summary")).toContainText("1 wait, 2 s");
+  await expect(waits.locator("summary")).toContainText("Wait 1 · 50 %2 s");
   expect(saved[0].keys.map((k: any) => k.at)).not.toEqual(keys.map((k: any) => k.at));
-  await expect(moves.locator(".moves-in-time")).toBeVisible();
+  await openLegPanel(leg, "Camera");
+  await expect(moves.locator(".card-title").first()).toContainText("of the time");
+  await openItemCard(moves);
+  await expect(moves.locator(".moves-in-time").first()).toBeVisible();
   await expect(page.locator("#timeline .wait-mark")).toHaveCount(1);
+  await openLegPanel(leg, "Timing");
+  await openItemCard(waits);
   await waits.locator('button[aria-label="More How long wait 1 is"]').click();
-  await expect(waits.locator("summary")).toContainText("1 wait, 2.5 s");
+  await expect(waits.locator(".card-detail")).toHaveText("2.5 s");
   await waits.locator('button[aria-label="Less How long wait 1 is"]').click();
   const caption = waits.locator('input[aria-label="Caption of wait 1"]');
   await caption.fill("  Lunch in Lyon  "); await caption.dispatchEvent("change");
@@ -137,14 +152,13 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
   await waits.locator('button[aria-label="Remove wait 1"]').click();
   saved = (await saveProject(page)).teams[0].legs;
   expect(saved[0].waits).toEqual([]);
-  await expect(waits.locator("summary")).toContainText("none");
+  await expect(waits.locator(".item-card")).toHaveCount(0);
   expect(saved[0].keys.every((k: any, i: number) => Math.abs(k.at - keys[i].at) < 0.025)).toBe(true);
   // Legs joined at a bend point keep their waits in step (shares of the whole run).
   await stopMenu(page, 1, "Hide marker");
   leg = await openLeg(page, 0);
-  if (!(await leg.locator(".leg-details").isVisible())) await leg.locator(".leg-more > summary").click();
-  waits = leg.locator("details.leg-waits");
-  if (!(await waits.evaluate((d: HTMLDetailsElement) => d.open))) await waits.locator("summary").click();
+  await openLegPanel(leg, "Timing");
+  waits = leg.locator(".leg-waits");
   await waits.locator("text=Add a wait").click();
   saved = (await saveProject(page)).teams[0].legs;
   expect(saved[0].waits).toEqual([{ at: 0.5, seconds: 2, note: "" }]);
@@ -190,11 +204,13 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
   await bar.locator("details.stop-more > summary").click();
   const takes = bar.locator('input[aria-label="How long move 1 takes"]');
   await expect(bar.getByText("Ends here", { exact: true })).toBeHidden();
+  // "auto" is shown whole: the box was sized before the word was set and showed "a".
+  expect(await takes.evaluate((i: HTMLInputElement) => { const c = document.createElement("canvas").getContext("2d")!; c.font = getComputedStyle(i).font; return i.clientWidth - c.measureText(i.placeholder).width; })).toBeGreaterThanOrEqual(-1);
   await takes.fill("2"); await takes.press("Tab");
   await expect(bar.getByText("Ends here", { exact: true })).toBeVisible();
   // The leg's camera motion is a chip in the card too; "Play this move" plays up to it and pauses.
   const motion = bar.locator(".curve-chip");
-  await expect(motion).toContainText("Video setting");
+  await expect(motion).toContainText("Video");
   await motion.click();
   await page.getByRole("menuitemradio", { name: /Gentle/ }).click();
   await expect(motion).toContainText("Gentle");

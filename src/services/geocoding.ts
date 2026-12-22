@@ -118,9 +118,12 @@ export function foldResults(places: Place[]): Place[] {
 }
 
 /** Matching places, best first, with parts of stations folded in. */
+/** The search answered, but knows no such place (any other error means it gave no answer). */
+export class PlaceNotFound extends Error {}
+
 export async function searchPlaces(query: string, limit = 10): Promise<Place[]> {
   const places = foldResults((await nominatim(query, limit)).map(toPlace).filter(Boolean) as Place[]);
-  if (!places.length) throw new Error(`No place found for “${query}”. Try a nearby city or town.`);
+  if (!places.length) throw new PlaceNotFound(`No place found for “${query}”. Try a nearby city or town.`);
   return places.slice(0, 6);
 }
 

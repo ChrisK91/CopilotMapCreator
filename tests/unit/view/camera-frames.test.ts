@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { applyPreset, CAMERA_PRESETS } from "../../../src/model/cameraPresets";
 import { applyPace } from "../../../src/model/pace";
+import { videoParts } from "../../../src/model/parts";
 import { createStop } from "../../../src/model/project";
+import { setSectionTitle, startSection } from "../../../src/model/sections";
 import type { LatLng, Leg, Project } from "../../../src/model/types";
 import { demo } from "../../fixtures/demo";
 import { routed } from "../../fixtures/routed";
@@ -191,5 +193,27 @@ describe("camera moves", () => {
     const [early, late] = trip(project).frames([0.3, 3.0]).map((frame) => frame.camera.zoom);
     expect(early).toBeCloseTo(10, 0);
     expect(late).toBeCloseTo(7, 0);
+  });
+});
+
+describe("title cards in a part", () => {
+  it("the part chip shows during the part's opening and gives way to the section's card", () => {
+    const project = demo("solo");
+    Object.assign(project.video, { intro: 2, outro: 2, partIntro: true, partLabel: true });
+    const start = project.teams[0].stopIds[1];
+    startSection(project, start);
+    setSectionTitle(project, start, true);
+    const t = trip(project);
+    const part = videoParts(project, t.routes, t.paths)[1];
+    const [opening, leaving] = t.frames([1, 3], part).map((frame) => frame.overlay);
+    expect(opening.toast?.text).toContain("Part 2/");
+    expect(opening.title ?? null).toBeNull();
+    expect(leaving.title?.opacity).toBe(1);
+    expect(leaving.toast).toBeNull();
+    // The card changes no timing: the parts are as long as without it.
+    const length = part.end - part.start;
+    setSectionTitle(project, start, false);
+    const plain = videoParts(project, t.routes, t.paths)[1];
+    expect(plain.end - plain.start).toBeCloseTo(length, 6);
   });
 });

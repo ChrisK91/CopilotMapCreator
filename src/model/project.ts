@@ -54,8 +54,12 @@ export function createTeam(index: number): Team {
   return { id: newId(), name, color: teamColor(index), image: null, mark: "", modeBadge: true, imageCrop: { zoom: 1, x: 0, y: 0 }, markerShape: "auto", stopIds: [], legs: [] };
 }
 
+/** Seconds a leg can take and the marker can pause at its end. Parts of a leg with bend points can be shorter than a second. */
+export const LEG_SECONDS = { min: 0.2, max: 60 };
+export const MAX_PAUSE = 30;
+
 /** Most parts a video can be cut into. */
-export const MAX_PARTS = 20;
+export const MAX_PARTS = 32;
 
 export function defaultVideo(): VideoSettings {
   return {
@@ -91,6 +95,8 @@ export function defaultVideo(): VideoSettings {
     points: false,
     photoSeconds: 2.5,
     cuts: [],
+    sections: {},
+    sectionTeam: null,
     partLabel: true,
     partIntro: true,
     partOutro: true,
@@ -176,13 +182,12 @@ function readLeg(raw: any): Leg {
     color: isColor(raw.color) ? raw.color : leg.color,
     line: oneOf(raw.line, ["solid", "dashed", "dotted"] as const, leg.line),
     width: number(raw.width, 1, 12, leg.width),
-    // Parts of a leg with bend points can be shorter than a second.
-    duration: number(raw.duration, 0.2, 60, leg.duration),
+    duration: number(raw.duration, LEG_SECONDS.min, LEG_SECONDS.max, leg.duration),
     // Files from before auto pace keep their durations.
     autoDuration: bool(raw.autoDuration, false),
     overlap: oneOf(raw.overlap, ["auto", "group", "side", "combine"] as const, "auto"),
     markerShape: oneOf(raw.markerShape, ["auto", ...MARKER_SHAPES] as const, "auto"),
-    hold: number(raw.hold, 0, 30, 0),
+    hold: number(raw.hold, 0, MAX_PAUSE, 0),
     easing: readCurve(raw.easing, "ease"),
     // Files from before the video-wide camera kept the camera and zoom on every leg.
     camera: oneOf(raw.camera, ["auto", "follow", "overview", "fixed"] as const, raw.camera === undefined ? "auto" : "follow"),
@@ -435,6 +440,8 @@ function readVideo(v: any = {}): VideoSettings {
     points: bool(v.points, video.points),
     photoSeconds: number(v.photoSeconds, 1, 10, video.photoSeconds),
     cuts: Array.isArray(v.cuts) ? v.cuts.filter((id: unknown) => typeof id === "string" && id.length <= 40).slice(0, MAX_PARTS - 1) : [],
+    sections: readSections(v.sections),
+    sectionTeam: typeof v.sectionTeam === "string" && v.sectionTeam ? v.sectionTeam.slice(0, 40) : null,
     partLabel: bool(v.partLabel, video.partLabel),
     partIntro: bool(v.partIntro, video.partIntro),
     partOutro: bool(v.partOutro, video.partOutro),
@@ -525,11 +532,29 @@ function readVersion3(data: any): Project {
   const project: Project = { stops, teams, pictures, timing: readTiming(data.timing), theme: readTheme(data.theme), video: readVideo(data.video) };
   // Stops get new ids when a file opens; the cuts for parts follow them (they were lost before).
   project.video.cuts = project.video.cuts.map((id) => ids.get(id)).filter(Boolean) as string[];
+  // Section names follow their cuts to the new ids ("start" stays); names of cuts that are gone go with them.
+  project.video.sections = Object.fromEntries(Object.entries(project.video.sections)
+    .map(([key, value]) => [key === "start" ? key : ids.get(key), value] as const)
+    .filter((entry): entry is [string, { name: string }] => Boolean(entry[0]) && (entry[0] === "start" || project.video.cuts.includes(entry[0]!))));
+  // The cuts belong to one team: the one the camera followed in files from before (it decided it then).
+  if (project.video.sectionTeam && !teams.some((team: Team) => team.id === project.video.sectionTeam)) project.video.sectionTeam = null;
+  if (!project.video.sectionTeam && project.video.cuts.length && teams.some((team: Team) => team.id === project.video.follow)) project.video.sectionTeam = project.video.follow;
   if (project.video.follow !== "all" && !teams.some((team: Team) => team.id === project.video.follow)) project.video.follow = "all";
   // A switch to a team that isn't there (any more) keeps everyone in view instead.
   project.video.switches.forEach((item) => { if (item.follow !== "all" && !teams.some((team: Team) => team.id === item.follow)) item.follow = "all"; });
   tidySwitches(project.video);
   return pruneStops(project);
+}
+
+/** Section names from a file: at most one per cut and a start, names kept short. */
+function readSections(value: unknown): Record<string, { name: string; title?: boolean }> {
+  const sections: Record<string, { name: string; title?: boolean }> = {};
+  if (!value || typeof value !== "object") return sections;
+  for (const [key, raw] of Object.entries(value as Record<string, any>).slice(0, MAX_PARTS)) {
+    if (key.length > 40) continue;
+    sections[key] = { name: text(raw?.name, 40, ""), ...(raw?.title === true ? { title: true } : {}) };
+  }
+  return sections;
 }
 
 /** Wraps a single route (versions 1 and 2) into one team. */

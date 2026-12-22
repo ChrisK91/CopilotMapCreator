@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
-import { addStop, loadProject, openLeg, openPreview, routeReady, saveProject, scrubTo, setBound, settle } from "../helpers";
+import { addStop, loadProject, openLeg, openPreview, routeReady, saveProject, scrubTo, setBound, settle, openLegPanel, openItemCard } from "../helpers";
 
 test.use({ permissions: ["clipboard-read", "clipboard-write"] });
 
@@ -213,7 +213,7 @@ test("editing: follow switches, perspectives, timecode, markers, points, news", 
   await page.click("#tab-route");
   await page.locator(".team-chip", { hasText: "Team B" }).first().click();
   const leg = await openLeg(page, 0);
-  if (!(await leg.locator(".leg-details").isVisible())) await leg.locator(".leg-more > summary").click();
+  await openLegPanel(leg, "Teams");
   await leg.locator("button", { hasText: "Add points" }).click();
   const row = leg.locator(".award-row").first();
   await row.locator('input[aria-label="Points of award 1"]').fill("5"); await row.locator('input[aria-label="Points of award 1"]').dispatchEvent("change");
@@ -272,9 +272,9 @@ test("editing: follow switches, perspectives, timecode, markers, points, news", 
   await page.locator(".team-chip", { hasText: "Team A" }).first().click();
   const followFold = async () => {
     const l = await openLeg(page, 0);
-    if (!(await l.locator(".leg-details").isVisible())) await l.locator(".leg-more > summary").click();
-    const fold = l.locator("details.camera-stops");
-    if (!(await fold.evaluate((d: HTMLDetailsElement) => d.open))) await fold.locator(":scope > summary").click();
+    await openLegPanel(l, "Camera");
+    const fold = l.locator(".camera-stops");
+    await openItemCard(fold);
     return fold;
   };
   const beforeFollow = await (await followFold()).innerText();

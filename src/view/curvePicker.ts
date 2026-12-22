@@ -69,7 +69,7 @@ export interface CurveChipOptions {
   /** The curve now; null = inherited (only with `inherit`). */
   get: () => Easing | null;
   set: (curve: Easing | null) => void;
-  /** A first menu item that gives the choice back, e.g. "Video setting (Smooth)" (its curve gives the picture). */
+  /** A first menu item that gives the choice back, e.g. "Video (Smooth)" (its curve gives the picture). */
   inherit?: () => { label: string; curve: Easing };
   /** The control's accessible name: "Camera motion". */
   label: string;

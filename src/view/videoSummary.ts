@@ -78,7 +78,7 @@ export function renderVideoSummaries(project: Project, photos: boolean) {
   // News and overlap: shown with teams (renderFollow); here only their words.
   const words = (id: string, text: string) => { const element = document.getElementById(id); if (element) element.textContent = text; };
   words("news-hint", NEWS_HINTS[video.news] ?? "");
-  words("overlap-hint", `${OVERLAP_HINTS[video.overlap] ?? ""} A leg can choose its own (Style, camera & more → Teams).`);
+  words("overlap-hint", `${OVERLAP_HINTS[video.overlap] ?? ""} A leg can choose its own (All settings → Teams).`);
   document.getElementById("credits-hint")?.toggleAttribute("hidden", video.credits);
   document.getElementById("phone-quality-hint")?.toggleAttribute("hidden", video.quality <= 720 || !matchMedia("(max-width: 760px), (pointer: coarse)").matches);
   // The key colour only matters for the keyed grounds.

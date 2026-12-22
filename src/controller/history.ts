@@ -58,7 +58,21 @@ export function describeChange(before: string, after: string): string {
     if (!same("pictures")) return "Changed pictures";
     if (!same("theme")) return "Map style";
     if (!same("timing")) return "Timing";
-    if (!same("video")) return "Video settings";
+    if (!same("video")) {
+      // Only the sections changed: a few words on which way.
+      const sections = (p: any) => Object.keys(p.video.sections ?? {}).filter((key) => key !== "start" && p.video.cuts.includes(key));
+      const names = (p: any) => JSON.stringify(Object.values(p.video.sections ?? {}).map((section: any) => section.name));
+      const rest = (p: any) => JSON.stringify({ ...p.video, cuts: 0, sections: 0 });
+      if (rest(a) === rest(b)) {
+        const before = sections(a).length;
+        const after = sections(b).length;
+        if (after !== before) return after > before ? "Added a section" : "Joined sections";
+        const titles = (p: any) => JSON.stringify(Object.values(p.video.sections ?? {}).map((section: any) => section.title === true));
+        if (titles(a) !== titles(b)) return "Changed a section title";
+        return names(a) !== names(b) ? "Renamed a section" : "Changed the parts";
+      }
+      return "Video settings";
+    }
   } catch { /* unreadable: a generic label */ }
   return "Change";
 }
@@ -171,6 +185,8 @@ export function setupHistory() {
     if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
     // Text fields keep their own undo.
     const target = event.target as HTMLElement;
+    // A dialog over the editor works on the trip as it is: nothing changes behind it.
+    if (document.querySelector("dialog[open]")) return;
     if (target.matches("input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]), textarea, select")) return;
     const key = event.key.toLowerCase();
     if (key === "z" && !event.shiftKey) { event.preventDefault(); undo(); }

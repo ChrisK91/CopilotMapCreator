@@ -29,6 +29,10 @@ Teams are optional (⋯ menu → Teams). A trip always has at least one team; wi
 - **Shaping points** added on a shared stretch go into every team that uses it.
 - **Video:** all teams move at once; the video lasts as long as the slowest team. The camera follows one team or keeps everyone in view (`video.follow`, also switchable in the preview). Markers of teams that come close change smoothly with their distance on screen, so they never jump (`travelerData` in `view/mapStyle.ts`): "group" slides them into the leading marker with a "+n" badge, "side" lets them travel next to each other, "combine" melts them into one round marker with a slice per team (picture, or color and emoji); a slice grows as its team comes closer, rounded to eighths so only a few versions are painted. The video sets the default (`video.overlap`); each leg can override it (`leg.overlap`, "auto" = video setting). For a pair of teams, the earlier team's leg setting wins, then the later team's. With every team in view, the closest zoom is each team's own blended camera zoom, averaged over ±1 s of video, so a team starting a leg doesn't make the view lurch. Each team's leg camera still counts there (`teamArea` in `model/camera.ts`): a followed leg asks for its marker, a whole-leg view for its leg, a fixed view for its place and the marker, a camera step for its area (with the same 30 % moves); the areas blend from leg to leg like the cameras, and the frame fits all of them. Tilt and turn stay the video's (a leg's own angle and "turn with the route" need one followed team); the leg settings and the Video tab say so; with several teams each marker ring has the team color, and the leg caption turns into a team legend.
 
+### Owner team of sections
+
+Sections and parts are cut at the moment one team leaves a stop: `video.sectionTeam` (a select in the Parts dialog, default the first team). The followed team does not matter.
+
 ### Teams in the video
 
 - **Leaderboard** (`video.leaderboard`, shown with two or more teams): finished teams in finish order with 🏁, then the rest by progress along their own route. Hidden during the opening.

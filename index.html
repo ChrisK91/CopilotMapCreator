@@ -34,6 +34,7 @@
               <button class="menu-item phone-only" id="share-item" type="button">Share a link</button>
               <button class="menu-item" id="history-item" type="button">History &amp; versions…</button>
               <button class="menu-item" id="photos-item" type="button">Trip from photos…</button>
+              <button class="menu-item plan-only" id="plan-item" type="button">Trip as text…</button>
               <div class="menu-divider" role="separator"></div>
               <p class="menu-label">Extras</p>
               <label class="switch menu-switch"><input type="checkbox" id="teams-switch"><span><b>Teams</b><small id="teams-switch-note">Several markers racing</small></span></label>
@@ -147,7 +148,7 @@
             <label class="switch" id="points-field" hidden title="Advanced: rank teams by points you give along their legs"><input type="checkbox" id="points-switch" data-bind="video.points"><span>Points scoring</span></label>
           </div>
           <p class="hint hint-warn" id="credits-hint" hidden>Map credits off: only for strictly private videos. The map data licences require them when you share or publish.</p>
-          <p class="hint" id="points-hint" hidden>The leaderboard ranks teams by points. Give points on a leg (Style, camera &amp; more → Teams), or at a moment with Moment in the preview.</p>
+          <p class="hint" id="points-hint" hidden>The leaderboard ranks teams by points. Give points on a leg (All settings → Teams), or at a moment with Moment in the preview.</p>
           <label class="field field-row range-row"><span class="field-label">Marker size</span><input type="range" min="0.5" max="2" step="0.1" data-bind="video.traveler.size" data-readout="times" aria-label="Marker size"><output class="range-value" aria-hidden="true"></output></label>
           <div class="switches"><label class="switch" id="marker-perspective-field" title="Tilted and 3D views: the marker looks smaller far away and larger close up. Off: it keeps its size on screen"><input type="checkbox" data-bind="video.traveler.perspective"><span>Marker size follows perspective (tilted views)</span></label></div>
           <div class="field field-wide" id="marker-style-field">
@@ -216,7 +217,7 @@
           <h2>Fine-tuning</h2>
           <details class="more more-section video-more" id="camera-section">
             <summary><span class="summary-title">Camera</span><span class="summary-value" data-summary="camera"></span></summary>
-            <p class="hint">What every leg does unless it has its own setting (open a leg, then “Style, camera &amp; more”).</p>
+            <p class="hint">What every leg does unless it has its own setting (open a leg, then “All settings”).</p>
             <span class="field-label">View</span>
             <div class="segmented" role="radiogroup" aria-label="Camera view">
               <label><input type="radio" name="camera-mode" value="follow" data-bind="video.camera.mode"><span>Follow the marker</span></label>
@@ -437,7 +438,7 @@
       <main class="map-area" aria-label="Map">
         <div class="map-stage">
           <div id="editor-map" class="editor-map"></div>
-          <p class="map-busy" id="map-busy" role="status" aria-live="polite" hidden><span class="spinner" aria-hidden="true"></span><span id="map-busy-text"></span></p>
+          <p class="map-busy" id="map-busy" role="status" aria-live="polite" hidden><span class="spinner" aria-hidden="true"></span><span id="map-busy-text"></span><button type="button" class="map-busy-cancel" id="map-busy-cancel" hidden>Cancel</button></p>
           <div class="frame-guide" id="frame-guide" hidden aria-hidden="true"><div class="frame-box" id="frame-box"><span class="frame-label" id="frame-label"></span><span class="frame-marker" id="frame-marker" hidden><span class="frame-ahead" id="frame-ahead"></span><span class="frame-marker-label" id="frame-marker-label">marker</span></span></div></div>
           <div class="map-tools">
             <button class="button button-light trip-check" id="trip-check" type="button" title="Trip check" hidden></button>
@@ -488,6 +489,7 @@
     </div>
 
     <dialog class="shortcuts history-panel" id="history-panel" aria-labelledby="history-title"></dialog>
+    <dialog class="shortcuts plan-panel" id="plan-dialog" aria-labelledby="plan-title"></dialog>
     <dialog class="shortcuts photo-panel" id="photos-panel" aria-labelledby="photos-title"></dialog>
 
     <dialog class="shortcuts" id="shortcuts" aria-labelledby="shortcuts-title">

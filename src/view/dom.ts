@@ -84,14 +84,39 @@ export function stepper(options: { value: number; min: number | (() => number); 
   let fit = () => {};
   if (unit) {
     const longest = Math.min(5, Math.max(String(minOf()).length, String(max).length, String(options.value).length) + (decimals ? 2 : 0));
-    field.style.width = `calc(${longest + unit.length}ch + 20px)`;
+    // With the zero word ("auto") shown, the unit is hidden and the word needs the room.
+    field.style.width = `calc(${Math.max(longest + unit.length, zeroLabel?.length ?? 0)}ch + 20px)`;
     fit = () => { input.style.width = `${Math.max(1, Math.min(Math.max(longest, zeroLabel?.length ?? 0), input.value.length || (zeroLabel?.length ?? 1)))}ch`; };
     input.addEventListener("input", fit);
     fit();
   }
-  if (zeroLabel && options.value === 0) { input.value = ""; input.placeholder = zeroLabel; field.classList.add("is-zero"); }
+  // The box is sized after the zero word is set: sized before, it was 1ch wide and showed "a".
+  if (zeroLabel && options.value === 0) { input.value = ""; input.placeholder = zeroLabel; field.classList.add("is-zero"); fit(); }
   const control = h("span", { class: "stepper" }, button("remove", -step, "Less"), field, button("add", step, "More"));
   return Object.assign(words ? h("span", { class: "stepper-with-words" }, control, words) : control, { setValue });
+}
+
+let segmentedGroups = 0;
+/**
+ * A few short choices side by side (radio buttons drawn as one pill). `inherited`: the choice that takes the
+ * video's value; while it is on, the control reads muted, and any other choice marks it as the leg's own (`is-own`).
+ */
+export function segmented<T extends string>(options: { value: T; label: string; choices: { value: T; text: string; title?: string }[]; inherited?: T; onChange(value: T): void }) {
+  const name = `segmented-${(segmentedGroups += 1)}`;
+  const radios = options.choices.map((choice) => h("input", { type: "radio", name, value: choice.value,
+    on: { change: () => { mark(); options.onChange(choice.value); } } }));
+  const root = h("div", { class: "segmented segmented-small segmented-fit", role: "radiogroup", "aria-label": options.label },
+    ...options.choices.map((choice, i) => h("label", { title: choice.title }, radios[i], h("span", {}, choice.text))));
+  const value = () => radios.find((radio) => radio.checked)?.value as T;
+  const mark = () => {
+    if (options.inherited === undefined) return;
+    root.classList.toggle("is-inherited", value() === options.inherited);
+    root.classList.toggle("is-own", value() !== options.inherited);
+  };
+  /** Shows a choice that was made elsewhere. */
+  const setValue = (next: T) => { radios.forEach((radio) => { radio.checked = radio.value === next; }); mark(); };
+  setValue(options.value);
+  return Object.assign(root, { setValue, get: value });
 }
 
 /** A phone or small tablet (touch, small screen): export defaults to 720p there. */
@@ -134,13 +159,20 @@ export function markPending(kind: string, on: boolean) {
   else waiting.delete(kind);
   showPending();
 }
-export function setBusy(kind: string, label: string) {
+const busyCancels = new Map<string, () => void>();
+/** `cancel`: gives the chip a Cancel button for work the person can stop (a list being looked up). */
+export function setBusy(kind: string, label: string, cancel?: () => void) {
   if (label) busyLabels.set(kind, label);
   else busyLabels.delete(kind);
+  if (label && cancel) busyCancels.set(kind, cancel);
+  else busyCancels.delete(kind);
   showPending();
   const chip = $("#map-busy");
   chip.hidden = !busyLabels.size;
   $("#map-busy-text").textContent = [...busyLabels.values()].join(" · ");
+  const button = $<HTMLButtonElement>("#map-busy-cancel");
+  button.hidden = !busyCancels.size;
+  button.onclick = () => { for (const stop of [...busyCancels.values()]) stop(); };
 }
 
 export function download(blob: Blob, filename: string) {

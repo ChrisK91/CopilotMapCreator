@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "../fixtures";
 import { fixedLegs } from "../camera";
-import { loadProject, openLeg, openPreview, routeReady, saveProject, scrubTo, stageIdle, teamsOn } from "../helpers";
+import { loadProject, openLeg, openPreview, routeReady, saveProject, scrubTo, stageIdle, teamsOn, openLegPanel } from "../helpers";
 
 const contract = (name: string) => JSON.parse(readFileSync(fileURLToPath(new URL(`../../fixtures/contract/${name}`, import.meta.url)), "utf8"));
 
@@ -18,7 +18,7 @@ test("every team in view: the leg and the Video tab say which settings count", a
   await loadProject(page, data);
   await page.click("#tab-route");
   const leg = await openLeg(page, 0);
-  if (!(await leg.locator(".leg-details").isVisible())) await leg.locator(".leg-more > summary").click();
+  await openLegPanel(leg);
   await expect(leg).toContainText("keeps every team in view");
   await page.click("#tab-video");
   await expect(page.locator("#follow-hint")).toBeVisible();

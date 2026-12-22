@@ -111,6 +111,11 @@ export function setupVersions() {
     draw();
     if (!dialog.open) dialog.showModal();
   });
+  dialog.addEventListener("close", () => {
+    // Its menu item is hidden again, so the browser has nowhere to put the focus: the menu's button.
+    const at = document.activeElement;
+    if (!at || at === document.body || dialog.contains(at)) $("#menu summary").focus();
+  });
   dialog.addEventListener("click", (event) => {
     if (event.target === dialog || (event.target as HTMLElement).closest("[data-close]")) dialog.close();
   });
