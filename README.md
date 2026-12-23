@@ -25,13 +25,13 @@ I really like maps with an animated route in my holiday videos. I used to draw t
 
 ## Three videos
 
-The previews are sped up. Click one to open the real video.
+Click one to open it in better quality.
 
 **The road trip.** Five stops, a title and three photos. I told it to be 30 seconds long and it was. No camera settings touched, this is what you get in about five minutes.
 
 [![Road trip through Portugal](docs/readme/road-trip.webp)](docs/readme/road-trip.mp4)
 
-**Round the world.** One traveller, three continents, 47 seconds. Trains, planes and a rental car on a globe, with chapter titles, photos, a bento break near Mount Fuji, a circle around Kyoto and a short detour of the camera to look at Big Sur. The [script](docs/readme/round-the-world.md) says what happens when, and the [project file](docs/readme/round-the-world.project.json) opens in the app if you want to take it apart.
+**Round the world.** One traveller, three continents, 51 seconds. Trains, planes that fly in an arc over the globe and a rental car, with chapter titles, photos, a bento break near Mount Fuji, a circle around Kyoto and a short detour of the camera to look at Big Sur. At the end the globe turns once, because a trip like this doesn't fit on one side. The [script](docs/readme/round-the-world.md) says what happens when, and the [project file](docs/readme/round-the-world.project.json) opens in the app if you want to take it apart.
 
 [![Round the world](docs/readme/round-the-world.webp)](docs/readme/round-the-world.mp4)
 
@@ -54,7 +54,7 @@ That's it. Apart from that you can ignore everything below.
 
 - **Timeline.** The whole video sits under the map. Click a moment to see it, drag legs and pauses longer or shorter, or just say how long the video should be.
 - **Camera.** Presets, or your own zoom, tilt and speed. *Add at …* puts a camera move, a detour to a nice view or a wait with a caption at any moment. You can drag them on the timeline or directly on the map.
-- **3D and globe.** Tilted maps, terrain, buildings, planes that fly in an arc.
+- **3D and globe.** Tilted maps, terrain, buildings, planes that fly in an arc (also over the globe).
 - **Teams.** Several markers race at once, with a leaderboard, points, real departure times and a camera that switches between them.
 - **Chapters and photos.** Title cards for sections, and up to six photos when the marker arrives.
 - **For your own edit.** Up to 4K and 60 fps, parts, one video per team, a timecode track, YouTube chapters, or the route alone on a key colour.
