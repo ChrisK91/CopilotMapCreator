@@ -10,6 +10,8 @@ export interface Fakes {
   failRoutes: Set<string>;
   /** The rail router refuses stretches over `km`, and the next `flaky` requests, like the real one. */
   rail: { km: number | null; flaky: number };
+  /** The status a map or height tile answers with instead of its picture (null: it works). */
+  tileStatus: (url: string) => number | null;
 }
 
 export const PLACES: Record<string, [number, number]> = { berlin: [52.52, 13.405], prague: [50.075, 14.437], vienna: [48.208, 16.373], paris: [48.857, 2.352] };
@@ -27,7 +29,7 @@ const station = (name: string, lat: number, lon: number, type: string, category 
   ({ lat: String(lat), lon: String(lon), name: name.split(",")[0], display_name: name, category, type });
 
 export function newFakes(): Fakes {
-  return { requests: [], failRoutes: new Set(), rail: { km: null, flaky: 0 } };
+  return { requests: [], failRoutes: new Set(), rail: { km: null, flaky: 0 }, tileStatus: () => null };
 }
 
 /** Answers every request the app makes to a map, routing or search service; anything else is refused. */
@@ -38,6 +40,8 @@ export async function installFakes(context: BrowserContext, fakes: Fakes, origin
     const json = (body: unknown, status = 200) => route.fulfill({ status, json: body, headers: CORS });
     if (u.startsWith(origin)) return route.continue();
     if (u === "https://tiles.openfreemap.org/planet") return json({ tilejson: "3.0.0", tiles: ["https://tiles.openfreemap.org/test/{z}/{x}/{y}.pbf"], minzoom: 0, maxzoom: 14 });
+    const down = u.startsWith("https://tiles.openfreemap.org/test/") || u.includes("elevation-tiles-prod/") ? fakes.tileStatus(u) : null;
+    if (down) return route.fulfill({ status: down, body: "", headers: CORS });
     if (u.startsWith("https://tiles.openfreemap.org/test/")) {
       const [z, x, y] = u.split("/test/")[1].split(".")[0].split("/").map(Number);
       return route.fulfill({ body: tile(z, x, y), contentType: "application/x-protobuf", headers: CORS });

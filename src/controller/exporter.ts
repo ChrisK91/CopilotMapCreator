@@ -6,7 +6,8 @@ import { store } from "../model/store";
 import { buildTimeline } from "../model/clock";
 import { partDuration, type Part } from "../model/parts";
 import { describeFrame, frameSize, SHORT_SIDE } from "../view/scene";
-import { heightsLoading } from "../services/elevation";
+import { failedHeights, heightsLoading, retryHeights } from "../services/elevation";
+import { TileGaps } from "../model/tileGaps";
 import type { Stage } from "../view/Stage";
 import { heavy3d } from "../model/view3d";
 
@@ -95,9 +96,9 @@ export const freezeTrip = (): Trip => ({
 
 /**
  * Exports the whole video, a part, or only `range` of it (seconds of that video; exactly that
- * stretch, without the still end).
+ * stretch, without the still end). What failed to load is noted in `gaps`.
  */
-export async function exportVideo(stage: Stage, { project, routes, paths }: Trip, onProgress: (share: number) => void, signal: AbortSignal, part: Part | null = null, range: Range | null = null): Promise<ExportResult> {
+export async function exportVideo(stage: Stage, { project, routes, paths }: Trip, onProgress: (share: number) => void, signal: AbortSignal, part: Part | null = null, range: Range | null = null, gaps = new TileGaps()): Promise<ExportResult> {
   // Loaded only when needed; it is not used anywhere else.
   const { BufferTarget, CanvasSource, getFirstEncodableVideoCodec, Mp4OutputFormat, Output, Quality } = await import("mediabunny");
   const { fps, bitrate } = project.video;
@@ -126,6 +127,7 @@ export async function exportVideo(stage: Stage, { project, routes, paths }: Trip
   let slowFrames = 0;
   let frames = 0;
   const started = performance.now();
+  const waitedBefore = gaps.waited;
   try {
     await output.start();
     // The last frame stays on screen a little longer (`endHold`), so the video doesn't end abruptly.
@@ -135,8 +137,7 @@ export async function exportVideo(stage: Stage, { project, routes, paths }: Trip
     frames = Math.max(1, Math.ceil((to - from + (range ? 0 : project.video.endHold)) * fps));
     for (let i = 0; i < frames; i += 1) {
       if (signal.aborted) throw new DOMException("Export cancelled.", "AbortError");
-      stage.render(await completeFrame(project, routes, paths, Math.min(to, from + i / fps), part));
-      if (!(await stage.settle())) slowFrames += 1;
+      if (!(await drawFrame(stage, { project, routes, paths }, Math.min(to, from + i / fps), part, gaps, i / fps, signal))) slowFrames += 1;
       stage.composite(context, scale);
       await source.add(i / fps, 1 / fps);
       onProgress((i + 1) / frames);
@@ -158,8 +159,44 @@ export async function exportVideo(stage: Stage, { project, routes, paths }: Trip
   }
   const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "video/mp4" });
   // Sizes are learned as if at "standard" and 30 fps, so every choice can be estimated from them.
-  learn(speedKey(project.video.quality, heavy3d(project.video)), { msPerFrame: (performance.now() - started) / frames, bytesPerSecond: blob.size / (frames / fps) / sizeFactor(bitrate, fps) });
+  learn(speedKey(project.video.quality, heavy3d(project.video)), { msPerFrame: (performance.now() - started - (gaps.waited - waitedBefore)) / frames, bytesPerSecond: blob.size / (frames / fps) / sizeFactor(bitrate, fps) });
   return { blob, slowFrames, frames };
+}
+
+/** Waits, unless the export is cancelled. */
+const pause = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, reject) => {
+  const cancel = () => { clearTimeout(timer); reject(new DOMException("Export cancelled.", "AbortError")); };
+  const timer = setTimeout(() => { signal?.removeEventListener("abort", cancel); resolve(); }, ms);
+  if (signal?.aborted) cancel();
+  else signal?.addEventListener("abort", cancel, { once: true });
+});
+
+/**
+ * Draws a frame with everything it needs. What failed to load is asked for again a few times; what
+ * is still missing then is noted in `gaps` (at `at` seconds of the file). False: the map was too slow.
+ */
+async function drawFrame(stage: Stage, { project, routes, paths }: Trip, time: number, part: Part | null, gaps: TileGaps, at?: number, signal?: AbortSignal): Promise<boolean> {
+  let frame = await completeFrame(project, routes, paths, time, part);
+  while (frame.heightsFailed) {
+    const again = gaps.retry(failedHeights().map((tile) => ({ source: "heights", tile })));
+    if (!again.tiles.length) break;
+    await pause(again.delay, signal);
+    retryHeights(again.tiles.map((entry) => entry.tile!));
+    frame = await completeFrame(project, routes, paths, time, part);
+  }
+  stage.render(frame);
+  let settled = await stage.settle();
+  let failed = stage.failedTiles();
+  while (failed.length) {
+    const again = gaps.retry(failed);
+    if (!again.tiles.length) break;
+    await pause(again.delay, signal);
+    stage.retryTiles(again.tiles);
+    settled = await stage.settle();
+    failed = stage.failedTiles();
+  }
+  gaps.note([...failed.map((entry) => entry.source), ...(frame.heightsFailed ? ["heights"] : [])], at);
+  return settled;
 }
 
 /** A frame whose ground heights have all arrived (on terrain the camera's height needs them). */
@@ -174,8 +211,8 @@ async function completeFrame(project: Project, routes: Route[], paths: LatLng[][
   return frame;
 }
 
-/** One frame at export resolution as PNG. */
-export async function exportStill(stage: Stage, { project, routes, paths }: Trip, time: number, part: Part | null = null): Promise<Blob> {
+/** One frame at export resolution as PNG. What failed to load is noted in `gaps`. */
+export async function exportStill(stage: Stage, { project, routes, paths }: Trip, time: number, part: Part | null = null, gaps = new TileGaps()): Promise<Blob> {
   const frame = frameSize(project);
   const scale = project.video.quality / SHORT_SIDE;
   const canvas = document.createElement("canvas");
@@ -184,8 +221,7 @@ export async function exportStill(stage: Stage, { project, routes, paths }: Trip
   const previousRatio = stage.map.getPixelRatio();
   stage.setPixelRatio(scale);
   try {
-    stage.render(await completeFrame(project, routes, paths, time, part));
-    await stage.settle();
+    await drawFrame(stage, { project, routes, paths }, time, part, gaps);
     stage.composite(canvas.getContext("2d")!, scale);
   } finally {
     stage.setPixelRatio(previousRatio);

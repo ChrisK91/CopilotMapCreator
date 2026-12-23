@@ -30,6 +30,7 @@ CLAUDE.md (section 3) keeps only the general lessons; these are the area-specifi
   - Place ranks are not stable between levels (about 14 % change). Only rank bands whose members almost all arrive with the level are grouped; the few others fade briefly.
   - Grouped name layers lie **below** the rest, so the bigger names keep their collision priority.
   - The fade samples the camera on a 0.1 s grid and keeps those zooms between frames (`zoomMemo`, keyed by everything that moves the camera). Without that, the extra camera calls made a Chase-cam frame 10–28 ms instead of 1–2.
+- **`idle` doesn't mean that every tile arrived.** A tile that failed (500, 429, offline) counts as loaded, so gaps went into exports without a word. Read `Stage.failedTiles` after `settle`. An `error` listener on the map also turns off MapLibre's own logging: log the error there.
 - **Don't wait on `isStyleLoaded()` to set source data.** It is also false while a source is still processing earlier data, and the `styledata` event it then waited for may never come: after reopening the preview, the travelled route stayed undrawn. `applyData` now sets data on every source that exists and waits only for missing ones. Restyles are skipped when nothing in the style changed (the Follow switch and captions don't change the map).
 
 ### Moving marker

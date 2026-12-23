@@ -17,7 +17,7 @@ import { legRuns } from "../model/runs";
 import { partDuration, partTitle, type Part } from "../model/parts";
 import { titleCardAt, titleCards } from "../model/sections";
 import { followAt, followBlends, withVisits } from "../model/follow";
-import { groundAt } from "../services/elevation";
+import { groundAt as heightAt, heightFailed } from "../services/elevation";
 import { AWARD_SECONDS, scoresAt, signed, timedAwards } from "../model/points";
 import { timedWaits } from "../model/waits";
 import { cameraCurve, ease as easeCurve } from "../model/easing";
@@ -54,6 +54,8 @@ export interface FrameState {
   levels: Record<number, number>;
   /** On terrain: some ground heights for the camera were still loading (an export waits and draws again). */
   heightsMissing?: boolean;
+  /** On terrain: some of them failed to load, so the camera's height leaves them out. */
+  heightsFailed?: boolean;
   /** 3D: flights drawn as arcs above the map (heights in metres as drawn, from sea level). */
   arcs: FlightArc[];
 }
@@ -591,6 +593,12 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     };
   });
   let heightsMissing = false;
+  let heightsFailed = false;
+  const groundAt = (point: LatLng) => {
+    const height = heightAt(point);
+    if (height === null && heightFailed(point)) heightsFailed = true;
+    return height;
+  };
   // 3D: planes fly in an arc as high as a share of the flight's length (Map style → 3D view).
   const arcShare = video.view3d.mode !== "2d" && video.layers !== "overlay" ? video.view3d.arc : 0;
   const drawnHeight = terrainOn(video) && !groundOnly(video.layers) ? video.view3d.exaggeration : 0;
@@ -681,8 +689,10 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   if (smoothing > 0) {
     const result = smoothHeight(camera, frame, video.view3d.exaggeration, smoothing, at, (step) => {
       if (zoomMemo.heights.has(step)) return zoomMemo.heights.get(step);
-      const height = groundAt(cameraAtStep(step * HEIGHT_GRID).center);
-      if (height !== undefined) zoomMemo.heights.set(step, height);
+      const { center } = cameraAtStep(step * HEIGHT_GRID);
+      const height = groundAt(center);
+      // A height that failed to load isn't kept: it may be asked for again.
+      if (height !== undefined && (height !== null || !heightFailed(center))) zoomMemo.heights.set(step, height);
       return height;
     }, groundAt);
     if (result.missing) heightsMissing = true;
@@ -1037,6 +1047,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     camera,
     levels,
     heightsMissing,
+    heightsFailed,
     arcs,
     // "Overlay only" keeps just the text cards, on the key colour, to lay over other footage.
     data: video.layers === "overlay" ? {

@@ -1593,6 +1593,7 @@ details[open] > .card-line .card-chevron { transform: rotate(180deg); }
   [data-view="video"] .dock { grid-area: 2 / 1 / 3 / -1; }
   [data-view="video"] .phone-card { grid-area: 1 / 2; padding: 8px; }
   [data-view="video"] .export-status { overflow: hidden; font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
+  [data-view="video"] .export-status[data-warning] { white-space: normal; }
 }
 
 /* Curve chip: a motion curve's shape and name; opens the menu of curves (view/curvePicker.ts). */

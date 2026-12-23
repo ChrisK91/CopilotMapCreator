@@ -4,6 +4,7 @@ import type { Camera } from "../model/camera";
 import { acrossDateLine, normalizeLongitude, wrappedLongitudeDelta } from "../model/geo";
 import { legKey, stopById } from "../model/project";
 import type { Route } from "../model/Route";
+import { TILE_SOURCES } from "../model/tileGaps";
 import { LAYERS, type LayerId } from "../model/themes";
 import type { LatLng, MapPicture, MapTheme, Overlap, Project, VideoLayers, VideoSettings } from "../model/types";
 import { combinedIcon, pictureIcon, stopIcon, travelerIcon } from "./images";
@@ -337,7 +338,7 @@ export function steadyTilt(map: maplibregl.Map) {
   // Only for sources not seen before: setting it also updates the style, which would loop.
   const done = new WeakSet<object>();
   const apply = () => {
-    for (const id of ["omt", "terrain", "dem"]) {
+    for (const id of Object.keys(TILE_SOURCES)) {
       const source = map.getSource(id);
       if (!source || done.has(source)) continue;
       done.add(source);

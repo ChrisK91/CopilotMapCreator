@@ -3,6 +3,7 @@ import { perspectiveScale, projectRaised, sightLine, type Camera, type FrameSize
 import { globeView, lineOnGlobe, raisedOnGlobe } from "../model/globe";
 import type { LatLng } from "../model/types";
 import * as maplibregl from "maplibre-gl";
+import { TILE_SOURCES, type FailedTile } from "../model/tileGaps";
 import type { MapTheme, VideoSettings } from "../model/types";
 import { styleExtras } from "../model/view3d";
 import { flagsReady } from "./flags";
@@ -54,6 +55,15 @@ export class Stage {
     });
     enableMapImages(this.map);
     steadyTilt(this.map);
+    // The map counts a tile that failed as loaded, and one that doesn't exist (404) comes without an
+    // error: so failures are noted here, also those from the preview before an export.
+    this.map.on("error", (event) => {
+      const { error, sourceId, tile } = event as maplibregl.ErrorEvent & { sourceId?: string; tile?: object };
+      // As the map does itself while nobody listens for errors.
+      console.error(error);
+      const failed = tile ?? (sourceId && this.map.getSource(sourceId));
+      if (failed) this.failed.add(failed);
+    });
     // Where the first marker sits and how high the camera's centre is once the frame is drawn,
     // readable for checks (vertical steadiness on terrain).
     this.map.on("idle", () => {
@@ -326,6 +336,40 @@ export class Stage {
       });
       this.map.triggerRepaint();
     });
+  }
+
+  /** Tiles (and sources, whose list of tiles didn't come) that reported an error since they were last asked for. */
+  private failed = new WeakSet<object>();
+
+  /** The tiles of this frame that failed to load (once it has settled). */
+  failedTiles(): FailedTile[] {
+    return Object.keys(TILE_SOURCES).flatMap((source): FailedTile[] => {
+      const manager = this.map.style?.tileManagers[source];
+      if (!manager || (!manager.used && !manager.usedForTerrain)) return [];
+      if (this.failed.has(manager.getSource())) return [{ source }];
+      return manager._inViewTiles.getAllTiles()
+        .filter((tile) => tile.state === "errored" && this.failed.has(tile))
+        .map((tile) => ({ source, tile: { z: tile.tileID.canonical.z, x: tile.tileID.canonical.x, y: tile.tileID.canonical.y } }));
+    });
+  }
+
+  /** Asks for these tiles again. */
+  retryTiles(list: FailedTile[]) {
+    for (const source of new Set(list.map((entry) => entry.source))) {
+      const manager = this.map.style?.tileManagers[source];
+      if (!manager) continue;
+      const own = manager.getSource();
+      if (this.failed.delete(own)) {
+        (own as maplibregl.VectorTileSource).load(true);
+        continue;
+      }
+      const tiles = list.flatMap((entry) => (entry.source === source && entry.tile ? [entry.tile] : []));
+      for (const tile of manager._inViewTiles.getAllTiles()) {
+        const { z, x, y } = tile.tileID.canonical;
+        if (tiles.some((one) => one.z === z && one.x === x && one.y === y)) this.failed.delete(tile);
+      }
+      this.map.refreshTiles(source, tiles);
+    }
   }
 
   /** Copies the finished frame (background, map, overlay) onto a canvas of the export size. */

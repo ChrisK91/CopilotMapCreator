@@ -132,6 +132,12 @@
       "layer": "unit",
       "file": "tests/unit/view/ending.test.ts",
       "title": "automatic: 6 s when the globe turns, else 3 s; seconds set by hand stay until they are made automatic again"
+    },
+    {
+      "pitfall": "The map counts a failed tile as loaded: gaps went into exports without a word",
+      "layer": "browser",
+      "file": "tests/browser/specs/creator-export.spec.ts",
+      "title": "the warning names the source and when"
     }
   ]
 }

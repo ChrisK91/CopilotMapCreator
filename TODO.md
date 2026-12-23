@@ -29,8 +29,6 @@ Feature ideas and open work, roughly by area. Nothing here is promised; the owne
 
 Built in this order. Simple use needs no new settings; the fine control is tucked away for experts.
 
-1. **Warning for failed map tiles** (reproduce first).
-   - MapLibre counts a failed tile as loaded, so `Stage.settle` only notices slow ones. Listen for tile errors, retry a few times, and name the source and video time in the export's warning.
 2. **More layers from the tiles we already load:** mountain peaks with heights, ice, rock, sand and wetland (one switch), ferries, paths and trails (Outdoor).
    - `readTheme` gives a missing layer the preset's setting: new layers need an explicit "off" for saved projects, saved styles and share links.
    - Give layers an optional "until" zoom, next to "from zoom".
