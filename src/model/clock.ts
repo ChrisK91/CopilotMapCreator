@@ -8,10 +8,10 @@ import type { LatLng, Leg, LegMode, Project, Team } from "./types";
 // Trip clock: legs leave and arrive at times of day, like a timetable. Teams then wait,
 // start late, take detours and meet again simply because of their times. Trip time is
 // turned into video time by a scale, and quiet stretches (nobody moving) can be skipped.
-// All times are minutes after midnight of the first day; a time earlier than the one
-// before it counts as the next day.
+// All times are minutes after midnight of the first day. A time under 24 h says no day: earlier
+// than the one before it, it counts as the next day (model/legTimes.ts writes the day along once there is one).
 
-const DAY = 24 * 60;
+export const DAY = 24 * 60;
 /** Teams start at 9:00 unless their first leg says otherwise. */
 export const DEFAULT_START = 9 * 60;
 /** A quiet stretch never takes longer than this in the video when skipping is on (seconds). */
@@ -32,6 +32,9 @@ export interface LegTimes {
   arriveEstimated: boolean;
   /** An entered time was too early (e.g. leaving before arriving) and was moved later. */
   conflict: boolean;
+  /** The entered times on their days, before they were moved later (without an entered one: the estimate). */
+  departAsked: number;
+  arriveAsked: number;
 }
 
 /** Rough travel time for a distance as the crow flies (roads and tracks wind: +30 %). */
@@ -48,16 +51,17 @@ export const estimateMinutes = (leg: Leg, path: LatLng[] | undefined) =>
 /** Longest trip the clock can hold (times beyond the first day carry their day). */
 export const MAX_DAYS = 31;
 
+/** An entered time this much too early (minutes) counts as the same day, one earlier than that as the next day. */
+export const TOO_EARLY = 6 * 60;
 /**
- * A time of day placed on the trip clock at or after `after`. Up to 6 hours earlier counts as the
- * same day (a typo or a too-early entry is pulled forward to `after`); earlier than that is the next day.
- * A time of 24 h or more already says its day (e.g. from photos), so only the "not before" rule applies.
+ * The day an entered time means when it can't be before `after`. Up to 6 hours earlier is the same day (a typo or a
+ * plan that no longer fits: the schedule pulls it forward to `after`); earlier than that is the next day.
+ * A time of 24 h or more already says its day (a trip of several days, photos).
  */
-function placeAfter(timeOfDay: number, after: number): number {
-  if (timeOfDay >= DAY) return Math.max(timeOfDay, after);
-  let value = timeOfDay + DAY * Math.floor(after / DAY);
-  if (value < after - 6 * 60) value += DAY;
-  return Math.max(value, after);
+function askedTime(entered: number, after: number): number {
+  if (entered >= DAY) return entered;
+  const value = entered + DAY * Math.floor(after / DAY);
+  return value < after - TOO_EARLY ? value + DAY : value;
 }
 
 /** Departure and arrival of every leg of a team; missing times are estimated from distance and mode. */
@@ -65,12 +69,13 @@ export function teamSchedule(team: Team, paths: LatLng[][] = []): LegTimes[] {
   const times: LegTimes[] = [];
   let clock = team.legs[0]?.depart ?? DEFAULT_START;
   team.legs.forEach((leg, i) => {
-    const depart = leg.depart === null ? clock : placeAfter(leg.depart, clock);
-    const arrive = leg.arrive === null ? depart + estimateMinutes(leg, paths[i]) : placeAfter(leg.arrive, depart + 1);
-    const moved = (entered: number | null, placed: number) => entered !== null && (entered >= DAY ? placed !== entered : placed % DAY !== entered);
+    const departAsked = leg.depart === null ? clock : askedTime(leg.depart, clock);
+    const depart = Math.max(departAsked, clock);
+    const arriveAsked = leg.arrive === null ? depart + estimateMinutes(leg, paths[i]) : askedTime(leg.arrive, depart + 1);
+    const arrive = Math.max(arriveAsked, depart + 1);
     times.push({
       depart, arrive, departEstimated: leg.depart === null, arriveEstimated: leg.arrive === null,
-      conflict: moved(leg.depart, depart) || moved(leg.arrive, arrive),
+      conflict: departAsked !== depart || arriveAsked !== arrive, departAsked, arriveAsked,
     });
     clock = arrive;
   });
@@ -339,11 +344,12 @@ function findMeetUps(teams: Team[], schedules: LegTimes[][]) {
   return meetUps.sort((p, q) => p.trip - q.trip);
 }
 
-/** Departure of another team from the same stop, for "leave together with …". */
+/** Departures of other teams from the same stop once this team is there, for "leave together with …". */
 export function departuresFrom(project: Project, schedules: LegTimes[][], team: Team, stopIndex: number) {
   const stopId = team.stopIds[stopIndex];
+  const there = schedules[project.teams.indexOf(team)]?.[stopIndex - 1]?.arrive ?? -Infinity;
   return project.teams.flatMap((other, t) => {
     if (other === team) return [];
-    return other.stopIds.flatMap((id, i) => (id === stopId && schedules[t][i] ? [{ team: other, minutes: schedules[t][i].depart }] : []));
+    return other.stopIds.flatMap((id, i) => (id === stopId && schedules[t][i]?.depart >= there ? [{ team: other, minutes: schedules[t][i].depart }] : []));
   });
 }

@@ -1,4 +1,5 @@
 import { formatClock, type Timeline } from "../model/clock";
+import { followAt } from "../model/follow";
 import { legMode, legZoom, zoomAlong } from "../model/camera";
 import { moveSpan } from "../model/cameraKeys";
 import { pace } from "../model/cameraTracks";
@@ -13,15 +14,15 @@ import type { CameraKey, Project } from "../model/types";
 import { runSeconds, waitTimes } from "../model/waits";
 import { ORBIT_TURN, orbitMotion } from "../model/cameraStops";
 import type { ItemKind } from "./itemCard";
-import { DETOUR_KINDS, secs, timelineMarks, videoClock, type MarkKind, type TimelineMark } from "./timelineMarks";
+import { DETOUR_KINDS, legTimesText, secs, timelineMarks, videoClock, type MarkKind, type TimelineMark } from "./timelineMarks";
 
 // What happens on one leg, as plain data for the close-up: every item of the marker, the camera and the screen
 // with its seconds in the video, in lanes, and what can be dragged of it. No DOM and no pixels here. What a drag
 // writes is in model/timelineEdit.ts.
 
-export type LaneName = "marker" | "moves" | "detours" | "screen";
-/** `travel`: the marker on its way between waits (not an item to pick). */
-export type LegItemKind = "travel" | "caption" | "photos" | Extract<MarkKind, "wait" | "pause" | "clockwait" | "move" | "hold" | "zoom" | "circle" | "event">;
+export type LaneName = "marker" | "camera" | "moves" | "detours" | "screen";
+/** `travel`: the marker on its way between waits, `with`: who the camera is with from the video's start (neither is an item to pick). */
+export type LegItemKind = "travel" | "with" | "caption" | "photos" | Extract<MarkKind, "wait" | "pause" | "clockwait" | "move" | "hold" | "zoom" | "circle" | "event" | "follow">;
 
 export interface LegItem {
   /** Stable while the leg keeps its items: "move:0". */
@@ -43,7 +44,9 @@ export interface LegItem {
   idle?: boolean;
   /** Where it is stored: a share of the way, or of the leg's time (a move on a leg with waits). */
   at?: number;
-  /** What a drag of it changes: a wait, a move or a detour its place, and with its `grips` its length; a pause only its length. */
+  /** A camera switch: the colour of the team it goes to (none: everyone). */
+  color?: string;
+  /** What a drag of it changes: a wait, a move or a detour its place, and with its `grips` its length; a camera switch its moment; a pause only its length. */
   drag?: TimedItem;
   grips?: ("start" | "end")[];
   /** On the item ("zoom 7 · 2 s") and in full (tooltip, screen readers). */
@@ -60,8 +63,10 @@ export interface LegView {
   last: number;
   icon: string;
   title: string;
-  /** "0:21.0–0:32.5 · travels 7.5 s, pause 4 s". */
+  /** "0:21.0–0:32.5 · travels 7.5 s, pause 4 s"; on the trip clock without the times. */
   says: string;
+  /** Trip clock: "~09:00 → 12:10". */
+  times: string | null;
   /** Its place among the team's legs, runs counted once. */
   number: number;
   count: number;
@@ -79,7 +84,7 @@ export interface LegView {
 export const shareOf = (view: Pick<LegView, "start" | "end">, time: number) => (time - view.start) / (view.end - view.start);
 export const timeAt = (view: Pick<LegView, "start" | "end">, share: number) => view.start + share * (view.end - view.start);
 
-const LANES: Record<LaneName, string> = { marker: "Marker", moves: "Moves", detours: "Detours", screen: "On screen" };
+const LANES: Record<LaneName, string> = { marker: "Marker", camera: "Camera with", moves: "Moves", detours: "Detours", screen: "On screen" };
 /** An item that goes on after the leg may show this much of the time after it (seconds, and share of the leg). */
 const AFTER = { seconds: 3, share: 0.5 };
 /** Room after a pause, so its end can be dragged on (seconds at least, and share of the leg). */
@@ -105,6 +110,9 @@ function moveWords(key: CameraKey) {
   return `${does} · ${key.seconds ? secs(key.seconds) : "auto"}`;
 }
 
+/** Whether there is something to say about who the camera is with on a team's legs: it changes, or it is another team all along. */
+const cameraLane = ({ teams, video }: Project, t: number) => teams.length > 1 && (video.switches.length > 0 || (video.follow !== "all" && video.follow !== teams[t].id));
+
 /** How many lanes the team's legs need at most: the close-up keeps room for them, so the picture above keeps its size from leg to leg. */
 export function laneCount(project: Project, t: number): number {
   const team = project.teams[t];
@@ -112,7 +120,7 @@ export function laneCount(project: Project, t: number): number {
   const { legs } = team;
   const screen = legs.some((leg) => leg.event || leg.waits.some((wait) => wait.note))
     || team.stopIds.slice(1).some((id) => { const stop = stopById(project, id); return Boolean(stop?.showMarker && stop.photos.length); });
-  return 1 + [legs.some((leg) => leg.keys.length && legMode(leg, { camera: project.video.camera }) === "follow"), legs.some((leg) => leg.cameraStops.length), screen].filter(Boolean).length;
+  return 1 + [cameraLane(project, t), legs.some((leg) => leg.keys.length && legMode(leg, { camera: project.video.camera }) === "follow"), legs.some((leg) => leg.cameraStops.length), screen].filter(Boolean).length;
 }
 
 /** Everything on leg `index` of team `t` (on the whole run it is part of), or null without such a leg. `shown`: the seconds the close-up keeps showing while something in it is dragged; `known`: the team's marks, when several legs are asked for at once (the map, which has no zoom line). */
@@ -192,7 +200,7 @@ export function legView(project: Project, timeline: Timeline, routes: Route[], t
   const usual = Math.min(latest, until + Math.max(AFTER.seconds, (until - start) * AFTER.share), Math.max(until, timeline.duration));
   const pauses = marker.some((item) => item.kind === "pause");
   const end = shown ? start + shown : pauses ? Math.max(usual, until + Math.max(PAUSE_ROOM.seconds, (until - start) * PAUSE_ROOM.share)) : usual;
-  const lanes = ([["marker", marker], ["moves", moves], ["detours", detours], ["screen", screen]] as const)
+  const lanes = ([["marker", marker], ["camera", cameraLane(project, t) ? cameraWith() : []], ["moves", moves], ["detours", detours], ["screen", screen]] as const)
     .filter(([, items]) => items.length)
     .map(([name, items]) => ({ name, label: LANES[name], rows: stack(items) }));
 
@@ -200,10 +208,32 @@ export function legView(project: Project, timeline: Timeline, routes: Route[], t
   const lengths = `travels ${secs(arrive - start)}${hold > 0.05 ? `, ${clock ? "then waits" : "pause"} ${secs(hold)}` : ""}`;
   return {
     team: t, first: run.first, last: run.last, icon: lead.icon, title: `${place(project, team.stopIds[run.first]) || "Start"} → ${to || "End"}`,
-    says: `${clock ? `${formatClock(clock[run.first].depart)}–${formatClock(clock[run.last].arrive)}` : `${videoClock(start, true)}–${videoClock(until, true)}`} · ${lengths}`,
+    says: clock ? lengths : `${videoClock(start, true)}–${videoClock(until, true)} · ${lengths}`,
+    times: clock ? legTimesText(clock, run.first, run.last) : null,
     number: leads.indexOf(run.first) + 1, count: leads.length, start, arrive, until, end, lanes,
     zoom: !known && moves.length ? zoomLine() : [],
   };
+
+  /** Who the camera is with while the leg shows: from the switch before it on, then each switch. The switches are the video's own; visits for news come on top. */
+  function cameraWith(): LegItem[] {
+    const { switches, follow } = project.video;
+    const sorted = switches.map((item, index) => ({ at: item.at, index })).sort((a, b) => a.at - b.at);
+    return [{ at: 0, index: -1 }, ...sorted].flatMap(({ at, index }, k, list): LegItem[] => {
+      const over = Math.min(end, list[k + 1]?.at ?? Infinity);
+      // One that is dragged out of the close-up stays, or there would be nothing to hold.
+      if (over <= start + 1e-6 || at >= end - 1e-6) return [];
+      const id = index < 0 ? follow : switches[index].follow;
+      const who = project.teams.find((other) => other.id === id);
+      const name = who?.name ?? "everyone";
+      const away = who && who !== team ? `: the camera moves and detours of ${team.name} don't play` : "";
+      const base = { start: Math.max(at, start), end: over, color: who?.color, text: who?.name ?? "Everyone", idle: false };
+      if (index < 0) return [{ ...base, id: "with:0", kind: "with", pick: null, show: at, title: `Camera is with ${name} from the start of the video${away}` }];
+      // It is moved where it happens; before the leg it can only be picked.
+      const drag = { kind: "follow" as const, index };
+      return [{ ...base, id: `follow:${index}`, kind: "follow", pick: { kind: "follow", index }, show: at, ...(at >= start - 1e-6 || shown ? { drag, grips: [] } : {}),
+        title: `Camera is with ${name} from ${videoClock(at, true)}${away}` }];
+    });
+  }
 
   /** What the moves (and a zoom at the leg's end) make of the leg's zoom, as the camera works it out. */
   function zoomLine() {
@@ -241,6 +271,7 @@ export function dragWords(project: Project, timeline: Timeline, view: LegView, b
   if (!now) return { main: item.kind === "pause" ? "No pause" : "", rest: "" };
   const time = (at: number) => { const minutes = timeline.clockAt(at); return minutes === null ? videoClock(at, true) : formatClock(minutes % 1440); };
   const length = now.end - now.start;
+  if (item.kind === "follow") return { main: `Camera with ${now.text === "Everyone" ? "everyone" : now.text} from ${time(project.video.switches[item.index].at)}`, rest: "" };
   if (item.kind === "pause") return { main: `Pause ${secs(length)}`, rest: `video ${videoClock(timeline.duration, true)}` };
   const lead = project.teams[view.team].legs[view.first];
   const number = "index" in item ? item.index : 0;

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildTimeline } from "../../../src/model/clock";
 import { itemMoments } from "../../../src/model/itemMoment";
 import { legView, shareOf, stack, timeAt, type LegItem } from "../../../src/view/legItems";
+import { setSwitch, switchPlace, switchSnaps, type SwitchItem } from "../../../src/model/timelineEdit";
 import { samePick } from "../../../src/view/itemCard";
 import { barTicks } from "../../../src/view/timelineMarks";
 import { straightTrip } from "../../fixtures/trip";
@@ -121,4 +122,41 @@ it("the picked item after an undo: the same number, the same item, or none when 
   expect(samePick(with_(a, added, b), with_(a, b), "move:2")).toBe("move:1");
   expect(samePick(two, two, "event:0")).toBe("event:0");
   expect(samePick(undefined, undefined, "wait:0")).toBeNull();
+});
+
+describe("who the camera is with", () => {
+  /** Two teams on the same legs; the leg shown is 7–17 s of the video. The camera goes to Blue at 10 s and shows everyone from 14 s on. */
+  function race(switches = [{ at: 10, follow: "blue" }, { at: 14, follow: "all" }]) {
+    const { project, team, routes, paths } = trip();
+    project.teams.push({ ...structuredClone(team), id: "blue", name: "Team Blue", color: "#00f", stopIds: [...team.stopIds] });
+    Object.assign(project.video, { follow: team.id, switches });
+    return { project, team, view: (t = 0) => { const all = [routes[0], routes[0]]; return legView(project, buildTimeline(project, all, [paths[0], paths[0]]), all, t, 1)!; }, timeline: () => buildTimeline(project, [routes[0], routes[0]], [paths[0], paths[0]]) };
+  }
+
+  it("has a lane with each switch where it happens, and names whose items don't play", () => {
+    const { view, team } = race();
+    const lane = view().lanes.find(({ name }) => name === "camera")!;
+    expect(lane.rows).toHaveLength(1);
+    expect(lane.rows[0].map(({ id, start, end, text }) => [id, start, end, text])).toEqual([["with:0", 7, 10, team.name], ["follow:0", 10, 14, "Team Blue"], ["follow:1", 14, view().end, "Everyone"]]);
+    expect(lane.rows[0][1].title).toBe(`Camera is with Team Blue from 0:10.0: the camera moves and detours of ${team.name} don't play`);
+    // Only what happens on the leg can be moved there; one from before it can still be picked.
+    const early = race([{ at: 2, follow: "blue" }]).view().lanes.find(({ name }) => name === "camera")!.rows[0];
+    expect([lane.rows[0][1].drag, early[0].id, early[0].drag]).toEqual([{ kind: "follow", index: 0 }, "follow:0", undefined]);
+  });
+
+  it("without a switch only when the camera is with another team", () => {
+    const { view } = race([]);
+    expect(view(0).lanes.map(({ name }) => name)).not.toContain("camera");
+    expect(view(1).lanes.map(({ name }) => name)).toContain("camera");
+  });
+
+  it("a switch moves in tenths, up to its neighbours, and sticks to every team's stops", () => {
+    const { project, timeline } = race();
+    const item: SwitchItem = { kind: "follow", index: 1 };
+    expect(switchPlace(project, timeline(), item)).toMatchObject({ value: 14, min: 10.3, max: timeline().duration });
+    expect(switchSnaps(project, timeline(), 5).map(({ what }) => what)).toEqual(expect.arrayContaining(["at the play head", "Team Blue reaches Stop 3", `${project.teams[0].name} leaves Stop 3`]));
+    expect(setSwitch(project, timeline(), item, 9)).toBe(true);
+    expect(setSwitch(project, timeline(), item, 9)).toBe(false);
+    expect(project.video.switches.map(({ at }) => at)).toEqual([10, 10.3]);
+  });
 });

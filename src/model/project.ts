@@ -732,6 +732,20 @@ export function readStyle(data: any): { name: string; theme: MapTheme } {
   return { name: text(data.name, 30, "Shared style").trim() || "Shared style", theme: readTheme(data.theme) };
 }
 
+// --- Teams --------------------------------------------------------------------
+
+/** Takes a team out of the trip, with its stops and what pointed at it. A camera switch to it shows everyone, as when the file is opened again. */
+export function removeTeam(project: Project, index: number): Team {
+  const [removed] = project.teams.splice(index, 1);
+  const { video } = project;
+  if (video.follow === removed.id) video.follow = "all";
+  for (const item of video.switches) if (item.follow === removed.id) item.follow = "all";
+  tidySwitches(video);
+  if (video.sectionTeam === removed.id) video.sectionTeam = null;
+  pruneStops(project);
+  return removed;
+}
+
 // --- Moving and removing stops ------------------------------------------------
 // A stop keeps the leg that leads to it: moved, it takes that leg along, so a flight stays the
 // flight to the same airport. A leg whose start changed can't keep a GPX track (it no longer

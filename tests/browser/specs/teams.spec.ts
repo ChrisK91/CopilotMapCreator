@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
 import { expect, test } from "../fixtures";
-import { closePreview, addStop, legMode, openLeg, openPreview, routeReady, saveProject, setMode, settle, stageIdle, openLegPanel } from "../helpers";
+import { closePreview, addStop, legMode, loadProject, openLeg, openPreview, routeReady, saveProject, seconds, setMode, settle, stageIdle, teamsOn, openLegPanel } from "../helpers";
 
 // Request batching, share links, teams (split, ride along, meet, delete), autosave, dark mode.
 test("batching, share link, teams, ride along, meet, delete, follow, still, autosave, dark", async ({ app: page, context, fakes }, info) => {
@@ -133,4 +133,70 @@ test("batching, share link, teams, ride along, meet, delete, follow, still, auto
   await page.click("#menu summary");
   await page.locator('input[name="appearance"][value="light"]').check({ force: true });
   await page.keyboard.press("Escape");
+});
+
+test("camera switches in the close-up: picked, dragged and by keyboard, one selection, no view of another team, a deleted team", async ({ app: page }) => {
+  await teamsOn(page);
+  await page.click("text=Or start from the team race demo");
+  await routeReady(page);
+  const data = await saveProject(page);
+  const [red, blue] = data.teams;
+  Object.assign(red.legs[1], { keys: [{ at: 0.5, zoom: 8, angle: null, look: null }], shot: { ...red.legs[1].shot, mode: "follow" } });
+  await loadProject(page, data);
+  if (await page.locator("#leg-closeup").isHidden()) await page.click("#closeup-button");
+  await page.locator("#timeline .segment").nth(1).click();
+  const closeup = page.locator("#leg-closeup"), lane = closeup.locator('[data-lane="camera"]');
+  const [from, until] = await page.evaluate(() => { const s = document.querySelectorAll("#timeline .timeline-row.is-active .segment")[1].getBoundingClientRect(), t = document.querySelector("#timeline .timeline-track")!.getBoundingClientRect(); return [(s.left - t.left) / t.width, (s.right - t.left) / t.width]; });
+  const length = seconds(await page.locator("#time-total").innerText());
+  const early = Math.round((from + (until - from) * 0.3) * length * 10) / 10;
+  Object.assign(data.video, { follow: red.id, switches: [{ at: early, follow: blue.id }] });
+  await loadProject(page, data);
+  await page.locator("#timeline .segment").nth(1).click();
+  await settle(page);
+
+  // Everything that is picked is this one thing: in the close-up, on the bar and in the list of the Video tab.
+  await expect(lane.locator(".lane-item")).toHaveText(["Team Red", "Team Blue"]);
+  const item = lane.locator('[data-key="follow:0"]'), row = page.locator("#switch-list .switch-row");
+  await item.click();
+  await expect(row).toBeVisible();
+  await expect(row).toHaveClass(/is-picked/);
+  await expect(item).toHaveClass(/is-picked/);
+  await expect(page.locator("#timeline .tl-mark.is-picked[data-kind=follow]")).toHaveCount(1);
+  const at = async () => (await saveProject(page)).video.switches[0].at;
+  const box = (await item.boundingBox())!;
+  await page.mouse.move(box.x + 30, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 75, box.y + box.height / 2, { steps: 6 });
+  await expect(closeup.locator(".closeup-held")).toContainText("Team Blue");
+  await page.mouse.up();
+  const dragged = await at();
+  expect(dragged).toBeGreaterThan(early);
+  await item.press("Shift+ArrowLeft");
+  await expect(item).toBeFocused();
+  expect(await at()).toBeCloseTo(dragged - 0.1, 5);
+  await page.click("#undo-button");
+  expect(await at()).toBe(dragged);
+  await page.click("#undo-button");
+  expect(await at()).toBe(early);
+  // Another item: the switch isn't picked any more.
+  await closeup.locator('[data-key="move:0"]').click();
+  await expect(item).not.toHaveClass(/is-picked/);
+  await expect(row).not.toHaveClass(/is-picked/);
+
+  // Halfway the video shows Team Blue: its view is none for Team Red's move. The map's own view is.
+  const use = page.locator(".leg.is-open .camera-key").getByRole("button", { name: "Use this view" });
+  await expect(use).toBeEnabled();
+  await page.locator("#view-video").check({ force: true });
+  await expect(use).toBeDisabled();
+  await expect(page.locator(".leg.is-open .move-away")).toContainText("The video shows Team Blue here");
+  await page.locator("#view-map").check({ force: true });
+  await expect(use).toBeEnabled();
+
+  // A switch to a team that is deleted shows everyone from then on, as after opening the file again.
+  await page.locator(".leg.is-open .drawer-back").click();
+  await page.locator(".team-chip", { hasText: "Team Blue" }).click();
+  if (!(await page.evaluate("document.getElementById('team-settings').open"))) await page.locator(".team-more summary").click();
+  await page.locator(".team-more button", { hasText: "Delete" }).click();
+  await expect(page.locator(".team-chip:not(.team-add)")).toHaveCount(1);
+  expect((await saveProject(page)).video.switches.map((item: any) => item.follow)).not.toContain(blue.id);
 });

@@ -626,7 +626,9 @@ svg.icon { flex: none; }
 .award-row input[type=text] { min-width: 0; }
 .switch-list { display: grid; gap: 6px; margin: -4px 0 10px; }
 .switch-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.switch-row.is-picked { margin-left: -8px; padding-left: 5px; border-left: 3px solid var(--accent); }
 .switch-row select { min-width: 0; flex: 1 1 6rem; }
+@media (min-width: 761px) { .switch-row select { padding: 0 4px; font-size: var(--text-md); } }
 .keep-together { display: flex; flex: 1 1 12rem; align-items: center; gap: 6px 8px; min-width: 0; }
 .award-row .keep-together input[type=text] { flex: 1 1 6rem; }
 /* Phones: the move button is its icon alone, so the player bar keeps to two rows. */
@@ -720,9 +722,43 @@ a.menu-item { display: block; color: inherit; text-decoration: none; }
 .stop-more:empty { display: none; }
 .stop-shared { font-weight: 700; color: var(--accent-dark); }
 .stop-badge-image { width: 30px; height: 30px; background: var(--on-map) center / cover no-repeat; border: 2px solid var(--ink); }
-.clock-fields { display: flex; flex-basis: 100%; flex-wrap: wrap; align-items: end; gap: 8px 10px; padding: 10px; border: 1.5px solid var(--line); border-radius: var(--radius); background: var(--card); }
-.clock-fields input[type="time"] { min-height: 38px; padding: 0 8px; border: 1.5px solid var(--field-line); border-radius: var(--radius-md); background: var(--card); font: 500 var(--text-base) var(--mono); }
-.clock-fields .hint { flex-basis: 100%; margin: 0; }
+/* Leaves and Arrives of a leg on the trip clock (view/legTimes.ts): in its card, in the panel of its ends on the timeline, on a phone's card. */
+.clock-fields { display: grid; flex-basis: 100%; gap: 8px; min-width: 0; padding: 10px; border: var(--border-soft) solid var(--line); border-radius: var(--radius); background: var(--card); }
+:is(.popover-panel, .phone-card) .clock-fields { padding: 0; border: 0; background: none; }
+.time-row { display: flex; align-items: center; gap: 6px 8px; min-width: 0; }
+.time-label { flex: none; width: 58px; font-size: var(--text-md); font-weight: 700; }
+.time-box { display: flex; flex: none; align-items: center; min-height: 38px; padding: 0 8px; border: var(--border-soft) solid var(--ink); border-radius: var(--radius-md); background: var(--card); font: 500 var(--text-base) var(--mono); }
+.time-box:focus-within { outline: 3px solid var(--focus); outline-offset: 1px; }
+.time-box input { min-width: 0; padding: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; }
+/* It keeps its place without the "~", so both rows line up. */
+.time-about { visibility: hidden; }
+.time-box.is-estimated { border-style: dashed; border-color: var(--muted); color: var(--muted); }
+.time-box.is-estimated .time-about { visibility: visible; }
+.time-box.is-early { border-color: var(--accent-dark); }
+.time-day { flex: 0 1 auto; width: auto; min-width: 0; min-height: 38px; }
+.time-auto { color: var(--muted); font-size: var(--text-md); }
+.time-reset { flex: none; min-height: 34px; padding: 0 4px; border: 0; background: none; color: var(--muted); font: 600 var(--text-md) var(--font); white-space: nowrap; cursor: pointer; }
+.time-reset:hover { color: var(--ink); }
+.clock-fields.has-days :is(.time-word, .time-auto) { display: none; }
+.clock-fields :is(.time-day, .time-auto, .time-reset, .time-days, .time-together, .time-news)[hidden] { display: none; }
+.time-days { justify-self: start; font-size: var(--text-sm); }
+.time-together { display: flex; flex-wrap: wrap; gap: 6px; }
+.time-news { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--line); font-size: var(--text-md); line-height: 1.35; }
+.time-news p { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px; margin: 0; }
+.time-news .icon { margin-top: 1px; }
+.time-news .time-warn { padding: 8px 10px; border-radius: var(--radius-md); background: var(--warn-bg); color: var(--warn-ink); }
+.time-warn .link-button { color: inherit; }
+.time-later { justify-self: start; }
+.clock-fields .hint { margin: 0; }
+@media (max-width: 760px), (max-height: 500px) {
+  .time-row { gap: 6px; }
+  .time-label { width: 50px; }
+  .time-box { padding: 0 5px; }
+  .time-box input::-webkit-calendar-picker-indicator { margin-inline-start: 4px; }
+  .time-box, .time-box input, .time-day, .time-reset, .time-days, .time-later { min-height: 44px; }
+  .time-reset { min-width: 44px; }
+  .time-day { padding: 0 4px; }
+}
 .timeline-clock { position: relative; display: block; }
 /* (.segment, further down, is relative: without its class here every leg after the first stood too far right.) */
 .segment.segment-at { position: absolute; top: 0; bottom: 0; }
@@ -791,6 +827,10 @@ a.menu-item { display: block; color: inherit; text-decoration: none; }
 .segment-end span { padding: 0 6px; }
 @container (max-width: 58px) { .segment-end span { display: none; } }
 .timeline-clock .segment-end { position: absolute; top: 0; }
+/* A leg's end on the trip clock: no handle, its times are typed (a click opens them). */
+.time-edge { position: absolute; top: 0; bottom: 0; z-index: 2; width: 12px; padding: 0; border: 0; background: none; cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22'%3E%3Ccircle cx='11' cy='11' r='8.5' fill='white' stroke='black' stroke-width='2'/%3E%3Cpath d='M11 6v5l3.5 2' fill='none' stroke='black' stroke-width='2'/%3E%3C/svg%3E") 11 11, pointer; }
+.time-edge.is-end { transform: translateX(-100%); }
+.time-edge:focus-visible { outline: 3px solid var(--focus); outline-offset: -1px; }
 .segment + .segment { border-left: 2px solid var(--paper); }
 .segment-travel { position: relative; display: flex; align-items: center; min-width: 0; overflow: hidden; background: color-mix(in srgb, var(--leg-color) 75%, var(--card)); color: var(--on-map); font: 600 var(--text-xs) var(--mono); white-space: nowrap; text-shadow: var(--shadow-text); }
 /* Stripes: the marker stands still. A pause fills the leg's end, a wait on the way is a low band. */
@@ -899,6 +939,8 @@ a.menu-item { display: block; color: inherit; text-decoration: none; }
 .closeup-title { flex: 0 1 auto; min-width: 60px; overflow: hidden; font-size: var(--text-base); text-overflow: ellipsis; white-space: nowrap; }
 .closeup-team { flex: none; max-width: 140px; overflow: hidden; padding-left: 6px; border-left: 4px solid var(--team-color); font-size: var(--text-sm); font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
 .closeup-says { flex: 0 100 auto; min-width: 0; overflow: hidden; font: 500 var(--text-sm) var(--mono); color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.closeup-times { display: inline-flex; flex: none; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border: var(--border-soft) solid var(--field-line); border-radius: var(--radius-md); background: var(--card); color: var(--ink); font: 500 var(--text-sm) var(--mono); white-space: nowrap; cursor: pointer; }
+.closeup-times:hover { border-color: var(--ink); }
 .closeup-pager { display: flex; flex: none; align-items: center; gap: 2px; margin-left: auto; color: var(--muted); font-size: var(--text-sm); white-space: nowrap; }
 .closeup-step { width: 26px; height: 26px; }
 .closeup-step:disabled { opacity: 0.3; }
@@ -928,6 +970,8 @@ a.menu-item { display: block; color: inherit; text-decoration: none; }
 .lane-item.is-auto { border-style: dashed; border-color: var(--muted); background: none; }
 /* A detour: hatched while the camera flies there and back. */
 .lane-item:is(.is-hold, .is-zoom, .is-circle) { background: linear-gradient(var(--card), var(--card)) var(--in) 0 / calc(100% - var(--in) - var(--out)) 100% no-repeat, repeating-linear-gradient(90deg, var(--line) 0 1px, var(--card) 1px 4px); }
+.lane-item:is(.is-follow, .is-with) { border-color: var(--who); border-left-width: 5px; background: color-mix(in srgb, var(--who) 16%, var(--card)); }
+.lane-item.is-with { cursor: default; border-left-width: 1.5px; }
 .lane-item.is-idle { opacity: 0.5; }
 .lane-item:hover { border-color: var(--ink); }
 .lane-item.is-picked { border-color: var(--accent); border-style: solid; background: var(--ink); color: var(--paper); }
@@ -960,7 +1004,7 @@ a.menu-item { display: block; color: inherit; text-decoration: none; }
 .segment.is-closeup::before { content: ""; position: absolute; inset: auto 0 0; z-index: 1; height: 4px; background: var(--ink); pointer-events: none; }
 /* Where the preview covers the editor there is no close-up, and "Add" is only in the preview. */
 .add-here { font-variant-numeric: tabular-nums; }
-@media (max-width: 760px), (max-height: 500px) { .map-area:not([data-view="video"]) .add-here, #closeup-button, .leg-closeup, #items-button { display: none; } }
+@media (max-width: 760px), (max-height: 500px) { .map-area:not([data-view="video"]) .add-here, #closeup-button, .leg-closeup, #items-button, .time-edge { display: none; } }
 @media (min-width: 760.02px) and (min-height: 500.02px) {
   #phone-card { display: none; }
   /* In a low window the picture keeps its share and the close-up scrolls. */

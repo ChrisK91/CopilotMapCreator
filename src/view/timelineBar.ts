@@ -12,15 +12,18 @@ import { icon, type IconName } from "./icons";
 import { clearUnderBubble } from "./playhead";
 import { LARGER_SCREEN, largerScreenSeen } from "./tips";
 import { showMenu, type MenuItem } from "./popover";
+import type { TimeEnd } from "../model/legTimes";
 import { edgeTime, legAtTime, legSpans, lengthOf, lengthRange, type LegSpan, type LengthItem } from "../model/timelineEdit";
 import { playhead } from "../model/playhead";
-import { barSteps, barTicks, clusterMarks, DETOUR_KINDS, secs, timelineMarks, videoClock, type MarkKind, type TimelineMark } from "./timelineMarks";
+import { barSteps, barTicks, clusterMarks, DETOUR_KINDS, legTimesText, secs, timelineMarks, videoClock, type MarkKind, type TimelineMark } from "./timelineMarks";
 
 export interface TimelineActions {
   /** Click on a leg: show that leg in the itinerary. */
   select(teamIndex: number, legIndex: number): void;
   /** A press on the edge of a leg, a pause, the opening or the ending, on a bar this wide (px): its length is dragged. */
   hold(item: LengthItem, event: PointerEvent, width: number): void;
+  /** Trip clock: a click on a leg's end, or an attempt to drag it. `from`: the end as it is drawn now. */
+  times(team: number, leg: number, end: TimeEnd, from: () => HTMLElement | null): void;
   /** An arrow key on such an edge: one step longer (+1) or shorter (−1), `fine` with Alt. */
   step(item: LengthItem, direction: 1 | -1, fine: boolean): void;
   /** A click on a mark (computers): its card in the panel, and the play head on it; `keyboard`: the focus goes on in the card. */
@@ -377,6 +380,27 @@ function dragLabel(project: Project, real: Timeline, { item, value, what, scale,
   row.element.querySelector(`[data-key="${handleKey(item)}"]`)?.classList.add("is-held");
 }
 
+/**
+ * Trip clock: a leg's end. Its times are typed, not dragged: a click, or a drag that comes to nothing otherwise, opens
+ * them (`open` gets the end as it is drawn now, in `root`).
+ */
+export function timeEdge({ end, key, at, words, inside, name = "", tab = true }: { end: TimeEnd; key: string; at: string; words: string; inside: "start" | "end"; name?: string; tab?: boolean }, open: (from: () => HTMLElement | null) => void, root: HTMLElement) {
+  const show = () => open(() => root.querySelector<HTMLElement>(`[data-key="${key}"]`));
+  let pressed = false;
+  const button: HTMLButtonElement = h("button", {
+    type: "button", class: `time-edge is-${inside}`, style: `left: ${at}`, tabindex: tab ? "0" : "-1", "data-key": key, "data-end": end, "aria-haspopup": "dialog",
+    "aria-label": `${name}${end === "depart" ? "Leaves" : "Arrives"}: ${words}`, title: `${words}\nClick to change when it leaves and arrives (on the trip clock, times are typed)`,
+    on: {
+      pointerdown: (event: PointerEvent) => { if (event.button === 0) { pressed = true; button.setPointerCapture(event.pointerId); } },
+      pointerup: () => { if (pressed) show(); pressed = false; },
+      pointercancel: () => { pressed = false; },
+      // The pointer has opened it already; Enter and Space say no detail.
+      click: (event: MouseEvent) => { event.stopPropagation(); if (event.detail === 0) show(); },
+    },
+  });
+  return button;
+}
+
 const handleKey = (item: LengthItem) => ("team" in item ? `${item.kind}:${item.team}:${item.leg}` : item.kind);
 
 /** The edge of a leg, pause, opening or ending: drag it, or focus it and press the arrow keys. */
@@ -406,7 +430,7 @@ export const markMoment = (mark: TimelineMark) => mark.time + (mark.kind === "mo
 
 /** The panel's card (or field) a mark belongs to, if it has one. */
 export const markItem = (mark: TimelineMark) => (DETOUR_KINDS.includes(mark.kind) ? itemId("detour", mark.index ?? 0)
-  : mark.kind === "move" || mark.kind === "wait" ? itemId(mark.kind, mark.index ?? 0) : mark.kind === "event" ? itemId("event", 0) : undefined);
+  : mark.kind === "move" || mark.kind === "wait" ? itemId(mark.kind, mark.index ?? 0) : mark.kind === "event" ? itemId("event", 0) : mark.kind === "follow" ? itemId("follow", Number(mark.id.split(":")[1])) : undefined);
 /** Computers: the mark of the picked item on legs `first` to `last` (none: `null`), the same one as the open card and in the close-up. */
 export function markPicked(root: HTMLElement, first: number, last: number, item: string | null) {
   marked = { first, last, item };
@@ -416,7 +440,7 @@ export function markPicked(root: HTMLElement, first: number, last: number, item:
 let marked: { first: number; last: number; item: string | null } = { first: 0, last: 0, item: null };
 function drawMarked(root: HTMLElement) {
   const { first, last, item } = marked;
-  root.querySelectorAll<HTMLElement>(".tl-mark").forEach((mark) => mark.classList.toggle("is-picked", item !== null && mark.dataset.item === item && Number(mark.dataset.leg) >= first && Number(mark.dataset.leg) <= last));
+  root.querySelectorAll<HTMLElement>(".tl-mark").forEach((mark) => mark.classList.toggle("is-picked", item !== null && mark.dataset.item === item && (mark.dataset.kind === "follow" || (Number(mark.dataset.leg) >= first && Number(mark.dataset.leg) <= last))));
 }
 
 let observer: ResizeObserver | null = null;
@@ -560,7 +584,7 @@ function secondsRow(project: Project, t: number, active: number, timeline: Timel
 /**
  * Trip clock: the same bar, with every leg where the video shows it, so waits, late starts and meet-ups
  * line up and a quiet stretch the video skips is as narrow as it plays (marked as a break).
- * Times are edited in the itinerary; here a click also opens the leg.
+ * A click opens the leg; one on its end its times (`timeEdge`).
  */
 function clockRow(project: Project, t: number, active: number, timeline: Timeline, tripEnd: number, actions: TimelineActions): Row {
   const { duration } = timeline;
@@ -572,6 +596,14 @@ function clockRow(project: Project, t: number, active: number, timeline: Timelin
   if (opening) track.append(opening);
   const spans = legSpans(project, timeline, t);
   const times = timeline.schedules?.[t] ?? [];
+  const runs = legRuns(project, team);
+  const root = $("#timeline");
+  /** A leg's end that opens its times: one per leg (a run is one), the start only where the arrival before is somewhere else. */
+  const edge = (i: number, end: TimeEnd, at: number, inside: "start" | "end") => {
+    const { first, last } = runs[i];
+    return timeEdge({ end, key: `time:${t}:${first}:${end}`, at: `${(at / duration) * 100}%`, inside, words: legTimesText(times, first, last), name: `${several ? `${team.name}, ` : ""}leg to ${destination(project, team.stopIds[last + 1])}: ` },
+      (from) => actions.times(t, first, end, from), root);
+  };
   spans.forEach((span, i) => {
     const leg = team.legs[i];
     const to = destination(project, team.stopIds[i + 1]);
@@ -580,6 +612,8 @@ function clockRow(project: Project, t: number, active: number, timeline: Timelin
       title: `${to ? `To ${to}` : `Leg ${i + 1}`} · ${formatClock(times[i].depart)} → ${formatClock(times[i].arrive)}`,
       on: { click: () => { if (!playhead.covers) actions.select(t, i); } },
     }, h("span", { class: "segment-travel" }, segmentLabel(leg.icon, false, to, i + 2).label)));
+    if (i === runs[i].first && (!i || spans[i - 1].until > spans[i - 1].arrive)) track.append(edge(i, "depart", span.start, "start"));
+    if (i === runs[i].last) track.append(edge(i, "arrive", span.arrive, "end"));
     if (span.until > span.arrive) {
       track.append(h("div", {
         class: "segment-wait", "data-kind": "clockwait", style: place(span.arrive, span.until),

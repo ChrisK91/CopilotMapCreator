@@ -1,6 +1,6 @@
 # Plan: an editing timeline
 
-Status: stages 1 (play head), 2 (lengths), 3 (close-up), 4 (dragging in it), 5 (items on the map), 5b (view frames) and 6 (phones) are built, the rest is planned. The owner decided the open questions on 2026-12-23 (Decisions, below). Mocks are in `docs/plans/timeline/` (HTML and PNG).
+Status: complete. All stages, 1 to 7, are built; what differs from the plan is under each stage's "as built" (Stages, below). The owner decided the open questions on 2026-12-23 (Decisions, below). Mocks are in `docs/plans/timeline/` (HTML and PNG).
 
 ## In short
 
@@ -66,7 +66,7 @@ Checked in the code and the running app.
 4. **Legs with bend points have a handle per part.** Dragging one makes only that part hand-set (and at least 1 s), so the marker changes speed at the bend. `applyPace` treats the run as one.
 5. **A cancelled drag is kept** (`pointercancel` calls `finish`), and Escape doesn't stop a drag.
 6. **A drag writes to the project live.** If the 500 ms undo timer of an earlier edit, or a routing answer (`geometry` → `applyPace` → `absorb`), lands during a drag, half a drag becomes an undo step, or the handle is redrawn under the finger.
-7. **Trips of several days lose the day.** The time fields know only hours and minutes (`toInput`, `fromInput`). Editing a leg that a photo trip put on day 3 stores a time on the day of the leg before, and the legs after it shift. Time editing from the timeline has to fix this first.
+7. **Trips of several days lose the day** (fixed in stage 7). The time fields know only hours and minutes (`toInput`, `fromInput`). Editing a leg that a photo trip put on day 3 stores a time on the day of the leg before, and the legs after it shift. Time editing from the timeline has to fix this first.
 8. **Speed is fine.** Describing a frame while a leg's length changes takes 1–4 ms (2 teams × 33 legs: 4 ms; playing it: 13 ms). A live picture during a drag is realistic; the map drawing on weak graphics is the limit, not our code.
 
 ## Why dragging is hard here
@@ -235,7 +235,7 @@ Each is one PR, in this order. Sizes: S up to 300 changed lines, M up to 800, L 
 | **5. Items on the map** (built) | The switch, pins, selecting, sliding along the leg, map menu, keyboard | New `view/mapItems.ts`, `EditorMap.ts`, `Route.ts` (nearest place near a share), `timelineEdit.ts` | Unit: place → share → place, on an out-and-back route and a run. Browser: `map-controls` | M, medium |
 | **5b. View frames** (built) | A holding detour's view as a frame on the map: drag to move, pull to zoom, keyboard too | New `model/`, `view/` and `controller/viewFrame.ts`, `mapItems.ts`, `cameraStops.ts` | Unit: frame ↔ view. Browser: a drag, a corner, a finger, keys | M, medium |
 | **6. Phones** (built) | Item card with − and +, which replaces the Moment bar there; the hint | `timelineBar.ts`, `player.ts`, `tips.ts` | `phone`: 44 px, no sideways scrolling, the hint shows once | M, low |
-| **7. Teams and trip clock** | *Camera with* lane and "camera is with Team Blue"; typing times from the timeline on computers and phones, what changed, "Move later legs too", days | `clock.ts` (what changed, shifting, days), a shared time control out of `itinerary.ts`, `legLanes.ts`, `follow.ts` | Unit: the four rules, shifting, days, meetings. `teams`, `clock` | M–L, medium |
+| **7. Teams and trip clock** (built) | *Camera with* lane and "camera is with Team Blue"; typing times from the timeline on computers and phones, what changed, "Move later legs too", days | `clock.ts` (what changed, shifting, days), a shared time control out of `itinerary.ts`, `legLanes.ts`, `follow.ts` | Unit: the four rules, shifting, days, meetings. `teams`, `clock` | M–L, medium |
 
 **Stage 1 as built** (`docs/areas/timeline.md`). Decided on the way:
 
@@ -312,10 +312,21 @@ Each is one PR, in this order. Sizes: S up to 300 changed lines, M up to 800, L 
 - Low windows (up to 500 px) get the card too, beside the picture, and the hint in it.
 - Found on the way: "Ends here | Centred | Starts here" broke into two lines and stood left on every screen. It has a line of its own over the card's width now; *Pace*, *Route ahead of the marker*, *News* and *Teams close together* broke on phones too.
 
+**Stage 7 as built** (`docs/areas/teams.md` → Typing times, `docs/areas/timeline.md` → Camera switches in the close-up). Decided on the way:
+
+- The close-up's title shows the times as a button that opens the fields in a panel, instead of holding the fields: with the days and the lines they would take the lanes' room. The leg's ends on the bar and in the lane open the same panel.
+- *Leaves* has an end of its own on the bar only where the team waited before (or on the first leg); elsewhere it is the arrival before it.
+- The day shows on trips over a day, and after *On another day…* on shorter ones.
+- The edited time itself warns too when it means the next day and the wait is longer than a night (12 h). "Leave with Team X" isn't offered any more for a team that has left before this one arrives.
+- *Move later legs too* isn't offered when a time would go past the last day (31).
+- The *Camera with* lane shows the video's own switches; news visits come on top and aren't in it.
+- *Use this view* of a detour stays on while the video shows another team: it holds a place, which is right whoever is followed.
+- Found on the way: finding 7 also hit *Leave with Team X* (it dropped the day); a switch to a deleted team kept a dead id until the file was opened again.
+
 **Why the play head is stage 1:** everything else needs it, it helps everyone at once, and it changes no project data. It also settles the hardest question, whether video and timeline live well side by side, before any drag code exists.
 
 **Why the map comes after the dragging:** it writes the same values through the same functions; only the way from a pointer to a place is new.
 
-**In between:** the trip-clock bar is in video time from stage 1. Until stage 7 a click on a leg opens its times in the panel, as today. Old versions of the app would round a wait's finer place (stage 4) to a whole percent: harmless.
+**In between:** the trip-clock bar is in video time from stage 1. Old versions of the app would round a wait's finer place (stage 4) to a whole percent: harmless.
 
-*Camera handles on the timeline* leaves TODO.md with stages 3 and 4 (without the handles for follow switches, which come with 7: TODO.md keeps those).
+*Camera handles on the timeline* and *Camera switches on the timeline* have left TODO.md.

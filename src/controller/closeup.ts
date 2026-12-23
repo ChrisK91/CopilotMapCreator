@@ -2,13 +2,14 @@ import { buildTimeline } from "../model/clock";
 import { draft, shownProject } from "../model/draft";
 import { onPlayhead, playhead } from "../model/playhead";
 import { store } from "../model/store";
-import { isMark, legAtTime, legSpans, type TimedItem } from "../model/timelineEdit";
+import { isMark, isSwitch, legAtTime, legSpans, type TimedItem } from "../model/timelineEdit";
 import { $ } from "../view/dom";
 import { dragWords, itemOf, laneCount, legView, spokenWords, timeAt, type LegItem, type LegView } from "../view/legItems";
 import { drawLegHead, drawLegTicks, renderLegLanes, type HeldItem } from "../view/legLanes";
 import { setupSeek } from "../view/playhead";
 import { secs } from "../view/timelineMarks";
 import type { Held, Press } from "./lengths";
+import type { TimeEnd } from "../model/legTimes";
 
 // The close-up of a leg in the dock (computers): its button, which leg it shows, and its play head. Open or closed
 // is remembered; what is picked in it is the panel's open card (view/itemCard.ts).
@@ -32,6 +33,8 @@ export interface CloseupHooks {
   press(press: Press, event: PointerEvent): void;
   /** False when the item is at the end of its range. */
   nudge(item: TimedItem, part: "place" | "length", direction: 1 | -1, fine: boolean): boolean;
+  /** Trip clock: the leg's times, in a panel at `from`. */
+  times(leg: number, end: TimeEnd, from: () => HTMLElement | null): void;
 }
 
 export function setupCloseup(hooks: CloseupHooks) {
@@ -95,6 +98,7 @@ export function setupCloseup(hooks: CloseupHooks) {
         if (!view || !before) return;
         said.textContent = spokenWords(dragWords(store.project, timelineNow(), view, before, item, part), moved);
       },
+      times: (end, from) => hooks.times(shown.first, end, from),
     });
     drawLegHead(root, view, playhead.time);
     if (picked !== marked) root.querySelector(".is-picked")?.scrollIntoView({ block: "nearest" });
@@ -109,10 +113,10 @@ export function setupCloseup(hooks: CloseupHooks) {
     const now = itemOf(shown, held.item);
     if (!before) return null;
     const words = dragWords(shownProject(), timeline, shown, before, held.item, held.part);
-    const edges = isMark(held.item) && held.part === "place" ? "start" : now?.grips?.[0] ?? "end";
+    const edges = (isMark(held.item) || isSwitch(held.item)) && held.part === "place" ? "start" : now?.grips?.[0] ?? "end";
     return {
       id: now?.id ?? "", words: held.what ? { ...words, rest: [words.rest, held.what].filter(Boolean).join(" · ") } : words, at: now?.[edges] ?? shown.arrive,
-      was: isMark(held.item) ? itemOf(before, held.item) : null,
+      was: isMark(held.item) || isSwitch(held.item) ? itemOf(before, held.item) : null,
       stays: held.item.kind === "wait" && held.part === "length" ? `the leg stays ${secs(shown.arrive - shown.start)}` : null,
     };
   }

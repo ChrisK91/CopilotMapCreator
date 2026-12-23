@@ -1,4 +1,4 @@
-import { buildTimeline, formatClock, type Timeline } from "../model/clock";
+import { buildTimeline, type Timeline } from "../model/clock";
 import { CURVE_INFO, curveChip } from "../view/curvePicker";
 import { cameraElsewhere, whyUnseen } from "../model/itemMoment";
 import { movePlay, moveSpan, takeView } from "../model/cameraKeys";
@@ -22,6 +22,7 @@ import { barPick, MARK_ICONS, markMoment, onBarPick, pickOnBar } from "../view/t
 import { barSteps, DETOUR_KINDS, videoClock, type BarStep } from "../view/timelineMarks";
 import { largerScreenTip } from "../view/tips";
 import { settle } from "./history";
+import { legTimes } from "./legTimes";
 import { MOVES_EVENT } from "./moment";
 
 // The card of the item picked on the bar, where the preview covers the editor (phones): it changes with − and +, as
@@ -396,7 +397,8 @@ export function setupPhoneCard(root: HTMLElement, hooks: CardHooks) {
     const clock = project.timing.mode === "clock";
     const name = legName(t, first);
     const span = () => { const all = steps(t).filter((step) => step.leg !== undefined); const at = all.findIndex((step) => step.leg === first); return { from: all[at]?.time ?? 0, to: all[at + 1]?.time ?? timelineNow().duration - project.video.outro }; };
-    const times = () => { const legs = timelineNow().schedules?.[t]; return legs ? `${formatClock(legs[first].depart % 1440)} → ${formatClock(legs[last].arrive % 1440)}` : ""; };
+    const times = clock ? legTimes(t, first, "phone", name) : null;
+    if (times) refreshers.push(times.refresh);
     const auto = h("button", { type: "button", class: "link-button phone-auto", title: "Back to automatic seconds", on: { click: () => { autoLength(project, t, first); changed(); } } }, "Make it automatic");
     const words = h("span", { class: "stepper-words" }, "auto");
     const drawAuto = () => { const by = team.legs.slice(first, last + 1).every((leg) => leg.autoDuration); auto.hidden = by; words.hidden = !by; };
@@ -404,8 +406,7 @@ export function setupPhoneCard(root: HTMLElement, hooks: CardHooks) {
     refreshers.push(drawAuto);
     return {
       icon: null, emoji: team.legs[first].icon, title: name[0].toUpperCase() + name.slice(1), panel: true,
-      what: clock ? () => `${times()}. The pencil opens its times.` : undefined,
-      rows: clock ? [] : [row("Takes", lengthStepper({ kind: "leg", team: t, leg: first }, "Seconds of this leg"), words, auto), row("Pause", lengthStepper({ kind: "pause", team: t, leg: last }, "Pause at the end of this leg"))],
+      rows: times ? [times.element] : [row("Takes", lengthStepper({ kind: "leg", team: t, leg: first }, "Seconds of this leg"), words, auto), row("Pause", lengthStepper({ kind: "pause", team: t, leg: last }, "Pause at the end of this leg"))],
       play: span,
     };
   }

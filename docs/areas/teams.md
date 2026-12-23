@@ -16,6 +16,8 @@ Several travellers or teams at once: shared stops and stretches, overlap of mark
   - Hiding a shared stop, or putting a stop into a shared stretch, says what it does to the other teams.
   - **News from other teams** (`video.news`, Video tab, shown when the camera follows a team): *Fly there* (new projects) visits a team for its event or noted points and flies back (`withVisits`); *Short note* keeps the camera ("Meanwhile · …"); *Show all* is how files from before behave. Photos show only for the team on screen. A banner shows 3–6 s, the newest wins.
 - **Trip clock** (advanced timing): legs leave and arrive at times of day. It handles waits, late starts and meet-ups (a ring and a note), with a clock overlay in the video. Up to 31 days.
+  - **Leaves** and **Arrives** can be typed in the leg's card, at a leg's end on the timeline, in the title of its close-up (computers) and in its card in a phone's preview. A typed time is solid, an estimated one dashed with "~"; ↺ goes back to the estimate. Trips over more than a day (or *On another day…*) have a day for each time.
+  - A change says what it did: the wait, the next typed time, the video's length, a meeting gained or lost. A later time that no longer fits, or that now means the next day, gets a warning with one tap to leave right away. **Move later legs too (+44 min)** takes this team's later times along, once.
 
 ## Design
 
@@ -53,7 +55,20 @@ Sections and parts are cut at the moment one team leaves a stop: `video.sectionT
 
 - **Times live on the legs** (`leg.depart`, `leg.arrive`, minutes after midnight, `null` = estimated). Legs already move correctly through every edit, split, join and ride-along, so no extra bookkeeping is needed. Splitting a leg with a shaping point gives the first half the departure and the second half the arrival.
 - **Schedule:** `teamSchedule` walks a team's legs. An empty departure means "right after arriving", an empty arrival is estimated from the routed distance and an average speed per mode. Teams start at 9:00 by default. A time earlier than the one before it counts as the same day if it is at most six hours earlier; such a conflict (e.g. leaving before arriving) is pulled forward and flagged with ⚠. Anything earlier counts as the next day.
-- **Waiting, late starts, detours and meet-ups need no extra rules:** they follow from the times. Two teams meet when one arrives at a stop while the other is there (`findMeetUps`). "Leave with Team X" copies the other team's departure from the same stop.
+- **Waiting, late starts, detours and meet-ups need no extra rules:** they follow from the times. Two teams meet when one arrives at a stop while the other is there (`findMeetUps`). "Leave with Team X" copies the other team's departure from the same stop, with its day; it is only offered for one that leaves after this team is there.
 - **Trip time → video time:** a piecewise linear `TimeMap`. Stretches where any team moves run at the chosen scale (seconds of video per trip hour). Quiet stretches (nobody moving) run at the same scale, or, with "skip quiet parts", take at most 0.8 s.
 - `buildTimeline` gives both modes one interface (`duration`, `team(index, time)`, `clockAt`, `meetUps`), so the scene, camera, preview and export don't care which mode is on. A waiting team's camera moves on to the next leg during the wait.
 - Video extras, each switchable: the trip clock (top right), waiting badges above markers, and a meet-up ring on the map with a short note.
+
+### Typing times
+
+One control everywhere: `legTimesField` (`view/legTimes.ts`), wired by `legTimes` and `openTimes` (`controller/legTimes.ts`); the rules are `model/legTimes.ts` (pure).
+
+- **The four rules** are what `teamSchedule` does to the legs after a change; `timeNews` puts them into words (at most three lines and one warning): (1) estimated times follow; (2) a typed time stays and the wait changes; (3) one that is up to six hours too early moves to the arrival, by name, with *Leave at 12:40* to make that its time; (4) one that is more than six hours too early counts as the next day, with a warning, *Leave at …* and *Move later legs too*. The edited time itself warns when it means the next day and the team would wait more than a night (12 h) for it.
+- **Days.** A stored time below 1440 has no day: the schedule places it. From 1440 on it is on that day of the trip and never goes to the next one. `typedTime` keeps the day a time has (an estimate: the day of the estimate, or the one after when it would be before the team leaves), so typing on day 3 stays on day 3; day 1 stays without a day, as before. The file format didn't change.
+- **Move later legs too** (`shiftLater`) starts from the times as they were *asked for* before the change (`departAsked`, `arriveAsked` in `LegTimes`), not from where the schedule had pulled them, so going to and fro comes back exactly. Other teams never move.
+- **One undo step.** The browser reports every digit, so digits typed while the field has the focus are one edit: the words compare with the trip before the first one, and `joinStep` (`controller/history.ts`) puts them into one step. A half-cleared field changes nothing; an emptied one is an estimate again.
+- **The words** stand only where the time was typed and go away with any other change of times. A typed time that doesn't fit says so in every place, with what would (`standingNews`).
+- **A run** (legs joined at bend points) leaves with its first part and arrives with its last; writing one clears the times in between.
+- **On the timeline** a leg's ends are `timeEdge` buttons (`view/timelineBar.ts`), no handles; the start only where the team wasn't just arriving. The panel finds its anchor again after every redraw (`showPanel` takes a function).
+- **A deleted team** (`removeTeam` in `model/project.ts`): the switches and *Camera follows* that named it show everyone, as after opening the file again.

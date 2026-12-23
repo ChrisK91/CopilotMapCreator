@@ -8,8 +8,10 @@ import { icon, type IconName } from "./icons";
 export type CardKind = "move" | "detour" | "wait";
 const ICONS: Record<CardKind, IconName> = { move: "videocam", detour: "alt_route", wait: "hourglass_empty" };
 
-/** What can be picked on a leg: an item with a card, or a field of the leg or its stop (pause, event, photos). */
-export type ItemKind = CardKind | "pause" | "event" | "photos";
+/** What can be picked on a leg: an item with a card, or a field of the leg or its stop (pause, event, photos). A camera switch (`follow`) belongs to the video. */
+export type ItemKind = CardKind | "pause" | "event" | "photos" | "follow";
+/** The key of what is picked of the whole video: a camera switch. */
+export const VIDEO = "video";
 
 /**
  * The one item picked on each leg ("team:first leg of its run" → "move:0"): its card is open, and the timeline
@@ -20,9 +22,13 @@ const listeners = new Set<() => void>();
 /** The picked item changed: a card was opened or closed, or an item picked on the timeline. */
 export const onPick = (listener: () => void) => { listeners.add(listener); };
 function setPick(leg: string, id: string | null) {
-  if ((picks.get(leg) ?? null) === id) return;
+  if ((picks.get(leg) ?? null) === id && !(id !== null && leg !== VIDEO && picks.has(VIDEO))) return;
   if (id === null) picks.delete(leg);
-  else picks.set(leg, id);
+  else {
+    picks.set(leg, id);
+    // One selection: an item of a leg takes the place of the camera switch.
+    if (leg !== VIDEO) picks.delete(VIDEO);
+  }
   listeners.forEach((listener) => listener());
 }
 export const itemId = (kind: ItemKind, index: number) => `${kind}:${index}`;

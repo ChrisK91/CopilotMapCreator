@@ -102,6 +102,14 @@ export function settle() {
   record();
 }
 
+/** What was edited just now goes on with the last edit (the next digit of a time): it joins its undo step. */
+export function joinStep() {
+  clearTimeout(timer);
+  timer = 0;
+  markPending("history", false);
+  absorb();
+}
+
 function restore(step: Step) {
   store.project = readProject(JSON.parse(step.json));
   // Opening gives stops new ids, so the restored trip is the snapshot of what is now live,

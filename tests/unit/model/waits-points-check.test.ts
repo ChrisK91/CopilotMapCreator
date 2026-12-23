@@ -159,7 +159,7 @@ describe("trip check", () => {
     const { project, team } = straightTrip([5, 5]);
     team.legs[0].mode = "gpx";
     project.video.credits = false;
-    const issues = checkTrip(project, none, [[{ depart: 0, arrive: 1, departEstimated: false, arriveEstimated: false, conflict: false }, { depart: 1, arrive: 2, departEstimated: false, arriveEstimated: false, conflict: true }]], 10);
+    const issues = checkTrip(project, none, [[{ depart: 0, arrive: 1, departEstimated: false, arriveEstimated: false, conflict: false, departAsked: 0, arriveAsked: 0 }, { depart: 1, arrive: 2, departEstimated: false, arriveEstimated: false, conflict: true, departAsked: 0, arriveAsked: 0 }]], 10);
     expect(issues.map((i) => i.level + ":" + i.text.replace(/Stop \d → Stop \d /, "")).sort()).toEqual([
       "info:Map credits are off: only for strictly private videos.",
       "warn:has no GPX track loaded.",

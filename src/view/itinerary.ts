@@ -15,6 +15,7 @@ import { drop, h, previewCovers, removeButton, segmented, stepper } from "./dom"
 import { cardGroup, forgetCard, itemCard, openCard, type CardKind } from "./itemCard";
 import type { ItemMoments } from "../model/itemMoment";
 import { icon, type IconName } from "./icons";
+import { legTimesText } from "./timelineMarks";
 import { stopsField } from "./stopsField";
 import { MAX_CAMERA_STOPS, newOrbit } from "../model/cameraStops";
 import { MAX_PITCH } from "../model/view3d";
@@ -77,6 +78,8 @@ export interface ItineraryActions {
   mapAngle(): { pitch: number; bearing: number };
   /** What the picture shows, for "Use this view": the map inside the video's frame (zoom as the video's) or the video; null without one. */
   pictureView(): PictureView | null;
+  /** The name of the other team whose camera the video shows now: its view is none for this team's moves. Empty with the map, or when the camera is with this team or everyone. */
+  viewOfOther(): string;
   /** The first leg of the run (legs joined at bend points) that leg `index` is part of. */
   runStart(index: number): number;
   /** The key of a leg's cards (its camera moves, detours and waits belong to its whole run). */
@@ -137,8 +140,8 @@ export interface ItineraryActions {
   runSeconds(index: number): number;
   /** Makes a leg this many seconds longer (by hand from then on). */
   lengthen(index: number, seconds: number): void;
-  /** Trip clock: when other teams leave the stop where leg `index` starts. */
-  departures(index: number): { team: Team; minutes: number }[];
+  /** Trip clock: the fields of the times of leg `index` (of its run), and what a change of them did (controller/legTimes.ts). */
+  legTimes(index: number): { element: HTMLElement; refresh(): void };
 }
 
 /** Routing state of each leg, shown as the note under its mode picker. */
@@ -569,6 +572,9 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
 
 /** The open leg bodies, so a change to the leg's timing (or the video's) can update their notes in place. */
 const legRefreshers = new Set<{ root: HTMLElement; run: () => void }>();
+/** What depends on the picture that shows (the play head, *Map | Video*). */
+const pictureWatchers = new Set<{ root: HTMLElement; run: () => void }>();
+onPlayhead(() => { for (const entry of [...pictureWatchers]) if (entry.root.isConnected) entry.run(); else pictureWatchers.delete(entry); });
 let refreshQueued = false;
 /**
  * Brings the notes of the open leg up to date after anything that changes timing (Pause, Duration,
@@ -753,7 +759,7 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
       const drawAngle = () => { value.textContent = key.angle ? `${key.angle.pitch}° tilt · ${key.angle.bearing}° turn` : ""; };
       drawAngle();
       box.addEventListener("change", () => {
-        const { pitch, bearing } = actions.pictureView() ?? actions.mapAngle();
+        const { pitch, bearing } = (actions.viewOfOther() ? null : actions.pictureView()) ?? actions.mapAngle();
         key.angle = box.checked ? { pitch: Math.round(pitch), bearing: Math.round(bearing) } : null;
         drawAngle();
         changed();
@@ -763,12 +769,22 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
     // The one way to take a view: what the picture shows, the map or the video.
     const useView = h("button", { type: "button", class: "button button-small button-light move-view", title: `Take what the picture shows: its zoom${actions.freeView() ? ", tilt and turn" : ""}, and with "A place…" its middle`, on: { click: () => {
       const view = actions.pictureView();
-      if (!view) return;
+      if (!view || actions.viewOfOther()) return;
       takeView(key, view, { free: actions.freeView(), looks: target.get() === "place" });
       changed();
       draw();
       list.querySelector<HTMLElement>(`[data-key="${k}"] .move-view`)?.focus({ preventScroll: true });
     } } }, icon("my_location", 18), "Use this view");
+    const away = h("p", { class: "hint move-away", hidden: true });
+    const drawAway = () => {
+      const other = actions.viewOfOther();
+      useView.disabled = Boolean(other);
+      away.hidden = !other;
+      const words = other ? `The video shows ${other} here: move the play head to where the camera is with this team to use its view.` : "";
+      if (away.textContent !== words) away.textContent = words;
+    };
+    drawAway();
+    pictureWatchers.add({ root: useView, run: drawAway });
     const play = h("button", { type: "button", class: "button button-small button-light move-play", title: "Play this move: the time it takes, with a beat before and after", on: { click: () => {
       const at = actions.moments(index).moves[k];
       if (at != null) actions.playStretch(movePlay(leg, key, actions.runSeconds(index), at));
@@ -794,7 +810,7 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
       h("div", { class: "key-line key-timing" }, h("span", { class: "mini-label" }, "Timing"), timing.anchors),
       placeForm,
       angleRow,
-      h("div", { class: "key-line move-tools" }, useView, play));
+      h("div", { class: "key-line move-tools" }, useView, play), away);
   };
   add.addEventListener("click", () => {
     // A new move goes halfway between the last one and the end of the leg, at a free step,
@@ -1166,7 +1182,7 @@ function legBody(team: Team, leg: Leg, index: number, states: LegStates, actions
       on: { click: () => actions.setMode(index, mode) },
     }, h("span", { class: "mode-icon", "aria-hidden": "true" }, MODES[mode].icon), h("span", { class: "mode-name" }, MODES[mode].label))));
   const times = actions.schedule();
-  const duration = times ? clockPanel(team, leg, index, times, actions) : legDuration(leg, index, actions);
+  const duration = times ? clockPanel(index, actions) : legDuration(leg, index, actions);
   const [note, noteClass] = legNote(leg, index, states);
   const gpxInput = h("input", { type: "file", accept: ".gpx,application/gpx+xml,application/xml,text/xml", class: "sr-only",
     on: { change: () => { const file = gpxInput.files?.[0]; if (file) actions.loadGpx(index, file); } } });
@@ -1300,7 +1316,7 @@ function legItem(team: Team, leg: Leg, index: number, states: LegStates, actions
   flag,
   h("span", { class: "sr-only leg-said", id: saidId }),
   h("span", { class: "leg-time", "data-clock-summary": times ? index : undefined },
-    times ? clockSummary(times[index]) : `${leg.duration} s${leg.autoDuration ? "" : " ✎"}`),
+    times ? clockSummary(times, index) : `${leg.duration} s${leg.autoDuration ? "" : " ✎"}`),
   h("span", { class: "leg-chevron", "aria-hidden": "true" }, "›"));
   const item = h("li", { class: "leg", style: `--leg-color: ${leg.color}`, "data-leg": index, "data-kind": "leg", "data-index": index },
     h("span", { class: `leg-line leg-line-${leg.line}`, "aria-hidden": "true" }),
@@ -1493,37 +1509,15 @@ function legDuration(leg: Leg, index: number, actions: ItineraryActions) {
 
 // --- Trip clock -------------------------------------------------------------------
 
-const toInput = (minutes: number | null) =>
-  minutes === null ? "" : `${String(Math.floor(minutes / 60) % 24).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
-const fromInput = (value: string) => {
-  const match = /^(\d{1,2}):(\d{2})/.exec(value);
-  return match ? (Number(match[1]) % 24) * 60 + Number(match[2]) : null;
-};
-const clockSummary = (times: LegTimes) =>
-  `${times.conflict ? "⚠ " : ""}${times.departEstimated ? "~" : ""}${formatClock(times.depart)} → ${times.arriveEstimated ? "~" : ""}${formatClock(times.arrive)}`;
+const clockSummary = (schedule: LegTimes[], index: number) => `${schedule[index].conflict ? "⚠ " : ""}${legTimesText(schedule, index, index)}`;
 
-/** The leave and arrive times of an open leg (empty = estimated). */
-function clockPanel(_team: Team, leg: Leg, index: number, schedule: LegTimes[], actions: ItineraryActions) {
-  const times = schedule[index];
-  const timeField = (key: "depart" | "arrive", label: string) => {
-    const input = h("input", { type: "time", value: toInput(leg[key]), "aria-label": `${label}, leg ${index + 1}` });
-    input.addEventListener("change", () => {
-      leg[key] = fromInput(input.value);
-      actions.legChanged(index, false);
-    });
-    return h("label", { class: "mini-field" }, label, input);
-  };
-  const together = actions.departures(index).map(({ team, minutes }) => h("button", {
-    type: "button", class: "button button-small button-ghost",
-    on: { click: () => { leg.depart = minutes % (24 * 60); actions.legChanged(index, true); } },
-  }, `⇄ Leave with ${team.name} (${formatClock(minutes)})`));
-  return h("div", { class: "clock-fields", "data-clock": index },
-    timeField("depart", "Leaves"),
-    timeField("arrive", "Arrives"),
-    times.conflict ? h("span", { class: "hint hint-warn" }, "⚠ A time was earlier than possible (e.g. leaving before arriving) and was moved later.") : null,
-    ...together,
-    h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => { leg.depart = null; leg.arrive = null; actions.legChanged(index, true); } } }, "Use estimates"),
-    h("span", { class: "hint" }, "Empty times are estimated (~) from distance and mode. A later \"leaves\" than the arrival before means waiting there."));
+/** The leave and arrive times of an open leg. */
+function clockPanel(index: number, actions: ItineraryActions) {
+  const field = actions.legTimes(index);
+  legRefreshers.add({ root: field.element, run: field.refresh });
+  field.element.dataset.clock = String(index);
+  field.element.append(h("span", { class: "hint" }, "Times with ~ are estimated from distance and mode. Leaving later than the arrival before means waiting there."));
+  return field.element;
 }
 
 /** Updates the times in the leg rows in place (estimates change when an earlier leg changes). */
@@ -1533,7 +1527,7 @@ export function updateLegTimes(list: HTMLElement, legs: Leg[], schedule: LegTime
     const leg = legs[index];
     const time = element.querySelector(".leg-time");
     if (!leg || !time) return;
-    if (schedule) { if (schedule[index]) time.textContent = clockSummary(schedule[index]); }
+    if (schedule) { if (schedule[index]) time.textContent = clockSummary(schedule, index); }
     else time.textContent = `${leg.duration} s${leg.autoDuration ? "" : " ✎"}`;
   });
 }

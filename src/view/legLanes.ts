@@ -5,7 +5,8 @@ import { itemId } from "./itemCard";
 import type { TimedItem } from "../model/timelineEdit";
 import { shareOf, zoomWords, type LegItem, type LegItemKind, type LegView } from "./legItems";
 import { barTicks } from "./timelineMarks";
-import { MARK_ICONS } from "./timelineBar";
+import { MARK_ICONS, timeEdge } from "./timelineBar";
+import type { TimeEnd } from "../model/legTimes";
 
 // The close-up of one leg under the bar: its items in lanes, each at its seconds (view/legItems.ts works them out).
 // It shows and picks them, and passes on presses and keys that move them (controller/lengths.ts); the play head over the lanes is its own element, moved without drawing the lanes.
@@ -19,6 +20,8 @@ export interface LaneActions {
   press(item: TimedItem, edge: "start" | "end" | null, event: PointerEvent, width: number): void;
   /** Shift and an arrow key move an item, Alt and an arrow key change its length (with Shift too: in tenths). */
   nudge(item: TimedItem, part: "place" | "length", direction: 1 | -1, fine: boolean): void;
+  /** Trip clock: a click on the leg's times or on one of its ends, which `from` stands for now. */
+  times(end: TimeEnd, from: () => HTMLElement | null): void;
 }
 
 /** What is being dragged here. */
@@ -47,7 +50,7 @@ export interface LaneOptions {
   held: HeldItem | null;
 }
 
-const ICONS: Record<Exclude<LegItemKind, "travel">, IconName> = { ...MARK_ICONS, caption: "hourglass_empty", photos: "image" };
+const ICONS: Record<Exclude<LegItemKind, "travel" | "with">, IconName> = { ...MARK_ICONS, caption: "hourglass_empty", photos: "image" };
 const percent = (share: number) => `${(share * 100).toFixed(3)}%`;
 
 /** The zoom over the leg as a thin line behind the moves: higher is closer. */
@@ -80,6 +83,8 @@ export function renderLegLanes(root: HTMLElement, { view, timeline, team, color,
     h("span", { class: "closeup-icon", "aria-hidden": "true" }, view.icon),
     ...(team ? [h("span", { class: "closeup-team", style: `--team-color: ${team.color}` }, team.name)] : []),
     h("strong", { class: "closeup-title" }, view.title),
+    ...(view.times ? [h("button", { type: "button", class: "closeup-times", "data-key": "times", title: "When the leg leaves and arrives: click to change it", "aria-label": `Leaves and arrives: ${view.times}`, "aria-haspopup": "dialog",
+      on: { click: () => actions.times("depart", () => root.querySelector(".closeup-times")) } }, icon("schedule", 14), h("span", {}, view.times))] : []),
     h("span", { class: "closeup-says" }, view.says),
     h("span", { class: "closeup-pager" },
       step(-1, "chevron_left", "Previous leg", view.number <= 1),
@@ -93,7 +98,10 @@ export function renderLegLanes(root: HTMLElement, { view, timeline, team, color,
     // What goes on after the close-up runs out of it.
     return `left: ${percent(from)}; width: ${percent(Math.min(1.02, shareOf(view, item.end)) - from)}`;
   };
+  /** The colour of the team the camera is with. */
+  const who = (item: LegItem) => `--who: ${item.color ?? "var(--muted)"}`;
   const element = (item: LegItem) => {
+    if (item.kind === "with") return h("span", { class: "lane-item is-with", style: `${place(item)}; ${who(item)}`, title: item.title }, h("span", { class: "lane-says" }, icon("visibility", 14), h("span", { class: "lane-text" }, item.text)));
     if (!item.pick || item.kind === "travel") return h("span", { class: "lane-travel", style: place(item), title: item.title }, h("span", { class: "lane-text" }, item.text));
     const id = itemId(item.pick.kind, item.pick.index);
     const length = item.end - item.start;
@@ -102,12 +110,12 @@ export function renderLegLanes(root: HTMLElement, { view, timeline, team, color,
     const width = () => (button.parentElement?.clientWidth ?? 0);
     // Item kinds that sit on the leg can be moved; a pause only gets longer.
     const moves = Boolean(drag) && item.kind !== "pause";
-    const how = drag ? `\nLength: drag its edge, or press Alt + ← →${moves ? ". Place: drag it, or press Shift + ← →" : ""}` : "";
+    const how = drag?.kind === "follow" ? "\nDrag it, or press Shift + ← →: the camera moves over earlier or later" : drag ? `\nLength: drag its edge, or press Alt + ← →${moves ? ". Place: drag it, or press Shift + ← →" : ""}` : "";
     const button: HTMLButtonElement = h("button", {
       type: "button", class: `lane-item is-${item.kind}${moves ? " can-move" : ""}${item.id === held?.id ? " is-held" : ""}${item.auto ? " is-auto" : ""}${item.idle ? " is-idle" : ""}${id === picked ? " is-picked" : ""}`,
-      style: `${place(item)}${item.flyIn === undefined ? "" : `; --in: ${percent(item.flyIn / length)}; --out: ${percent((item.flyOut ?? 0) / length)}`}`,
+      style: `${place(item)}${item.kind === "follow" ? `; ${who(item)}` : ""}${item.flyIn === undefined ? "" : `; --in: ${percent(item.flyIn / length)}; --out: ${percent((item.flyOut ?? 0) / length)}`}`,
       "data-key": item.id, "data-item": id, tabindex: "-1", title: `${item.title}${item.idle ? " · doesn't play here" : ""}${how}`,
-      "aria-keyshortcuts": drag ? `${moves ? "Shift+ArrowLeft Shift+ArrowRight " : ""}Alt+ArrowLeft Alt+ArrowRight` : null,
+      "aria-keyshortcuts": drag ? [moves ? "Shift+ArrowLeft Shift+ArrowRight" : "", grips.length ? "Alt+ArrowLeft Alt+ArrowRight" : ""].filter(Boolean).join(" ") : null,
       "aria-label": `${item.title}${item.idle ? ", doesn't play here" : ""}`, "aria-pressed": String(id === picked),
       on: {
         click: (event: MouseEvent) => actions.pick(item, event.detail === 0),
@@ -117,7 +125,7 @@ export function renderLegLanes(root: HTMLElement, { view, timeline, team, color,
           if (!direction || !(event.altKey || event.shiftKey) || event.ctrlKey || event.metaKey) return;
           // Also when there is nothing to change: Alt and ← would leave the page.
           event.preventDefault();
-          if (drag && (event.altKey || moves)) actions.nudge(drag, event.altKey ? "length" : "place", direction, event.shiftKey);
+          if (drag && (event.altKey ? grips.length : moves)) actions.nudge(drag, event.altKey ? "length" : "place", direction, event.shiftKey);
         },
       },
     }, h("span", { class: "lane-says" }, icon(ICONS[item.kind], 14), h("span", { class: "lane-text" }, item.text)),
@@ -132,7 +140,9 @@ export function renderLegLanes(root: HTMLElement, { view, timeline, team, color,
       h("span", { class: "closeup-label", "aria-hidden": "true" }, lane.label),
       h("div", { class: "closeup-rows" },
         lane.name === "moves" ? zoomLine(view) as unknown as HTMLElement : null,
-        ...lane.rows.map((items) => h("div", { class: "closeup-row" }, ...items.map(element),
+        ...lane.rows.map((items) => h("div", { class: "closeup-row" }, ...items.map(element), ...(view.times && lane.name === "marker" ? (["depart", "arrive"] as const).map((end) =>
+          timeEdge({ end, key: `edge:${end}`, at: percent(shareOf(view, end === "depart" ? view.start : view.arrive)), words: view.times!, inside: end === "depart" ? "start" : "end", tab: false },
+            (from) => actions.times(end, from), root)) : []),
           held?.was && items.some(({ id }) => id === held.id) ? h("span", { class: "lane-was", "aria-hidden": "true", style: place(held.was) }) : null))));
     // In time order, also when the lane has several rows.
     const buttons = Array.from(row.querySelectorAll<HTMLElement>(".lane-item")).sort((a, b) => parseFloat(a.style.left) - parseFloat(b.style.left));

@@ -1,5 +1,5 @@
 import type { Timeline } from "../model/clock";
-import { formatClock } from "../model/clock";
+import { formatClock, type LegTimes } from "../model/clock";
 import { stopById } from "../model/project";
 import { legRuns } from "../model/runs";
 import { moveTimes } from "../model/cameraKeys";
@@ -63,6 +63,10 @@ export function videoClock(seconds: number, tenths = false) {
 }
 /** Seconds with their unit, kept together. */
 export const secs = (value: number) => `${Math.round(value * 10) / 10}\u00a0s`;
+
+/** "~09:00 → 12:10": a time with "~" is estimated. */
+export const legTimesText = (times: LegTimes[], first: number, last: number) =>
+  `${times[first].departEstimated ? "~" : ""}${formatClock(times[first].depart)} → ${times[last].arriveEstimated ? "~" : ""}${formatClock(times[last].arrive)}`;
 
 const place = (project: Project, stopId: string | undefined) => (stopId ? stopById(project, stopId)?.name.split(",")[0].trim() ?? "" : "");
 

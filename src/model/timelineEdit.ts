@@ -2,6 +2,7 @@ import { moveSpan } from "./cameraKeys";
 import { setStopHold, STOP_APART, stopFlyOut, stopShare, timedStops } from "./cameraStops";
 import type { Timeline } from "./clock";
 import { ease, unease } from "./easing";
+import { SWITCHES_APART } from "./follow";
 import { LEG_SECONDS, MAX_MOVE_SECONDS, MAX_PAUSE, MIN_MOVE_SECONDS, stopById } from "./project";
 import type { Route } from "./Route";
 import { legRuns, syncRun } from "./runs";
@@ -199,7 +200,9 @@ export function dragLength(range: { min: number; max: number }, start: number, m
 
 /** A wait, a camera move or a camera detour: its number on the run that starts at leg `leg`. */
 export interface MarkItem { kind: "wait" | "move" | "detour"; team: number; leg: number; index: number }
-export type TimedItem = LengthItem | MarkItem;
+/** A camera switch: its number in `video.switches`. It has a moment of the whole video, no leg and no length. */
+export interface SwitchItem { kind: "follow"; index: number }
+export type TimedItem = LengthItem | MarkItem | SwitchItem;
 export const isMark = (item: TimedItem): item is MarkItem => item.kind === "wait" || item.kind === "move" || item.kind === "detour";
 
 type Lead = Pick<Leg, "easing" | "waits">;
@@ -563,6 +566,34 @@ export function dragPlace({ value: start, min, max }: Place, moved: number, { fi
     .sort((a, b) => Math.abs(a.value - raw) - Math.abs(b.value - raw))[0];
   return !fine && Math.abs(near.value - raw) <= reach ? { ...near } : { value: raw, what: "" };
 }
+
+// --- Camera switches ---
+
+export const isSwitch = (item: TimedItem): item is SwitchItem => item.kind === "follow";
+export const hasSwitch = (project: Project, { index }: SwitchItem) => project.teams.length > 1 && Boolean(project.video.switches[index]);
+
+/** When a camera switch happens (seconds of the whole video) and how far it can go: to the switches before and after it. */
+export function switchPlace(project: Project, timeline: Timeline, { index }: SwitchItem): Place {
+  const { switches } = project.video;
+  const { at } = switches[index];
+  const others = switches.filter((_, k) => k !== index).map((other) => other.at);
+  const min = Math.max(0, ...others.filter((time) => time <= at).map((time) => tenths(time + SWITCHES_APART)));
+  const max = Math.min(tenths(timeline.duration), ...others.filter((time) => time > at).map((time) => tenths(time - SWITCHES_APART)));
+  return { value: at, min: Math.min(at, min), max: Math.max(at, max), edges: [0] };
+}
+
+/** Moves a camera switch (tenths of a second). False when it stays where it is. */
+export function setSwitch(project: Project, timeline: Timeline, item: SwitchItem, seconds: number): boolean {
+  const { value, min, max } = switchPlace(project, timeline, item);
+  const at = tenths(Math.max(min, Math.min(max, seconds)));
+  if (Math.abs(at - value) < 1e-6) return false;
+  project.video.switches[item.index].at = at;
+  return true;
+}
+
+/** What a switch sticks to: the play head, and when any team reaches or leaves a stop. */
+export const switchSnaps = (project: Project, timeline: Timeline, playhead: number): Snap[] =>
+  [...(playhead > 0 ? [{ time: playhead, what: "at the play head" }] : []), ...otherStops(project, timeline, -1)].map(({ time, what }) => ({ value: tenths(time), what }));
 
 /** A copy to try a timing change on: what the changes write to is copied, the rest (pictures' data, stops) is shared. */
 export function timingCopy(project: Project): Project {

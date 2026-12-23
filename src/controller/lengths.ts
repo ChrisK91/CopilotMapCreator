@@ -3,8 +3,8 @@ import { setDraft } from "../model/draft";
 import { playhead } from "../model/playhead";
 import type { Change } from "../model/store";
 import { store } from "../model/store";
-import { dragLength, dragPlace, edgeTime, gripPull, hasLength, hasMark, isMark, lengthOf, lengthRange, lengthSnaps, markEdge, markLength, markSnaps, placeOf, placeSnaps, setLength, setMarkLength, setPlace, setsOff,
-  stepLength, stepPlace, timingCopy, type LengthItem, type MarkItem, type Snap, type TimedItem } from "../model/timelineEdit";
+import { dragLength, dragPlace, edgeTime, gripPull, hasLength, hasMark, hasSwitch, isMark, isSwitch, lengthOf, lengthRange, lengthSnaps, markEdge, markLength, markSnaps, placeOf, placeSnaps, setLength, setMarkLength, setPlace, setsOff, setSwitch,
+  stepLength, stepPlace, switchPlace, switchSnaps, timingCopy, FINE_STEP, type LengthItem, type MarkItem, type Snap, type SwitchItem, type TimedItem } from "../model/timelineEdit";
 import type { Project } from "../model/types";
 import { MOST_WAITING } from "../model/waits";
 import { $, dropNextClick } from "../view/dom";
@@ -12,7 +12,7 @@ import { settle } from "./history";
 import { SEEK_EVENT } from "./player";
 
 // Dragging on the timeline, and the same with the arrow keys: the length of a leg, a pause, the opening or the ending by
-// its edge; in the close-up the place and the length of a wait, a camera move or a camera detour, on the map its place. A drag tries its value
+// its edge; in the close-up the place and the length of a wait, a camera move or a camera detour and the moment of a camera switch, on the map a place. A drag tries its value
 // on a copy that the timeline and the video show (model/draft.ts). The project is written once, when the hand lets go:
 // one undo step. Escape or a cancelled touch leaves the trip as it was.
 
@@ -29,8 +29,8 @@ export interface LengthHooks {
   written(): void;
   /** Camera switches and map pictures of the copy at their places. */
   follow(copy: Project): void;
-  /** An item on a leg was dragged: its card shows. */
-  dropped(item: MarkItem, where: Held["where"]): void;
+  /** An item on a leg or a camera switch was dragged: its card shows. */
+  dropped(item: MarkItem | SwitchItem, where: Held["where"]): void;
 }
 
 export type Part = "place" | "length";
@@ -70,15 +70,17 @@ const sideways = (x: number, perSecond: number): Hand => (event) => ({ moved: (e
 
 /** The value of an item as it is, and what a new one writes. `timeline`: the project's own. */
 const rangeOf = (project: Project, timeline: Timeline, item: TimedItem, part: Part) => {
+  if (isSwitch(item)) return switchPlace(project, timeline, item);
   if (!isMark(item)) return { value: lengthOf(project, item), ...lengthRange(project, item) };
   return part === "place" ? placeOf(project, timeline, item) : markLength(project, timeline, item);
 };
 const write = (project: Project, timeline: Timeline, { item, part }: Pick<Held, "item" | "part">, value: number) =>
-  (!isMark(item) ? setLength(project, item, value) : part === "place" ? setPlace(project, timeline, item, value) : setMarkLength(project, timeline, item, value));
-const there = (project: Project, item: TimedItem) => (isMark(item) ? hasMark(project, item) : hasLength(project, item));
+  (isSwitch(item) ? setSwitch(project, timeline, item, value) : !isMark(item) ? setLength(project, item, value) : part === "place" ? setPlace(project, timeline, item, value) : setMarkLength(project, timeline, item, value));
+const there = (project: Project, item: TimedItem) => (isSwitch(item) ? hasSwitch(project, item) : isMark(item) ? hasMark(project, item) : hasLength(project, item));
 
 /** The moment the video shows meanwhile: the edge, or the item where it can be seen. */
 function momentOf(project: Project, timeline: Timeline, { item, part }: Held): number {
+  if (isSwitch(item)) return project.video.switches[item.index].at;
   if (!isMark(item)) return edgeTime(project, timeline, item);
   if (part === "length") return markEdge(project, timeline, item);
   const { flyIn = 0 } = item.kind === "detour" ? project.teams[item.team].legs[item.leg].cameraStops[item.index] : {};
@@ -101,7 +103,8 @@ export function setupLengths(hooks: LengthHooks) {
     const { item, value, scale } = held;
     const copy = timingCopy(store.project);
     write(copy, timelineOf(store.project), held, value);
-    hooks.follow(copy);
+    // A switch that is moved is where the hand puts it; the others stay, as nothing else changes its time.
+    if (!isSwitch(item)) hooks.follow(copy);
     const timeline = timelineOf(copy);
     setDraft({ project: copy, scale, shift: item.kind === "ending" ? timeline.duration - scale : 0, window: held.window });
     hooks.draw();
@@ -112,6 +115,10 @@ export function setupLengths(hooks: LengthHooks) {
   function valueAt({ item, part, snaps }: Drag, moved: number, reach: number, fine: boolean): { value: number; what: string } {
     const timeline = timelineOf(store.project);
     const options = { fine, snaps, reach };
+    if (isSwitch(item)) {
+      const next = dragPlace(switchPlace(store.project, timeline, item), moved, options);
+      return { ...next, value: Math.round(next.value * 10) / 10 };
+    }
     if (isMark(item) && part === "place") return dragPlace(placeOf(store.project, timeline, item), moved, options);
     const { value, ...range } = rangeOf(store.project, timeline, item, part);
     const next = dragLength(range, value, moved, options);
@@ -168,7 +175,7 @@ export function setupLengths(hooks: LengthHooks) {
     settle();
     if (write(store.project, timelineOf(store.project), done, done.value)) hooks.written();
     settle();
-    if (isMark(done.item)) hooks.dropped(done.item, done.where);
+    if (isMark(done.item) || isSwitch(done.item)) hooks.dropped(done.item, done.where);
   }
 
   /** While the hand holds an edge, only Escape does something: no undo, no deleting under it. */
@@ -183,7 +190,7 @@ export function setupLengths(hooks: LengthHooks) {
     const { item, part } = held;
     const { value } = rangeOf(store.project, timeline, item, part);
     const before = playhead.time;
-    const snaps = !isMark(item) ? lengthSnaps(store.project, timeline, item, before) : part === "place" ? placeSnaps(store.project, timeline, item, before) : markSnaps(store.project, timeline, item, before);
+    const snaps = isSwitch(item) ? switchSnaps(store.project, timeline, before) : !isMark(item) ? lengthSnaps(store.project, timeline, item, before) : part === "place" ? placeSnaps(store.project, timeline, item, before) : markSnaps(store.project, timeline, item, before);
     drag = { ...held, project: store.project, value, what: "", pointer: event.pointerId, hand, start: value, scale: timeline.duration, window: shown, snaps, before };
     tracks = on;
     if (held.where === "map") dropNextClick();
@@ -256,9 +263,10 @@ export function setupLengths(hooks: LengthHooks) {
     },
 
     /** Shift and an arrow key in the close-up: a little earlier or later. */
-    shift(item: MarkItem, direction: 1 | -1): boolean {
-      if (drag || !hasMark(store.project, item)) return false;
-      const changed = stepPlace(store.project, timelineOf(store.project), item, direction);
+    shift(item: MarkItem | SwitchItem, direction: 1 | -1): boolean {
+      if (drag || !there(store.project, item)) return false;
+      const timeline = timelineOf(store.project);
+      const changed = isSwitch(item) ? setSwitch(store.project, timeline, item, switchPlace(store.project, timeline, item).value + direction * FINE_STEP) : stepPlace(store.project, timeline, item, direction);
       if (changed) hooks.written();
       return changed;
     },

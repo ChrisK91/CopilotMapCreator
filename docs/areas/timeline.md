@@ -14,7 +14,7 @@ The dock under the picture (play, time, *Map | Video*) and the timeline in it (`
 - A bar per team shows the marker's journey: legs, pauses and waits on the way; stripes mean the marker stands still.
 - Above the active team's bar, a **camera lane** (only when it has something) shows camera moves, camera detours and follow switches; under it, a **strip** shows waits, points and events.
 - **A click on a mark** (computers) opens its card in the panel and moves the play head to where it can be seen. On phones a tap offers **Edit** (opens where it is set) and **Watch** (plays from there).
-- **Close-up** (computers, a button in the dock, remembered): the open leg, or the one under the play head, large, in lanes *Marker* (travel, waits, pause), *Moves* (with the zoom as a thin line), *Detours* and *On screen* (event, wait caption, photos). Lanes with nothing on them are left out; legs joined at bend points are one; ‹ › go to the next leg.
+- **Close-up** (computers, a button in the dock, remembered): the open leg, or the one under the play head, large, in lanes *Marker* (travel, waits, pause), *Moves* (with the zoom as a thin line), *Detours*, *On screen* (event, wait caption, photos) and, with several teams, *Camera with* (who the camera is with). Lanes with nothing on them are left out; legs joined at bend points are one; ‹ › go to the next leg.
 - **Dragging in the close-up:** a wait, a camera move or a detour along its lane, and its edge for its length (an automatic move gets a length of its own that way); a pause by its end (seconds mode). It works on the trip clock too. Items stick to the play head, to each other and to stops (Alt: to nothing), and stop at their neighbours. The bar and the video show the result while dragging; one drag is one undo step, Esc puts it back, and the item's card opens. Keys: Shift + ← → moves the item, Alt + ← → changes its length (with Shift too: in tenths); screen readers hear the new value.
 - **What a wait does** shows while its edge is dragged ("Lunch 3.5 s · the way takes 4 s instead of 5.5 s", "the leg stays 7.5 s", a dashed box where it was) and stays in its card, also on phones, with **Make the leg 3.5 s longer** for the other behaviour (not on the trip clock).
 - **One selection:** the item whose card is open is marked on the bar and in the close-up, whichever of the three it was picked in. It survives undo and *Map | Video*.
@@ -24,7 +24,7 @@ The dock under the picture (play, time, *Map | Video*) and the timeline in it (`
 - A picked detour that holds a view shows it as a frame to drag and zoom (camera-detours.md).
 - **Wait here** and **Camera move here** in the route's right-click (or long-press) menu, with the reason when one can't go there.
 - **Lengths** (computers): drag the edge of a leg, a pause, the opening or the ending. The bar and the video show the result while dragging; one drag is one undo step, and Esc puts it back. Half seconds, tenths with Alt; it sticks to the play head and to other teams' stops. The arrow keys on an edge do the same.
-- On a phone only a leg's edge can be dragged (under the map); a leg's seconds, pauses, the opening and the ending have − and + in the preview's cards. On the trip clock legs and pauses have no edges (their times are typed), the opening and ending do.
+- On a phone only a leg's edge can be dragged (under the map); a leg's seconds, pauses, the opening and the ending have − and + in the preview's cards. On the trip clock legs and pauses have no edges: a click on a leg's end (or an attempt to drag it), or on the times in the close-up's title, opens **Leaves** and **Arrives** there (teams.md → Typing times). The opening and ending have edges.
 - **Video length:** click the total time (or Video → Pace) and give the seconds the whole video should have. Automatic legs fill it; when it can't be reached, the app says the nearest length and offers it.
 - Camera switches and timed map pictures **keep their place in the trip** whenever timing changes, wherever it was changed.
 - Works with the keyboard and on phones; a key (ⓘ) explains the marks the trip has.
@@ -79,6 +79,13 @@ The dock under the picture (play, time, *Map | Video*) and the timeline in it (`
 - **Words** (`dragWords` in `view/legItems.ts`) are the same for the label and for screen readers (`#closeup-said`). The label lies over the close-up's title, so it covers no lane.
 - **Make the leg longer** (`waitWords` in `model/waits.ts`, `costLine` in `view/itinerary.ts`) adds what the way is short of; afterwards the offer is gone until a wait gets longer (`givenBack`: until a reload or an undo, as a file doesn't say why a leg is as long as it is).
 
+### Camera switches in the close-up
+
+- **The lane *Camera with*** (`cameraLane` in `view/legItems.ts`) shows when the video has follow switches, or when the camera is with another team than the open one. Each stretch has the colour and name of whom the camera is with. Its first one, without a switch of its own on the bar, can't be picked; a switch from before the leg can be picked but not dragged there. News visits (*Fly there*) come on top and aren't shown.
+- **A switch is dragged like a wait** (`SwitchItem`, `switchPlace`, `setSwitch`, `switchSnaps` in `model/timelineEdit.ts`): only its start, in tenths, up to 0.3 s from its neighbours (`SWITCHES_APART`; nearer ones would become one). It sticks to the play head and to every team's stops. Shift + ← → does the same.
+- **It belongs to the video, not to a leg:** its pick has the key `VIDEO` in `view/itemCard.ts`, and its card is its row in *Camera follows*. Picking anything else, another leg or a stop forgets it, so there is still one selection.
+- **Another team's picture:** while the video shows another team, *Use this view* of a camera move is off and says why (`viewOfOther`), as on phones. The map's own view can always be taken.
+
 ### Items on the map
 
 - **Data and drawing are apart:** `mapPins` takes the items of `legView`, so they can't disagree with the close-up, and adds their place on the route; `placePins` works in pixels and decides what is a count (22 px, as on the bar; more than three at one stop), what goes beside a stop (arrivals; with no leg open also icons and counts that would cover its pin) and on which side a label has least of the route, stops and other labels. The picked, dragged or focused item is never part of a count. Both are pure and unit tested; `view/mapItems.ts` only makes elements of them.
@@ -105,7 +112,7 @@ The dock under the picture (play, time, *Map | Video*) and the timeline in it (`
 - **The item, not its number** (`itemOf`): ids are positions in a list, so another item can take the id of the open card (a move added before it, a switch that is gone). The card remembers the item itself, is built anew when that differs, and removes it with `drop`, never by number.
 - **Not seen:** a move or detour that doesn't play says why (`whyUnseen` in `model/itemMoment.ts`, the panel's words). *Use this view* and *Looks here* are off while the picture shows another team's camera.
 - **An export closes the card**, which stands where its progress and result are shown.
-- **What needs typing or a map** (tilt, a place to look at, times of day on the trip clock) is behind the pencil: it closes the preview and opens the item in the panel.
+- **What needs a map or more room** (tilt, a place to look at) is behind the pencil: it closes the preview and opens the item in the panel. On the trip clock a leg's card has *Leaves* and *Arrives*, with the phone's own time picker.
 - **Layout:** upright, the bar sits right under the picture (`--picture-shape`, set in `layout`), so it doesn't move when a card opens; the tools make room for the card. A tall video shrinks to at least 38 % of the height. On its side the card stands beside the picture and scrolls.
 - **The hint** (`largerScreenTip` in `view/tips.ts`) counts changed values, not taps. It is marked as seen when it shows. It is the last thing in the card's box, so it can't lie over the video.
 - **No play head under the map:** *Preview* on a phone starts at the beginning, a tap there picks, and a line of its own already marks the picked item.
@@ -114,7 +121,7 @@ The dock under the picture (play, time, *Map | Video*) and the timeline in it (`
 
 - **Marks** (`view/timelineMarks.ts`, data shared by desktop and phone) are Material icons (`view/icons.ts`, Apache-2.0) with `data-kind`: `move`, `hold`, `zoom`, `circle`, `follow`, `wait`, `points`, `event`; on the bar `pause` and `clockwait`. Waits on the way are a low band on the bar.
 - **Keyboard:** each band is one tab stop; ← → move between marks, Enter opens one.
-- **Computers:** hover names a mark at once; a click picks it (`pickMark` in `controller/editor.ts`): `editFromTimeline` opens the leg, its drawer tab and the mark's own card (a follow switch: the Video tab; pause and event: the glance card, so the drawer closes) and `SEEK_EVENT` moves the play head. Clicked, the focus stays on the mark, so Space plays; Enter takes it into the card.
+- **Computers:** hover names a mark at once; a click picks it (`pickMark` in `controller/editor.ts`): `editFromTimeline` opens the leg, its drawer tab and the mark's own card (a follow switch: its row in the Video tab; pause and event: the glance card, so the drawer closes) and `SEEK_EVENT` moves the play head. Clicked, the focus stays on the mark, so Space plays; Enter takes it into the card.
 - **Phones:** *Watch* is `WATCH_EVENT` in `controller/player.ts`; a header line with the total and the key, labels by free width (emoji, number, seconds), and one detail line under the bar with ‹ › Edit Watch (44 px). Marks closer than 22 px become a "+n" pill.
 - **The key** (ⓘ) lists only the marks the trip has.
 

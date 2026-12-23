@@ -46,20 +46,25 @@ function place(element: HTMLElement, anchor: HTMLElement | { x: number; y: numbe
 
 /**
  * Opens a small panel with a control next to `anchor`. Escape or a press elsewhere closes it, and the focus goes back.
- * It stays through a resize: a phone's keyboard makes one.
+ * It stays through a resize: a phone's keyboard makes one. `at` as a function: the anchor is drawn again meanwhile.
  */
-export function showPanel(anchor: HTMLElement, title: string, ...content: Node[]) {
+export function showPanel(at: HTMLElement | (() => HTMLElement | null), title: string, ...content: Node[]) {
   closeMenu();
+  const find = () => (typeof at === "function" ? at() : at);
+  let anchor = find();
   const element = h("div", { class: "popover popover-panel", role: "dialog", "aria-label": title, tabindex: "-1" }, h("p", { class: "popover-title" }, title), ...content);
   document.body.append(element);
-  const settle = () => place(element, anchor, true);
+  const settle = () => {
+    anchor = find();
+    if (anchor) place(element, anchor, true);
+  };
   settle();
   const onKey = (event: KeyboardEvent) => {
     if (event.key !== "Escape") return;
     event.preventDefault();
     event.stopPropagation();
     close();
-    anchor.focus();
+    find()?.focus();
   };
   const onPointer = (event: Event) => { if (!element.contains(event.target as Node)) close(); };
   // Its words change with what was asked for.
