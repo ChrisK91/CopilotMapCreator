@@ -228,6 +228,18 @@ test("shapes: arrow, dot, team shape, fine-tuning, old files, from this leg on",
   expect(saved.border).toBe(1);
   expect(saved.shadowOpacity).toBe(0.26);
   await expect(fine.locator("summary")).toContainText("Standard");
+  // A shape that changes between two legs: neither look is drawn at the other's size on the way (a round marker grew to twice its size).
+  const changing = await saveProject(page);
+  const [round, arrow] = changing.teams[0].legs;
+  Object.assign(round, { markerShape: "round", hold: 0, duration: 4, autoDuration: false });
+  Object.assign(arrow, { markerShape: "arrow", hold: 0, duration: 4, autoDuration: false });
+  await loadProject(page, changing);
+  await openPreview(page);
+  const length = await page.locator("#scrubber").evaluate((e: HTMLInputElement) => { const [m, s] = document.querySelector("#time")!.textContent!.split(" / ")[1].split(":"); e.step = "any"; return Number(m) * 60 + Number(s); });
+  const inks: number[] = [];
+  for (const after of [-0.1, 0.02, 0.1, 0.2, 0.3, 0.4, 0.48, 0.6]) { await scrub(((changing.video.intro + 4 + after) / length) * 1000); inks.push((await ink()).n); }
+  await closePreview(page);
+  expect(Math.max(...inks), `the marker's pixels while it changes: ${inks}`).toBeLessThan(1.4 * Math.max(inks[0], inks.at(-1)!));
   // Old files: no shape, ring or fine values: the round marker from before, without a style key.
   const old = await saveProject(page);
   old.video.traveler = { show: true, size: 1 };

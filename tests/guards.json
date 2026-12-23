@@ -102,6 +102,18 @@
       "layer": "unit",
       "file": "tests/unit/model/project-files.test.ts",
       "title": "cuts for parts follow the stops' new ids"
+    },
+    {
+      "pitfall": "Every marker shape has a canvas size of its own",
+      "layer": "unit",
+      "file": "tests/unit/view/marker-shape-change.test.ts",
+      "title": "keeps each shape's own size and place while one dissolves into the other, for every pair"
+    },
+    {
+      "pitfall": "On the globe, elevation does nothing and flat sums put arcs beside it",
+      "layer": "unit",
+      "file": "tests/unit/model/globe.test.ts",
+      "title": "draws nothing through the planet: an arc is cut where it goes behind the edge, and its flown share stays"
     }
   ]
 }

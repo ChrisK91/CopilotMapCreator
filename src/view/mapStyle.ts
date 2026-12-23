@@ -499,8 +499,8 @@ export interface TravelerMark {
   style?: string;
   /** A shadow on the ground in tilted views: how dark it is (0 or missing: none). */
   shadow?: number;
-  /** A Dot's pulse: where its ring is (0..1), drawn in the marker's colour. */
-  pulse?: number;
+  /** A Dot's pulse: where its ring is (0..1), its colour, and how strongly it shows while the marker turns into a Dot or out of one. */
+  pulse?: { phase: number; color: string; strength: number };
   /** Its size follows perspective in tilted views. */
   perspective?: boolean;
   /** The look of the leg before, fading out (share of the new look: `fade`). */
@@ -617,7 +617,7 @@ export function travelerData(marks: TravelerMark[], size: number, camera: Camera
     image: travelerIcon(mark.icon, mark.color, mark.image, mark.mode, mark.style),
     ...(mark.from && (mark.fade ?? 1) < 1 ? { imageFrom: travelerIcon(mark.from.icon, mark.from.color, mark.from.image, mark.from.mode, mark.from.style), fade: mark.fade } : {}),
     ...(mark.shadow ? { shadow: mark.shadow } : {}),
-    ...(mark.pulse !== undefined ? { pulse: mark.pulse, pulseColor: mark.color } : {}),
+    ...(mark.pulse !== undefined ? { pulse: mark.pulse.phase, pulseColor: mark.pulse.color, pulseStrength: mark.pulse.strength } : {}),
     ...(mark.perspective ? { perspective: 1 } : {}),
     size,
     opacity: opacity[i],

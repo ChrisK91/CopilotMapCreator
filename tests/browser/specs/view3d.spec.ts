@@ -120,11 +120,11 @@ test("3D views, angles, turning, per-leg angle, smoothed heights, flight arcs", 
   const trip = await saveProject(page);
   Object.assign(trip.teams[0].legs[0], { mode: "flight", track: null });
   Object.assign(trip.video.view3d, { mode: "tilt", terrain: false, arc: 0.15 });
-  const planeLift = async (data: any) => {
+  const planeLift = async (data: any, share = 0.5) => {
     await loadProject(page, data);
     await openPreview(page);
     const total = await page.evaluate(() => { const [a, b] = document.querySelector("#time")!.textContent!.split(" / ")[1].split(":"); return Number(a) * 60 + Number(b); });
-    const mid = data.video.intro + data.teams[0].legs[0].duration / 2;
+    const mid = data.video.intro + data.teams[0].legs[0].duration * share;
     await stageIdle(page, () => scrubTo(page, Math.round((mid / total) * 1000)), 20000);
     const lift = Number((await page.locator("#stage").getAttribute("data-marker-lift")) ?? 0);
     const marker = (await page.locator("#stage").getAttribute("data-marker")) ?? "";
@@ -134,6 +134,18 @@ test("3D views, angles, turning, per-leg angle, smoothed heights, flight arcs", 
   const high = await planeLift(trip);
   trip.video.view3d.arc = 0;
   const flat = await planeLift(trip);
+  // On the globe the plane flies over the curved surface, and the app's own sums for it agree with where
+  // the map draws the ground: as it takes off, away from the frame's middle (the whole leg in view).
+  trip.video.view3d.arc = 0.15;
+  trip.video.view = "globe";
+  const globe = await planeLift(trip);
+  trip.teams[0].legs[0].camera = "overview";
+  const start = await planeLift(trip, 0.0005);
+  const [gx, gy] = globe.marker.split(",").map(Number);
+  expect(globe.lift, "px above its place on the globe").toBeGreaterThan(40);
+  expect(Math.hypot(gx - 480, gy - 270), globe.marker).toBeLessThan(60);
+  expect(Math.abs(start.lift), "px off the ground at take-off").toBeLessThan(1);
+  expect(Math.hypot(Number(start.marker.split(",")[0]) - 480, Number(start.marker.split(",")[1]) - 270), start.marker).toBeGreaterThan(100);
   const [x, y] = high.marker.split(",").map(Number);
   expect(high.lift, "px above its place with an arc").toBeGreaterThan(40);
   expect(Math.abs(flat.lift)).toBeLessThan(2);
