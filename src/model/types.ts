@@ -96,11 +96,30 @@ export interface Leg {
   lookChange: Partial<LookChange> | null;
 }
 
-/** A map look besides the video's (`project.theme`): legs and the ending can show it (`model/looks.ts`). */
+/** A map look besides the video's (`project.theme`): legs, moments, the night and the ending can show it (`model/looks.ts`). */
 export interface MapLook {
   id: string;
   name: string;
   theme: MapTheme;
+}
+
+/** From a moment of the video on the map shows this look, until the next one. */
+export interface LookMoment {
+  /** Seconds of the whole video. */
+  at: number;
+  /** The id of one of `project.looks`, "main" for the video's look, or null: back to the looks of the legs. */
+  look: string | null;
+  /** How the look changes there (it has no `offset`); what is missing comes from `video.lookChange`. */
+  lookChange: Partial<LookChange> | null;
+}
+
+/** The look of the night on the trip clock. Its look stays while it is off, to come back to. */
+export interface NightLook {
+  on: boolean;
+  look: string | null;
+  /** Minutes after midnight, on the trip clock. */
+  from: number;
+  until: number;
 }
 
 /** How the map goes over from one look to another. */
@@ -417,6 +436,10 @@ export interface VideoSettings {
   camera: VideoCamera;
   /** How the map goes over to another look, unless a leg says otherwise. */
   lookChange: LookChange;
+  /** Looks from a moment on, whatever the legs say (sorted by time). */
+  lookMoments: LookMoment[];
+  /** Another look while it is night on the trip clock. */
+  night: NightLook;
   /** The look of the ending: the id of one of `project.looks`, "main" for the video's look, or null: it stays as it was. */
   endLook: string | null;
 }

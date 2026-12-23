@@ -8,9 +8,9 @@ import { icon, type IconName } from "./icons";
 export type CardKind = "move" | "detour" | "wait";
 const ICONS: Record<CardKind, IconName> = { move: "videocam", detour: "alt_route", wait: "hourglass_empty" };
 
-/** What can be picked on a leg: an item with a card, or a field of the leg or its stop (pause, event, photos). A camera switch (`follow`) belongs to the video. */
-export type ItemKind = CardKind | "pause" | "event" | "photos" | "follow";
-/** The key of what is picked of the whole video: a camera switch. */
+/** What can be picked on a leg: an item with a card, or a field of the leg or its stop (pause, event, photos). A camera switch (`follow`) and a map look at a moment (`look`) belong to the video. */
+export type ItemKind = CardKind | "pause" | "event" | "photos" | "follow" | "look";
+/** The key of what is picked of the whole video: a camera switch or a map look. */
 export const VIDEO = "video";
 
 /**

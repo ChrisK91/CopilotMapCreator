@@ -8,11 +8,11 @@ export const KEY_COLORS = ["#00b140", "#0047bb", "#ff00ff", "#000000"] as const;
 import { defaultView3D, EXAGGERATION_RANGE, MAX_ARC, MAX_PITCH, normalizeBearing, type View3D } from "./view3d";
 import { CONTOUR_SPACINGS, type ContourSpacing } from "./contours";
 import { readCurve } from "./easing";
-import { defaultLookChange, MAIN_LOOK, MAX_LOOKS, MAX_LOOK_OFFSET, MAX_LOOK_SECONDS } from "./looks";
+import { defaultLookChange, defaultNight, MAIN_LOOK, MAX_LOOK_MOMENTS, MAX_LOOKS, MAX_LOOK_OFFSET, MAX_LOOK_SECONDS } from "./looks";
 import { validPoint } from "./geo";
 import { MODES, defaultLeg } from "./modes";
 import { HILL_LIGHTS, LAYERS, LAYER_IDS, MAX_ZOOM, PRESETS, defaultTheme, themeFromPreset, type LayerId, LABEL_LANGUAGES, FADE_RANGE, TOP_RANGE, type HillLight } from "./themes";
-import type { Aspect, Award, VideoCamera, CameraKey, CameraStop, StopView, CameraShot, Leg, LegAngle, LegWait, LatLng, LegMode, LookChange, MapLook, MapPicture, MapTheme, MarkerFine, MarkerShape, Project, StartView, Stop, Team, TimingSettings, VideoSettings } from "./types";
+import type { Aspect, Award, VideoCamera, CameraKey, CameraStop, StopView, CameraShot, Leg, LegAngle, LegWait, LatLng, LegMode, LookChange, LookMoment, MapLook, MapPicture, MapTheme, MarkerFine, MarkerShape, NightLook, Project, StartView, Stop, Team, TimingSettings, VideoSettings } from "./types";
 
 export const FORMAT = "waypoint-slop-project";
 export const VERSION = 3;
@@ -111,6 +111,8 @@ export function defaultVideo(): VideoSettings {
     view3d: defaultView3D(),
     camera: defaultVideoCamera(),
     lookChange: defaultLookChange(),
+    lookMoments: [],
+    night: defaultNight(),
     endLook: null,
   };
 }
@@ -248,18 +250,36 @@ function readLooks(raw: unknown): MapLook[] {
   return looks;
 }
 
-/** Legs, or the ending, with a look that isn't there go back to the video's. */
+/** Looks from a moment on, in order. */
+function readLookMoments(raw: unknown): LookMoment[] {
+  return (Array.isArray(raw) ? raw : []).slice(0, MAX_LOOK_MOMENTS).filter((item: any) => item && Number.isFinite(item.at)).map((item: any) => {
+    const { offset: _, ...change } = readLookChange(item.lookChange ?? {}) ?? {};
+    return { at: number(item.at, 0, 100000, 0), look: text(item.look, 40) || null, lookChange: Object.keys(change).length ? change : null };
+  }).sort((a, b) => a.at - b.at);
+}
+
+function readNight(raw: any): NightLook {
+  const base = defaultNight();
+  const hour = (value: unknown, standard: number) => Math.round(number(value, 0, 1439, standard));
+  return { on: bool(raw?.on, false), look: text(raw?.look, 40) || null, from: hour(raw?.from, base.from), until: hour(raw?.until, base.until) };
+}
+
+/** Whatever has a look that isn't there goes back to the video's. */
 function tidyLooks(project: Project): Project {
   const known = new Set(project.looks.map((look) => look.id));
   for (const team of project.teams) for (const leg of team.legs) if (leg.look && !known.has(leg.look)) leg.look = null;
-  if (project.video.endLook && project.video.endLook !== MAIN_LOOK && !known.has(project.video.endLook)) project.video.endLook = null;
+  const { video } = project;
+  if (video.endLook && video.endLook !== MAIN_LOOK && !known.has(video.endLook)) video.endLook = null;
+  for (const moment of video.lookMoments) if (moment.look && !known.has(moment.look)) moment.look = MAIN_LOOK;
+  if (!video.night.look || !known.has(video.night.look)) Object.assign(video.night, { on: false, look: null });
   return project;
 }
 
-/** How many legs of a file (and its ending) lost their map look when it was read as `project`: for the message. */
+/** How many legs and moments of a file (and its night and ending) lost their map look when it was read as `project`: for the message. */
 export function lostLooks(data: any, project: Project): number {
   const known = new Set<unknown>(project.looks.map((look) => look.id));
-  const asked = [...(Array.isArray(data?.teams) ? data.teams : []).flatMap((team: any) => (Array.isArray(team?.legs) ? team.legs : []).map((leg: any) => leg?.look)), data?.video?.endLook];
+  const asked = [...(Array.isArray(data?.teams) ? data.teams : []).flatMap((team: any) => (Array.isArray(team?.legs) ? team.legs : []).map((leg: any) => leg?.look)),
+    ...(Array.isArray(data?.video?.lookMoments) ? data.video.lookMoments : []).map((moment: any) => moment?.look), data?.video?.night?.on ? data.video.night.look : null, data?.video?.endLook];
   return asked.filter((id) => typeof id === "string" && id && id !== MAIN_LOOK && !known.has(id)).length;
 }
 
@@ -529,6 +549,8 @@ function readVideo(v: any = {}): VideoSettings {
     view3d: readView3D(v.view3d),
     camera: readVideoCamera(v.camera),
     lookChange: { ...video.lookChange, ...readLookChange(v.lookChange ?? {}) },
+    lookMoments: readLookMoments(v.lookMoments),
+    night: readNight(v.night),
     endLook: text(v.endLook, 40) || null,
   };
 }

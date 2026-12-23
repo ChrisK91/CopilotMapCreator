@@ -17,6 +17,7 @@ function trip(clock = false) {
   team.legs[2].points = [{ at: 1, value: 2, note: "" }];
   team.legs[2].cameraStops = [{ at: 0.2, hold: 1, flyIn: 0.5, flyOut: 0.5, view: { look: "marker", zoomBy: 2 } }];
   project.video.switches = [{ at: 7.5, follow: team.id }];
+  project.video.lookMoments = [{ at: 6, look: "main", lookChange: { seconds: 2 } }, { at: 7, look: null, lookChange: null }];
   if (clock) {
     Object.assign(project.timing, { mode: "clock", scale: 10, skipQuiet: true });
     Object.assign(team.legs[0], { depart: 8 * 60, arrive: 9 * 60 });
@@ -45,10 +46,12 @@ describe.each([["seconds", false], ["trip clock", true]] as const)("the bar's sc
 
   it("every mark sits at its second of the video", () => {
     const marks = timelineMarks(project, 0, timeline);
-    expect(new Set(marks.map((mark) => mark.kind))).toEqual(new Set([clock ? "clockwait" : "pause", "event", "wait", "move", "zoom", "follow", "points"]));
+    expect(new Set(marks.map((mark) => mark.kind))).toEqual(new Set([clock ? "clockwait" : "pause", "event", "wait", "move", "zoom", "follow", "points", "look"]));
     for (const mark of marks) expect(mark.at).toBeCloseTo(mark.time / timeline.duration, 9);
     const at = (kind: string) => marks.find((mark) => mark.kind === kind)!;
     expect(at("follow").time).toBe(7.5);
+    // A look shows once it has faded in: before the next one begins at the latest.
+    expect(at("look")).toMatchObject({ time: 6, length: 1, title: "Map look · Atlas" });
     expect(at("event").time).toBeCloseTo(timeline.arrivals[1].at, 6);
     expect(at("points").time).toBeCloseTo(timeline.arrivals[2].at, 3);
     expect(at("zoom").span * timeline.duration).toBeCloseTo(2, 6);

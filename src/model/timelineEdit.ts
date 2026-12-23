@@ -4,6 +4,7 @@ import type { Timeline } from "./clock";
 import { ease, unease } from "./easing";
 import { endingSeconds } from "./ending";
 import { SWITCHES_APART } from "./follow";
+import { LOOKS_APART } from "./looks";
 import { LEG_SECONDS, MAX_MOVE_SECONDS, MAX_PAUSE, MIN_MOVE_SECONDS, stopById } from "./project";
 import type { Route } from "./Route";
 import { legRuns, syncRun } from "./runs";
@@ -205,8 +206,8 @@ export function dragLength(range: { min: number; max: number }, start: number, m
 
 /** A wait, a camera move or a camera detour: its number on the run that starts at leg `leg`. */
 export interface MarkItem { kind: "wait" | "move" | "detour"; team: number; leg: number; index: number }
-/** A camera switch: its number in `video.switches`. It has a moment of the whole video, no leg and no length. */
-export interface SwitchItem { kind: "follow"; index: number }
+/** A camera switch or the map look of a moment: its number in `video.switches` or `video.lookMoments`. It has a moment of the whole video, no leg and no length. */
+export interface SwitchItem { kind: "follow" | "look"; index: number }
 export type TimedItem = LengthItem | MarkItem | SwitchItem;
 export const isMark = (item: TimedItem): item is MarkItem => item.kind === "wait" || item.kind === "move" || item.kind === "detour";
 
@@ -572,27 +573,29 @@ export function dragPlace({ value: start, min, max }: Place, moved: number, { fi
   return !fine && Math.abs(near.value - raw) <= reach ? { ...near } : { value: raw, what: "" };
 }
 
-// --- Camera switches ---
+// --- Camera switches and map looks at a moment ---
 
-export const isSwitch = (item: TimedItem): item is SwitchItem => item.kind === "follow";
-export const hasSwitch = (project: Project, { index }: SwitchItem) => project.teams.length > 1 && Boolean(project.video.switches[index]);
+export const isSwitch = (item: TimedItem): item is SwitchItem => item.kind === "follow" || item.kind === "look";
+/** The list of the video an item is in, and how near two of them can be. */
+export const switchList = ({ video }: Project, kind: SwitchItem["kind"]): { list: { at: number }[]; apart: number } => (kind === "follow" ? { list: video.switches, apart: SWITCHES_APART } : { list: video.lookMoments, apart: LOOKS_APART });
+export const hasSwitch = (project: Project, { kind, index }: SwitchItem) => (kind === "look" || project.teams.length > 1) && Boolean(switchList(project, kind).list[index]);
 
-/** When a camera switch happens (seconds of the whole video) and how far it can go: to the switches before and after it. */
-export function switchPlace(project: Project, timeline: Timeline, { index }: SwitchItem): Place {
-  const { switches } = project.video;
-  const { at } = switches[index];
-  const others = switches.filter((_, k) => k !== index).map((other) => other.at);
-  const min = Math.max(0, ...others.filter((time) => time <= at).map((time) => tenths(time + SWITCHES_APART)));
-  const max = Math.min(tenths(timeline.duration), ...others.filter((time) => time > at).map((time) => tenths(time - SWITCHES_APART)));
+/** When a switch or a look happens (seconds of the whole video) and how far it can go: to the ones before and after it. */
+export function switchPlace(project: Project, timeline: Timeline, { kind, index }: SwitchItem): Place {
+  const { list, apart } = switchList(project, kind);
+  const { at } = list[index];
+  const others = list.filter((_, k) => k !== index).map((other) => other.at);
+  const min = Math.max(0, ...others.filter((time) => time <= at).map((time) => tenths(time + apart)));
+  const max = Math.min(tenths(timeline.duration), ...others.filter((time) => time > at).map((time) => tenths(time - apart)));
   return { value: at, min: Math.min(at, min), max: Math.max(at, max), edges: [0] };
 }
 
-/** Moves a camera switch (tenths of a second). False when it stays where it is. */
+/** Moves a camera switch or a look (tenths of a second). False when it stays where it is. */
 export function setSwitch(project: Project, timeline: Timeline, item: SwitchItem, seconds: number): boolean {
   const { value, min, max } = switchPlace(project, timeline, item);
   const at = tenths(Math.max(min, Math.min(max, seconds)));
   if (Math.abs(at - value) < 1e-6) return false;
-  project.video.switches[item.index].at = at;
+  switchList(project, item.kind).list[item.index].at = at;
   return true;
 }
 
@@ -608,6 +611,6 @@ export function timingCopy(project: Project): Project {
     teams: project.teams.map((team) => ({ ...team, legs: team.legs.map((leg) => ({ ...leg,
       waits: leg.waits.map((wait) => ({ ...wait })), keys: leg.keys.map((key) => ({ ...key })), cameraStops: leg.cameraStops.map((stop) => ({ ...stop })) })) })),
     pictures: project.pictures.map((picture) => ({ ...picture })),
-    video: { ...project.video, switches: project.video.switches.map((item) => ({ ...item })) },
+    video: { ...project.video, switches: project.video.switches.map((item) => ({ ...item })), lookMoments: project.video.lookMoments.map((item) => ({ ...item })) },
   };
 }

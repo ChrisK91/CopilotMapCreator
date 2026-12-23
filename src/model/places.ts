@@ -2,9 +2,9 @@ import { endingSeconds } from "./ending";
 import type { Timeline } from "./clock";
 import { followAt } from "./follow";
 import { legSpans, tenths, timingCopy, type LegSpan } from "./timelineEdit";
-import type { FollowSwitch, MapPicture, Project } from "./types";
+import type { FollowSwitch, LookMoment, MapPicture, Project } from "./types";
 
-// Camera switches and timed map pictures are stored in seconds of the whole video, but belong to a place in the trip
+// Camera switches, map looks at a moment and timed map pictures are stored in seconds of the whole video, but belong to a place in the trip
 // ("when Team Red gets to Linz"). When any timing changes, they move along: from their share of a leg (its time), a
 // pause, the opening or the ending in the old timing to the same share in the new one.
 
@@ -81,7 +81,7 @@ function ownerOf(times: TripTimes, wanted: string[], time: number): string {
 /** Switches that come this close together (seconds) lose one when the list is tidied (`tidySwitches`): moved ones stay apart. */
 const APART = 0.3;
 
-type Item = FollowSwitch | MapPicture;
+type Item = FollowSwitch | LookMoment | MapPicture;
 /** Where an item was when it was placed (or the trip's stops changed): `time` in `times`, shown as `shown`; `written`: what it says now. */
 interface Anchor { times: TripTimes; team: string; time: number; shown: number; written: number }
 
@@ -143,20 +143,25 @@ export class Places {
     };
 
     // A switch belongs to the team the camera is on until then (else the one it goes to).
-    const order = video.switches.map((item, i) => ({ item, i })).sort((a, b) => a.item.at - b.item.at);
-    // Asked before the switches move: with the pictures' times as they still are.
+    const inOrder = <T extends FollowSwitch | LookMoment>(list: T[], targets: T[], wanted: (item: T, before: T | undefined) => string[]) => {
+      const order = list.map((item, i) => ({ item, i })).sort((a, b) => a.item.at - b.item.at);
+      let last: { was: number; at: number } | null = null;
+      order.forEach(({ item, i }, n) => {
+        const was = item.at;
+        const place = carry(item, was, () => wanted(item, order[n - 1]?.item));
+        // Items of two teams keep their order, or the video would tell another story.
+        const at: number = last && place.at < last.at + Math.min(APART, was - last.was) ? tenths(last.at + Math.min(APART, was - last.was)) : place.at;
+        last = { was, at };
+        if (at !== was) moved = true;
+        targets[i].at = at;
+        keep(item, place, at);
+      });
+    };
+    // Asked before the switches move: with the pictures' and the looks' times as they still are.
     const seen = pictures.map((picture) => followAt(video, picture.appearAt).to);
-    let last: { was: number; at: number } | null = null;
-    order.forEach(({ item, i }, n) => {
-      const was = item.at;
-      const place = carry(item, was, () => [n ? order[n - 1].item.follow : video.follow, item.follow]);
-      // Two teams' switches keep their order, or the camera would tell another story.
-      const at: number = last && place.at < last.at + Math.min(APART, was - last.was) ? tenths(last.at + Math.min(APART, was - last.was)) : place.at;
-      last = { was, at };
-      if (at !== was) moved = true;
-      target.video.switches[i].at = at;
-      keep(item, place, at);
-    });
+    const seenAt = new Map(video.lookMoments.map((item) => [item, followAt(video, item.at).to]));
+    inOrder(video.switches, target.video.switches, (item, before) => [before ? before.follow : video.follow, item.follow]);
+    inOrder(video.lookMoments, target.video.lookMoments, (item) => [seenAt.get(item)!]);
     pictures.forEach((picture, i) => {
       // 0: always there.
       if (picture.appearAt <= 0) return;

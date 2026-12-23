@@ -238,7 +238,7 @@ export function setupPlayer() {
     edit(step) {
       close(false);
       const { mark } = step;
-      document.dispatchEvent(new CustomEvent(PICK_EVENT, { detail: { team: barPick()?.team ?? store.activeTeam, leg: mark?.leg ?? step.leg ?? 0, kind: mark?.kind ?? null, index: mark?.index ?? 0, time: step.time, focus: true } }));
+      document.dispatchEvent(new CustomEvent(PICK_EVENT, { detail: { team: barPick()?.team ?? store.activeTeam, leg: mark?.leg ?? step.leg ?? 0, kind: mark?.kind ?? null, index: mark?.index ?? (mark?.kind === "look" ? Number(mark.id.split(":")[1]) : 0), time: step.time, focus: true } }));
     },
     resized: () => { if (!player.hidden) layout(); },
   });

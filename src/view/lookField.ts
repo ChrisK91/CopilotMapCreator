@@ -1,11 +1,11 @@
 import { addLook, isUsed, lookById, lookChangeOf, MAIN_LOOK, MAX_LOOKS, MAX_LOOK_OFFSET, MAX_LOOK_SECONDS } from "../model/looks";
 import { nameOf, PRESETS, themeFromPreset } from "../model/themes";
-import type { Leg, LookChange, MapTheme, Project } from "../model/types";
+import type { Leg, LookChange, LookMoment, MapTheme, Project } from "../model/types";
 import { CURVE_INFO, curveChip } from "./curvePicker";
 import { h, stepper } from "./dom";
 import { icon } from "./icons";
 
-// "Map look": the choice of a look for a leg or for the ending, and how the map goes over to it. A style that is
+// "Map look": the choice of a look for a leg, a moment, the night or the ending, and how the map goes over to it. A style that is
 // picked here becomes a look of the video (the same one is used again); Map style then shows it for fine-tuning.
 
 /** What the choices need from the editor. */
@@ -13,12 +13,12 @@ export interface LookActions {
   project(): Project;
   /** The styles saved in this browser. */
   savedStyles(): { name: string; theme: MapTheme }[];
-  /** Opens a look in the Map style tab. */
-  editLook(id: string): void;
+  /** Opens a look in the Map style tab (none: where the preview covers it). */
+  editLook?(id: string): void;
 }
 
-const STYLE = "style:";
-const SAVED = "saved:";
+export const STYLE = "style:";
+export const SAVED = "saved:";
 /** The theme of a style, as a look of this video: with the detail level the video has. */
 export function styleTheme(project: Project, saved: { name: string; theme: MapTheme }[], key: string): MapTheme | null {
   if (!key.startsWith(SAVED)) return PRESETS[key] ? themeFromPreset(key, project.theme.detail) : null;
@@ -26,28 +26,34 @@ export function styleTheme(project: Project, saved: { name: string; theme: MapTh
   return style ? { ...structuredClone(style.theme), preset: key } : null;
 }
 
+/** Whether a theme is a style as it is, not changed. */
+export const isStyle = (project: Project, saved: { name: string; theme: MapTheme }[], key: string, theme: MapTheme) => JSON.stringify(theme) === JSON.stringify(styleTheme(project, saved, key));
+
 /** Takes looks away that nothing shows and nobody has changed: trying one style after another leaves none behind. */
 export function dropUntouched({ project, savedStyles }: LookActions) {
   const trip = project();
-  trip.looks = trip.looks.filter((look) => isUsed(trip, look.id) || JSON.stringify(look.theme) !== JSON.stringify(styleTheme(trip, savedStyles(), look.theme.preset)));
+  trip.looks = trip.looks.filter((look) => isUsed(trip, look.id) || !isStyle(trip, savedStyles(), look.theme.preset, look.theme));
+}
+
+/** The id of what was picked: a look's own, or that of the look a style ("style:…") becomes; null: none, or no room for another look. */
+export function pickedLook(value: string, { project, savedStyles }: LookActions): string | null {
+  if (!value.startsWith(STYLE)) return value || null;
+  const theme = styleTheme(project(), savedStyles(), value.slice(STYLE.length));
+  return (theme && addLook(project(), nameOf(theme), theme)?.id) ?? null;
 }
 
 /**
  * The choice of a look, muted while it has none of its own (`none`: what shows then), with a way back and one to
- * the Map style tab. `main`: the video's look can be chosen too, where none means something else.
+ * the Map style tab. `main`: the video's look can be chosen too, where none means something else. `plain`: none is
+ * a choice like the others (`none` as null: there is no such choice).
  */
-export function lookSelect(options: { label: string; none: () => string; main?: boolean; get(): string | null; set(id: string | null): void }, actions: LookActions) {
+export function lookSelect(options: { label: string; none: (() => string) | null; main?: boolean; plain?: boolean; get(): string | null; set(id: string | null): void }, actions: LookActions) {
   const { project, savedStyles } = actions;
   const select = h("select", { "aria-label": options.label, on: { change: () => choose(select.value) } });
   const back = h("button", { type: "button", class: "stepper-button inherit-back", title: "Back to the video's setting", "aria-label": `${options.label}: use the video's setting`, on: { click: () => choose("") } }, "↺");
-  const edit = h("button", { type: "button", class: "icon-button look-edit", title: "Change this look in Map style", "aria-label": "Change this look in Map style", on: { click: () => actions.editLook(options.get()!) } }, icon("palette", 18));
+  const edit = h("button", { type: "button", class: "icon-button look-edit", title: "Change this look in Map style", "aria-label": "Change this look in Map style", on: { click: () => actions.editLook?.(options.get()!) } }, icon("palette", 18));
   const choose = (value: string) => {
-    let id: string | null = value || null;
-    if (value.startsWith(STYLE)) {
-      const theme = styleTheme(project(), savedStyles(), value.slice(STYLE.length));
-      id = theme && addLook(project(), nameOf(theme), theme)?.id || options.get();
-    }
-    options.set(id);
+    options.set(pickedLook(value, actions) ?? (value ? options.get() : null));
     dropUntouched(actions);
     refresh();
   };
@@ -61,7 +67,7 @@ export function lookSelect(options: { label: string; none: () => string; main?: 
       looks: looks.map((look) => [look.id, look.name]),
       styles: full ? [] : [...Object.entries(PRESETS).map(([id, preset]) => [STYLE + id, preset.label]), ...savedStyles().map(({ name }) => [`${STYLE}${SAVED}${name}`, `${name} (my style)`])],
     };
-    const first = [["", options.none()], ...(options.main ? [[MAIN_LOOK, `Video (${nameOf(theme)})`]] : [])];
+    const first = [...(options.none ? [["", options.none()]] : []), ...(options.main ? [[MAIN_LOOK, `Video (${nameOf(theme)})`]] : [])];
     const key = JSON.stringify([first, groups]);
     if (key !== shown) {
       shown = key;
@@ -70,9 +76,9 @@ export function lookSelect(options: { label: string; none: () => string; main?: 
         full ? h("option", { disabled: true }, `${MAX_LOOKS} more looks at most: delete one in Map style`) : null].filter((node) => node !== null));
     }
     select.value = now ?? "";
-    select.classList.toggle("is-inherited", !now);
-    back.hidden = !now;
-    edit.hidden = !lookById(project(), now);
+    select.classList.toggle("is-inherited", !now && !options.plain);
+    back.hidden = !now || options.plain === true;
+    edit.hidden = !actions.editLook || !lookById(project(), now);
   };
   refresh();
   return Object.assign(h("div", { class: "inherit-field look-field" }, select, edit, back), { refresh });
@@ -81,8 +87,8 @@ export function lookSelect(options: { label: string; none: () => string; main?: 
 const changeWords = ({ seconds, offset }: LookChange) =>
   `${seconds ? `fades in ${seconds} s` : "at once"}${offset ? `, ${Math.abs(offset)} s ${offset > 0 ? "after" : "before"} the start` : ""}`;
 
-/** How the map goes over to the look of a leg, folded away: seconds, curve and start, each the video's until it is touched. */
-export function lookChangeFold(leg: Leg, open: boolean, toggled: (open: boolean) => void, changed: () => void, { project }: LookActions) {
+/** How the map goes over to the look of a leg (or a moment: it has no start), folded away: seconds, curve and start, each the video's until it is touched. */
+export function lookChangeFold(leg: Pick<Leg, "lookChange"> | Pick<LookMoment, "lookChange">, open: boolean, toggled: (open: boolean) => void, changed: () => void, { project }: Pick<LookActions, "project">, moment = false) {
   const value = h("span", { class: "more-value" });
   const set = (part: Partial<LookChange>) => {
     const next = { ...leg.lookChange, ...part };
@@ -105,18 +111,19 @@ export function lookChangeFold(leg: Leg, open: boolean, toggled: (open: boolean)
   const takes = row("seconds", "Fades in", 0, MAX_LOOK_SECONDS, (seconds) => (seconds ? "" : "at once"));
   const starts = row("offset", "Starts", -MAX_LOOK_OFFSET, MAX_LOOK_OFFSET, (offset) => (offset > 0 ? "after the start" : offset < 0 ? "before the start" : "with the leg"));
   const curve = curveChip({
-    label: "Curve of the fade", title: "How the map goes over to this leg's look",
+    label: "Curve of the fade", title: `How the map goes over to this ${moment ? "" : "leg's "}look`,
     get: () => leg.lookChange?.curve ?? null, set: (picked) => set({ curve: picked ?? undefined }),
     inherit: () => ({ label: `Video (${CURVE_INFO[project().video.lookChange.curve].label})`, curve: project().video.lookChange.curve }),
   });
   const refresh = () => {
-    value.textContent = changeWords(lookChangeOf(leg, project().video));
+    const change = lookChangeOf(leg, project().video);
+    value.textContent = changeWords(moment ? { ...change, offset: 0 } : change);
     takes.draw();
     starts.draw();
     curve.sync();
   };
   const fold = h("details", { class: "more look-change", open, on: { toggle: () => toggled(fold.open) } },
-    h("summary", {}, "Look change ", value), takes.element, h("div", { class: "field field-row" }, h("span", { class: "field-label" }, "Curve"), curve), starts.element);
+    h("summary", {}, "Look change ", value), takes.element, h("div", { class: "field field-row" }, h("span", { class: "field-label" }, "Curve"), curve), moment ? "" : starts.element);
   refresh();
   return Object.assign(fold, { refresh });
 }

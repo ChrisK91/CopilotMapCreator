@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { MAIN_LOOK, MAX_LOOKS, addLook, removeLook } from "../../../src/model/looks";
+import { buildTimeline } from "../../../src/model/clock";
+import { MAIN_LOOK, MAX_LOOKS, addLook, nightTimes, removeLook } from "../../../src/model/looks";
 import { defaultLeg } from "../../../src/model/modes";
 import { createTeam, lostLooks, readProject, serializeProject } from "../../../src/model/project";
 import { videoParts } from "../../../src/model/parts";
@@ -102,36 +103,99 @@ describe("a look for a leg", () => {
   });
 });
 
+describe("a look at a moment", () => {
+  const at = (project: ReturnType<typeof looksTrip>["project"]) => (time: number) => trip(project).frame(time).look!.shares;
+
+  it("holds over the legs' looks until the next one, or until the legs' looks come back; the ending's own is over it", () => {
+    const { project } = looksTrip([null, "rail", null, null], 2);
+    project.video.lookMoments = [
+      { at: 3, look: "satellite", lookChange: null }, { at: 7, look: null, lookChange: { seconds: 0 } },
+      { at: 11, look: MAIN_LOOK, lookChange: null }, { at: 14, look: "satellite", lookChange: { seconds: 1, curve: "linear" } },
+    ];
+    // Leg 2 starts at 5 s with its own look: the moment's stays. Given back within the leg, the leg's shows.
+    expect([2.9, 3.75, 4.6, 6, 6.9, 7, 8.9].map(at(project))).toEqual([[1, 0, 0], [0.5, 0, 0.5], [0, 0, 1], [0, 0, 1], [0, 0, 1], [0, 1, 0], [0, 1, 0]]);
+    // The legs' changes go on after it; its own seconds and curve count.
+    expect([12, 14.25, 15, 18.9].map(at(project))).toEqual([[1, 0, 0], [0.75, 0, 0.25], [0, 0, 1], [0, 0, 1]]);
+    project.video.endLook = "rail";
+    expect(at(project)(17.75)).toEqual([0, 0.5, 0.5]);
+    // It also shows while the camera is with everyone.
+    project.teams.push({ ...structuredClone(project.teams[0]), id: "other" });
+    project.video.follow = "all";
+    expect([6, 8].map(at(project))).toEqual([[0, 0, 1], [1, 0, 0]]);
+  });
+
+  it("night on the trip clock: 20:00 to 6:00 over the legs' looks and under a moment's; none that would only flash", () => {
+    const { project, team } = looksTrip([null, "rail", null], 2);
+    const night = project.video.night;
+    Object.assign(night, { on: true, look: "satellite" });
+    const plan = (...times: [number, number][]) => { team.legs.forEach((leg, i) => { [leg.depart, leg.arrive] = [times[i][0] * 60, times[i][1] * 60]; }); };
+    Object.assign(project.timing, { mode: "seconds", scale: 1, skipQuiet: false });
+    // Without the clock there is no night, and its look isn't loaded.
+    expect(at(project)(3)).toHaveLength(2);
+    project.timing.mode = "clock";
+    plan([18, 23], [24, 32], [32, 36]);
+    const nights = () => { const { paths, routes } = trip(project); return nightTimes(project, buildTimeline(project, routes, paths)); };
+    // The opening takes 1 s, then an hour is a second: 20:00 is at 3 s, 6:00 at 13 s.
+    expect(nights()).toEqual([{ from: 3, until: 13 }]);
+    expect([2.9, 3.75, 8, 12.9, 14.6].map(at(project))).toEqual([[1, 0, 0], [0.5, 0, 0.5], [0, 0, 1], [0, 0, 1], [0, 1, 0]]);
+    project.video.lookMoments = [{ at: 5, look: MAIN_LOOK, lookChange: null }, { at: 9, look: null, lookChange: null }];
+    expect([4.9, 8, 11].map(at(project))).toEqual([[0, 0, 1], [1, 0, 0], [0, 0, 1]]);
+    project.video.lookMoments = [];
+    // A trip that begins and ends in the dark: the opening and the ending are too.
+    plan([21, 22], [22, 23], [23, 27]);
+    expect(nights()).toEqual([{ from: 0, until: 9 }]);
+    expect([0, 8.9].map(at(project))).toEqual([[0, 0, 1], [0, 0, 1]]);
+    Object.assign(night, { from: 22 * 60, until: 24 * 60 - 60 });
+    expect(nights(), "an hour is too short to see").toEqual([]);
+    // Two days: hurried through at night, the look would only flash.
+    Object.assign(night, { from: 1200, until: 360 });
+    plan([8, 12], [12, 18], [33, 40]);
+    expect(nights()).toHaveLength(1);
+    project.timing.skipQuiet = true;
+    expect(nights()).toEqual([]);
+  });
+});
+
 describe("looks in the project", () => {
   it("are saved and read, ids and all; unknown ones fall back and are counted; old files have none", () => {
     const { project, team } = looksTrip([null, "rail"]);
     team.legs[1].lookChange = { seconds: 4 };
     project.video.endLook = "satellite";
+    project.video.lookMoments = [{ at: 3, look: "rail", lookChange: { seconds: 0 } }, { at: 5, look: null, lookChange: null }];
+    project.video.night = { on: true, look: "satellite", from: 1300, until: 300 };
     const data = JSON.parse(JSON.stringify(serializeProject(project)));
     const again = readProject(data);
     expect(again.looks).toEqual(project.looks);
     expect(again.teams[0].legs[1]).toMatchObject({ look: "rail", lookChange: { seconds: 4 } });
-    expect(again.video.endLook).toBe("satellite");
+    expect(again.video).toMatchObject({ endLook: "satellite", lookMoments: project.video.lookMoments, night: project.video.night });
     expect(lostLooks(data, again)).toBe(0);
     data.looks = data.looks.slice(0, 1).concat(data.looks[0], { id: MAIN_LOOK, theme: {} }, { id: "x" });
     data.teams[0].legs[0].look = "gone";
+    // The moment stays, with the video's look; a night without its look is off.
+    data.video.lookMoments = [{ at: 9, look: "gone" }, { at: "x" }, ...data.video.lookMoments];
     const mended = readProject(data);
     expect(mended.looks).toHaveLength(1);
-    expect([mended.teams[0].legs[0].look, mended.video.endLook, lostLooks(data, mended)]).toEqual([null, null, 2]);
+    expect([mended.teams[0].legs[0].look, mended.video.endLook, lostLooks(data, mended)]).toEqual([null, null, 4]);
+    expect(mended.video.lookMoments).toEqual([...project.video.lookMoments, { at: 9, look: MAIN_LOOK, lookChange: null }]);
+    expect(mended.video.night).toMatchObject({ on: false, look: null });
+    delete data.video.lookMoments; delete data.video.night;
     delete data.looks; delete data.video.lookChange; delete data.video.endLook;
     for (const leg of data.teams[0].legs) { delete leg.look; delete leg.lookChange; }
-    expect(readProject(data)).toMatchObject({ looks: [], video: { lookChange: { seconds: 1.5, curve: "ease", offset: 0 }, endLook: null } });
+    expect(readProject(data)).toMatchObject({ looks: [], video: { lookChange: { seconds: 1.5, curve: "ease", offset: 0 }, endLook: null, lookMoments: [], night: { on: false, look: null, from: 1200, until: 360 } } });
   });
 
   it("four at most, the same one only once; a removed one leaves nothing behind", () => {
     const { project, team } = looksTrip([null, "rail"]);
     project.video.endLook = "rail";
+    project.video.lookMoments = [{ at: 3, look: "rail", lookChange: null }];
+    Object.assign(project.video.night, { on: true, look: "rail" });
     expect(addLook(project, "Again", themeFromPreset("rail"))!.id).toBe("rail");
     for (const id of ["dark", "outdoor", "mono"]) addLook(project, id, themeFromPreset(id));
     expect(project.looks).toHaveLength(MAX_LOOKS);
     expect(new Set(project.looks.map((look) => look.id)).size).toBe(MAX_LOOKS);
     removeLook(project, "rail");
     expect([team.legs[1].look, project.video.endLook, project.looks.length]).toEqual([null, null, MAX_LOOKS - 1]);
+    expect([project.video.lookMoments[0].look, project.video.night.on]).toEqual([MAIN_LOOK, false]);
   });
 
   it("belong to the whole way of legs joined at bend points", () => {

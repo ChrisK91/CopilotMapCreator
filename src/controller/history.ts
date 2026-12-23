@@ -73,6 +73,8 @@ export function describeChange(before: string, after: string): string {
         if (titles(a) !== titles(b)) return "Changed a section title";
         return names(a) !== names(b) ? "Renamed a section" : "Changed the parts";
       }
+      const looks = (p: any) => JSON.stringify({ ...p.video, lookMoments: 0, night: 0, endLook: 0, lookChange: 0 });
+      if (looks(a) === looks(b)) return "Map look";
       return "Video settings";
     }
   } catch { /* unreadable: a generic label */ }

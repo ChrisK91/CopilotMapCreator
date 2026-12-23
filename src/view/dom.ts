@@ -40,15 +40,17 @@ export function stepper(options: { value: number; min: number | (() => number); 
   /** Zero means "nothing": stepping or typing onto it goes on to the next value on the other side (±step). */
   skipZero?: boolean;
   /** Shown instead of "0 s" when the value is zero (e.g. "auto"). */
-  zeroLabel?: string }) {
-  const { step = 1, label, unit, onChange, describe, skipZero, zeroLabel } = options;
+  zeroLabel?: string;
+  /** What is typed is rounded to this instead of to a step. */
+  grid?: number }) {
+  const { step = 1, grid = options.step ?? 1, label, unit, onChange, describe, skipZero, zeroLabel } = options;
   const minOf = () => (typeof options.min === "function" ? options.min() : options.min);
   const maxOf = () => (typeof options.max === "function" ? options.max() : options.max);
   const max = maxOf();
   // A word for the value next to it (e.g. a zoom's "City").
   const words = describe ? h("output", { class: "stepper-words", "aria-hidden": "true" }, describe(options.value)) : null;
   const decimals = step < 1 ? 1 : 0;
-  const clamp = (value: number) => Math.max(minOf(), Math.min(maxOf(), Math.round(value / step) * step));
+  const clamp = (value: number) => Math.max(minOf(), Math.min(maxOf(), Math.round(value / grid) * grid));
   const input = h("input", { type: "number", inputMode: "decimal", min: minOf(), max, step, value: options.value, "aria-label": label, class: "stepper-input" });
   /** The last value the stepper gave out: the side of zero that a skipped zero goes on to. */
   let previous = options.value;

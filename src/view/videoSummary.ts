@@ -48,7 +48,7 @@ export function renderVideoSummaries(project: Project, photos: boolean) {
       usesShape(project, "arrow") && video.traveler.steady !== ARROW_STEADY ? (video.traveler.steady > ARROW_STEADY ? "very steady arrow" : video.traveler.steady > 0 ? "" : "arrow follows every bend") : "",
       video.traveler.perspective ? "size by perspective" : "",
     ].filter(Boolean).join(" · "),
-    timing: timing.mode === "clock" ? "Trip clock" : "Seconds per leg",
+    timing: timing.mode === "clock" ? `Trip clock${video.night.on ? " · night look" : ""}` : "Seconds per leg",
     export: [
       `${video.fps} fps`,
       { small: "small file", standard: "standard quality", high: "high quality for editing" }[video.bitrate],

@@ -27,17 +27,6 @@ Feature ideas and open work, roughly by area. Nothing here is promised; the owne
 
 ## Map
 
-### Terrain layers and changing looks
-
-Built in this order. Simple use needs no new settings; the fine control is tucked away for experts.
-
-7. **A look at a moment**, on the engine of the looks per leg (docs/areas/looks.md).
-   - *Add at … → Map look*, marks in a *Look* lane shown only when used; phones use the mark's card. A moment holds until the next one or *Back to the legs' looks*.
-   - *Night look after dark* with the trip clock: one switch, fixed local hours (20:00–6:00), adjustable by experts.
-   - Order of precedence: ending, moment, night, leg, video. Moments keep their place when timings change, as follow switches do.
-
-### Other
-
 - **Remaining pop-in at tile levels.** Water and park outlines that change shape, small rivers and lakes, and labels that collision re-places still switch at whole zooms; hill shading and height colors switch at every half zoom (most visible in Relief on tilted terrain, as a small step in brightness), and contour lines shift a little at whole ones.
 
 ## README
@@ -48,5 +37,6 @@ Built in this order. Simple use needs no new settings; the fine control is tucke
 
 - Export with a flag marker on Windows.
 - 3D pop-in with real tiles.
+- Looks that change during the video with real tiles: three or four looks at once on a phone (graphics memory), Satellite fading in, and an export with them.
 - Export estimates and the wake lock on real phones.
 - A timecode track opened in Premiere, Resolve and Final Cut (only checked with ffprobe so far).

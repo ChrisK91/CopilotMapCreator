@@ -1,7 +1,7 @@
 import { readStyle, readTheme, serializeStyle } from "../model/project";
 import { notify, store } from "../model/store";
 import { LAYERS, PRESETS, applyDetail, isCustomized, languageName, nameOf, themeFromPreset, untilOf, withStreetMap } from "../model/themes";
-import { addLook, legsWith, lookById, MAIN_LOOK, removeLook } from "../model/looks";
+import { addLook, isUsed, legsWith, lookById, MAIN_LOOK, removeLook } from "../model/looks";
 import type { MapTheme } from "../model/types";
 import { $, download, h, setStatus } from "../view/dom";
 import type { EditorMap } from "../view/EditorMap";
@@ -9,6 +9,7 @@ import { VIEW3D_EVENT, renderStylePanel, showMapZoom, showStyleHints, thumbnail,
 import { icon } from "../view/icons";
 import { styleTheme } from "../view/lookField";
 import { showMenu } from "../view/popover";
+import { videoClock } from "../view/timelineMarks";
 import { decompress, linkTo } from "./links";
 
 // The Map style tab: styles, detail level, fine-tuning and saved styles.
@@ -41,6 +42,10 @@ function writeSaved(list: SavedStyle[]) {
   }
 }
 
+let saved = readSaved();
+/** The styles saved in this browser. */
+export const savedStyles = () => saved;
+
 /** Sent on `window` when the Map style tab goes over to another look. */
 export const LOOK_EVENT = "lookchange";
 
@@ -50,7 +55,6 @@ export function setupStyle(editorMap: EditorMap) {
   let edited = MAIN_LOOK;
   const editedLook = () => lookById(store.project, edited);
   const theme = () => editedLook()?.theme ?? store.project.theme;
-  let saved = readSaved();
   const zoomNow = () => editorMap.map.getZoom();
 
   /** A file-friendly name: "My Pop" → "my-pop". */
@@ -146,12 +150,16 @@ export function setupStyle(editorMap: EditorMap) {
 
   /** Where a look shows: "It shows on 2 legs and in the ending." */
   function whereShown(id: string) {
+    const { video } = store.project;
     const legs = legsWith(store.project, id);
+    const moments = video.lookMoments.filter((moment) => moment.look === id);
     const places = [
       legs.length ? store.project.teams.length > 1 || legs.length > 3 ? `on ${legs.length} leg${legs.length === 1 ? "" : "s"}` : `on ${legs.map(({ leg }) => `leg ${leg + 1}`).join(", ")}` : "",
-      store.project.video.endLook === id ? "in the ending" : "",
+      moments.length ? `from ${moments.length > 3 ? `${moments.length} moments` : moments.map(({ at }) => videoClock(at, true)).join(", ")} on` : "",
+      video.night.on && video.night.look === id ? "at night" : "",
+      video.endLook === id ? "in the ending" : "",
     ].filter(Boolean);
-    return places.length ? `It shows ${places.join(" and ")}.` : "Nothing shows it yet: pick it as the map look of a leg (Route tab) or of the ending (Video tab).";
+    return places.length ? `It shows ${places.join(places.length > 2 ? "; " : " and ")}.` : "Nothing shows it yet: pick it as the map look of a leg (Route tab), of a moment (Add at … → Map look) or of the ending (Video tab).";
   }
 
   function draw() {
@@ -183,11 +191,11 @@ export function setupStyle(editorMap: EditorMap) {
       deleteLook() {
         const look = editedLook();
         if (!look) return;
-        const legs = legsWith(store.project, look.id).length;
+        const shown = isUsed(store.project, look.id);
         removeLook(store.project, look.id);
         edit(MAIN_LOOK);
         notify("look");
-        setStatus(`Deleted the look “${look.name}”.${legs ? ` ${legs === 1 ? "Its leg shows" : `Its ${legs} legs show`} the video's look now.` : ""}`, true);
+        setStatus(`Deleted the look “${look.name}”.${shown ? " The video's look shows in its place." : ""}`, true);
       },
       choosePreset(id) {
         // The place-name language is a personal choice, so it carries over.
@@ -281,7 +289,6 @@ export function setupStyle(editorMap: EditorMap) {
     draw, changed, edit, sync,
     /** Another trip: the tab starts with the video's look. */
     forget: () => { edited = MAIN_LOOK; },
-    savedStyles: () => saved,
     /** The look the tab changes; null: the video's. */
     editedLook: () => editedLook() ?? null,
     /** What the panel's inputs write into: the project, with the look the tab changes as its theme. */

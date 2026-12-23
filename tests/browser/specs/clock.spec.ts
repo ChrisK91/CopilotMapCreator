@@ -7,7 +7,7 @@ test("estimates, leaving before arriving, waits, leaving together, one clock axi
   await page.click("text=Or start from the team race demo");
   await routeReady(page);
   await page.click("#tab-video");
-  await page.locator("#timing-section summary").click();
+  await page.locator("#timing-section > summary").click();
   await page.locator('input[name="timing"][value="clock"]').check({ force: true });
   await expect(page.locator("#clock-settings")).toBeVisible();
   await page.click("#tab-route");

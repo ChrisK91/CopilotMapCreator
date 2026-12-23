@@ -2,7 +2,7 @@ import { themeFromPreset } from "../../../src/model/themes";
 import { serializeProject } from "../../../src/model/project";
 import { demo } from "../../fixtures/demo";
 import { expect, test } from "../fixtures";
-import { countPixels, loadProject, openLeg, openPreview, saveProject, scrubTo, setBound, settle, stageIdle } from "../helpers";
+import { addHere, countPixels, loadProject, openLeg, openPreview, saveProject, scrubTo, setBound, settle, stageIdle } from "../helpers";
 
 const RED = "r > 200 && g < 60 && b < 60";
 const BLUE = "b > 230 && r < 40 && g < 100";
@@ -86,4 +86,98 @@ test("a leg gets a look from its card; Map style changes that look alone; trying
   saved.looks = [];
   await loadProject(page, saved);
   await expect(page.locator("#status")).toContainText("One map look is missing in it");
+});
+
+test("a look from a moment on: added at the play head, moved in the close-up, kept at its place, given back to the legs, undone", async ({ app: page }) => {
+  const project = demo("solo");
+  project.video.lookChange.seconds = 1;
+  project.video.outro = 1;
+  const { intro } = project.video;
+  const total = intro + 4 * project.teams[0].legs.length + 1;
+  const to = (seconds: number) => stageIdle(page, () => scrubTo(page, (seconds / total) * 1000));
+  const menu = page.locator(".popover");
+  await loadProject(page, serializeProject(project));
+  await openPreview(page);
+  const looks = page.locator("#timeline .timeline-looks"), marks = looks.locator('.tl-mark[data-kind="look"]'), rows = page.locator("#look-list .look-row");
+  await expect(looks).toBeHidden();
+  // Leg 2 starts 4 s after the opening: a look from its middle on.
+  await to(intro + 6);
+  await addHere(page, /^Map look/);
+  await expect(menu.locator(".popover-item", { hasText: "Back to" })).toHaveCount(0);
+  await menu.getByRole("menuitem", { name: /^Night/ }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toHaveClass(/is-picked/);
+  await expect(marks).toHaveCount(1);
+  await to(intro + 8);
+  await expect(page.locator("#stage")).toHaveAttribute("data-look", "0.00 1.00");
+  // Back to the legs' looks, at once; its row says so and has the seconds.
+  await to(intro + 10);
+  await addHere(page, /^Map look/);
+  await menu.locator(".popover-item", { hasText: "Back to the legs' looks" }).click();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1).locator("select")).toHaveValue("");
+  await rows.nth(1).locator(".look-change summary").click();
+  await rows.nth(1).getByRole("spinbutton", { name: "Fades in" }).fill("0");
+  await rows.nth(1).getByRole("spinbutton", { name: "Fades in" }).blur();
+  await to(intro + 10.1);
+  await expect(page.locator("#stage")).toHaveAttribute("data-look", "1.00 0.00");
+  // An exact time, and the close-up's lane, where the arrow keys move it.
+  const from = rows.first().locator(".stepper-input").first();
+  await from.fill(String(intro + 5.7));
+  await from.blur();
+  if (await page.locator("#leg-closeup").isHidden()) await page.click("#closeup-button");
+  await page.locator("#timeline .segment").nth(1).click();
+  const item = page.locator('#leg-closeup [data-lane="looks"] .lane-item').first();
+  await item.focus();
+  await page.keyboard.press("Shift+ArrowRight");
+  await settle(page);
+  const moments = async () => (await saveProject(page)).video.lookMoments;
+  const moved = await moments();
+  expect(moved[0].at).toBeGreaterThan(intro + 5.7);
+  expect(moved[1]).toMatchObject({ look: null, lookChange: { seconds: 0 } });
+  // A longer leg before them takes them along.
+  await setBound(page, "video.intro", intro + 2);
+  await settle(page);
+  expect((await moments()).map((moment: any) => moment.at)).toEqual(moved.map((moment: any) => moment.at + 2));
+  await page.locator("#undo-button").click();
+  await settle(page);
+  expect(await moments()).toEqual(moved);
+  // Removed, the look nobody changed goes with it.
+  await page.click("#tab-video");
+  await page.getByRole("button", { name: "Remove map look 2" }).click();
+  await page.getByRole("button", { name: "Remove map look 1" }).click();
+  await expect(looks).toBeHidden();
+  await settle(page);
+  expect((await saveProject(page)).looks).toEqual([]);
+});
+
+test("night look after dark: one switch on the trip clock, its hours and its look, and the night in the video", async ({ app: page }) => {
+  const project = demo("solo");
+  Object.assign(project.timing, { mode: "clock", scale: 1, skipQuiet: false });
+  Object.assign(project.video, { intro: 0, outro: 0 });
+  project.teams[0].legs.forEach((leg, i) => Object.assign(leg, { depart: 960 + i * 360, arrive: 960 + i * 360 + 300 }));
+  await loadProject(page, serializeProject(project));
+  await page.click("#tab-video");
+  await page.locator("#timing-section > summary").click();
+  await expect(page.locator("#night-more")).toBeHidden();
+  await page.getByText("Night look after dark").click();
+  await expect(page.locator("#night-more .more-value")).toHaveText("Night · 20:00–06:00");
+  await expect(page.locator('[data-summary="timing"]')).toHaveText("Trip clock · night look");
+  const night = page.locator("#timeline .look-hold.is-night");
+  await expect(night).toHaveCount(1);
+  await openPreview(page);
+  // 16:00 to 15:00 the next day, an hour a second: 1:00 is at 9 s.
+  await stageIdle(page, () => scrubTo(page, (9 / 23) * 1000));
+  await expect(page.locator("#stage")).toHaveAttribute("data-look", "0.00 1.00");
+  await stageIdle(page, () => scrubTo(page, (18 / 23) * 1000));
+  await expect(page.locator("#stage")).toHaveAttribute("data-look", "1.00 0.00");
+  await page.locator("#night-more > summary").click();
+  await page.getByLabel("The night begins at").fill("10:00");
+  await page.getByLabel("The night ends at").fill("10:30");
+  await page.getByLabel("The night ends at").blur();
+  await expect(night).toHaveCount(0);
+  await expect(page.locator("#night-field .hint")).toContainText("no night long enough");
+  await page.getByText("Night look after dark").click();
+  await settle(page);
+  expect(await saveProject(page)).toMatchObject({ looks: [], video: { night: { on: false, from: 600, until: 630 } } });
 });

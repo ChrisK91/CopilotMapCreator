@@ -37,7 +37,8 @@ import { applyPlan } from "../model/planText";
 import { setupPhotos, type PhotoPlan } from "./photos";
 import { ensureSheet, setupSheet } from "./sheet";
 import { setupShortcuts } from "./shortcuts";
-import { LOOK_EVENT, setupStyle } from "./style";
+import { LOOK_EVENT, savedStyles, setupStyle } from "./style";
+import { setupLookMoments } from "./lookMoments";
 import { lookById } from "../model/looks";
 import { lookSelect, type LookActions } from "../view/lookField";
 import { $, bindForms, h, isPhone, previewCovers, removeButton, setStatus, stepper } from "../view/dom";
@@ -57,7 +58,7 @@ import { closeLegSettings, openLegSettings, openTeamSettings, refreshOpenLegs, r
 import { showMenu, showPanel, type MenuItem } from "../view/popover";
 import { markTip, renderTip } from "../view/tips";
 import { routeData } from "../view/mapStyle";
-import { markItem, markPicked, pickOnBar, renderTimeline } from "../view/timelineBar";
+import { markItem, markMoment, markPicked, pickOnBar, renderTimeline } from "../view/timelineBar";
 import { DETOUR_KINDS, videoClock, type TimelineMark } from "../view/timelineMarks";
 import { legView, type LegItem } from "../view/legItems";
 import { videoLengthField } from "../view/videoLength";
@@ -817,7 +818,7 @@ export function setupEditor() {
 
   const lookActions: LookActions = {
     project,
-    savedStyles: style.savedStyles,
+    savedStyles,
     editLook(id) {
       showTab(1);
       ensureSheet("half");
@@ -829,6 +830,7 @@ export function setupEditor() {
     get: () => project().video.endLook, set: (id) => { project().video.endLook = id; notify("look"); },
   }, lookActions);
   $("#end-look").append(endLook);
+  const lookMoments = setupLookMoments(lookActions, () => buildTimeline(project(), store.routes, store.paths));
   const actions: ItineraryActions = {
     select(selection) {
       selected = selection;
@@ -1192,7 +1194,7 @@ export function setupEditor() {
   const showAt = (time: number) => document.dispatchEvent(new CustomEvent(SHOW_EVENT, { detail: time }));
   /** The item of leg `leg` whose card is open (or whose field was picked), while that leg or its stop is what is open. */
   function pickedOn(leg: number): string | null {
-    // A camera switch belongs to the video, not to a leg.
+    // A camera switch or a map look belongs to the video, not to a leg.
     const ofVideo = pickedItem(VIDEO);
     if (ofVideo) return ofVideo;
     const run = legRuns(project(), activeTeam())[leg];
@@ -1242,13 +1244,13 @@ export function setupEditor() {
   /** A phone's preview: the item is picked on the bar, which shows its team. */
   function pickOnPhone(team: number, leg: number, kind: string, index: number) {
     if (team !== store.activeTeam) teamActions.select(team);
-    pickOnBar({ team, id: `${kind}:${legRuns(project(), project().teams[team])[leg]?.first ?? leg}:${index}` });
+    pickOnBar({ team, id: kind === "look" ? `look:${index}` : `${kind}:${legRuns(project(), project().teams[team])[leg]?.first ?? leg}:${index}` });
   }
   /** A mark on the bar: its card, and the moment the video shows it. */
   function pickMark(mark: TimelineMark, keyboard: boolean) {
-    editFromTimeline(mark.team, mark.leg, mark.kind, mark.index ?? 0, keyboard);
+    editFromTimeline(mark.team, mark.leg, mark.kind, mark.index ?? (mark.kind === "look" ? Number(mark.id.split(":")[1]) : 0), keyboard);
     const items = legView(project(), buildTimeline(project(), store.routes, store.paths), store.routes, mark.team, mark.leg)?.lanes.flatMap((lane) => lane.rows.flat()) ?? [];
-    showAt(items.find((item) => item.pick && itemId(item.pick.kind, item.pick.index) === markItem(mark))?.show ?? mark.time);
+    showAt(items.find((item) => item.pick && itemId(item.pick.kind, item.pick.index) === markItem(mark))?.show ?? (mark.kind === "look" ? markMoment(mark) : mark.time));
   }
   // Something added at the play head shows its card.
   document.addEventListener(PICK_EVENT, (event) => {
@@ -1256,12 +1258,13 @@ export function setupEditor() {
     if (playhead.covers) return pickOnPhone(team, leg, kind, index);
     editFromTimeline(team, leg, kind, index, focus);
   });
-  onPick(() => { drawPicked(); closeup.draw(); mapItems.draw(); });
+  onPick(() => { drawPicked(); closeup.draw(); mapItems.draw(); if (project().looks.length) showLook(); });
   /** The open card's item is marked on the bar. */
   function drawPicked() {
     const run = selected?.kind === "leg" ? legRuns(project(), activeTeam())[selected.index] : null;
     markPicked($("#timeline"), run?.first ?? 0, run?.last ?? 0, pickedItem(VIDEO) ?? (run ? pickedOn(run.first) : null));
     markSwitch();
+    lookMoments.mark();
   }
   /** The open leg is marked in the timeline too, and shown in the close-up. */
   function markSegment() {
@@ -1294,8 +1297,9 @@ export function setupEditor() {
       const before = change === "history" ? opened : null;
       const legAt = (trip: Project | null, team: string, index: number) => trip?.teams.find((item) => item.id === team)?.legs[index];
       keepPicks((key, id) => {
-        // A camera switch: the same number while there are as many of them.
-        if (key === VIDEO) return before && before.video.switches.length === project().video.switches.length ? id : null;
+        // A camera switch or a map look: the same number while there are as many of them.
+        const list = id.startsWith("look") ? "lookMoments" : "switches";
+        if (key === VIDEO) return before && before.video[list].length === project().video[list].length ? id : null;
         const cut = key.lastIndexOf(":");
         const [team, index] = [key.slice(0, cut), Number(key.slice(cut + 1))];
         return samePick(legAt(before, team, index), before ? legAt(project(), team, index) : undefined, id);
@@ -1336,7 +1340,7 @@ export function setupEditor() {
       notify("look");
     },
     dropped(item, where) {
-      if (isSwitch(item)) return editFromTimeline(store.activeTeam, 0, "follow", item.index, false, false);
+      if (isSwitch(item)) return editFromTimeline(store.activeTeam, 0, item.kind, item.index, false, false);
       if (item.kind === "wait") nextWait.seconds = project().teams[item.team].legs[item.leg].waits[item.index].seconds;
       editFromTimeline(item.team, item.leg, item.kind, item.index, false, where !== "map");
     },
@@ -1385,14 +1389,14 @@ export function setupEditor() {
   onPlayhead(drawPlayhead);
   const smooth = (): ScrollBehavior => (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
   /**
-   * Opens what the timeline shows in the panel: the leg with the right card open and in view (a follow switch: the
+   * Opens what the timeline shows in the panel: the leg with the right card open and in view (a follow switch or a map look: the
    * Video tab; photos: the stop). `focus`: the keyboard goes on there; a click leaves it on the timeline or the map.
    */
   function editFromTimeline(teamIndex: number, legIndex: number, kind: string | null, index?: number, focus = true, reveal = true) {
-    if (kind === "follow") {
-      if (index !== undefined) openCard(VIDEO, "follow", index);
+    if (kind === "follow" || kind === "look") {
+      if (index !== undefined) openCard(VIDEO, kind, index);
       showTab(2);
-      const field = document.querySelectorAll<HTMLElement>("#switch-list .switch-row")[index ?? -1] ?? $("#follow-field");
+      const field = document.querySelectorAll<HTMLElement>(kind === "look" ? "#look-list .look-row" : "#switch-list .switch-row")[index ?? -1] ?? $(kind === "look" ? "#look-list" : "#follow-field");
       field.scrollIntoView({ behavior: smooth(), block: "center" });
       if (focus) field.querySelector<HTMLElement>("input, select")?.focus({ preventScroll: true });
       return;
@@ -1439,11 +1443,13 @@ export function setupEditor() {
     showEditorAngle();
     drawRoute();
   };
-  /** The map shows the look that is being edited: the Map style tab's, or the open leg's; else the video's. */
+  /** The map shows the look that is being edited: the Map style tab's, the picked moment's or the open leg's; else the video's. */
   const showLook = () => {
     const { looks, theme, video } = project();
     const leg = selected?.kind === "leg" ? activeTeam().legs[selected.index] : undefined;
-    const look = document.body.dataset.tab === "style" ? style.editedLook() : lookById(project(), leg?.look ?? null);
+    const picked = /^look:(\d+)$/.exec(pickedItem(VIDEO) ?? "");
+    const moment = picked && video.lookMoments[Number(picked[1])];
+    const look = document.body.dataset.tab === "style" ? style.editedLook() : lookById(project(), (moment ? moment.look : leg?.look) ?? null);
     editorMap.setLook((looks.length && look ? look : { theme }).theme, video, theme);
   };
   for (const event of ["tabchange", LOOK_EVENT]) window.addEventListener(event, showLook);
@@ -1727,7 +1733,7 @@ export function setupEditor() {
     }
     if (change !== "geometry" && change !== "notes") for (const team of project().teams) runsSeen.set(team.id, legRuns(project(), team).map((run) => ({ ...run })));
     const retimed = change !== "notes" && retime(change);
-    if (change !== "geometry" && change !== "notes") { renderVideoSummaries(project(), photosEnabled()); drawStartView(); endLook.refresh(); $("#end-look").hidden = !endingSeconds(project()); }
+    if (change !== "geometry" && change !== "notes") { renderVideoSummaries(project(), photosEnabled()); drawStartView(); endLook.refresh(); lookMoments.draw(); $("#end-look").hidden = !endingSeconds(project()); }
     if (change !== "geometry" && change !== "notes" && change !== "load" && change !== "history") style.sync();
     switch (change) {
       case "load":

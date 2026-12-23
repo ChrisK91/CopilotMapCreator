@@ -210,6 +210,18 @@
       "layer": "unit",
       "file": "tests/unit/model/looks.test.ts",
       "title": "a change during another starts from what shows: no step is large"
+    },
+    {
+      "pitfall": "setStyle puts all global state back to its defaults: the looks' shares were lost after a restyle",
+      "layer": "unit",
+      "file": "tests/unit/view/stage.test.ts",
+      "title": "a restyle keeps the looks and the levels of the frame that shows"
+    },
+    {
+      "pitfall": "A night the video hurries through would only flash",
+      "layer": "unit",
+      "file": "tests/unit/model/looks.test.ts",
+      "title": "night on the trip clock: 20:00 to 6:00 over the legs' looks and under a moment's; none that would only flash"
     }
   ]
 }

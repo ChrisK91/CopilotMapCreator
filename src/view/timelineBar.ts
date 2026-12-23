@@ -1,4 +1,5 @@
-import { lookById } from "../model/looks";
+import { lookById, lookWords, nightTimes, noMap } from "../model/looks";
+import { swatchOf } from "../model/themes";
 import { formatClock, formatWait, type LegTimes, type Timeline } from "../model/clock";
 import { legKey, stopById } from "../model/project";
 import { markerLook, markerPreview, markerSettings } from "./marker";
@@ -47,7 +48,7 @@ const CLUSTER_GAP = 22;
 const REACH = 22;
 
 export const MARK_ICONS: Record<MarkKind, IconName> = {
-  move: "videocam", hold: "alt_route", zoom: "zoom_in", circle: "360", follow: "visibility",
+  look: "palette", move: "videocam", hold: "alt_route", zoom: "zoom_in", circle: "360", follow: "visibility",
   wait: "hourglass_empty", pause: "pause", clockwait: "schedule", points: "emoji_events", event: "campaign",
 };
 
@@ -95,8 +96,8 @@ export function pickOnBar(next: { team: number; id: string } | null) {
  * blocks around the legs, and everything (legs, marks, labels, play head) sits at its second over the
  * video's length, on the trip clock too. The edge of a leg, a pause, the opening or the ending can be dragged
  * (or moved with the arrow keys) to change its length (`controller/lengths.ts`; no legs on the trip clock).
- * The active team also gets a camera lane above its bar (moves, detours, follow switches) and a
- * strip under it (waits, points, events). A click on a mark opens its card in the panel and moves the play head there;
+ * The active team also gets a Look lane (map looks at a moment, nights), a camera lane above its bar (moves, detours,
+ * follow switches) and a strip under it (waits, points, events). A click on a mark opens its card in the panel and moves the play head there;
  * on phones a tap says what it is, with Edit and Watch.
  * The tracks and the play head over them stay in place (index.html): only their rows are drawn again, so a
  * drag or the keyboard focus on the play head outlives a change.
@@ -120,12 +121,13 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
   const marks = allMarks[active] ?? [];
   const row = rows[active];
   const lane = band("lane", marks.filter((mark) => mark.band === "lane"), "Camera marks");
+  const looks = band("looks", marks.filter((mark) => mark.band === "looks"), "Map looks");
   const strip = band("strip", marks.filter((mark) => mark.band === "strip"), "Waits, points and events");
   if (row) {
     // The trip's sections, named above the camera lane (on the team the sections follow).
     const sections = project.teams[active] === partTeam(project) ? sectionBands(project, row.spans, duration) : null;
     if (sections) row.element.prepend(sections);
-    row.element.prepend(lane.element);
+    row.element.prepend(looks.element, lane.element);
     row.element.append(strip.element);
     // Pauses, waits and the trip clock's waiting are drawn on the bar itself (stripes: the marker stands still).
     for (const mark of marks.filter((item) => item.kind === "wait")) row.track.append(waitStripe(mark));
@@ -161,7 +163,7 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
   const steps = barSteps(project, timeline, active, marks);
   /** On a phone what is tapped is picked: for the detail line under the map, or for the card in the preview. */
   const onBar = () => isPhone() || playhead.covers;
-  const clusterOf = (mark: TimelineMark) => [...lane.clusters, ...strip.clusters].find((group) => group.includes(mark) && group.length > 1) ?? null;
+  const clusterOf = (mark: TimelineMark) => [...looks.clusters, ...lane.clusters, ...strip.clusters].find((group) => group.includes(mark) && group.length > 1) ?? null;
   const showLeg = (leg: number) => {
     pickOnBar({ team: active, id: `leg:${legRuns(project, project.teams[active])[leg]?.first ?? leg}` });
   };
@@ -216,7 +218,7 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
       leg = mark.leg;
       kind = mark.kind;
       time = mark.time;
-      const element = [...lane.elements, ...strip.elements].find((entry) => entry.mark === mark)?.element;
+      const element = [...looks.elements, ...lane.elements, ...strip.elements].find((entry) => entry.mark === mark)?.element;
       element?.classList.add("is-picked");
       row.element.append(h("span", { class: "timeline-guide", style: `--at: ${(mark.at * 100).toFixed(2)}%` }));
     } else {
@@ -244,16 +246,17 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
       h("div", { class: "timeline-detail-actions" },
         button("Previous mark", "chevron_left", { class: "timeline-step", "data-step": "-1", on: { click: () => go(-1) } }),
         button("Next mark", "chevron_right", { class: "timeline-step", "data-step": "1", on: { click: () => go(1) } }),
-        button(kind === "follow" ? "Edit who the camera follows (Video tab)" : `Edit in the leg${leadTo(leg) ? ` to ${leadTo(leg)}` : ""}`, "edit",
+        button(kind === "follow" ? "Edit who the camera follows (Video tab)" : kind === "look" ? "Edit the map look (Video tab)" : `Edit in the leg${leadTo(leg) ? ` to ${leadTo(leg)}` : ""}`, "edit",
           { class: "button button-small timeline-edit", on: { click: () => actions.edit(active, leg, kind, item.mark?.index) } }, "Edit"),
         button(`Watch from ${videoClock(time)} in the video`, "play_arrow",
           { class: "button button-small button-light timeline-watch", on: { click: () => actions.watch(time) } }, "Watch")));
     detail.hidden = false;
   }
 
-  /** A band of marks (the camera lane or the strip): one tab stop, ← → between marks, Enter opens. */
-  function band(kind: "lane" | "strip", list: TimelineMark[], label: string) {
-    const element = h("div", { class: `timeline-${kind}`, role: "toolbar", "aria-label": label, hidden: !list.length });
+  /** A band of marks (the Look lane, the camera lane or the strip): one tab stop, ← → between marks, Enter opens. */
+  function band(kind: "looks" | "lane" | "strip", list: TimelineMark[], label: string) {
+    const holds = kind === "looks" ? lookHolds(project, timeline) : [];
+    const element = h("div", { class: `timeline-${kind}${list.length ? "" : " has-no-marks"}`, role: "toolbar", "aria-label": label, hidden: !list.length && !holds.length }, ...holds);
     const elements: { mark: TimelineMark; element: HTMLElement }[] = list.map((mark, i) => ({ mark, element: markElement(mark, i === 0) }));
     element.append(...elements.map((entry) => entry.element));
     const result = { element, elements, clusters: [] as TimelineMark[][] };
@@ -278,7 +281,7 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
 
   function markElement(mark: TimelineMark, first: boolean) {
     const point = !mark.span || !DETOUR_KINDS.includes(mark.kind);
-    const classes = { move: "move-tick", hold: "stop-mark", zoom: "stop-mark", circle: "stop-mark", follow: "switch-mark", wait: "wait-icon", points: "points-mark", event: "event-mark", pause: "", clockwait: "" }[mark.kind];
+    const classes = { look: "look-mark", move: "move-tick", hold: "stop-mark", zoom: "stop-mark", circle: "stop-mark", follow: "switch-mark", wait: "wait-icon", points: "points-mark", event: "event-mark", pause: "", clockwait: "" }[mark.kind];
     const style = point
       ? `left: ${(mark.at * 100).toFixed(2)}%`
       : `left: ${(mark.at * 100).toFixed(2)}%; width: ${(mark.span * 100).toFixed(2)}%; --in: ${((mark.flyIn ?? 0) * 100).toFixed(1)}%; --out: ${((mark.flyOut ?? 0) * 100).toFixed(1)}%`;
@@ -313,7 +316,7 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
     ruler.replaceChildren(...(isPhone() ? [] : barTicks(timeline, ruler.clientWidth)).map((tick) =>
       h("span", { class: tick.at ? "timeline-tick" : "timeline-tick is-start", style: `left: ${(tick.at * 100).toFixed(3)}%` }, h("span", {}, tick.text))));
     clearUnderBubble($("#timeline-plane", root));
-    for (const item of [lane, strip]) {
+    for (const item of [looks, lane, strip]) {
       item.element.querySelectorAll(".tl-cluster").forEach((pill) => pill.remove());
       const width = item.element.clientWidth;
       if (!width) continue;
@@ -429,12 +432,12 @@ function lengthHandle(project: Project, item: LengthItem, name: string, track: H
   });
 }
 
-/** The second of the video that shows what a mark does: a move at its point, a detour while it stays. */
-export const markMoment = (mark: TimelineMark) => mark.time + (mark.kind === "move" ? 0 : (mark.flyIn ?? 0) * mark.length + 0.02);
+/** The second of the video that shows what a mark does: a move at its point, a detour while it stays, a look once it is there. */
+export const markMoment = (mark: TimelineMark) => mark.time + (mark.kind === "move" ? 0 : mark.kind === "look" ? mark.length + 0.02 : (mark.flyIn ?? 0) * mark.length + 0.02);
 
 /** The panel's card (or field) a mark belongs to, if it has one. */
 export const markItem = (mark: TimelineMark) => (DETOUR_KINDS.includes(mark.kind) ? itemId("detour", mark.index ?? 0)
-  : mark.kind === "move" || mark.kind === "wait" ? itemId(mark.kind, mark.index ?? 0) : mark.kind === "event" ? itemId("event", 0) : mark.kind === "follow" ? itemId("follow", Number(mark.id.split(":")[1])) : undefined);
+  : mark.kind === "move" || mark.kind === "wait" ? itemId(mark.kind, mark.index ?? 0) : mark.kind === "event" ? itemId("event", 0) : mark.kind === "follow" || mark.kind === "look" ? itemId(mark.kind, Number(mark.id.split(":")[1])) : undefined);
 /** Computers: the mark of the picked item on legs `first` to `last` (none: `null`), the same one as the open card and in the close-up. */
 export function markPicked(root: HTMLElement, first: number, last: number, item: string | null) {
   marked = { first, last, item };
@@ -444,7 +447,7 @@ export function markPicked(root: HTMLElement, first: number, last: number, item:
 let marked: { first: number; last: number; item: string | null } = { first: 0, last: 0, item: null };
 function drawMarked(root: HTMLElement) {
   const { first, last, item } = marked;
-  root.querySelectorAll<HTMLElement>(".tl-mark").forEach((mark) => mark.classList.toggle("is-picked", item !== null && mark.dataset.item === item && (mark.dataset.kind === "follow" || (Number(mark.dataset.leg) >= first && Number(mark.dataset.leg) <= last))));
+  root.querySelectorAll<HTMLElement>(".tl-mark").forEach((mark) => mark.classList.toggle("is-picked", item !== null && mark.dataset.item === item && (mark.dataset.kind === "follow" || mark.dataset.kind === "look" || (Number(mark.dataset.leg) >= first && Number(mark.dataset.leg) <= last))));
 }
 
 let observer: ResizeObserver | null = null;
@@ -455,6 +458,22 @@ let redrawDetail = () => {};
 const waitStripe = (mark: TimelineMark) => h("span", {
   class: "wait-mark", style: `left: ${(mark.at * 100).toFixed(3)}%; width: ${(mark.span * 100).toFixed(3)}%`, "aria-hidden": "true", title: mark.title,
 });
+
+/** How long looks hold, as thin lines in the Look lane in the colors of their maps: those of moments, and the nights they don't cover. */
+function lookHolds(project: Project, timeline: Timeline) {
+  const { duration } = timeline;
+  const { lookMoments, night, layers } = project.video;
+  if (noMap({ layers })) return [];
+  const line = (from: number, until: number, id: string | null, name: string, title: string) => {
+    const { land, water } = swatchOf(lookById(project, id)?.theme ?? project.theme);
+    return h("span", { class: `look-hold ${name}`, style: `left: ${(from / duration) * 100}%; width: ${(Math.max(0, Math.min(duration, until) - from) / duration) * 100}%; --land: ${land}; --water: ${water}`, title });
+  };
+  const nights = lookById(project, night.look) ? nightTimes(project, timeline) : [];
+  return [
+    ...nights.map(({ from, until }) => line(from, until, night.look, "is-night", `Night look ${lookWords(project, night.look)} · ${formatClock(night.from)} to ${formatClock(night.until)}`)),
+    ...lookMoments.flatMap((item, k) => (item.look === null || item.at >= duration ? [] : [line(item.at, lookMoments[k + 1]?.at ?? duration, item.look, "is-moment", `Map look ${lookWords(project, item.look)}`)])),
+  ];
+}
 
 /** The rows of the key: only marks this trip has. */
 function keyRows(project: Project, allMarks: TimelineMark[][], schedules: LegTimes[][] | null): MenuItem[] {
@@ -480,6 +499,8 @@ function keyRows(project: Project, allMarks: TimelineMark[][], schedules: LegTim
   add(kinds.has("hold"), swatch("band", icon("alt_route", 14)), "Camera detour", "The camera flies off, stays, and flies back to the route");
   add(kinds.has("zoom"), icon("zoom_in", 18), "Detour: zoom in for a moment");
   add(kinds.has("circle"), icon("360", 18), "Detour: circle the stop");
+  add(kinds.has("look"), icon("palette", 18), "The map changes its look here", "Until the next one, or back to the legs' looks");
+  add(!kinds.has("look") && schedules !== null && project.video.night.on, swatch("night"), "Night: the map has its night look");
   add(kinds.has("follow"), icon("visibility", 18), "Camera follows another team from here");
   add(together, icon("group", 18), "Travelling together", "with another team");
   add(meets, swatch("ring"), "Meets another team here");
