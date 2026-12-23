@@ -25,7 +25,13 @@ Feature ideas and open work, roughly by area. Nothing here is promised; the owne
 
 ## Map
 
-- **Add terrain layers.**
+- **Terrain layers**, in this order:
+  1. Warn when a map tile failed to load, so an export can't silently have a hole (reproduce first).
+  2. Layers from the tiles we already load: mountain peaks with heights, ice, rock, sand and wetland (one switch), ferries, paths and trails. New layers load as off in saved projects.
+  3. Contour lines (`maplibre-contour` on the same height data), without height numbers at first.
+  4. A *Relief* style: height colouring, stronger shading, contours, ground cover.
+  5. A *Satellite* style (EOX Sentinel-2 cloudless 2016, CC BY 4.0, with credit), after a mock-up. The free service is rate-limited, which is acceptable, but the user must be told.
+- **Changing the look within a video** (open): for example satellite when zoomed out and the street map up close, or a look per leg.
 - **Remaining pop-in at tile levels.** Water and park outlines that change shape, small rivers and lakes, and labels that collision re-places still switch at whole zooms; hill shading switches at every half zoom.
 
 ## README
