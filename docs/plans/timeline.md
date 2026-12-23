@@ -1,6 +1,6 @@
 # Plan: an editing timeline
 
-Status: planned, nothing built. The owner decided the main questions on 2026-12-23 (Decisions, below); four new ones are at the end. Mocks are in `docs/plans/timeline/` (HTML and PNG).
+Status: planned, nothing built. The owner decided the open questions on 2026-12-23 (Decisions, below). Mocks are in `docs/plans/timeline/` (HTML and PNG).
 
 ## In short
 
@@ -9,7 +9,7 @@ Status: planned, nothing built. The owner decided the main questions on 2026-12-
 - **Phones:** a reduced version: play head, tap an item, − and +.
 - **The timeline owns *when* and *how long*; the leg's card owns *what*; the map owns *where*.** All three show one selection.
 - **Every change says what it did to the rest,** above all for waits and the trip clock.
-- Seven stages, one PR each, in order. No stage changes the file format, except if a video length is to be kept (question 3).
+- Seven stages, one PR each, in order. No stage changes the file format.
 
 ## Decisions
 
