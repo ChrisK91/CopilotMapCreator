@@ -44,7 +44,7 @@ ARCHITECTURE.md has the design decisions, layers and data flow; DESIGN.md the us
 The users and the design principles (the video is the product, simple first, automatic until touched, phones first-class, keyboard access) are in DESIGN.md. Two more rules hold for all code:
 
 1. **Never lose user work silently.** Show which legs fell back to straight lines. Validate imports. Remap ids when loading, for example the cuts that split the video into parts.
-2. **Privacy and modest network use.** Every request is started by the user. Photos never leave the browser. No API keys. Don't present community endpoints as production services.
+2. **Privacy and modest network use.** Every request is started by the user (the one exception: the owner's visitor counter in `index.html`, umami, which must never see the URL hash, since share links carry the trip). Photos never leave the browser. No API keys. Don't present community endpoints as production services.
 
 ## 3. Pitfalls and lessons learned
 
