@@ -85,6 +85,8 @@ export interface Spot extends Point {
   width: number;
   /** Shown on its own whatever is near: picked, held or with the keyboard on it. */
   alone: boolean;
+  /** Its label shows even where there is no room for it: picked or held. */
+  stays?: boolean;
   /** Pixels between its place and its label. */
   gap: number;
   /** Points of the route around it. */
@@ -98,6 +100,8 @@ export interface Placed extends Point {
   /** Beside this stop (its number among `stops`): there `x` and `y` are, and `row` is how far (px) under its middle it sits. */
   stop: number | null;
   row: number;
+  /** No room for its label: only the dot (beside a stop the icon) shows, and the label under the mouse or with the keyboard on it. */
+  tucked: boolean;
 }
 
 /** Nearer to a stop than this (px), a small icon or a count would cover its pin: it goes beside the stop. */
@@ -138,55 +142,69 @@ function groups(spots: Spot[], labels: boolean, stops: Point[]): Group[] {
   return [...placed.filter(({ spots: [spot] }) => !full.some((group) => group.spots.includes(spot))), ...full];
 }
 
+/** Around a stop's pin and an item's dot (px from the middle) no label. */
+const STOP_ROOM = 19;
+const DOT_ROOM = 9;
+/** Between two labels, and between a label and the map's edge (px). */
+const APART = 2;
+const EDGE = 4;
+
+interface Rect { left: number; top: number; right: number; bottom: number }
+const rectAt = (left: number, top: number, width: number): Rect => ({ left, top, right: left + width, bottom: top + HEIGHT });
+const meet = (a: Rect, b: Rect) => a.left < b.right + APART && a.right > b.left - APART && a.top < b.bottom + APART && a.bottom > b.top - APART;
+/** The point is less than `room` from the rectangle. */
+const near = (rect: Rect, { x, y }: Point, room: number) => Math.hypot(Math.max(rect.left - x, 0, x - rect.right), Math.max(rect.top - y, 0, y - rect.bottom)) < room;
+const least = <T>(list: T[], cost: (item: T, k: number) => number) =>
+  list.map((item, k) => ({ item, cost: cost(item, k) })).reduce((best, next) => (next.cost < best.cost ? next : best));
+
 /**
  * Puts the items on the screen: crowded ones together, and each label on the side of its place where there is least of the
- * route, of stops and of other labels. `labels`: false for the small icons of the whole trip, which lie on the route, but
- * beside a stop where they would cover its pin.
+ * route. No label lies on another one, on an item, on a stop's pin (`stops`, and `others` with their own room) or over the
+ * map's edge; one that finds no side is tucked away. `labels`: false for the small icons of the whole trip, which lie on
+ * the route, but beside a stop where they would cover its pin.
  */
-export function placePins(spots: Spot[], labels: boolean, stops: Point[], box: { width: number; height: number }): Placed[] {
-  const rows = new Map<number, number>();
+export function placePins(spots: Spot[], labels: boolean, stops: Point[], box: { width: number; height: number }, others: (Point & { room: number })[] = []): Placed[] {
   const all = groups(spots, labels, stops);
-  const widthOf = ({ spots: [spot, more] }: Group) => (more ? 46 : spot.width);
+  const widthOf = ({ spots: [spot, more], spots: { length } }: Group) => (more ? 43 + 7 * String(length).length : spot.width);
   const centred = (group: Group) => !labels && group.stop === null && !isHeld(group.spots[0]);
-  const taken = all.filter(centred).map((group) => {
-    const [{ x, y }] = group.spots;
-    return { left: x - widthOf(group) / 2, top: y - HEIGHT / 2, right: x + widthOf(group) / 2, bottom: y + HEIGHT / 2 };
-  });
+  const taken = all.filter(centred).map((group) => rectAt(group.spots[0].x - widthOf(group) / 2, group.spots[0].y - HEIGHT / 2, widthOf(group)));
+  const dots = all.filter((group) => group.stop === null && !centred(group));
+  const pins = [...stops.map((stop) => ({ ...stop, room: STOP_ROOM })), ...others];
+  // Whose label always shows chooses first, then what has no dot of its own to stand for it, then the counts.
+  const rank = ({ spots: [spot, more], stop }: Group) => (spot.stays ? 0 : spot.alone ? 1 : stop !== null ? 2 : more ? 3 : 4);
   const placed = all.map((group, order) => ({ group, order }))
-    // The picked one chooses first.
-    .sort((a, b) => Number(b.group.spots[0].alone) - Number(a.group.spots[0].alone) || a.order - b.order)
+    .sort((a, b) => rank(a.group) - rank(b.group) || a.order - b.order)
     .map(({ group, order }) => {
-      const { stop, spots: [spot] } = group;
-      const width = widthOf(group);
+      const { stop, spots: [spot, more] } = group;
       const { x, y } = stop === null ? spot : stops[stop];
       const gap = stop === null ? spot.gap : BESIDE;
-      const base = { keys: group.spots.map(({ key }) => key), x, y, gap, stop };
+      const base = { keys: group.spots.map(({ key }) => key), x, y, gap, stop, tucked: false };
       if (centred(group)) return { order, pin: { ...base, side: "centre" as Side, row: 0 } };
-      // Rows beside a stop, around its middle.
-      const count = stop === null ? 1 : all.filter((other) => other.stop === stop).length;
-      let row = 0;
-      if (stop !== null) {
-        const k = rows.get(stop) ?? 0;
-        rows.set(stop, k + 1);
-        row = (k - (count - 1) / 2) * ROW;
-      }
-      const rect = (side: Side) => {
-        const left = side === "right" ? x + gap : side === "left" ? x - gap - width : x - width / 2;
-        const top = side === "top" ? y - gap - HEIGHT : side === "bottom" ? y + gap : y + row - HEIGHT / 2;
-        return { left, top, right: left + width, bottom: top + HEIGHT };
-      };
-      const cost = (side: Side) => {
-        const own = rect(side);
-        const holds = (point: Point, slack = 0) => point.x > own.left - slack && point.x < own.right + slack && point.y > own.top - slack && point.y < own.bottom + slack;
-        const over = taken.filter((other) => other.left < own.right && other.right > own.left && other.top < own.bottom && other.bottom > own.top).length;
-        const out = own.left < 0 || own.top < 0 || own.right > box.width || own.bottom > box.height;
-        return spot.route.filter((point) => holds(point, 3)).length * 4 + stops.filter((point) => holds(point, 12)).length * 60 + over * 40 + (out ? 100 : 0);
-      };
+      // Rows beside a stop, around its middle, in the order of the trip.
+      const rows = stop === null ? [group] : all.filter((other) => other.stop === stop);
+      const row = (rows.indexOf(group) - (rows.length - 1) / 2) * ROW;
+      const rect = (side: Side, width: number) => rectAt(
+        side === "right" ? x + gap : side === "left" ? x - gap - width : x - width / 2,
+        side === "top" ? y - gap - HEIGHT : side === "bottom" ? y + gap : y + row - HEIGHT / 2, width);
+      const out = (own: Rect) => own.left < EDGE || own.top < EDGE || own.right > box.width - EDGE || own.bottom > box.height - EDGE;
+      /** What the label may not touch, and does. */
+      const hits = (own: Rect) => taken.filter((other) => meet(own, other)).length + pins.filter((pin) => near(own, pin, pin.room)).length
+        + dots.filter((dot) => dot !== group && near(own, dot.spots[0], DOT_ROOM)).length;
+      const onRoute = (own: Rect) => spot.route.filter((point) => near(own, point, 3)).length;
       // Several rows only fit beside a stop, not over or under it.
-      const sides: Side[] = count > 1 ? ["right", "left"] : ["right", "left", "top", "bottom"];
-      const side = sides.map((name, k) => ({ name, cost: cost(name) + k })).reduce((best, next) => (next.cost < best.cost ? next : best)).name;
-      taken.push(rect(side));
-      return { order, pin: { ...base, side, row } };
+      const sides: Side[] = rows.length > 1 ? ["right", "left"] : ["right", "left", "top", "bottom"];
+      const width = widthOf(group);
+      const cost = (own: Rect, k: number) => (out(own) ? 5000 : 0) + hits(own) * 1000 + onRoute(own) * 4 + k;
+      let best = least(sides, (side, k) => cost(rect(side, width), k));
+      let shown: Rect | null = rect(best.item, width);
+      if (best.cost >= 1000 && !spot.stays && !(more && stop !== null)) {
+        // Only its icon is left beside a stop, and its dot on the way. The label comes back under the mouse: on a side in the map.
+        if (stop !== null) best = least(sides, (side, k) => cost(rect(side, HEIGHT), k) + (out(rect(side, width)) ? 500 : 0));
+        shown = stop === null ? null : rect(best.item, HEIGHT);
+        base.tucked = true;
+      }
+      if (shown) taken.push(shown);
+      return { order, pin: { ...base, side: best.item, row } };
     });
   return placed.sort((a, b) => a.order - b.order).map(({ pin }) => pin);
 }

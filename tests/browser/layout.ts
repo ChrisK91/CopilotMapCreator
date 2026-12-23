@@ -4,9 +4,9 @@ import type { Locator, Page } from "@playwright/test";
 
 /** Each label sits beside its stepper (same line, label left of it). Use as `locator.evaluate(SAME_LINE, labels)`; gives the labels that don't. */
 export const SAME_LINE = (root: Element, labels: string[]) => labels.map((name) => {
-  const l = Array.from(root.querySelectorAll(".detour-label, .mini-label, .phone-label")).find((e) => e.firstChild && e.firstChild.textContent!.trim() === name);
+  const l = Array.from(root.querySelectorAll(".card-label, .phone-label")).find((e) => e.firstChild && e.firstChild.textContent!.trim() === name);
   if (!l) return name + ": no label";
-  const s = l.closest(".detour-field, .phone-row")?.querySelector(".stepper");
+  const s = l.closest(".card-row, .phone-row")?.querySelector(".stepper");
   if (!s) return name + ": no stepper beside it";
   const a = l.getBoundingClientRect(), b = s.getBoundingClientRect();
   return (Math.abs(a.top - b.top) <= 6 || Math.abs(a.top + a.height / 2 - b.top - b.height / 2) <= 4) && a.right <= b.left + 1 ? "" : `${name}: ${Math.round(a.top)} vs ${Math.round(b.top)}`;

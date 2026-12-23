@@ -65,8 +65,8 @@ test("creator detours: the preview's bar and the detours in the leg list", async
   expect(await bar.locator('input[aria-label="How long camera detour 1 stays"]').evaluate((i) => i.parentElement!.matches(".sfield") && i.parentElement!.querySelector(".stepper-unit")?.textContent === "s")).toBe(true);
   const inBar = await bar.innerText();
   expect(inBar).toContain("Detour 1 · leg to");
-  expect(inBar).toContain("Stays");
-  expect(inBar).toContain("Back in");
+  expect(inBar).toMatch(/stays/i);
+  expect(inBar).toMatch(/back in/i);
   expect(await bar.evaluate(SAME_LINE, ["Stays", "Back in"])).toEqual([]);
   await closePreview(page); await settle(page);
   const added = (await saveProject(page)).teams[0].legs[0].cameraStops;
@@ -332,7 +332,7 @@ test.describe("on a phone", () => {
     expect(await pfold.locator(".camera-stop").evaluate((e) => e.getBoundingClientRect().right <= window.innerWidth + 1)).toBe(true);
     expect(await pfold.locator(".camera-stop .segmented, .camera-stop .segmented span").evaluateAll(FITS), "every choice of what the detour looks at fits").toEqual([]);
     expect(await pfold.evaluate(SAME_LINE, ["Stays", "Back in", "Turns"])).toEqual([]);
-    expect(await pfold.locator(".camera-stop, .detour-field").evaluateAll(FITS)).toEqual([]);
+    expect(await pfold.locator(".camera-stop, .card-row").evaluateAll(FITS)).toEqual([]);
     expect(await pfold.evaluate((d) => d.scrollWidth <= d.clientWidth + 1)).toBe(true);
     // The preview's bar on a phone: the detour's title, pairs and notes wrap inside 390 px.
     await page.locator("#preview-button").tap(); await settle(page);

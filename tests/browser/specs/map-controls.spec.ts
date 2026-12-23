@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { creatorDetourTrip, creatorTrip } from "../creator";
 import { expect, test } from "../fixtures";
-import { COVERED, loadProject, mapSettled, routeReady, saveProject, settle } from "../helpers";
+import { COVERED, loadProject, mapSettled, openLeg, routeReady, saveProject, settle } from "../helpers";
 
 // The map's control bar (desktop): tilting or turning by hand switches the video to Free 3D.
 test("control bar tilts and turns the editor map and switches to Free 3D", async ({ app: page }) => {
@@ -150,6 +150,26 @@ test("items on the map: one selection, sliding along the leg, cancel, one undo s
   await page.locator(".map-item.is-count").first().click();
   await page.locator("[role=menu] [role=menuitem]").first().click();
   await expect(page.locator(".map-item.is-picked")).toHaveCount(1);
+});
+
+test("items on the map: labels keep clear of each other, of items and stops, as wide as they are drawn", async ({ app: page }) => {
+  await itemsTrip(page);
+  const data = await saveProject(page);
+  data.teams[0].legs[0].waits = [0.4, 0.5, 0.62, 0.72].map((at) => ({ at, seconds: 1, note: "Würstel & WIMMELBILD" }));
+  await loadProject(page, data);
+  await page.click("#items-button");
+  await openLeg(page, 0);
+  await settle(page);
+  await mapSettled(page);
+  expect(await page.evaluate(() => {
+    const boxes = (selector: string) => Array.from(document.querySelectorAll<HTMLElement>(selector)).filter((e) => e.offsetWidth).map((e) => ({ e, box: e.getBoundingClientRect() }));
+    const chips = boxes(".map-item-chip"), pins = [...chips, ...boxes(".map-item.is-dot, .pin")];
+    return { chips: chips.length > 1, tucked: document.querySelectorAll(".is-tucked").length > 0, over: chips.flatMap(({ e, box: a }) => pins.filter(({ e: other, box: b }) => other !== e && !other.contains(e) && a.left < b.right - 4 && a.right > b.left + 4 && a.top < b.bottom - 4 && a.bottom > b.top + 4).map(({ e: other }) => `${e.textContent} on ${other.textContent}`)) };
+  })).toEqual({ chips: true, tucked: true, over: [] });
+  // Without room it shows under the mouse.
+  const tucked = page.locator(".map-item:has(> .is-tucked)").first();
+  await tucked.hover();
+  await expect(tucked.locator(".map-item-chip")).toBeVisible();
 });
 
 test("items on the map: hidden while editing, in the video and on phones; Wait here and Camera move here", async ({ app: page }) => {

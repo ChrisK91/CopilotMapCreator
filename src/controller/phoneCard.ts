@@ -289,9 +289,9 @@ export function setupPhoneCard(root: HTMLElement, hooks: CardHooks) {
     /** A circle can't come back faster than it turns: that is the least the way back can be. */
     const backMin = () => (circles ? Math.max(0.5, orbitNeed(mode, stop)) : 0.5);
     /** The note that a short stay turns less than asked, with "Stay 2 s" as a one-tap fix. */
-    const orbitNote = h("span", { class: "range-text orbit-note", role: "status" });
+    const orbitNote = h("span", { class: "hint hint-warn orbit-note", role: "status" });
     /** A circle's way back as it plays, when it is longer than the stepper says. */
-    const backNote = h("span", { class: "range-text orbit-back", role: "status" });
+    const backNote = h("span", { class: "hint orbit-back", role: "status" });
     const drawNotes = () => {
       capNote(orbitNote, mode, stop, (hold) => edit((need) => { stop.hold = hold; fitOrbitBack(mode, stop, need); }));
       backNote.textContent = circles ? orbitBackText(mode, stop) : "";

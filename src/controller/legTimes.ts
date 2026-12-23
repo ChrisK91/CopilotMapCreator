@@ -4,8 +4,9 @@ import { stopById } from "../model/project";
 import { legRuns } from "../model/runs";
 import { notify, store } from "../model/store";
 import type { Project } from "../model/types";
+import { $ } from "../view/dom";
 import { legTimesField } from "../view/legTimes";
-import { showPanel } from "../view/popover";
+import { showPanelOver } from "../view/popover";
 import { joinStep, settle } from "./history";
 
 // Typing a leg's times of day (trip clock) in its card, from its ends on the timeline, and on a phone's card: a change
@@ -103,10 +104,12 @@ export function legTimes(t: number, leg: number, where: string, label = `leg ${l
 }
 
 /** The panel that is open on a leg's end: it follows every change. */
-let panel: ReturnType<typeof legTimes> | null = null;
+let panel: (ReturnType<typeof legTimes> & { settle(): void }) | null = null;
 export function refreshTimesPanel() {
   if (!panel?.element.isConnected) { panel = null; return; }
   panel.refresh();
+  // The leg's end may be somewhere else now, once the bar and the close-up are drawn.
+  requestAnimationFrame(panel.settle);
 }
 
 /** A click on a leg's end on the timeline, or on its times in the close-up: Leaves and Arrives in a panel there. */
@@ -117,7 +120,8 @@ export function openTimes(anchor: () => HTMLElement | null, t: number, leg: numb
   const { first, last } = legRuns(project, team)[leg];
   const name = (i: number) => stopById(project, team.stopIds[i])?.name.split(",")[0].trim() ?? "";
   const field = legTimes(t, first, "panel", `${name(first)} → ${name(last + 1)}`);
-  panel = field;
-  showPanel(anchor, `${team.legs[first].icon} ${project.teams.length > 1 ? `${team.name} · ` : ""}${name(first)} → ${name(last + 1)}`, field.element);
+  // Over the dock, whose buttons and times stay in view.
+  const settle = showPanelOver($("#dock"), anchor, `${team.legs[first].icon} ${project.teams.length > 1 ? `${team.name} · ` : ""}${name(first)} → ${name(last + 1)}`, field.element);
+  panel = { ...field, settle };
   field.element.querySelector<HTMLElement>(`[data-end="${end}"] input`)?.focus();
 }

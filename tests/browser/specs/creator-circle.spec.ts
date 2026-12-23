@@ -65,7 +65,7 @@ test("creator circle: circling a stop from the preview and the leg row, the way 
   expect(circle).toHaveLength(1);
   expect(circle[0]).toMatchObject({ at: 1, view: { look: "stop", turnBy: 90 }, hold: 3.5, flyIn: 0.5, flyOut: 2 });
   expect(orbitText).toContain("Circles the stop");
-  expect(orbitText).toContain("Turns");
+  expect(orbitText).toMatch(/turns/i);
   expect(orbitText).toContain("clockwise (the map turns anticlockwise)");
   const omark = page.locator("#timeline .stop-mark");
   await expect(omark).toHaveCount(1);
@@ -136,7 +136,7 @@ test("creator circle: circling a stop from the preview and the leg row, the way 
   expect(foldText).toContain("Turns 45° in 1 s: at most 45°/s. Stay 2 s for the full 90°.");
   expect(foldText).toContain("sets off before the circle ends");
   expect(await ofold.evaluate(SAME_LINE, ["Stays", "Back in", "Turns"])).toEqual([]);
-  expect(await ofold.locator(".camera-stop, .detour-field").evaluateAll(FITS)).toEqual([]);
+  expect(await ofold.locator(".camera-stop, .card-row").evaluateAll(FITS)).toEqual([]);
   expect(await ofold.evaluate((d) => d.scrollWidth <= d.clientWidth + 1)).toBe(true);
   const fix = ofold.locator(".orbit-fix");
   await expect(fix).toHaveCount(1);
@@ -159,7 +159,7 @@ test("creator circle: circling a stop from the preview and the leg row, the way 
   ({ fold: ofold } = await openFold());
   const hfText = await ofold.innerText();
   expect(hfText).toContain("The way back takes 4 s: the camera turns at most 45°/s");
-  await expect(ofold.locator(".detour-sublabel")).toHaveText("clockwise");
+  await expect(ofold.locator(".card-sublabel")).toHaveText("clockwise");
   expect(hfText).toContain("(the map turns anticlockwise)");
   await ofold.locator('button[aria-label="Less How far camera detour 1 circles"]').click();
   expect((await stopsOf())[0].flyOut, "turning it less keeps the way back at least what the turn needs").toBe(4);

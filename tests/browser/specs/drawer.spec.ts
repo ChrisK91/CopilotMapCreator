@@ -132,8 +132,16 @@ test("leg cards: one open at a time, kept when the list is drawn again, edited i
   const moves = leg.locator(".camera-moves"), detours = leg.locator(".camera-stops"), waits = leg.locator(".leg-waits");
   await expect(leg.locator(".item-card > details[open]")).toHaveCount(0);
   await expect(detours.locator(".card-title")).toHaveText("Detour 1 · 40 %");
+  /** The labels' look and column, and the controls' column, of the open card in `group`. */
+  const looks = (group: typeof moves) => group.locator(".item-card > details[open]").evaluate((card) => {
+    const left = card.getBoundingClientRect().left, rows = Array.from(card.querySelectorAll<HTMLElement>(".card-body > .card-row")).filter((row) => row.offsetParent);
+    return [...new Set(rows.map((row) => { const [label, control] = Array.from(row.children), { fontSize, fontWeight, textTransform, letterSpacing } = getComputedStyle(label); return [fontSize, fontWeight, textTransform, letterSpacing, Math.round(label.getBoundingClientRect().left - left), Math.round(control.getBoundingClientRect().left - left)].join(" "); }))];
+  });
   await openItemCard(moves, 1);
+  const look = await looks(moves);
+  expect(look).toEqual([expect.stringContaining("uppercase")]);
   await openItemCard(detours);
+  expect(await looks(detours), "a detour's card as a move's").toEqual(look);
   await expect(leg.locator(".item-card > details[open]")).toHaveCount(1);
   await openItemCard(moves, 1);
   // Moving it past the first move swaps them: the same move stays open, as move 1.
@@ -166,6 +174,8 @@ test("leg cards: one open at a time, kept when the list is drawn again, edited i
   await expect(bar.locator(".phone-title", { hasText: "Detour 1 ·" })).toBeVisible();
   await closePreview(page);
   await openLegPanel(leg, "Timing");
+  await openItemCard(waits);
+  expect((await looks(waits)).length, "one label style and column").toBe(1);
   await watch(waits);
   await expect(bar.locator(".phone-title", { hasText: "Wait 1 ·" })).toBeVisible();
   await closePreview(page);

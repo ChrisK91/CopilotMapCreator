@@ -12,7 +12,7 @@ import { cutCandidates, partTeam } from "../model/parts";
 import { sectionsOf, type Section } from "../model/sections";
 import type { CameraKey, Leg, LegMode, MapPicture, Project, Stop, Team, VideoCamera, VideoSettings } from "../model/types";
 import { drop, h, previewCovers, removeButton, segmented, stepper } from "./dom";
-import { cardGroup, forgetCard, itemCard, openCard, type CardKind } from "./itemCard";
+import { cardGroup, cardRow, cardSwitch, forgetCard, itemCard, openCard, type CardKind } from "./itemCard";
 import type { ItemMoments } from "../model/itemMoment";
 import { icon, type IconName } from "./icons";
 import { legTimesText, videoClock } from "./timelineMarks";
@@ -756,7 +756,7 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
     const angleRow = actions.freeView() ? (() => {
       const box = h("input", { type: "checkbox", checked: Boolean(key.angle), "aria-label": `Move ${k + 1}: change tilt and turn` });
       const value = h("span", { class: "hint" });
-      const drawAngle = () => { value.textContent = key.angle ? `${key.angle.pitch}° tilt · ${key.angle.bearing}° turn` : ""; };
+      const drawAngle = () => { value.textContent = key.angle ? `${key.angle.pitch}° tilt · ${key.angle.bearing}° turn` : "keeps its tilt and turn"; };
       drawAngle();
       box.addEventListener("change", () => {
         const { pitch, bearing } = (actions.viewOfOther() ? null : actions.pictureView()) ?? actions.mapAngle();
@@ -764,7 +764,7 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
         drawAngle();
         changed();
       });
-      return h("div", { class: "key-line" }, h("label", { class: "switch" }, box, h("span", {}, "Tilt and turn")), value);
+      return cardRow(cardSwitch(box, "Angle"), value);
     })() : null;
     // The one way to take a view: what the picture shows, the map or the video.
     const useView = h("button", { type: "button", class: "button button-small button-light move-view", title: `Take what the picture shows: its zoom${actions.freeView() ? ", tilt and turn" : ""}, and with "A place…" its middle`, on: { click: () => {
@@ -802,13 +802,12 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
     const timing = moveTiming(key, `move ${k + 1}`, changed);
     return itemCard({ leg: cardLeg, kind: "move", index: k, class: "camera-key", data: { "data-key": k }, says: () => says(key, k),
       watch: () => { const at = actions.moments(index).moves[k]; if (at != null) actions.editInPreview(at, index, "move", k); } },
-      h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "At"), atStepper, leg.waits.length ? h("span", { class: "hint moves-in-time", title: "This leg has waits: moves are placed in its time, so a move can happen while the marker waits." }, "of the leg's time") : null,
-        removeButton(`Remove move ${k + 1}`, () => { leg.keys.splice(k, 1); forgetCard(cardLeg); changed(); draw(); }, "key-remove")),
-      h("div", { class: "key-line" }, h("label", { class: "switch" }, zoomBox, h("span", {}, "Zoom")), zoomStepper),
-      h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "Looks at"), target),
-      h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "Takes"), timing.takes),
-      h("div", { class: "key-line key-timing" }, h("span", { class: "mini-label" }, "Timing"), timing.anchors),
-      placeForm,
+      cardRow("At", [atStepper, leg.waits.length ? h("span", { class: "hint card-where moves-in-time", title: "This leg has waits: moves are placed in its time, so a move can happen while the marker waits." }, "of the leg's time") : null,
+        removeButton(`Remove move ${k + 1}`, () => { leg.keys.splice(k, 1); forgetCard(cardLeg); changed(); draw(); }, "key-remove")]),
+      cardRow(cardSwitch(zoomBox, "Zoom"), zoomStepper),
+      cardRow("Looks at", [target, placeForm]),
+      cardRow("Takes", timing.takes),
+      cardRow("Timing", timing.anchors),
       angleRow,
       h("div", { class: "key-line move-tools" }, useView, play), away);
   };
@@ -895,21 +894,21 @@ function waitsField(leg: Leg, index: number, actions: ItineraryActions, movesCha
   const waitRow = (wait: Leg["waits"][number], k: number) => itemCard({ leg: cardLeg, kind: "wait", index: k, class: "camera-key leg-wait", data: { "data-wait": k },
       says: () => ({ title: `Wait ${k + 1} · ${Math.round(wait.at * 100)} %`, detail: `${wait.seconds} s${wait.note ? ` · “${wait.note}”` : ""}` }),
       watch: () => { const at = actions.moments(index).waits[k]; if (at != null) actions.editInPreview(at, index, "wait", k); } },
-      h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "At"),
+      cardRow("At", [
         stepper({ value: Math.round(wait.at * 100), min: 5, max: 95, step: 5, unit: "%", label: `Where wait ${k + 1} is, in % of the way`,
           onChange: (value) => change(() => {
             // Two waits at the same place would be one: the next free step instead, on past the other one.
             wait.at = freeWaitAt(leg.waits, value / 100, value / 100 - wait.at, wait) ?? wait.at;
             openCard(cardLeg, "wait", leg.waits.filter((other) => other.at < wait.at).length);
           }) }),
-        h("span", { class: "hint" }, "for"),
-        stepper({ value: wait.seconds, min: 0.5, max: () => waitMost(leg.waits, leg.waits.indexOf(wait), actions.runSeconds(index)), step: 0.5, unit: "s", label: `How long wait ${k + 1} is`, onChange: (value) => { nextWait.seconds = value; change(() => { wait.seconds = value; }, false); } })),
-      h("div", { class: "key-line" }, (() => {
+        removeButton(`Remove wait ${k + 1}`, () => { forgetCard(cardLeg); change(() => { leg.waits.splice(k, 1); }); }, "key-remove")]),
+      cardRow("Stays", stepper({ value: wait.seconds, min: 0.5, max: () => waitMost(leg.waits, leg.waits.indexOf(wait), actions.runSeconds(index)), step: 0.5, unit: "s", label: `How long wait ${k + 1} is`, onChange: (value) => { nextWait.seconds = value; change(() => { wait.seconds = value; }, false); } })),
+      cardRow("Caption", (() => {
         // A caption shows as a banner while the marker waits ("Lunch in Lyon").
         const caption = h("input", { type: "text", class: "wait-note", maxLength: WAIT_NOTE, value: wait.note, placeholder: "Caption (optional)", "aria-label": `Caption of wait ${k + 1}`,
           on: { change: () => change(() => { wait.note = caption.value.trim().slice(0, WAIT_NOTE); }, false) } }) as HTMLInputElement;
         return caption;
-      })(), removeButton(`Remove wait ${k + 1}`, () => { forgetCard(cardLeg); change(() => { leg.waits.splice(k, 1); }); }, "key-remove")),
+      })()),
       costLine(k));
   add.addEventListener("click", () => {
     // A new wait goes halfway between the last one and the end of the way, at a free 5 % step.

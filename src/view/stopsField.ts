@@ -4,7 +4,7 @@ import { MAX_PITCH } from "../model/view3d";
 import type { CameraStop, Leg, VideoSettings } from "../model/types";
 import { CURVE_INFO, curveChip } from "./curvePicker";
 import { h, previewCovers, removeButton, segmented, stepper } from "./dom";
-import { cardGroup, forgetCard, itemCard, openCard } from "./itemCard";
+import { cardGroup, cardRow, forgetCard, itemCard, openCard } from "./itemCard";
 import { icon } from "./icons";
 import type { ItineraryActions } from "./itinerary";
 
@@ -13,11 +13,6 @@ const round = (value: number, digits: number) => Math.round(value * 10 ** digits
 
 /** A warning under a camera detour, optionally with a one-tap fix after its text ("…, or [Stay 2 s] to be back in time."). */
 interface Warning { text: string; fix?: { words: string; after: string; run: () => void } }
-
-/** One label and its control(s), side by side: the label in a fixed column, so rows line up and never wrap under it. */
-function field(label: string, control: Node | Node[], sub?: Node) {
-  return h("div", { class: "detour-field" }, h("span", { class: "detour-label" }, label, sub ?? null), h("div", { class: "detour-control" }, ...(Array.isArray(control) ? control : [control])));
-}
 
 /**
  * The note that a short stay turns a circle less than asked ("Turns 45° in 1 s: at most 45°/s.
@@ -83,7 +78,7 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
 
   const row = (stop: CameraStop, k: number) => {
     const number = k + 1;
-    const when = h("span", { class: "hint stop-when" });
+    const when = h("span", { class: "hint card-where stop-when" });
     const drawWhen = () => {
       const start = info[k]?.start;
       when.textContent = `${stop.at >= 1 ? "on arrival" : `of the way${bends ? " through its bend points" : ""}`}${start != null ? ` · ${clock(start)}` : ""}`;
@@ -148,7 +143,7 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
           stop.view.zoomBy = value;
           changed();
         } });
-      extra.push(field("Zoom by", zoomBy));
+      extra.push(cardRow("Zoom by", zoomBy));
     } else if (stop.view.look === "stop") {
       const view = stop.view;
       const mode = actions.viewMode();
@@ -165,7 +160,7 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
       drawNote();
       if (mode === "2d") extra.push(h("p", { class: "hint stop-note" }, "In a flat video the camera pushes in instead of turning; switch on Tilted or Free 3D under Map style → 3D view to circle."));
       else {
-        const side = h("span", { class: "detour-sublabel" }, turnSide(view.turnBy ?? 90));
+        const side = h("span", { class: "card-sublabel" }, turnSide(view.turnBy ?? 90));
         const mapWords = h("span", { class: "hint stop-map-turn" }, mapTurnWords(view.turnBy ?? 90));
         const turns = stepper({ value: view.turnBy ?? 90, min: -360, max: 360, step: 15, unit: "°", label: `How far camera detour ${number} circles`,
           // Turning by nothing does nothing: the stepper steps over zero (the other way round is a minus).
@@ -179,7 +174,7 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
             changed();
             refreshNotes();
           } });
-        extra.push(field("Turns", [turns, mapWords], side), cap, back);
+        extra.push(cardRow("Turns", [turns, mapWords], side), cap, back);
         if (mode === "tilt") extra.push(h("p", { class: "hint stop-note" }, "In the Tilted view the camera turns back to north afterwards."));
       }
     } else {
@@ -201,31 +196,31 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
           changed();
           draw();
         } } }, icon("my_location", 16), "Use this view");
-      extra.push(h("div", { class: "detour-field" }, h("span", {}), h("div", { class: "detour-control" }, use, text, how)));
+      extra.push(cardRow("", [use, text, how]));
     }
 
     // More (expert): the flight there, and a place view's zoom, tilt and turn.
     const more = h("details", { class: "more stop-more" }, h("summary", {}, "More ", h("span", { class: "more-value" }, `flies in ${stop.flyIn} s`)));
     const flyIn = stepper({ value: stop.flyIn, min: 0.5, max: 5, step: 0.5, unit: "s", label: `How long camera detour ${number} takes to fly there`,
       onChange: (value) => { stop.flyIn = value; (more.querySelector(".more-value") as HTMLElement).textContent = `flies in ${value} s`; changed(); refreshNotes(); } });
-    more.append(field("Flies in", flyIn));
+    more.append(cardRow("Flies in", flyIn));
     // How it speeds up and slows down is the leg's camera motion (also in the leg's Camera group and a move's card in a phone's preview).
-    more.append(field("Motion", curveChip({
+    more.append(cardRow("Motion", curveChip({
       label: "Camera motion for this leg", title: "How the camera speeds up and slows down in this leg (moves, detours, camera step, moving on)",
       get: () => lead.curve, set: (curve) => { lead.curve = curve; changed(); },
       inherit: () => { const video = actions.videoCamera().curve; return { label: `Video (${CURVE_INFO[video].label})`, curve: video }; },
     })));
     if (stop.view.look === "stop") {
       const view = stop.view;
-      more.append(field("Zoom in by",
+      more.append(cardRow("Zoom in by",
         stepper({ value: view.zoomBy ?? 0, min: -4, max: 6, step: 0.5, label: `How much closer camera detour ${number} circles`, describe: (value) => `${value > 0 ? "+" : ""}${value}`, onChange: (value) => { view.zoomBy = value; changed(); } })));
     } else if (stop.view.look === "place") {
       const view = stop.view;
-      more.append(field("Zoom",
+      more.append(cardRow("Zoom",
         stepper({ value: view.zoom ?? 10, min: 1, max: 18, step: 0.5, label: `Zoom of camera detour ${number}`, describe: zoomName, onChange: (value) => { view.zoom = value; changed(); } })));
       if (actions.freeView()) {
-        more.append(field("Tilt", stepper({ value: view.pitch ?? 0, min: 0, max: MAX_PITCH, step: 5, unit: "°", label: `Tilt of camera detour ${number}`, onChange: (value) => { view.pitch = value; changed(); } })),
-          field("Turn", stepper({ value: view.bearing ?? 0, min: -180, max: 180, step: 5, unit: "°", label: `Turn of camera detour ${number}`, onChange: (value) => { view.bearing = value; changed(); } })));
+        more.append(cardRow("Tilt", stepper({ value: view.pitch ?? 0, min: 0, max: MAX_PITCH, step: 5, unit: "°", label: `Tilt of camera detour ${number}`, onChange: (value) => { view.pitch = value; changed(); } })),
+          cardRow("Turn", stepper({ value: view.bearing ?? 0, min: -180, max: 180, step: 5, unit: "°", label: `Turn of camera detour ${number}`, onChange: (value) => { view.bearing = value; changed(); } })));
       } else more.append(h("p", { class: "hint stop-note" }, "Tilt and turn follow the video's 3D setting (Free 3D lets a detour have its own)."));
     }
 
@@ -249,11 +244,11 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
     };
     const card = itemCard({ leg: cardLeg, kind: "detour", index: k, class: "camera-key camera-stop", data: { "data-stop": k }, says: () => says(stop, k),
       watch: () => { const at = actions.moments(leadIndex).detours[k]; if (at != null) actions.editInPreview(at, leadIndex, "detour", k); } },
-      h("div", { class: "stop-head" }, atStepper, when,
-        removeButton(`Remove camera detour ${number}`, () => { stops.splice(k, 1); forgetCard(cardLeg); changed(); draw(); }, "key-remove")),
+      cardRow("At", [atStepper, when,
+        removeButton(`Remove camera detour ${number}`, () => { stops.splice(k, 1); forgetCard(cardLeg); changed(); draw(); }, "key-remove")]),
       look,
-      field("Stays", holdStepper),
-      field("Back in", backStepper),
+      cardRow("Stays", holdStepper),
+      cardRow("Back in", backStepper),
       ...extra, warn, more);
     notes.push(drawWhen, drawWarn, card.refresh);
     drawWhen();

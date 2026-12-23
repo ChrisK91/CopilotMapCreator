@@ -108,6 +108,13 @@ export function itemCard(options: CardOptions, ...body: (HTMLElement | null)[]) 
   });
 }
 
+/** One label and its control(s), side by side: the label in a column of its own, so rows line up and never wrap under it. A `label` element (a switch) stands there as it is. */
+export function cardRow(label: string | HTMLElement, control: Node | (Node | null)[], sub?: Node) {
+  return h("div", { class: "card-row" }, typeof label === "string" ? h("span", { class: "card-label" }, label, sub ?? null) : label, h("div", { class: "card-control" }, ...(Array.isArray(control) ? control : [control])));
+}
+/** The label of a value that can be off. */
+export const cardSwitch = (box: HTMLElement, label: string) => h("label", { class: "card-label switch" }, box, h("span", {}, label));
+
 /** A heading with its "Add" button, then the cards. */
 export function cardGroup(name: string, title: string, add: HTMLElement, ...content: HTMLElement[]) {
   return h("div", { class: `field field-wide card-group ${name}` }, h("div", { class: "card-head" }, h("h4", { class: "field-label" }, title), add), ...content);

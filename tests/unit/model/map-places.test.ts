@@ -6,7 +6,7 @@ import { Route } from "../../../src/model/Route";
 import { placeAtSpot, placeOf, setPlace, spotOf, timeAtSpot, timingCopy, wayOn, type MarkItem } from "../../../src/model/timelineEdit";
 import type { LatLng, LegWait } from "../../../src/model/types";
 import { waitTimes } from "../../../src/model/waits";
-import { mapPins, moveStretch, placePins, type Spot } from "../../../src/view/mapPins";
+import { mapPins, moveStretch, placePins, type Placed, type Spot } from "../../../src/view/mapPins";
 
 // Items on the map: from a stored place to a point on the route and back, checked against where the video's marker is.
 
@@ -119,7 +119,8 @@ describe("the pins", () => {
   });
 
   const spot = (key: string, x: number, own: Partial<Spot> = {}): Spot => ({ key, x, y: 100, arrival: null, width: 80, alone: false, gap: 13, route: [], ...own });
-  const place = (spots: Spot[], labels = true, stops: { x: number; y: number }[] = []) => placePins(spots, labels, stops, { width: 600, height: 400 });
+  const box = { width: 600, height: 400 };
+  const place = (spots: Spot[], labels = true, stops: { x: number; y: number }[] = []) => placePins(spots, labels, stops, box);
 
   it("crowded ones become a count, never the picked one; many on one arrival too", () => {
     expect(place([spot("a", 100), spot("b", 115), spot("c", 160)]).map(({ keys }) => keys)).toEqual([["a", "b"], ["c"]]);
@@ -135,7 +136,8 @@ describe("the pins", () => {
     expect(place([spot("a", 200, { route: along.map(({ x }) => ({ x: 200, y: x - 100 })) })])[0].side).toBe("right");
     // At the right edge.
     expect(place([spot("a", 560)])[0].side).toBe("left");
-    expect(place([spot("a", 200), spot("b", 230)]).map(({ side }) => side)).toEqual(["right", "top"]);
+    // To its right it would lie on the next item.
+    expect(place([spot("a", 200), spot("b", 230)]).map(({ side, tucked }) => [side, tucked])).toEqual([["left", false], ["right", false]]);
     const small = { width: 26, route: along };
     expect(place([spot("a", 200, small)], false)[0].side).toBe("centre");
     // Near a stop an icon, and the wider count, would cover its pin: beside it, off the route. A dragged one stays under the hand.
@@ -145,7 +147,42 @@ describe("the pins", () => {
     expect(place([spot("a", 238, small), spot("b", 245, small)], false, stops)).toEqual([expect.objectContaining({ keys: ["a", "b"], stop: 0, row: 0 })]);
     expect(place([spot("a", 225, small), spot("b", 236, small), spot("c", 240, small), spot("d", 200, { ...small, arrival: "stop" })], false, stops).map(({ keys, stop, row }) => [keys, stop, row]))
       .toEqual([[["a", "b", "c"], 0, -15], [["d"], 0, 15]]);
-    expect(place([spot("a", 210, { width: 150, alone: true })], false, stops)[0].stop).toBeNull();
+    expect(place([spot("a", 210, { width: 150, alone: true, stays: true })], false, stops)[0].stop).toBeNull();
+  });
+
+  it("no label on another one, on an item, on a stop or over the map's edge; without room it is tucked away, never the picked one's", () => {
+    const stops = [{ x: 330, y: 100 }, { x: 590, y: 60 }];
+    const small = [{ x: 100, y: 130, room: 10 }];
+    /** What shows of each: its label, or an icon beside a stop. */
+    const shown = (spots: Spot[], pins: Placed[]) => pins.flatMap(({ keys, side, x, y, gap, row, stop, tucked }) => {
+      if (tucked && stop === null) return [];
+      const width = tucked ? 26 : keys.length > 1 ? 50 : spots.find(({ key }) => key === keys[0])!.width;
+      const left = side === "right" ? x + gap : side === "left" ? x - gap - width : x - width / 2;
+      const top = side === "top" ? y - gap - 26 : side === "bottom" ? y + gap : y + row - 13;
+      return [{ keys, left, top, right: left + width, bottom: top + 26 }];
+    });
+    const check = (spots: Spot[]) => {
+      const pins = placePins(spots, true, stops, box, small);
+      const rects = shown(spots, pins);
+      const points = [...stops.map((stop) => ({ ...stop, r: 14 })), ...small.map((stop) => ({ ...stop, r: 7 })), ...pins.filter(({ stop }) => stop === null).map(({ x, y }) => ({ x, y, r: 7 }))];
+      rects.forEach((a, i) => {
+        expect(a.left >= 0 && a.top >= 0 && a.right <= box.width && a.bottom <= box.height, `${a.keys} in the map`).toBe(true);
+        for (const b of rects.slice(i + 1)) expect(a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top, `${a.keys} on ${b.keys}`).toBe(false);
+        for (const { x, y, r } of points) expect(x + r > a.left && x - r < a.right && y + r > a.top && y - r < a.bottom, `${a.keys} on the pin at ${x}`).toBe(false);
+      });
+      return pins;
+    };
+    // Along a line, down a slope, and in the corners.
+    const row = [0, 24, 48, 72, 96].map((x, k) => spot(`${k}`, 200 + x));
+    expect(check(row).filter(({ tucked }) => tucked).length).toBeGreaterThan(0);
+    const picked = row.map((item, k) => (k === 2 ? { ...item, width: 160, gap: 24, alone: true, stays: true } : item));
+    expect(check(picked)[2]).toMatchObject({ keys: ["2"], tucked: false });
+    check([0, 1, 2, 3, 4, 5].map((k) => spot(`${k}`, 80 + k * 12, { y: 60 + k * 23, width: 100 })));
+    check([0, 1, 2, 3].map((k) => spot(`${k}`, 580 - k * 23, { y: 16 + k * 4, width: 110 })));
+    // Beside a stop at the edge the icon stays; both rows keep their place whichever is picked.
+    const arrived = ["a", "b"].map((key) => spot(key, 590, { y: 60, arrival: "stop", width: 130 }));
+    expect(check([...arrived, spot("c", 520, { y: 60 })]).map(({ tucked, row: at }) => [tucked, at])).toEqual([[true, -15], [true, 15], [false, 0]]);
+    expect(place([arrived[0], { ...arrived[1], alone: true, stays: true }], true, [{ x: 590, y: 60 }]).map(({ row: at }) => at)).toEqual([-15, 15]);
   });
 });
 

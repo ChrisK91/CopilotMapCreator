@@ -115,6 +115,18 @@ test("times from the timeline and the phone's card: one undo step, what it did, 
   await page.keyboard.type("1210p", { delay: 40 });
   await expect(arrives).toHaveValue("12:10");
   await expect(panel.locator(".time-line").first()).toHaveText(/^Waits in Linz Hbf 2 h 50 \(was 3 h 34\)/);
+  // Grown by what it did, it covers nothing of the dock and stays in the window; its tip and the frame are at the leg's end.
+  const placed = () => page.evaluate(() => {
+    const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+    const [own, tip, frame, end] = [".popover-panel", ".popover-tip", ".popover-frame", '#timeline [data-key="time:0:1:arrive"]'].map(box);
+    const middle = end.left + end.width / 2;
+    return { free: own.bottom <= box("#dock").top, inside: own.top >= 0 && own.left >= 0 && own.right <= innerWidth, tip: Math.abs(tip.left + tip.width / 2 - middle) <= 2, frame: Math.abs(frame.left - end.left) + Math.abs(frame.top - end.top) <= 2 };
+  });
+  if (await page.locator("#leg-closeup").isHidden()) await page.locator("#closeup-button").evaluate((button: HTMLElement) => button.click());
+  for (const [width, height] of [[1024, 700], [1366, 768], [1440, 900]]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(placed, { message: `${width}×${height}` }).toEqual({ free: true, inside: true, tip: true, frame: true });
+  }
   expect(await panel.locator(".time-line").count()).toBeLessThanOrEqual(3);
   await panel.getByRole("button", { name: "Move later legs too (+44 min)" }).click();
   expect(await legs()).toEqual([[540, 636], [null, 730], [944, null]]);

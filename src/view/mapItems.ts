@@ -32,6 +32,8 @@ export interface MapItemsState {
   /** The team's route and its stops on the map. */
   route: Route;
   stops: LatLng[];
+  /** The other stops on the map, small pins: hidden ones and those of other teams. */
+  small: LatLng[];
 }
 
 interface Entry { marker: maplibregl.Marker; button: HTMLButtonElement; pins: MapPin[]; placed: Placed }
@@ -40,6 +42,11 @@ interface Entry { marker: maplibregl.Marker; button: HTMLButtonElement; pins: Ma
 const GAP = { item: 13, picked: 24 };
 /** Pixels between the points of the route that a label keeps clear of, and how many each way. */
 const CLEAR = { step: 12, count: 14 };
+/** Around a small stop's pin (px from its middle) no label. */
+const SMALL_ROOM = 10;
+/** What a label has around its words (px): padding, frame, icon and gap. */
+const AROUND_TEXT = 43;
+const ruler = document.createElement("canvas").getContext("2d");
 
 export class MapItems {
   /** Holds the pins and, while one is dragged, the pointer. */
@@ -107,18 +114,22 @@ export class MapItems {
     const focused = [...this.entries.values()].find(({ button }) => button === document.activeElement);
     /** Several items never become one again while the keyboard is on one of them. */
     const own = focused?.pins.length === 1 ? focused.pins[0].key : null;
+    const { fontSize, fontFamily } = getComputedStyle(this.box);
+    if (ruler) ruler.font = `700 ${fontSize} ${fontFamily}`;
+    const widthOf = (text: string) => AROUND_TEXT + Math.ceil(ruler?.measureText(text).width ?? text.length * 7);
     const spots = state.pins.map((pin): Spot => {
       const text = this.words(pin, true);
       const step = CLEAR.step * route.progressPerPixel(pin.spot, zoom);
       const around = Array.from({ length: 2 * CLEAR.count + 1 }, (_, k) => pin.spot + (k - CLEAR.count) * step).filter((at) => at >= 0 && at <= 1);
       return {
         key: pin.key, ...this.project(pin.at), arrival: pin.arrival, alone: pin.key === picked || pin.key === held?.key || pin.key === own,
-        width: labels || held?.key === pin.key ? 36 + text.length * 6.6 : 26, gap: pin.key === picked || pin.key === held?.key ? GAP.picked : GAP.item,
+        stays: pin.key === picked || pin.key === held?.key,
+        width: labels || held?.key === pin.key ? widthOf(text) : 26, gap: pin.key === picked || pin.key === held?.key ? GAP.picked : GAP.item,
         route: around.map((at) => this.project(route.pointAt(at))),
       };
     });
     const { clientWidth: width, clientHeight: height } = this.map.getContainer();
-    const placed = placePins(spots, labels, state.stops.map((stop) => this.project(stop)), { width, height });
+    const placed = placePins(spots, labels, state.stops.map((stop) => this.project(stop)), { width, height }, state.small.map((stop) => ({ ...this.project(stop), room: SMALL_ROOM })));
     const byKey = new Map(state.pins.map((pin) => [pin.key, pin]));
     const gone = new Set(this.entries.keys());
     for (const place of placed) {
@@ -191,6 +202,7 @@ export class MapItems {
     ].filter(Boolean) as Node[];
     button.className = `map-item${dot ? " is-dot" : " map-item-chip"}${several ? " is-count" : ""}${text ? "" : " is-icon"}${isPicked ? " is-picked" : ""}${isHeld ? " is-held" : ""}${item.idle && !several ? " is-idle" : ""}`;
     const chip = dot ? h("span", { class: "map-item-chip" }) : button;
+    chip.classList.toggle("is-tucked", placed.tucked && Boolean(text));
     chip.dataset.side = placed.side;
     chip.style.setProperty("--gap", `${placed.gap}px`);
     chip.style.setProperty("--row", `${placed.row}px`);
@@ -205,7 +217,7 @@ export class MapItems {
     button.title = several ? title : `${title}\nPlace: drag it along the route, or press Shift + ← →`;
     if (several) { button.removeAttribute("aria-pressed"); button.removeAttribute("aria-keyshortcuts"); button.setAttribute("aria-haspopup", "menu"); }
     else { button.setAttribute("aria-pressed", String(isPicked)); button.setAttribute("aria-keyshortcuts", "Shift+ArrowLeft Shift+ArrowRight"); }
-    marker.getElement().style.zIndex = isHeld ? "3" : isPicked ? "2" : labels && several ? "1" : "0";
+    marker.getElement().style.setProperty("--z", isHeld ? "3" : isPicked ? "2" : labels && several ? "1" : "0");
   }
 
   private open({ pins, button }: Entry, keyboard: boolean) {

@@ -119,6 +119,10 @@ export function setupMapItems(editorMap: EditorMap, hooks: MapItemsHooks) {
     items.draw({
       pins, labels: first !== null, picked: words ? key : picked, route,
       held: words && { key: key!, main: words.main, rest: [words.rest, held!.what].filter(Boolean).join(" · ") },
+      small: [
+        ...team.stopIds.map((id) => stopById(project, id)).filter((stop) => stop && !stop.showMarker),
+        ...project.teams.flatMap((other) => other.stopIds.filter((id) => !team.stopIds.includes(id))).map((id) => stopById(project, id)).filter((stop) => stop?.showMarker),
+      ].map((stop): LatLng => [stop!.lat, stop!.lng]),
       stops: team.stopIds.map((id) => stopById(project, id)).filter((stop) => stop?.showMarker).map((stop): LatLng => [stop!.lat, stop!.lng]),
     });
     const shown: MapPin | undefined = pins.find((pin) => pin.key === (key ?? picked));
