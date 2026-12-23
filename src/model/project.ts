@@ -8,10 +8,11 @@ export const KEY_COLORS = ["#00b140", "#0047bb", "#ff00ff", "#000000"] as const;
 import { defaultView3D, EXAGGERATION_RANGE, MAX_ARC, MAX_PITCH, normalizeBearing, type View3D } from "./view3d";
 import { CONTOUR_SPACINGS, type ContourSpacing } from "./contours";
 import { readCurve } from "./easing";
+import { defaultLookChange, MAIN_LOOK, MAX_LOOKS, MAX_LOOK_OFFSET, MAX_LOOK_SECONDS } from "./looks";
 import { validPoint } from "./geo";
 import { MODES, defaultLeg } from "./modes";
 import { HILL_LIGHTS, LAYERS, LAYER_IDS, MAX_ZOOM, PRESETS, defaultTheme, themeFromPreset, type LayerId, LABEL_LANGUAGES, FADE_RANGE, TOP_RANGE, type HillLight } from "./themes";
-import type { Aspect, Award, VideoCamera, CameraKey, CameraStop, StopView, CameraShot, Leg, LegAngle, LegWait, LatLng, LegMode, MapPicture, MapTheme, MarkerFine, MarkerShape, Project, StartView, Stop, Team, TimingSettings, VideoSettings } from "./types";
+import type { Aspect, Award, VideoCamera, CameraKey, CameraStop, StopView, CameraShot, Leg, LegAngle, LegWait, LatLng, LegMode, LookChange, MapLook, MapPicture, MapTheme, MarkerFine, MarkerShape, Project, StartView, Stop, Team, TimingSettings, VideoSettings } from "./types";
 
 export const FORMAT = "waypoint-slop-project";
 export const VERSION = 3;
@@ -109,6 +110,8 @@ export function defaultVideo(): VideoSettings {
     partOutro: true,
     view3d: defaultView3D(),
     camera: defaultVideoCamera(),
+    lookChange: defaultLookChange(),
+    endLook: null,
   };
 }
 
@@ -122,7 +125,7 @@ export function defaultTiming(): TimingSettings {
 }
 
 export function emptyProject(): Project {
-  return { stops: [], teams: [createTeam(0)], pictures: [], timing: defaultTiming(), theme: defaultTheme(), video: defaultVideo() };
+  return { stops: [], teams: [createTeam(0)], pictures: [], timing: defaultTiming(), theme: defaultTheme(), looks: [], video: defaultVideo() };
 }
 
 export function serializeProject(project: Project) {
@@ -220,7 +223,44 @@ function readLeg(raw: any): Leg {
     waits: readWaits(raw.waits),
     points: readAwards(raw.points),
     cameraStops: readCameraStops(raw.cameraStops),
+    look: typeof raw.look === "string" ? text(raw.look, 40) || null : null,
+    lookChange: raw.lookChange && typeof raw.lookChange === "object" ? readLookChange(raw.lookChange) : null,
   };
+}
+
+/** How a look changes, as far as the file says it well; null when it says nothing. */
+function readLookChange(raw: any): Partial<LookChange> | null {
+  const change: Partial<LookChange> = {};
+  if (typeof raw.seconds === "number") change.seconds = number(raw.seconds, 0, MAX_LOOK_SECONDS, 1.5);
+  if (typeof raw.curve === "string") change.curve = readCurve(raw.curve, "ease");
+  if (typeof raw.offset === "number") change.offset = number(raw.offset, -MAX_LOOK_OFFSET, MAX_LOOK_OFFSET, 0);
+  return Object.keys(change).length ? change : null;
+}
+
+/** The looks besides the video's; their ids stay, so what points at them does too. */
+function readLooks(raw: unknown): MapLook[] {
+  const looks: MapLook[] = [];
+  for (const look of Array.isArray(raw) ? raw : []) {
+    const id = text(look?.id, 40);
+    if (!id || id === MAIN_LOOK || looks.length >= MAX_LOOKS || looks.some((other) => other.id === id) || !look.theme || typeof look.theme !== "object") continue;
+    looks.push({ id, name: text(look.name, 30).trim() || "Look", theme: readTheme(look.theme) });
+  }
+  return looks;
+}
+
+/** Legs, or the ending, with a look that isn't there go back to the video's. */
+function tidyLooks(project: Project): Project {
+  const known = new Set(project.looks.map((look) => look.id));
+  for (const team of project.teams) for (const leg of team.legs) if (leg.look && !known.has(leg.look)) leg.look = null;
+  if (project.video.endLook && project.video.endLook !== MAIN_LOOK && !known.has(project.video.endLook)) project.video.endLook = null;
+  return project;
+}
+
+/** How many legs of a file (and its ending) lost their map look when it was read as `project`: for the message. */
+export function lostLooks(data: any, project: Project): number {
+  const known = new Set<unknown>(project.looks.map((look) => look.id));
+  const asked = [...(Array.isArray(data?.teams) ? data.teams : []).flatMap((team: any) => (Array.isArray(team?.legs) ? team.legs : []).map((leg: any) => leg?.look)), data?.video?.endLook];
+  return asked.filter((id) => typeof id === "string" && id && id !== MAIN_LOOK && !known.has(id)).length;
 }
 
 /** Most camera stops on one leg (or run of legs joined at bend points). */
@@ -488,6 +528,8 @@ function readVideo(v: any = {}): VideoSettings {
     partOutro: bool(v.partOutro, video.partOutro),
     view3d: readView3D(v.view3d),
     camera: readVideoCamera(v.camera),
+    lookChange: { ...video.lookChange, ...readLookChange(v.lookChange ?? {}) },
+    endLook: text(v.endLook, 40) || null,
   };
 }
 
@@ -571,7 +613,7 @@ function readVersion3(data: any): Project {
     };
   });
   const pictures = Array.isArray(data.pictures) ? data.pictures.slice(0, MAX_PICTURES).map(readPicture).filter(Boolean) as MapPicture[] : [];
-  const project: Project = { stops, teams, pictures, timing: readTiming(data.timing), theme: readTheme(data.theme), video: readVideo(data.video) };
+  const project: Project = { stops, teams, pictures, timing: readTiming(data.timing), theme: readTheme(data.theme), looks: readLooks(data.looks), video: readVideo(data.video) };
   // Stops get new ids when a file opens; the cuts for parts follow them (they were lost before).
   project.video.cuts = project.video.cuts.map((id) => ids.get(id)).filter(Boolean) as string[];
   // Section names follow their cuts to the new ids ("start" stays); names of cuts that are gone go with them.
@@ -585,7 +627,7 @@ function readVersion3(data: any): Project {
   // A switch to a team that isn't there (any more) keeps everyone in view instead.
   project.video.switches.forEach((item) => { if (item.follow !== "all" && !teams.some((team: Team) => team.id === item.follow)) item.follow = "all"; });
   tidySwitches(project.video);
-  return pruneStops(project);
+  return pruneStops(tidyLooks(project));
 }
 
 /** Section names from a file: at most one per cut and a start, names kept short. */
@@ -604,7 +646,7 @@ function singleRoute(stops: Stop[], legs: Leg[], theme: MapTheme, video: VideoSe
   const team = createTeam(0);
   team.stopIds = stops.map((stop) => stop.id);
   team.legs = legs;
-  return { stops, teams: [team], pictures: [], timing: defaultTiming(), theme, video };
+  return { stops, teams: [team], pictures: [], timing: defaultTiming(), theme, looks: [], video };
 }
 
 function readVersion2(data: any): Project {

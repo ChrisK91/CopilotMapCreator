@@ -90,6 +90,26 @@ export interface Leg {
    * points). Empty = none.
    */
   cameraStops: CameraStop[];
+  /** The map look of this leg: the id of one of `project.looks`; null = the video's look. */
+  look: string | null;
+  /** How the look changes as this leg starts; what is missing (or null for all of it) comes from `video.lookChange`. */
+  lookChange: Partial<LookChange> | null;
+}
+
+/** A map look besides the video's (`project.theme`): legs and the ending can show it (`model/looks.ts`). */
+export interface MapLook {
+  id: string;
+  name: string;
+  theme: MapTheme;
+}
+
+/** How the map goes over from one look to another. */
+export interface LookChange {
+  /** Seconds of video it takes (0 = a cut). */
+  seconds: number;
+  curve: Easing;
+  /** When it begins: seconds after the leg starts (below 0: before). */
+  offset: number;
 }
 
 /**
@@ -395,6 +415,10 @@ export interface VideoSettings {
   view3d: View3D;
   /** The camera every leg uses unless it has its own. */
   camera: VideoCamera;
+  /** How the map goes over to another look, unless a leg says otherwise. */
+  lookChange: LookChange;
+  /** The look of the ending: the id of one of `project.looks`, "main" for the video's look, or null: it stays as it was. */
+  endLook: string | null;
 }
 
 /**
@@ -429,6 +453,9 @@ export interface Project {
   teams: Team[];
   pictures: MapPicture[];
   timing: TimingSettings;
+  /** The video's look. */
   theme: MapTheme;
+  /** Up to four more looks (`model/looks.ts`). */
+  looks: MapLook[];
   video: VideoSettings;
 }

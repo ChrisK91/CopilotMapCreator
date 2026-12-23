@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { featureFilter, validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
+import { featureFilter, latest, normalizePropertyExpression, validateStyleMin, type StylePropertyExpression } from "@maplibre/maplibre-gl-style-spec";
 import { LAYER_IDS, PRESETS, defaultTheme, pictureSteps, themeFromPreset, withStreetMap } from "../../../src/model/themes";
 import { greatCirclePath } from "../../../src/model/geo";
 import { defaultLeg } from "../../../src/model/modes";
@@ -10,6 +10,7 @@ import { Route } from "../../../src/model/Route";
 import type { LatLng } from "../../../src/model/types";
 import { contourMetres, type ContourSpacing } from "../../../src/model/contours";
 import { FADE_LEVELS, attributionFor, buildStyle, routeData, travelerData, videoTheme, type TravelerMark } from "../../../src/view/mapStyle";
+import { lookKeys } from "../../../src/view/ink";
 import { trip, turn } from "../helpers/frames";
 
 describe("named stops and the map's own place names", () => {
@@ -313,5 +314,86 @@ describe("a flight across the date line", () => {
     const across = places([179.95, -179.95], -179.98);
     expect(across).toHaveLength(3);
     across.forEach((lng, i) => expect(turn(180, lng)).toBeCloseTo(inland[i], 6));
+  });
+});
+
+describe("several looks in one style", () => {
+  const every = () => {
+    const theme = themeFromPreset("pop", "detailed");
+    for (const id of LAYER_IDS) theme.layers[id].show = true;
+    Object.assign(theme.layers.contours, { spacing: "close" });
+    Object.assign(theme.layers.hillshade, { light: "all" });
+    Object.assign(theme.layers.satellite.imagery!, { roads: true, borders: false });
+    return theme;
+  };
+  const hills = themeFromPreset("outdoor", "detailed");
+  hills.layers.heightColors.show = true;
+  const looks = [themeFromPreset("rail"), themeFromPreset("satellite"), every(), hills, { ...themeFromPreset("dark"), effects: { casing: false, glow: true, routeOnTop: false } }];
+  const mixed = buildStyle(looks, "flat");
+  const stateOf = (shares: number[]) => Object.fromEntries([...FADE_LEVELS.map((level) => [`level${level}`, 1]),
+    ...shares.flatMap((share, i) => { const keys = lookKeys(i); return [[keys.share, share], [keys.names, share], [keys.shown, share > 0], [keys.soon, share > 0]]; })]);
+  const feature = { type: 2 as const, properties: { width: 4, opacity: 1, color: "#123456", ele: 1000, radius: 5 } };
+  const compiled = new Map<object, Map<object, Record<string, StylePropertyExpression>>>();
+  const valueOf = (layer: any, key: string, zoom: number, state: object) => {
+    if (!compiled.has(state)) compiled.set(state, new Map());
+    const known = compiled.get(state)!;
+    if (!known.has(layer)) known.set(layer, {});
+    const spec = (latest as any)[`paint_${layer.type}`][key];
+    const value = (known.get(layer)![key] ??= normalizePropertyExpression(layer.paint?.[key] ?? spec.default, key, spec, state as any)).evaluate({ zoom } as any, feature as any) as any;
+    const text = (one: any) => (typeof one === "number" ? Number(one.toFixed(4)) : one?.r !== undefined ? [one.r, one.g, one.b, one.a].map((c) => Math.round(c * 1000) / 1000) : Array.isArray(one?.values) ? one.values.map(text) : one);
+    return text(value);
+  };
+  const shown = (layer: any, zoom: number, state: Record<string, unknown>) => zoom >= (layer.minzoom ?? 0) && zoom < (layer.maxzoom ?? 25)
+    && (typeof layer.layout?.visibility !== "object" || layer.layout.visibility[1].slice(1).some((is: any) => state[is[1][1]] === true));
+  const STRENGTH = /^(fill|line|text|circle|raster|color-relief)-opacity$|exaggeration/;
+
+  it("is a valid style, and no value of a feature hangs on the shares (that would load the tiles again)", () => {
+    expect(validateStyleMin(mixed)).toEqual([]);
+    for (const layer of mixed.layers as any[]) for (const [key, value] of Object.entries({ ...layer.paint, ...layer.layout, filter: layer.filter })) {
+      const text = JSON.stringify(value) ?? "";
+      if (/"(look|names|shown|soon)\d/.test(text)) expect([layer.id, key, /"(get|has)"/.test(text)]).toEqual([layer.id, key, false]);
+    }
+  });
+
+  it("shows each look exactly as it is alone, at every zoom, when it is the only one", () => {
+    looks.forEach((look, i) => {
+      const state = stateOf(looks.map((_, k) => Number(k === i)));
+      const alone = buildStyle(look, "flat").layers as any[];
+      for (let zoom = 0.25; zoom < 19; zoom += 0.25) {
+        // Which layers show something, and what: each kind of a layer that looks can't share stands for the one it is.
+        const drawn = (layers: any[]) => Object.fromEntries(layers.filter((layer) => layer.id !== "route-glow").flatMap((layer) => {
+          if (!shown(layer, zoom, state)) return [];
+          const values = Object.fromEntries(Object.keys(layer.paint ?? {}).map((key) => [key, valueOf(layer, key, zoom, state)]));
+          const strength = Object.entries(values).filter(([key]) => STRENGTH.test(key));
+          if (strength.length && strength.every(([, value]) => value === 0)) return [];
+          if (values["line-color"]?.[3] === 0) return [];
+          return [[layer.id.replace(/^(heightColors|hillshade)-\d$/, "$1").replace(/^contours-[a-z]+/, "contours").replace("-top", ""), values]];
+        }));
+        expect([zoom, drawn(mixed.layers)]).toEqual([zoom, drawn(alone)]);
+      }
+    });
+  });
+
+  it("halfway, colors and strengths lie between, and height colors let nothing under them through", () => {
+    const state = stateOf([0, 0, 0.5, 0.5, 0]);
+    const find = (id: string) => mixed.layers.find((layer) => layer.id === id) as any;
+    const [a, b] = [looks[2], looks[3]].map((look) => parseInt(look.layers.water.color.slice(1, 3), 16) / 255);
+    expect(valueOf(find("water"), "fill-color", 10, state)[0]).toBeCloseTo((a + b) / 2, 2);
+    // The upper one half, the lower one fully under it.
+    const reliefs = mixed.layers.filter((layer) => layer.type === "color-relief");
+    expect(reliefs).toHaveLength(2);
+    const [under, over] = reliefs.map((layer) => valueOf(layer, "color-relief-opacity", 10, state));
+    const [first, second] = [looks[2], looks[3]].map((look) => look.layers.heightColors.opacity);
+    expect(1 - (1 - under) * (1 - over)).toBeCloseTo((first + second) / 2, 2);
+  });
+
+  it("pictures, heights and contour lines load only while their look is near; names give way to none unseen", () => {
+    const only = (i: number) => stateOf(looks.map((_, k) => Number(k === i)));
+    const loading = (i: number) => [...new Set((mixed.layers as any[]).filter((layer) => shown(layer, 10, only(i))).map((layer) => layer.source))].filter((id) => ["dem", "satellite", "contours", "contours-close", "contours-normal"].includes(id)).sort();
+    expect(loading(0)).toEqual([]);
+    expect(loading(1)).toEqual(["satellite"]);
+    expect(loading(2)).toEqual(["contours", "dem", "satellite"]);
+    expect(loading(3)).toContain("dem");
+    expect(attributionFor(looks)).toContain("EOX");
   });
 });

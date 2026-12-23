@@ -1,10 +1,10 @@
 import { readStyle, readTheme, serializeStyle } from "../model/project";
 import { notify, store } from "../model/store";
-import { LAYERS, PRESETS, applyDetail, languageName, themeFromPreset, untilOf, withStreetMap } from "../model/themes";
+import { LAYERS, PRESETS, applyDetail, isCustomized, languageName, nameOf, themeFromPreset, untilOf, withStreetMap } from "../model/themes";
 import type { MapTheme } from "../model/types";
 import { $, download, h, setStatus } from "../view/dom";
 import type { EditorMap } from "../view/EditorMap";
-import { isCustomized, VIEW3D_EVENT, renderStylePanel, showMapZoom, showStyleHints, type SavedStyle } from "../view/stylePanel";
+import { VIEW3D_EVENT, renderStylePanel, showMapZoom, showStyleHints, type SavedStyle } from "../view/stylePanel";
 import { decompress, linkTo } from "./links";
 
 // The Map style tab: styles, detail level, fine-tuning and saved styles.
@@ -46,11 +46,7 @@ export function setupStyle(editorMap: EditorMap) {
   /** A file-friendly name: "My Pop" → "my-pop". */
   const slug = (name: string) => name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "style";
   /** The current look's name: a saved style's, a built-in style's, or "My style". */
-  const currentName = () => {
-    const preset = theme().preset;
-    if (preset.startsWith("saved:")) return preset.slice(6);
-    return PRESETS[preset] ? (isCustomized(theme()) ? `My ${PRESETS[preset].label}` : PRESETS[preset].label) : "My style";
-  };
+  const currentName = () => nameOf(theme());
 
   /** Adds a style to "my styles" (replacing one of the same name) and uses it. */
   function addAndApply(name: string, look: MapTheme) {

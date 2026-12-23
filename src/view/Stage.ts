@@ -4,10 +4,12 @@ import { globeView, lineOnGlobe, raisedOnGlobe } from "../model/globe";
 import type { LatLng } from "../model/types";
 import * as maplibregl from "maplibre-gl";
 import { TILE_SOURCES, type FailedTile } from "../model/tileGaps";
-import type { MapTheme, VideoSettings } from "../model/types";
+import { videoLooks, type LookMix } from "../model/looks";
+import type { Project } from "../model/types";
 import { styleExtras } from "../model/view3d";
 import { flagsReady } from "./flags";
 import { enableMapImages, iconCanvas, iconGeometry, iconSize, imagesReady, preloadImages } from "./images";
+import { lookKeys } from "./ink";
 import { FADE_LEVELS, buildStyle, groundOnly, levelKey, steadyTilt, videoTheme, type SourceId, type TripData } from "./mapStyle";
 import { drawOverlay, type MarkerLookOnScreen, type ScreenLine, type ScreenMarker } from "./overlay";
 import type { FrameState } from "./scene";
@@ -109,22 +111,24 @@ export class Stage {
     this.resizeOverlay();
   }
 
-  setLook(mapTheme: MapTheme, video: VideoSettings) {
+  setLook(project: Project) {
+    const { video } = project;
     // Route and markers alone ("plain", "key"): no map layers, no terrain.
-    const theme = videoTheme(mapTheme, video.layers, video.keyColor);
+    const themes = videoLooks(project).map((look) => videoTheme(look.theme, video.layers, video.keyColor));
     const extras = groundOnly(video.layers) ? { ...styleExtras(video), terrain: null, buildings: false } : styleExtras(video);
-    this.root.style.background = theme.space;
+    this.root.style.background = this.last?.look && themes.length > 1 ? this.last.space : themes[0].space;
     this.globe = video.view === "globe";
     // The moving marker is drawn on the overlay, never by the map: passing its data into the
     // style left a frozen copy on the map (most visible with a team's own marker).
-    const style = buildStyle(theme, video.view, { ...this.data, traveler: undefined }, extras);
+    const style = buildStyle(themes, video.view, { ...this.data, traveler: undefined }, extras);
     // Unchanged looks are left alone (opening the preview asks every time); a restyle
     // carries the trip data of its moment, so the latest data is applied again after it.
     const key = JSON.stringify({ ...style, sources: Object.keys(style.sources) });
     if (key !== this.lookKey) {
       this.lookKey = key;
       this.map.setStyle(style, { diff: true });
-      this.map.once("styledata", () => this.applyData());
+      // A style with other state starts at that state's defaults.
+      this.map.once("styledata", () => { this.applyData(); if (this.last) this.applyState(this.last); });
     }
     if (this.last) this.drawOverlay(this.last);
   }
@@ -153,7 +157,8 @@ export class Stage {
     this.applyData();
     const camera = this.view(frame.camera);
     const { center, zoom, pitch, bearing } = camera;
-    this.fadeLevels(frame.levels);
+    this.applyState(frame);
+    if (frame.look) this.root.style.background = frame.space;
     // The exact zoom, readable for checks (the preview shows it rounded).
     this.root.dataset.zoom = zoom.toFixed(4);
     this.root.dataset.center = `${center[0].toFixed(6)},${center[1].toFixed(6)}`;
@@ -177,26 +182,39 @@ export class Stage {
     this.drawOverlay(frame);
   }
 
-  /** Fades the features of new tile levels (see `levelFades`); only changed values are set. */
-  private fadeLevels(levels: Record<number, number>) {
+  /** What changes in the style with the frame: only changed values are set. */
+  private applyState({ levels, look }: Pick<FrameState, "levels" | "look">) {
     // Before the first style has loaded the map refuses; the style starts every level at 1,
     // and the frame's values are set as soon as it is there.
     if (!this.map.style?._loaded) {
       if (!this.fadePending) {
         this.fadePending = true;
-        this.map.once("load", () => { this.fadePending = false; if (this.last) this.fadeLevels(this.last.levels); });
+        this.map.once("load", () => { this.fadePending = false; if (this.last) this.applyState(this.last); });
       }
       return;
     }
     // Which levels are fading, readable for checks (e.g. "9:0.42").
     this.root.dataset.levelFade = Object.entries(levels).map(([level, share]) => `${level}:${share.toFixed(2)}`).join(" ");
+    // The share of each look, readable for checks.
+    this.root.dataset.look = look?.shares.map((share) => share.toFixed(2)).join(" ") ?? "";
     const state = this.map.getGlobalState();
+    if (look) this.mixLooks(look, state);
+    // Features of new tile levels fade in (see `levelFades`).
     for (const level of FADE_LEVELS) {
       const value = Math.round((levels[level] ?? 1) * 1000) / 1000;
       if ((state[levelKey(level)] ?? 1) !== value) this.map.setGlobalStateProperty(levelKey(level), value);
     }
   }
   private fadePending = false;
+
+  /** The looks' shares (`view/ink.ts`). A look the style doesn't have (yet) is left out: its restyle comes right after. */
+  private mixLooks({ shares, names, soon }: LookMix, state: Record<string, unknown>) {
+    shares.forEach((share, i) => {
+      const keys = lookKeys(i);
+      const values = { [keys.share]: share, [keys.names]: names[i], [keys.shown]: share > 0, [keys.soon]: soon[i] };
+      for (const [key, value] of Object.entries(values)) if (key in state && state[key] !== value) this.map.setGlobalStateProperty(key, value);
+    });
+  }
 
   /** Moving markers for the overlay, placed by the map's own projection for this camera. */
   private markers: ScreenMarker[] = [];

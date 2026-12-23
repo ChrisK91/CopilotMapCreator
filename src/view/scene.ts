@@ -2,6 +2,7 @@ import { fitPoints, legMode, mix, overviewFrame, pixelsPerMeter, project as proj
 import { cameraAngle, isFree, MAX_PITCH, terrainOn } from "../model/view3d";
 import { globeView, raisedOnGlobe } from "../model/globe";
 import { normalizeLongitude, pathKm, wrappedLongitudeDelta } from "../model/geo";
+import { lookPlan, looksAt, shownLooks, videoLooks, type LookMix } from "../model/looks";
 import { endingSeconds, endingTurns, facing, globeFrame, roomOf, tripOnGlobe, turned, turnTimes, wholeGlobe } from "../model/ending";
 import { MODES } from "../model/modes";
 import { legKey } from "../model/project";
@@ -10,6 +11,7 @@ import { buildTimeline, formatClock, formatWait, type Timeline } from "../model/
 import { stopById } from "../model/project";
 import type { Aspect, LatLng, Project } from "../model/types";
 import { eventLength, photosLength, type Moment } from "../model/timeline";
+import { mixColors } from "./ink";
 import { FADE_LEVELS, attributionFor, groundOnly, legEnds, videoTheme, pictureData, routeData, stopData, travelerData, type TripData } from "./mapStyle";
 import type { OverlayInfo } from "./overlay";
 import { hasOwnMarker, markerLook, markerName, markerSettings } from "./marker";
@@ -52,6 +54,8 @@ export interface FrameState {
   images: string[];
   /** How much of each tile level's new features shows (`FADE_LEVELS`); levels not listed show fully. */
   levels: Record<number, number>;
+  /** How the looks of the video mix (`videoLooks`); null: it has one. */
+  look: LookMix | null;
   /** On terrain: some ground heights for the camera were still loading (an export waits and draws again). */
   heightsMissing?: boolean;
   /** On terrain: some of them failed to load, so the camera's height leaves them out. */
@@ -675,6 +679,14 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     }
     return camera;
   };
+  // The map's look: whatever the camera follows, in the whole video's time. A part's ending holds that time.
+  const looks = videoLooks(project);
+  const lookSteps = lookPlan(project, timeline, followPlan);
+  const partEnd = part ? part.intro + part.end - part.start : 0;
+  const look = looks.length < 2 ? null : part
+    ? looksAt(project, lookSteps, Math.max(0, Math.min(part.end, part.start + at - part.intro)), part.outro ? at - partEnd : -Infinity, Math.max(0, at - partEnd))
+    : looksAt(project, lookSteps, at, at - (duration - endingSeconds(project)));
+  const glows = looks.map(({ theme: { effects } }) => effects.glow);
   const levels = levelFades(seen.zoom, (step) => {
     let zoom = zoomMemo.zooms.get(step);
     if (zoom === undefined) {
@@ -1046,6 +1058,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   return {
     camera,
     levels,
+    look,
     heightsMissing,
     heightsFailed,
     arcs,
@@ -1053,7 +1066,8 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     data: video.layers === "overlay" ? {
       route: EMPTY, stops: EMPTY, pictures: EMPTY, traveler: EMPTY, pulses: EMPTY,
     } : {
-      route: routeData(project, routes, travelled, video.routeAhead, null, null, arcShare > 0),
+      route: routeData(project, routes, travelled, video.routeAhead, null, null, arcShare > 0,
+        look && glows.some(Boolean) && !glows.every(Boolean) ? Math.round(look.shares.reduce((sum, share, i) => sum + (glows[i] ? share : 0), 0) * 100) / 100 : undefined),
       stops: stopData(project, video.stopNames),
       pictures: pictureData(project.pictures, time),
       traveler: travelerData(marks, video.traveler.size, camera, video.overlap),
@@ -1074,13 +1088,13 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       clock: clock === null ? null : formatClock(clock),
       toast,
       title,
-      attribution: video.credits ? attributionFor(theme, terrainOn(video) && !groundOnly(video.layers)) : "",
+      attribution: video.credits ? attributionFor(look ? shownLooks(project, lookSteps) : theme, terrainOn(video) && !groundOnly(video.layers)) : "",
     } : {
       headline: "", subtitle: "", progress: null, caption: null, legend: null, leaderboard: null,
       event: null, stats: null, photo: null, clock: null, toast: null,
-      attribution: video.credits ? attributionFor(theme, terrainOn(video) && !groundOnly(video.layers)) : "",
+      attribution: video.credits ? attributionFor(look ? shownLooks(project, lookSteps) : theme, terrainOn(video) && !groundOnly(video.layers)) : "",
     },
-    space: videoTheme(theme, video.layers, video.keyColor).space,
+    space: look ? mixColors(looks.map((one) => one.theme.space), look.shares) : videoTheme(theme, video.layers, video.keyColor).space,
     images,
   };
 }

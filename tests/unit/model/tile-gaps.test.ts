@@ -38,7 +38,7 @@ describe("naming the gaps", () => {
     expect(still.text(clock)).toBe("3D terrain, satellite pictures");
     // Two layers draw the same height tiles: the warning names what the look shows.
     const theme = themeFromPreset("relief");
-    const named = () => { const relief = new TileGaps(demName(theme)); relief.note(["dem"], 1); return relief.text(clock); };
+    const named = () => { const relief = new TileGaps(demName([theme])); relief.note(["dem"], 1); return relief.text(clock); };
     expect(named()).toBe("height colors and hill shading (0:01)");
     theme.layers.hillshade.show = false;
     expect(named()).toBe("height colors (0:01)");

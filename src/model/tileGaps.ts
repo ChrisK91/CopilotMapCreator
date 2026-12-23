@@ -1,3 +1,4 @@
+import { CONTOUR_SPACINGS } from "./contours";
 import type { MapTheme } from "./types";
 
 /**
@@ -9,14 +10,16 @@ export const TILE_SOURCES: Record<string, string> = {
   omt: "map",
   dem: "hill shading",
   contours: "contour lines",
+  // Looks with another spacing (`contourSource` in view/mapStyle.ts).
+  ...Object.fromEntries(Object.keys(CONTOUR_SPACINGS).map((spacing) => [`contours-${spacing}`, "contour lines"])),
   satellite: "satellite pictures",
   terrain: "3D terrain",
   heights: "camera height",
 };
 
-/** What a look draws from the `dem` source, for the warning. */
-export const demName = ({ layers }: MapTheme) =>
-  [layers.heightColors.show && "height colors", layers.hillshade.show && TILE_SOURCES.dem].filter(Boolean).join(" and ") || TILE_SOURCES.dem;
+/** What the looks of the video draw from the `dem` source, for the warning. */
+export const demName = (looks: MapTheme[]) =>
+  [looks.some(({ layers }) => layers.heightColors.show) && "height colors", looks.some(({ layers }) => layers.hillshade.show) && TILE_SOURCES.dem].filter(Boolean).join(" and ") || TILE_SOURCES.dem;
 
 /** A tile that failed to load (not one that doesn't exist); without `tile`, the source itself did. */
 export interface FailedTile { source: string; tile?: { z: number; x: number; y: number } }

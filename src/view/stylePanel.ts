@@ -1,5 +1,5 @@
 import { CONTOUR_SPACINGS } from "../model/contours";
-import { FADE_RANGE, HILL_LIGHTS, LABEL_LANGUAGES, LAYERS, LAYER_IDS, MAX_ZOOM, PRESETS, TOP_RANGE, goneFrom, languageName, swatchOf, themeFromPreset, untilOf, type Detail, type Imagery, type LayerId } from "../model/themes";
+import { FADE_RANGE, HILL_LIGHTS, LABEL_LANGUAGES, LAYERS, LAYER_IDS, MAX_ZOOM, PRESETS, TOP_RANGE, goneFrom, isCustomized, languageName, swatchOf, themeFromPreset, untilOf, type Detail, type Imagery, type LayerId } from "../model/themes";
 import type { Easing, MapTheme, VideoSettings } from "../model/types";
 import { EXAGGERATION_RANGE, HEIGHT_SMOOTHING, MAX_ARC, MAX_PITCH, TILT_PITCH, terrainOn, type View3DMode } from "../model/view3d";
 import { curveChip } from "./curvePicker";
@@ -68,15 +68,6 @@ function thumbnail(theme: MapTheme) {
     <circle cx="84" cy="46" r="3.4" fill="#fff" stroke="${c.label}" stroke-width="1.6"/>
     <rect x="22" y="14" width="22" height="4" rx="2" fill="${c.label}" opacity="0.75"/>`;
   return svg;
-}
-
-/** Whether the look still matches its style and detail level exactly. */
-export function isCustomized(theme: MapTheme): boolean {
-  if (!PRESETS[theme.preset]) return false;
-  const base = themeFromPreset(theme.preset, theme.detail);
-  base.labels.language = theme.labels.language;
-  base.labels.lang = theme.labels.lang;
-  return JSON.stringify({ ...base, preset: 0 }) !== JSON.stringify({ ...theme, preset: 0 });
 }
 
 function gallery(theme: MapTheme, saved: SavedStyle[], actions: StylePanelActions) {

@@ -335,6 +335,22 @@ export function themeFromPreset(id: string, detail?: Detail): MapTheme {
   return theme;
 }
 
+/** Whether the look differs from its style and detail level. */
+export function isCustomized(theme: MapTheme): boolean {
+  if (!PRESETS[theme.preset]) return false;
+  const base = themeFromPreset(theme.preset, theme.detail);
+  base.labels.language = theme.labels.language;
+  base.labels.lang = theme.labels.lang;
+  return JSON.stringify({ ...base, preset: 0 }) !== JSON.stringify({ ...theme, preset: 0 });
+}
+
+/** What a look is called: its saved style's name, or its style's ("My Rail" once fine-tuned). */
+export function nameOf(theme: MapTheme): string {
+  if (theme.preset.startsWith("saved:")) return theme.preset.slice(6);
+  const label = PRESETS[theme.preset]?.label;
+  return label ? (isCustomized(theme) ? `My ${label}` : label) : "My style";
+}
+
 /** The look with another style's street map (its layers and colors) under the satellite pictures. */
 export function withStreetMap(theme: MapTheme, id: string): MapTheme {
   const { land, layers } = themeFromPreset(id, theme.detail);
