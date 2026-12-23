@@ -2,9 +2,10 @@ import { MODES, MODE_ORDER } from "../model/modes";
 import { freeKeyAt, insertKey, movePlay, takeView } from "../model/cameraKeys";
 import { zoomName } from "../model/cameraPresets";
 import { MAX_AWARDS } from "../model/points";
-import { editWaits, MAX_WAITS, nextWait, WAIT_NOTE } from "../model/waits";
+import { editWaits, freeWaitAt, MAX_WAITS, nextWait, WAIT_NOTE, waitCost, waitWords } from "../model/waits";
+import { waitMost } from "../model/timelineEdit";
 import { onPlayhead, playhead, type PictureView } from "../model/playhead";
-import { cleanMark, MAX_CAMERA_KEYS, MAX_STOP_PHOTOS, MAX_TEAMS, sharedWith, teamStops, type JoinOption } from "../model/project";
+import { cleanMark, LEG_SECONDS, MAX_CAMERA_KEYS, MAX_STOP_PHOTOS, MAX_TEAMS, sharedWith, teamStops, type JoinOption } from "../model/project";
 import { formatClock, type LegTimes } from "../model/clock";
 import { projectDuration, totalDuration } from "../model/timeline";
 import { cutCandidates, partTeam } from "../model/parts";
@@ -134,6 +135,8 @@ export interface ItineraryActions {
   schedule(): LegTimes[] | null;
   /** The video seconds the leg's run (legs joined at bend points) travels, for waits along it. */
   runSeconds(index: number): number;
+  /** Makes a leg this many seconds longer (by hand from then on). */
+  lengthen(index: number, seconds: number): void;
   /** Trip clock: when other teams leave the stop where leg `index` starts. */
   departures(index: number): { team: Team; minutes: number }[];
 }
@@ -821,6 +824,9 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
   return wrapper;
 }
 
+/** Legs made longer for their waits, how long the way takes again and the leg's seconds then: the offer comes back only for what is still missing. */
+const givenBack = new WeakMap<Leg, { way: number; seconds: number }>();
+
 /**
  * Waits along the leg (expert): the marker stops on the way for some seconds while the video and
  * the camera go on. One-line cards, like camera moves.
@@ -830,7 +836,7 @@ function waitsField(leg: Leg, index: number, actions: ItineraryActions, movesCha
   const add = h("button", { type: "button", class: "button button-small" }, "＋ Add a wait");
   const cardLeg = actions.cardKey(index);
   let cards: ReturnType<typeof itemCard>[] = [];
-  const note = h("p", { class: "hint" });
+  const note = h("p", { class: "hint" }, "The marker stops on the way while the video goes on, e.g. while a camera move looks at a castle. A caption shows as a banner.");
   /** Applies a change to the waits, carrying camera moves over when the first wait comes or the last goes. */
   const change = (edit: () => void, rows = true) => {
     editWaits(leg, edit, actions.runSeconds(index));
@@ -839,19 +845,46 @@ function waitsField(leg: Leg, index: number, actions: ItineraryActions, movesCha
     movesChanged();
   };
   const draw = (rows = true) => {
-    const total = leg.waits.reduce((sum, wait) => sum + wait.seconds, 0);
     add.hidden = leg.waits.length >= MAX_WAITS;
-    const seconds = actions.runSeconds(index);
-    // The tab's one hint: what a wait is, or (with one) where its time comes from.
-    note.textContent = !leg.waits.length ? "The marker stops on the way while the video goes on, e.g. while a camera move looks at a castle. A caption shows as a banner."
-      : `The leg still lasts ${Math.round(seconds * 10) / 10} s: waits take their time from the travel${total > seconds * 0.8 ? ", so these are shortened to fit" : ""}.`;
+    // The tab's one hint: what a wait is. With one, its card says where its time comes from.
+    note.hidden = leg.waits.length > 0;
     if (rows) {
+      costs = [];
       cards = leg.waits.map(waitRow);
       list.replaceChildren(...cards);
     }
     if (!cards.length) return;
     const { waits } = actions.moments(index);
-    cards.forEach((card, k) => { card.refresh(); card.canWatch(waits[k] != null); });
+    const { shortened } = waitCost(leg.waits, actions.runSeconds(index));
+    cards.forEach((card, k) => { card.refresh(); card.canWatch(waits[k] != null); card.warn(shortened); });
+    costs.forEach((cost) => cost());
+  };
+  let costs: (() => void)[] = [];
+  /** Seconds the leg is short of, for the marker to travel as fast as without waits. */
+  const missing = () => {
+    const seconds = actions.runSeconds(index);
+    const given = givenBack.get(leg);
+    const way = given && Math.abs(given.seconds - seconds) < 0.06 ? given.way : seconds;
+    const asked = leg.waits.reduce((sum, wait) => sum + wait.seconds, 0);
+    return { way, longer: Math.round(Math.min(way + asked - seconds, LEG_SECONDS.max - seconds) * 10) / 10 };
+  };
+  /** What the wait does to the leg, and the way out for those who want the leg to get longer instead (not with the trip clock, whose times say how long a leg is). */
+  const costLine = (k: number) => {
+    const words = h("span");
+    const longer = h("button", { type: "button", class: "link-button wait-longer", on: { click: () => {
+      const { way, longer: by } = missing();
+      givenBack.set(leg, { way, seconds: actions.runSeconds(index) + by });
+      actions.lengthen(index, by);
+      // The list was drawn again: the keyboard goes on at the card.
+      document.querySelector<HTMLElement>(".leg.is-open .leg-waits details[open] > summary")?.focus({ preventScroll: true });
+    } } });
+    costs.push(() => {
+      words.textContent = `${waitWords(leg.waits, k, actions.runSeconds(index))} `;
+      const { longer: by } = missing();
+      longer.hidden = by < 0.05 || Boolean(actions.schedule());
+      longer.textContent = `Make the leg ${by}\u00a0s longer`;
+    });
+    return h("p", { class: "hint wait-cost" }, words, longer);
   };
   const waitRow = (wait: Leg["waits"][number], k: number) => itemCard({ leg: cardLeg, kind: "wait", index: k, class: "camera-key leg-wait", data: { "data-wait": k },
       says: () => ({ title: `Wait ${k + 1} · ${Math.round(wait.at * 100)} %`, detail: `${wait.seconds} s${wait.note ? ` · “${wait.note}”` : ""}` }),
@@ -859,29 +892,25 @@ function waitsField(leg: Leg, index: number, actions: ItineraryActions, movesCha
       h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "At"),
         stepper({ value: Math.round(wait.at * 100), min: 5, max: 95, step: 5, unit: "%", label: `Where wait ${k + 1} is, in % of the way`,
           onChange: (value) => change(() => {
-            // Two waits at the same place would be one: the next free step instead.
-            const taken = (at: number) => leg.waits.some((other) => other !== wait && Math.abs(other.at - at) < 0.04);
-            const steps = [0, 5, -5, 10, -10, 15, -15, 20, -20].map((d) => (value + d) / 100).filter((at) => at >= 0.05 && at <= 0.95);
-            wait.at = steps.find((at) => !taken(at)) ?? wait.at;
+            // Two waits at the same place would be one: the next free step instead, on past the other one.
+            wait.at = freeWaitAt(leg.waits, value / 100, value / 100 - wait.at, wait) ?? wait.at;
             openCard(cardLeg, "wait", leg.waits.filter((other) => other.at < wait.at).length);
           }) }),
         h("span", { class: "hint" }, "for"),
-        stepper({ value: wait.seconds, min: 0.5, max: 30, step: 0.5, unit: "s", label: `How long wait ${k + 1} is`, onChange: (value) => { nextWait.seconds = value; change(() => { wait.seconds = value; }, false); } }),
+        stepper({ value: wait.seconds, min: 0.5, max: () => waitMost(leg.waits, leg.waits.indexOf(wait), actions.runSeconds(index)), step: 0.5, unit: "s", label: `How long wait ${k + 1} is`, onChange: (value) => { nextWait.seconds = value; change(() => { wait.seconds = value; }, false); } }),
         removeButton(`Remove wait ${k + 1}`, () => { forgetCard(cardLeg); change(() => { leg.waits.splice(k, 1); }); }, "key-remove")),
       h("div", { class: "key-line" }, (() => {
         // A caption shows as a banner while the marker waits ("Lunch in Lyon").
         const caption = h("input", { type: "text", class: "wait-note", maxLength: WAIT_NOTE, value: wait.note, placeholder: "Caption (optional)", "aria-label": `Caption of wait ${k + 1}`,
           on: { change: () => change(() => { wait.note = caption.value.trim().slice(0, WAIT_NOTE); }, false) } }) as HTMLInputElement;
         return caption;
-      })()));
+      })()),
+      costLine(k));
   add.addEventListener("click", () => {
     // A new wait goes halfway between the last one and the end of the way, at a free 5 % step.
     const last = leg.waits.at(-1)?.at ?? 0;
-    const wanted = Math.round(((last + 1) / 2) * 20) / 20;
-    const free = [0, 0.05, -0.05, 0.1, -0.1, 0.15, -0.15, 0.2, -0.2, 0.25, -0.25, 0.3, -0.3, 0.35, -0.35, 0.4, -0.4, 0.45, -0.45]
-      .map((d) => Math.round((wanted + d) * 100) / 100)
-      .find((at) => at >= 0.05 && at <= 0.95 && !leg.waits.some((wait) => Math.abs(wait.at - at) < 0.04));
-    if (free === undefined) return;
+    const free = freeWaitAt(leg.waits, Math.min(0.95, Math.round(((last + 1) / 2) * 20) / 20), 1);
+    if (free === null) return;
     openCard(cardLeg, "wait", leg.waits.filter((wait) => wait.at < free).length);
     change(() => { leg.waits.push({ at: free, seconds: nextWait.seconds, note: "" }); });
   });

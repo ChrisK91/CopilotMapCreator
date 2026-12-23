@@ -1,7 +1,7 @@
 import type { Timeline } from "./clock";
 import { followAt } from "./follow";
 import type { Part } from "./parts";
-import { MAX_CAMERA_STOPS } from "./project";
+import { MAX_CAMERA_STOPS, STOP_APART, stopsClash } from "./project";
 import { legRuns } from "./runs";
 import type { CameraStop, Leg, Project, StopView, VideoSettings } from "./types";
 import { runSeconds, waitedProgress } from "./waits";
@@ -16,7 +16,7 @@ import type { Route } from "./Route";
 // moves with pace and trip-clock changes; its flights and hold are video seconds. The scene plays
 // them on top of the route camera (`applyStops` in view/scene.ts).
 
-export { MAX_CAMERA_STOPS };
+export { MAX_CAMERA_STOPS, STOP_APART };
 /** Seconds a new "hold the camera here" stop stays. */
 export const STOP_HOLD = 3;
 /** Seconds a camera stop takes to fly there and back (each). */
@@ -154,6 +154,13 @@ export function fitOrbitBack(mode: VideoSettings["view3d"]["mode"], stop: Camera
   stop.flyOut = Math.min(5, followed ? Math.max(ORBIT_FLY_OUT, need) : Math.max(stop.flyOut, need));
 }
 
+/** Sets how long a stop stays; a circle's way back follows (`fitOrbitBack`). */
+export function setStopHold(mode: VideoSettings["view3d"]["mode"], stop: CameraStop, hold: number) {
+  const need = orbitNeed(mode, stop);
+  stop.hold = hold;
+  fitOrbitBack(mode, stop, need);
+}
+
 /** A camera stop placed in video time (whole video, with the opening). */
 export interface TimedStop {
   /** Stable within a project version: team, run's first leg, index. */
@@ -273,7 +280,7 @@ export function stopSpot(project: Project, timeline: Timeline, at: number, part:
   const seconds = runSeconds(project, owner, timeline.schedules?.[team] ?? null, run.first);
   const share = atStop ? 1 : Math.max(0.01, Math.min(1, Math.round((lead.waits.length ? waitedProgress(run.t, lead.easing, lead.waits, seconds) : run.t) * 1000) / 1000));
   if (lead.cameraStops.length >= MAX_CAMERA_STOPS) return { ok: false, reason: `Leg ${run.first + 1} already has ${MAX_CAMERA_STOPS} camera detours.` };
-  const same = lead.cameraStops.findIndex((stop) => Math.abs(stop.at - share) < 0.005);
+  const same = lead.cameraStops.findIndex((stop) => stopsClash(stop.at, share));
   if (same >= 0) return { ok: false, reason: `Camera detour ${same + 1} already starts here: move on a little.` };
   // A pause (or the trip clock's wait) at the run's end: how long it is, for "Circle this stop".
   const pause = atStop ? timeline.arrivals.find((arrival) => arrival.team === team && arrival.leg === run.last)?.hold ?? null : null;
@@ -288,7 +295,7 @@ export function pauseEndsVideo(timeline: Timeline, team: number, leg: number): b
 
 /** Adds a stop to a leg's list, in order; null when the leg already has the most. */
 export function insertStop(leg: Leg, stop: CameraStop): CameraStop | null {
-  if (leg.cameraStops.length >= MAX_CAMERA_STOPS || leg.cameraStops.some((other) => Math.abs(other.at - stop.at) < 0.005)) return null;
+  if (leg.cameraStops.length >= MAX_CAMERA_STOPS || leg.cameraStops.some((other) => stopsClash(other.at, stop.at))) return null;
   leg.cameraStops.push(stop);
   leg.cameraStops.sort((a, b) => a.at - b.at);
   return stop;
@@ -334,7 +341,7 @@ export function reconcileStops(project: Pick<Project, "stops">, team: Project["t
       offset += length;
     }
     merged.sort((a, b) => a.at - b.at);
-    const kept = merged.filter((stop, i) => i === 0 || stop.at - merged[i - 1].at >= 0.005).slice(0, MAX_CAMERA_STOPS);
+    const kept = merged.filter((stop, i) => i === 0 || !stopsClash(stop.at, merged[i - 1].at)).slice(0, MAX_CAMERA_STOPS);
     dropped += merged.length - kept.length;
     for (const leg of legs) leg.cameraStops = structuredClone(kept);
   });
@@ -343,7 +350,7 @@ export function reconcileStops(project: Pick<Project, "stops">, team: Project["t
 
 /** The nearest free `at` for a stop (5 % steps outwards from `wanted`, 0.01..1), or null when none is left. */
 export function freeStopAt(stops: CameraStop[], wanted: number, except?: CameraStop): number | null {
-  const taken = (at: number) => stops.some((stop) => stop !== except && Math.abs(stop.at - at) < 0.005);
+  const taken = (at: number) => stops.some((stop) => stop !== except && stopsClash(stop.at, at));
   for (let step = 0; step <= 20; step += 1) {
     for (const at of [wanted + step * 0.05, wanted - step * 0.05]) {
       const clean = Math.round(Math.max(0, Math.min(1, at)) * 1000) / 1000;

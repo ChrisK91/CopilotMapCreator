@@ -8,7 +8,7 @@ import { stopById } from "../model/project";
 import type { Route } from "../model/Route";
 import { legRuns } from "../model/runs";
 import { eventLength, photosLength } from "../model/timeline";
-import { legSpans } from "../model/timelineEdit";
+import { legSpans, markGrips, type MarkItem, type TimedItem } from "../model/timelineEdit";
 import type { CameraKey, Project } from "../model/types";
 import { runSeconds, waitTimes } from "../model/waits";
 import { ORBIT_TURN, orbitMotion } from "../model/cameraStops";
@@ -16,8 +16,8 @@ import type { ItemKind } from "./itemCard";
 import { DETOUR_KINDS, secs, timelineMarks, videoClock, type MarkKind } from "./timelineMarks";
 
 // What happens on one leg, as plain data for the close-up: every item of the marker, the camera and the screen
-// with its seconds in the video, in lanes. No DOM and no pixels here, so a drag can ask the same functions where
-// an item is and what a second on the bar means (`timeAt`).
+// with its seconds in the video, in lanes, and what can be dragged of it. No DOM and no pixels here. What a drag
+// writes is in model/timelineEdit.ts.
 
 export type LaneName = "marker" | "moves" | "detours" | "screen";
 /** `travel`: the marker on its way between waits (not an item to pick). */
@@ -41,6 +41,11 @@ export interface LegItem {
   auto?: boolean;
   /** It doesn't play in this video (e.g. the camera is with another team then). */
   idle?: boolean;
+  /** Where it is stored: a share of the way, or of the leg's time (a move on a leg with waits). */
+  at?: number;
+  /** What a drag of it changes: a wait, a move or a detour its place, and with its `grips` its length; a pause only its length. */
+  drag?: TimedItem;
+  grips?: ("start" | "end")[];
   /** On the item ("zoom 7 · 2 s") and in full (tooltip, screen readers). */
   text: string;
   title: string;
@@ -77,6 +82,8 @@ export const timeAt = (view: Pick<LegView, "start" | "end">, share: number) => v
 const LANES: Record<LaneName, string> = { marker: "Marker", moves: "Moves", detours: "Detours", screen: "On screen" };
 /** An item that goes on after the leg may show this much of the time after it (seconds, and share of the leg). */
 const AFTER = { seconds: 3, share: 0.5 };
+/** Room after a pause, so its end can be dragged on (seconds at least, and share of the leg). */
+const PAUSE_ROOM = { seconds: 1, share: 0.1 };
 /** Points of the zoom line. */
 const ZOOM_STEPS = 60;
 
@@ -108,8 +115,8 @@ export function laneCount(project: Project, t: number): number {
   return 1 + [legs.some((leg) => leg.keys.length && legMode(leg, { camera: project.video.camera }) === "follow"), legs.some((leg) => leg.cameraStops.length), screen].filter(Boolean).length;
 }
 
-/** Everything on leg `index` of team `t` (on the whole run it is part of), or null without such a leg. */
-export function legView(project: Project, timeline: Timeline, routes: Route[], t: number, index: number): LegView | null {
+/** Everything on leg `index` of team `t` (on the whole run it is part of), or null without such a leg. `shown`: the seconds the close-up keeps showing while something in it is dragged. */
+export function legView(project: Project, timeline: Timeline, routes: Route[], t: number, index: number, shown?: number): LegView | null {
   const team = project.teams[t];
   const run = team ? legRuns(project, team)[index] : null;
   if (!run || !timeline.duration) return null;
@@ -121,6 +128,11 @@ export function legView(project: Project, timeline: Timeline, routes: Route[], t
   const moments = itemMoments(project, timeline, t, run.first);
   const marks = timelineMarks(project, t, timeline).filter((mark) => mark.leg >= run.first && mark.leg <= run.last);
   const to = place(project, team.stopIds[run.last + 1]);
+  /** A wait, move or detour can be dragged, also on the trip clock. */
+  const dragged = (kind: MarkItem["kind"], k: number, at: number) => {
+    const drag: MarkItem = { kind, team: t, leg: run.first, index: k };
+    return { at, drag, grips: markGrips(project, drag) };
+  };
 
   const marker: LegItem[] = [];
   const waits = waitTimes(project, timeline, t, run.first);
@@ -129,19 +141,22 @@ export function legView(project: Project, timeline: Timeline, routes: Route[], t
     const end = wait?.start ?? arrive;
     if (end > from + 1e-6) marker.push({ id: `travel:${k}`, kind: "travel", pick: null, start: from, end, show: from, text: "travels", title: `Travels ${secs(end - from)}` });
     if (!wait) return;
-    const { note, seconds: length } = lead.waits[k];
-    marker.push({ id: `wait:${k}`, kind: "wait", pick: { kind: "wait", index: k }, start: wait.start, end: wait.end, show: wait.start + 0.02,
+    const { note, at } = lead.waits[k];
+    // As long as it really is: waits that take too much of the leg are shortened.
+    const length = wait.end - wait.start;
+    marker.push({ ...dragged("wait", k, at), id: `wait:${k}`, kind: "wait", pick: { kind: "wait", index: k }, start: wait.start, end: wait.end, show: wait.start + 0.02,
       text: `wait ${secs(length)}`, title: `Waits ${secs(length)} on the way${note ? `: “${note}”` : ""}` });
     from = wait.end;
   });
   for (const mark of marks.filter(({ kind }) => kind === "pause" || kind === "clockwait")) {
     marker.push({ id: `${mark.kind}:0`, kind: mark.kind as LegItemKind, pick: { kind: "pause", index: 0 }, start: arrive, end: until, show: arrive,
+      ...(mark.kind === "pause" ? { drag: { kind: "pause" as const, team: t, leg: run.last }, grips: ["end" as const] } : {}),
       text: mark.kind === "pause" ? `pause ${secs(until - arrive)}` : "waits", title: mark.title });
   }
 
   const moves: LegItem[] = legMode(lead, { camera: project.video.camera }) !== "follow" ? [] : lead.keys.map((key, k) => {
     const span = moveSpan(lead, key, seconds);
-    return { id: `move:${k}`, kind: "move" as const, pick: { kind: "move" as const, index: k }, start: start + span.from * seconds, end: start + span.to * seconds,
+    return { ...dragged("move", k, key.at), id: `move:${k}`, kind: "move" as const, pick: { kind: "move" as const, index: k }, start: start + span.from * seconds, end: start + span.to * seconds,
       show: moments.moves[k] ?? start + span.at * seconds, auto: !key.seconds, idle: moments.moves[k] == null,
       text: moveWords(key), title: marks.find((mark) => mark.kind === "move" && mark.index === k)?.label ?? `Camera move ${k + 1}` };
   });
@@ -153,7 +168,7 @@ export function legView(project: Project, timeline: Timeline, routes: Route[], t
     const motion = orbitMotion(project.video.view3d.mode, view, hold);
     const text = mark.kind === "zoom" ? `zooms ${(view.zoomBy ?? 0) < 0 ? "out" : "in"}` : mark.kind === "hold" ? view.name || "a view"
       : motion.flat ? "pushes in" : `circles ${Math.abs(Math.round(motion.turn || ORBIT_TURN))}°`;
-    return { id: `detour:${k}`, kind: mark.kind as LegItemKind, pick: { kind: "detour" as const, index: k }, start: mark.time, end: mark.time + window,
+    return { ...dragged("detour", k, lead.cameraStops[k].at), id: `detour:${k}`, kind: mark.kind as LegItemKind, pick: { kind: "detour" as const, index: k }, start: mark.time, end: mark.time + window,
       show: moments.detours[k] ?? mark.time, flyIn, flyOut: window - flyIn - hold, idle: moments.detours[k] == null, text, title: mark.label };
   });
 
@@ -174,7 +189,9 @@ export function legView(project: Project, timeline: Timeline, routes: Route[], t
   }
 
   const latest = Math.max(until, ...[...moves, ...detours, ...screen].map((item) => item.end));
-  const end = Math.min(latest, until + Math.max(AFTER.seconds, (until - start) * AFTER.share), Math.max(until, timeline.duration));
+  const usual = Math.min(latest, until + Math.max(AFTER.seconds, (until - start) * AFTER.share), Math.max(until, timeline.duration));
+  const pauses = marker.some((item) => item.kind === "pause");
+  const end = shown ? start + shown : pauses ? Math.max(usual, until + Math.max(PAUSE_ROOM.seconds, (until - start) * PAUSE_ROOM.share)) : usual;
   const lanes = ([["marker", marker], ["moves", moves], ["detours", detours], ["screen", screen]] as const)
     .filter(([, items]) => items.length)
     .map(([name, items]) => ({ name, label: LANES[name], rows: stack(items) }));
@@ -208,3 +225,31 @@ export const zoomWords = (view: LegView) => {
   const ends = [view.zoom[0], view.zoom[view.zoom.length - 1]].map(({ zoom }) => Math.round(zoom * 2) / 2);
   return ends[0] === ends[1] ? `Zoom ${ends[0]} (${zoomName(ends[0])})` : `Zoom ${ends[0]} (${zoomName(ends[0])}) to ${ends[1]} (${zoomName(ends[1])})`;
 };
+
+/** The item of a drag in a view ("move:0"). */
+export const itemOf = (view: LegView | null, item: TimedItem) =>
+  view?.lanes.flatMap((lane) => lane.rows.flat()).find(({ id }) => id === `${item.kind}:${"index" in item ? item.index : 0}`) ?? null;
+/** Seconds the marker is on its way. */
+const wayOf = (view: LegView) => view.lanes.flatMap((lane) => lane.rows.flat()).filter(({ kind }) => kind === "travel").reduce((sum, { start, end }) => sum + end - start, 0);
+
+/**
+ * What a drag (or an arrow key) does, in words: "Lunch 3.5 s · the way takes 4 s instead of 5.5 s", "Move 1 at 0:23.5 · 42 % of the way".
+ * `before`: the leg as it was. Times are the play head's: of the day on the trip clock.
+ */
+export function dragWords(project: Project, timeline: Timeline, view: LegView, before: LegView, item: TimedItem, part: "place" | "length"): { main: string; rest: string } {
+  const now = itemOf(view, item);
+  if (!now) return { main: item.kind === "pause" ? "No pause" : "", rest: "" };
+  const time = (at: number) => { const minutes = timeline.clockAt(at); return minutes === null ? videoClock(at, true) : formatClock(minutes % 1440); };
+  const length = now.end - now.start;
+  if (item.kind === "pause") return { main: `Pause ${secs(length)}`, rest: `video ${videoClock(timeline.duration, true)}` };
+  const lead = project.teams[view.team].legs[view.first];
+  const number = "index" in item ? item.index : 0;
+  const name = item.kind === "wait" ? lead.waits[number].note || `Wait ${number + 1}` : `${item.kind === "move" ? "Move" : "Detour"} ${number + 1}`;
+  if (part === "length") {
+    if (item.kind === "wait") return { main: `${name} ${secs(length)}`, rest: `the way takes ${secs(wayOf(view))} instead of ${secs(wayOf(before))}` };
+    return item.kind === "move" ? { main: `${name} takes ${secs(length)}`, rest: "" } : { main: `${name} stays ${secs(length - (now.flyIn ?? 0) - (now.flyOut ?? 0))}`, rest: "" };
+  }
+  const share = `${Math.round((now.at ?? 0) * 100)}\u00a0% of the ${item.kind === "move" && lead.waits.length ? "time" : "way"}`;
+  if (item.kind === "move") return { main: `${name} at ${time(now.show)}`, rest: share };
+  return (now.at ?? 0) >= 1 ? { main: `${name} on arrival`, rest: time(now.start) } : { main: `${name} from ${time(now.start)}`, rest: share };
+}

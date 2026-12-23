@@ -1,12 +1,14 @@
 import { buildTimeline } from "../model/clock";
-import { shownProject } from "../model/draft";
+import { draft, shownProject } from "../model/draft";
 import { onPlayhead, playhead } from "../model/playhead";
 import { store } from "../model/store";
-import { legAtTime, legSpans } from "../model/timelineEdit";
+import { isMark, legAtTime, legSpans, type TimedItem } from "../model/timelineEdit";
 import { $ } from "../view/dom";
-import { laneCount, legView, timeAt, type LegItem, type LegView } from "../view/legItems";
-import { drawLegHead, drawLegTicks, renderLegLanes } from "../view/legLanes";
+import { dragWords, itemOf, laneCount, legView, timeAt, type LegItem, type LegView } from "../view/legItems";
+import { drawLegHead, drawLegTicks, renderLegLanes, type HeldItem } from "../view/legLanes";
 import { setupSeek } from "../view/playhead";
+import { secs } from "../view/timelineMarks";
+import type { Held, Press } from "./lengths";
 
 // The close-up of a leg in the dock (computers): its button, which leg it shows, and its play head. Open or closed
 // is remembered; what is picked in it is the panel's open card (view/itemCard.ts).
@@ -25,6 +27,11 @@ export interface CloseupHooks {
   show(time: number): void;
   /** Moves the play head (seconds of the whole video). */
   seek(time: number): void;
+  /** Dragging and the arrow keys (controller/lengths.ts). */
+  held(): Held | null;
+  press(press: Press, event: PointerEvent): void;
+  /** False when the item is at the end of its range. */
+  nudge(item: TimedItem, part: "place" | "length", direction: 1 | -1, fine: boolean): boolean;
 }
 
 export function setupCloseup(hooks: CloseupHooks) {
@@ -36,12 +43,17 @@ export function setupCloseup(hooks: CloseupHooks) {
   let view: LegView | null = null;
   /** The item marked last: one picked elsewhere scrolls into view, once. */
   let marked: string | null = null;
+  const said = $("#closeup-said");
+  /** The leg in the project itself: before the drag. */
+  const viewBefore = (leg: number) => legView(store.project, buildTimeline(store.project, store.routes, store.paths), store.routes, store.activeTeam, leg);
   const timelineNow = () => buildTimeline(shownProject(), store.routes, store.paths);
 
   /** The leg open in the list; else the one shown while the play head is on it; else the one under the play head. */
   function legNow(): number | null {
     const team = shownProject().teams[store.activeTeam];
     if (!team?.legs.length) return null;
+    // An item held by its edge takes the play head along, maybe past the leg's end.
+    if (view && hooks.held()?.where === "closeup") return view.first;
     const open = hooks.selected();
     if (open !== null) return open;
     const { time } = playhead;
@@ -54,7 +66,7 @@ export function setupCloseup(hooks: CloseupHooks) {
     button.disabled = leg === null || playhead.rendering;
     const project = shownProject();
     const timeline = timelineNow();
-    view = wanted && leg !== null ? legView(project, timeline, store.routes, store.activeTeam, leg) : null;
+    view = wanted && leg !== null ? legView(project, timeline, store.routes, store.activeTeam, leg, draft()?.window) : null;
     root.hidden = !view;
     button.setAttribute("aria-expanded", String(Boolean(view)));
     const segments = document.querySelectorAll("#timeline .timeline-row.is-active .segment");
@@ -63,7 +75,7 @@ export function setupCloseup(hooks: CloseupHooks) {
     const shown = view;
     const picked = hooks.picked(leg!);
     const team = project.teams[store.activeTeam];
-    renderLegLanes(root, { view, timeline, team: project.teams.length > 1 ? team : null, color: team.legs[view.first].color, room: laneCount(project, store.activeTeam), picked }, {
+    renderLegLanes(root, { held: heldHere(shown, timeline), view, timeline, team: project.teams.length > 1 ? team : null, color: team.legs[view.first].color, room: laneCount(project, store.activeTeam), picked }, {
       pick: (item, keyboard) => hooks.pick(leg! >= shown.first && leg! <= shown.last ? leg! : shown.first, item, keyboard),
       step(direction) {
         const next = direction > 0 ? shown.last + 1 : shown.first - 1;
@@ -72,10 +84,35 @@ export function setupCloseup(hooks: CloseupHooks) {
         // The picture goes along, unless it is there already.
         if (view && (playhead.time < view.start || playhead.time > view.until)) hooks.show(view.start);
       },
+      press: (item, edge, event, width) => hooks.press({ item, part: edge ? "length" : "place", edge, width, seconds: shown.end - shown.start }, event),
+      nudge(item, part, direction, fine) {
+        const before = viewBefore(shown.first);
+        const moved = hooks.nudge(item, part, direction, fine);
+        // Drawn again meanwhile; screen readers hear the new value.
+        if (!view || !before) return;
+        const { main, rest } = dragWords(store.project, timelineNow(), view, before, item, part);
+        said.textContent = `${main}${rest ? `, ${rest}` : ""}${moved ? "" : ": it can't go further"}`;
+      },
     });
     drawLegHead(root, view, playhead.time);
     if (picked !== marked) root.querySelector(".is-picked")?.scrollIntoView({ block: "nearest" });
     marked = picked;
+  }
+
+  /** What is dragged in here, as the lanes show it. */
+  function heldHere(shown: LegView, timeline: ReturnType<typeof timelineNow>): HeldItem | null {
+    const held = hooks.held();
+    if (held?.where !== "closeup") return null;
+    const before = viewBefore(shown.first);
+    const now = itemOf(shown, held.item);
+    if (!before) return null;
+    const words = dragWords(shownProject(), timeline, shown, before, held.item, held.part);
+    const edges = isMark(held.item) && held.part === "place" ? "start" : now?.grips?.[0] ?? "end";
+    return {
+      id: now?.id ?? "", words: held.what ? { ...words, rest: [words.rest, held.what].filter(Boolean).join(" · ") } : words, at: now?.[edges] ?? shown.arrive,
+      was: isMark(held.item) ? itemOf(before, held.item) : null,
+      stays: held.item.kind === "wait" && held.part === "length" ? `the leg stays ${secs(shown.arrive - shown.start)}` : null,
+    };
   }
 
   button.addEventListener("click", () => {

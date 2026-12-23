@@ -883,6 +883,27 @@ a.menu-item { display: block; color: inherit; text-decoration: none; }
 .lane-item.is-idle { opacity: 0.5; }
 .lane-item:hover { border-color: var(--ink); }
 .lane-item.is-picked { border-color: var(--accent); border-style: solid; background: var(--ink); color: var(--paper); }
+/* An item can be dragged along its lane, its edge changes its length: a bar shows the edge on hover, when it is picked or focused. */
+.lane-item.can-move { cursor: grab; }
+.lane-grip { position: absolute; top: 0; bottom: 0; width: clamp(4px, 40%, 10px); cursor: ew-resize; touch-action: none; }
+.lane-grip.is-start { left: 0; }
+.lane-grip.is-end { right: 0; }
+.lane-grip::after { content: ""; position: absolute; top: 4px; bottom: 4px; left: calc(50% - 1.5px); width: 3px; border-radius: 2px; background: var(--ink); opacity: 0; transition: opacity var(--quick); }
+.lane-item:is(:hover, :focus-visible, .is-picked, .is-held) .lane-grip::after { opacity: 1; }
+.lane-item.is-picked .lane-grip::after { background: var(--paper); }
+@media (pointer: coarse) {
+  .lane-grip { width: clamp(6px, 45%, 24px); }
+  .lane-grip::after { opacity: 0.55; }
+}
+/* While one is dragged: where it was, its label over the lanes, and for a wait that the leg keeps its length. */
+.leg-closeup.is-dragging, .leg-closeup.is-dragging * { cursor: grabbing; }
+.lane-item.is-held { z-index: 1; outline: 2px solid var(--ink); outline-offset: -1px; }
+.lane-was { position: absolute; top: 0; bottom: 0; z-index: 2; border: 1.5px dashed var(--accent); border-radius: var(--radius-sm); pointer-events: none; }
+.closeup-held { position: absolute; top: 2px; left: calc(var(--label) + (100% - var(--label)) * var(--at)); z-index: 1; padding: 3px 9px; border-radius: var(--radius-pill); background: var(--ink); color: var(--paper); font: 500 var(--text-sm)/16px var(--mono); white-space: nowrap; pointer-events: none; transform: translateX(calc(var(--at) * -100%)); }
+.closeup-held b { font-weight: 700; }
+.closeup-stays { position: absolute; left: 0; top: 0; bottom: 0; display: grid; justify-items: center; color: var(--ink); font-size: var(--text-xs); font-weight: 700; line-height: 1; white-space: nowrap; }
+.closeup-stays::before { content: ""; position: absolute; inset: 7px 0 1px; border: solid var(--ink); border-width: 1.5px 1.5px 0; }
+.closeup-stays span { position: relative; padding: 1px 6px 0; background: var(--card); }
 .lane-item:focus-visible { outline: 3px solid var(--focus); outline-offset: -1px; z-index: 1; }
 .closeup-after { position: absolute; top: 0; bottom: 0; right: 0; left: calc(var(--label) + (100% - var(--label)) * var(--from)); background: color-mix(in srgb, var(--card) 60%, transparent); border-left: 1.5px dashed var(--muted); pointer-events: none; }
 .closeup-plane { position: absolute; inset: 0 0 0 var(--label); overflow: clip; overflow-clip-margin: 2px; pointer-events: none; }

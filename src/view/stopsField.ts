@@ -1,4 +1,4 @@
-import { fitOrbitBack, freeStopAt, mapTurnWords, MAX_CAMERA_STOPS, newOrbit, ORBIT_TURN, orbitBackText, orbitCapParts, orbitMotion, orbitNeed, orbitStayFor, STOP_FLY, STOP_HOLD, stopFlyOut, turnSide, ZOOM_STOP } from "../model/cameraStops";
+import { fitOrbitBack, freeStopAt, mapTurnWords, MAX_CAMERA_STOPS, newOrbit, ORBIT_TURN, orbitBackText, orbitCapParts, orbitMotion, orbitNeed, orbitStayFor, setStopHold, STOP_FLY, STOP_HOLD, stopFlyOut, turnSide, ZOOM_STOP } from "../model/cameraStops";
 import { zoomName } from "../model/cameraPresets";
 import { MAX_PITCH } from "../model/view3d";
 import type { CameraStop, Leg, VideoSettings } from "../model/types";
@@ -101,9 +101,8 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
       } });
     /** Sets how long the stop stays (from the stepper or a one-tap fix); a circle's way back follows. */
     const setHold = (value: number) => {
-      const need = orbitNeed(actions.viewMode(), stop);
-      stop.hold = value;
-      fitBack(need);
+      setStopHold(actions.viewMode(), stop, value);
+      backStepper.setValue(stop.flyOut, backMin());
       changed();
       refreshNotes();
     };

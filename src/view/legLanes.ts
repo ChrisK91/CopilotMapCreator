@@ -2,18 +2,36 @@ import type { Timeline } from "../model/clock";
 import { $, h, roving, tabStop } from "./dom";
 import { icon, type IconName } from "./icons";
 import { itemId } from "./itemCard";
+import type { TimedItem } from "../model/timelineEdit";
 import { shareOf, zoomWords, type LegItem, type LegItemKind, type LegView } from "./legItems";
 import { barTicks } from "./timelineMarks";
 import { MARK_ICONS } from "./timelineBar";
 
 // The close-up of one leg under the bar: its items in lanes, each at its seconds (view/legItems.ts works them out).
-// It shows them and picks them; the play head over the lanes is its own element, moved without drawing the lanes.
+// It shows and picks them, and passes on presses and keys that move them (controller/lengths.ts); the play head over the lanes is its own element, moved without drawing the lanes.
 
 export interface LaneActions {
   /** An item was clicked or opened with Enter: `keyboard` moves the focus on into its card. */
   pick(item: LegItem, keyboard: boolean): void;
   /** The leg before (−1) or after (+1). */
   step(direction: 1 | -1): void;
+  /** A press on an item (`edge` null: to move it) or on one of its edges. */
+  press(item: TimedItem, edge: "start" | "end" | null, event: PointerEvent, width: number): void;
+  /** Shift and an arrow key move an item, Alt and an arrow key change its length (with Shift too: in tenths). */
+  nudge(item: TimedItem, part: "place" | "length", direction: 1 | -1, fine: boolean): void;
+}
+
+/** What is being dragged here. */
+export interface HeldItem {
+  id: string;
+  /** The label over the lanes: what it is now, and the rest. */
+  words: { main: string; rest: string };
+  /** The second its hand is at. */
+  at: number;
+  /** The item as it was: a dashed box in its place. */
+  was: LegItem | null;
+  /** A wait gets longer or shorter: the bracket over the way says that the leg doesn't ("the leg stays 7.5 s"). */
+  stays: string | null;
 }
 
 export interface LaneOptions {
@@ -26,6 +44,7 @@ export interface LaneOptions {
   room: number;
   /** The picked item ("move:0"), whose card is open in the panel. */
   picked: string | null;
+  held: HeldItem | null;
 }
 
 const ICONS: Record<Exclude<LegItemKind, "travel">, IconName> = { ...MARK_ICONS, caption: "hourglass_empty", photos: "image" };
@@ -50,7 +69,7 @@ function zoomLine(view: LegView) {
 }
 
 /** Draws the head and the lanes; whatever had the keyboard keeps it. */
-export function renderLegLanes(root: HTMLElement, { view, timeline, team, color, room, picked }: LaneOptions, actions: LaneActions) {
+export function renderLegLanes(root: HTMLElement, { view, timeline, team, color, room, picked, held }: LaneOptions, actions: LaneActions) {
   const focused = root.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.key ?? null : null;
   root.style.setProperty("--leg-color", color);
   root.style.setProperty("--lanes", String(room));
@@ -65,7 +84,9 @@ export function renderLegLanes(root: HTMLElement, { view, timeline, team, color,
     h("span", { class: "closeup-pager" },
       step(-1, "chevron_left", "Previous leg", view.number <= 1),
       h("span", {}, `leg ${view.number} of ${view.count}`),
-      step(1, "chevron_right", "Next leg", view.number >= view.count)));
+      step(1, "chevron_right", "Next leg", view.number >= view.count)),
+    ...(held ? [h("span", { class: "closeup-held", "aria-hidden": "true", style: `--at: ${Math.max(0, Math.min(1, shareOf(view, held.at))).toFixed(5)}` },
+      h("b", {}, held.words.main), held.words.rest ? ` · ${held.words.rest}` : "")] : []));
 
   const place = (item: LegItem) => {
     const from = shareOf(view, item.start);
@@ -76,13 +97,34 @@ export function renderLegLanes(root: HTMLElement, { view, timeline, team, color,
     if (!item.pick || item.kind === "travel") return h("span", { class: "lane-travel", style: place(item), title: item.title }, h("span", { class: "lane-text" }, item.text));
     const id = itemId(item.pick.kind, item.pick.index);
     const length = item.end - item.start;
+    const { drag, grips = [] } = item;
+    /** The lane's width in pixels: what the seconds of the close-up take. */
+    const width = () => (button.parentElement?.clientWidth ?? 0);
+    // Item kinds that sit on the leg can be moved; a pause only gets longer.
+    const moves = Boolean(drag) && item.kind !== "pause";
+    const how = drag ? `\nLength: drag its edge, or press Alt + ← →${moves ? ". Place: drag it, or press Shift + ← →" : ""}` : "";
     const button: HTMLButtonElement = h("button", {
-      type: "button", class: `lane-item is-${item.kind}${item.auto ? " is-auto" : ""}${item.idle ? " is-idle" : ""}${id === picked ? " is-picked" : ""}`,
+      type: "button", class: `lane-item is-${item.kind}${moves ? " can-move" : ""}${item.id === held?.id ? " is-held" : ""}${item.auto ? " is-auto" : ""}${item.idle ? " is-idle" : ""}${id === picked ? " is-picked" : ""}`,
       style: `${place(item)}${item.flyIn === undefined ? "" : `; --in: ${percent(item.flyIn / length)}; --out: ${percent((item.flyOut ?? 0) / length)}`}`,
-      "data-key": item.id, "data-item": id, tabindex: "-1", title: `${item.title}${item.idle ? " · doesn't play here" : ""}`,
+      "data-key": item.id, "data-item": id, tabindex: "-1", title: `${item.title}${item.idle ? " · doesn't play here" : ""}${how}`,
+      "aria-keyshortcuts": drag ? `${moves ? "Shift+ArrowLeft Shift+ArrowRight " : ""}Alt+ArrowLeft Alt+ArrowRight` : null,
       "aria-label": `${item.title}${item.idle ? ", doesn't play here" : ""}`, "aria-pressed": String(id === picked),
-      on: { click: (event: MouseEvent) => actions.pick(item, event.detail === 0) },
-    }, h("span", { class: "lane-says" }, icon(ICONS[item.kind], 14), h("span", { class: "lane-text" }, item.text)));
+      on: {
+        click: (event: MouseEvent) => actions.pick(item, event.detail === 0),
+        pointerdown: (event: PointerEvent) => { if (moves) actions.press(drag!, null, event, width()); },
+        keydown: (event: KeyboardEvent) => {
+          const direction = ({ ArrowRight: 1, ArrowLeft: -1 } as const)[event.key];
+          if (!direction || !(event.altKey || event.shiftKey) || event.ctrlKey || event.metaKey) return;
+          // Also when there is nothing to change: Alt and ← would leave the page.
+          event.preventDefault();
+          if (drag && (event.altKey || moves)) actions.nudge(drag, event.altKey ? "length" : "place", direction, event.shiftKey);
+        },
+      },
+    }, h("span", { class: "lane-says" }, icon(ICONS[item.kind], 14), h("span", { class: "lane-text" }, item.text)),
+      ...grips.map((edge) => h("span", { class: `lane-grip is-${edge}`, "data-grip": edge, on: { pointerdown: (event: PointerEvent) => {
+        event.stopPropagation();
+        actions.press(drag!, edge, event, width());
+      } } })));
     return button;
   };
   const lanes = view.lanes.map((lane) => {
@@ -90,7 +132,8 @@ export function renderLegLanes(root: HTMLElement, { view, timeline, team, color,
       h("span", { class: "closeup-label", "aria-hidden": "true" }, lane.label),
       h("div", { class: "closeup-rows" },
         lane.name === "moves" ? zoomLine(view) as unknown as HTMLElement : null,
-        ...lane.rows.map((items) => h("div", { class: "closeup-row" }, ...items.map(element)))));
+        ...lane.rows.map((items) => h("div", { class: "closeup-row" }, ...items.map(element),
+          held?.was && items.some(({ id }) => id === held.id) ? h("span", { class: "lane-was", "aria-hidden": "true", style: place(held.was) }) : null))));
     // In time order, also when the lane has several rows.
     const buttons = Array.from(row.querySelectorAll<HTMLElement>(".lane-item")).sort((a, b) => parseFloat(a.style.left) - parseFloat(b.style.left));
     roving(row, () => buttons);
@@ -102,7 +145,11 @@ export function renderLegLanes(root: HTMLElement, { view, timeline, team, color,
   // An item that goes on after the leg shows a little of what comes next, greyed.
   if (view.end > view.until + 1e-6) box.append(h("span", { class: "closeup-after", style: `--from: ${shareOf(view, view.until).toFixed(5)}`, title: "After this leg" }));
   drawLegTicks(root, view, timeline);
-  if (focused) root.querySelector<HTMLElement>(`[data-key="${focused}"]`)?.focus({ preventScroll: true });
+  if (held?.stays) $(".timeline-ruler", root).replaceChildren(h("span", { class: "closeup-stays", style: `width: ${percent(shareOf(view, view.arrive))}` }, h("span", {}, held.stays)));
+  if (!focused) return;
+  // A pause of 0 s is gone: the keyboard goes on at the last item, or at the leg's own buttons.
+  const next = root.querySelector<HTMLElement>(`[data-key="${focused}"]`) ?? Array.from(root.querySelectorAll<HTMLElement>(".lane-item, .closeup-step:not(:disabled)")).at(-1);
+  if (next && next !== document.activeElement) next.focus({ preventScroll: true });
 }
 
 /** The times over the lanes, for the width there is. */

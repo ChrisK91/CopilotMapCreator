@@ -21,7 +21,27 @@ export const WAIT_NOTE = 60;
 export const WAIT_EASE = 0.5;
 
 /** Waits take at most this share of a leg's time; longer ones are shortened in proportion. */
-const MOST_WAITING = 0.8;
+export const MOST_WAITING = 0.8;
+
+/** Places on a leg are kept to a tenth of a percent: fine enough to follow a hand on the timeline. */
+export const PLACE_GRID = 1000;
+export const onGrid = (at: number) => Math.round(at * PLACE_GRID) / PLACE_GRID;
+
+/** Waits are at least this share of the way apart, and as far from both ends. */
+export const WAIT_APART = 0.05;
+/** Whether two waits would be too near each other (a hair of rounding is not). */
+export const waitsClash = (a: number, b: number) => Math.abs(a - b) < WAIT_APART - 1e-6;
+
+/** The first free place for a wait from `wanted` on, in steps of 5 % in `direction`, else the other way (`except`: the wait that moves). */
+export function freeWaitAt(waits: LegWait[], wanted: number, direction: number, except?: LegWait): number | null {
+  for (const side of [Math.sign(direction) || 1, -(Math.sign(direction) || 1)]) {
+    for (let step = 0; step < 20; step += 1) {
+      const at = onGrid(wanted + side * step * WAIT_APART);
+      if (at >= WAIT_APART && at <= 1 - WAIT_APART && !waits.some((wait) => wait !== except && waitsClash(wait.at, at))) return at;
+    }
+  }
+  return null;
+}
 
 /**
  * The plan of a run with waits: the share of motion (before the curve) against the share of
@@ -124,10 +144,10 @@ export function carryMoves(keys: { at: number }[], easing: string, before: LegWa
     } else {
       key.at = waitedProgress(key.at, easing, before, seconds);
     }
-    key.at = Math.max(0.01, Math.min(0.99, Math.round(key.at * 100) / 100));
+    key.at = Math.max(0.01, Math.min(0.99, onGrid(key.at)));
   }
   // Two moves at the same point would be a hard cut (as when a file is read).
-  keys.forEach((key, i) => { if (i > 0 && key.at - keys[i - 1].at < 0.01) key.at = Math.min(0.99, keys[i - 1].at + 0.01); });
+  keys.forEach((key, i) => { if (i > 0 && key.at - keys[i - 1].at < 0.01 - 1e-9) key.at = Math.min(0.99, onGrid(keys[i - 1].at + 0.01)); });
 }
 
 /**
@@ -144,9 +164,9 @@ export function runSeconds(project: Pick<Project, "stops" | "timing">, team: Tea
 }
 
 /**
- * Changes a leg's waits (`mutate`) and tidies them: `at` on whole percents within 5–95 % and at
- * least 5 % apart (a clash moves the later one on, or drops it with no room), seconds within
- * 0.5–30, sorted. When the first wait comes or the last goes, camera moves are carried over
+ * Changes a leg's waits (`mutate`) and tidies them: `at` on tenths of a percent within 5–95 % and at
+ * least 5 % apart (a clash moves the later one on, or at the end the earlier ones back: none is
+ * dropped for want of room), seconds within 0.5–30, sorted. When the first wait comes or the last goes, camera moves are carried over
  * (`seconds`: the run's video seconds). Returns true if the camera moves changed. The caller
  * keeps the run in step (`syncRun`).
  */
@@ -154,17 +174,36 @@ export function editWaits(leg: Leg, mutate: (waits: LegWait[]) => void, seconds:
   const before = structuredClone(leg.waits);
   mutate(leg.waits);
   const tidy = leg.waits
-    .map((wait) => Object.assign(wait, { at: Math.round(Math.max(0.05, Math.min(0.95, wait.at)) * 100) / 100, seconds: Math.max(0.5, Math.min(30, wait.seconds)) }))
+    .map((wait) => Object.assign(wait, { at: onGrid(Math.max(WAIT_APART, Math.min(1 - WAIT_APART, wait.at))), seconds: Math.max(0.5, Math.min(30, wait.seconds)) }))
     .sort((a, b) => a.at - b.at)
-    .filter((wait, i, all) => {
-      if (i > 0 && wait.at - all[i - 1].at < 0.049) wait.at = Math.round((all[i - 1].at + 0.05) * 100) / 100;
-      return wait.at <= 0.95;
-    })
     .slice(0, MAX_WAITS);
+  tidy.forEach((wait, i) => { if (i > 0 && waitsClash(wait.at, tidy[i - 1].at)) wait.at = onGrid(tidy[i - 1].at + WAIT_APART); });
+  for (let i = tidy.length - 1, most = 1 - WAIT_APART; i >= 0; i -= 1, most = onGrid(tidy[i + 1].at - WAIT_APART)) tidy[i].at = Math.min(tidy[i].at, most);
   leg.waits.splice(0, leg.waits.length, ...tidy);
   const keys = JSON.stringify(leg.keys);
   carryMoves(leg.keys, leg.easing, before, leg.waits, seconds);
   return JSON.stringify(leg.keys) !== keys;
+}
+
+const said = (seconds: number) => `${Math.round(seconds * 10) / 10}\u00a0s`;
+
+/** What the waits of a leg of `seconds` do to it: how long the marker stands and travels, and whether they had to be shortened. */
+export function waitCost(waits: LegWait[], seconds: number) {
+  const asked = waits.reduce((sum, wait) => sum + wait.seconds, 0);
+  const stands = Math.min(asked, seconds * MOST_WAITING);
+  return { stands, travels: seconds - stands, shortened: asked > stands + 1e-6, full: asked > seconds * MOST_WAITING - 0.05 };
+}
+
+/**
+ * The card of wait `index` says where its seconds come from: "Comes out of the leg's 7.5 s: the marker does the way in 4 s,
+ * 1.9 × as fast as without waits.", and at the limit why it can't get longer (or how long it really is).
+ */
+export function waitWords(waits: LegWait[], index: number, seconds: number): string {
+  const { stands, travels, shortened, full } = waitCost(waits, seconds);
+  if (!waits[index] || !(travels > 0)) return "";
+  const from = waits.length > 1 ? `The leg's ${waits.length} waits take ${said(stands)} of its ${said(seconds)}` : `Comes out of the leg's ${said(seconds)}`;
+  const most = ` Waits take at most ${MOST_WAITING * 100}\u00a0% of a leg${shortened ? `, so this one is ${said((waits[index].seconds * stands) / waits.reduce((sum, wait) => sum + wait.seconds, 0))} long` : ""}.`;
+  return `${from}: the marker does the way in ${said(travels)}, ${Math.round((seconds / travels) * 10) / 10}\u00a0× as fast as without waits.${full ? most : ""}`;
 }
 
 /** A wait with a caption, placed in video time (whole video, with the opening). */

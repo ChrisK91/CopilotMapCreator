@@ -21,14 +21,14 @@ import { pathKm } from "../model/geo";
 import { applyPace, fitLength } from "../model/pace";
 import { openedTrip, Places, tripTimes } from "../model/places";
 import { Route } from "../model/Route";
-import { autoLength } from "../model/timelineEdit";
+import { autoLength, isMark, lengthOf, setLength } from "../model/timelineEdit";
 import { draft, shownProject } from "../model/draft";
 import { legRuns, syncRun, tidyRuns } from "../model/runs";
 import { cutDepartures, partTeam } from "../model/parts";
 import { canStartSection, joinSection, moveSection, renameSection, sectionsFromDays, setSectionTitle, sectionsOf, startSection, tidyMessage, tidySections } from "../model/sections";
 import { MAX_CAMERA_STOPS, pauseEndsVideo, playingStops, reconcileStops, replaceShot, stopHiddenSeconds, timedStops } from "../model/cameraStops";
 import { followAt } from "../model/follow";
-import { runSeconds } from "../model/waits";
+import { nextWait, runSeconds } from "../model/waits";
 import { setupSearch } from "./search";
 import { setupGuide } from "./guide";
 import { setupPlanDialog } from "./planDialog";
@@ -985,6 +985,13 @@ export function setupEditor() {
       return replaced;
     },
     schedule: activeSchedule,
+    lengthen(index, seconds) {
+      const item = { kind: "leg" as const, team: store.activeTeam, leg: index };
+      settle();
+      if (!setLength(project(), item, lengthOf(project(), item) + seconds)) return;
+      lengths.written();
+      setStatus(`The leg lasts ${lengthOf(project(), item)} s now, so the marker is as fast as without the wait.`, true);
+    },
     runSeconds: (index) => runSeconds(project(), activeTeam(), activeSchedule(), index),
     departures: (index) => departuresFrom(project(), schedules() ?? [], activeTeam(), index),
     async loadExample(kind) {
@@ -1102,7 +1109,7 @@ export function setupEditor() {
       pick: pickMark,
       edit: (teamIndex, legIndex, kind, index) => editFromTimeline(teamIndex, legIndex, kind, index),
       watch: (time) => document.dispatchEvent(new CustomEvent(WATCH_EVENT, { detail: time })),
-    }, held && draft() ? { ...held, scale: draft()!.scale, shift: draft()!.shift } : null);
+    }, held && draft() ? { item: isMark(held.item) || held.where === "closeup" ? null : held.item, value: held.value, what: held.what, scale: draft()!.scale, shift: draft()!.shift } : null);
     markSegment();
   }
   const seek = (time: number) => document.dispatchEvent(new CustomEvent(SEEK_EVENT, { detail: time }));
@@ -1135,6 +1142,9 @@ export function setupEditor() {
     open: (leg) => openInList(store.activeTeam, { kind: "leg", index: legRuns(project(), activeTeam())[leg]?.first ?? leg }),
     show: showAt,
     seek,
+    held: () => lengths.held,
+    press: (press, event) => lengths.press(press, event),
+    nudge: (item, part, direction, fine) => (part === "place" && isMark(item) ? lengths.shift(item, direction) : lengths.step(item, direction, fine)),
   });
   /** A mark on the bar: its card, and the moment the video shows it. */
   function pickMark(mark: TimelineMark, keyboard: boolean) {
@@ -1219,6 +1229,10 @@ export function setupEditor() {
       refreshForms();
       drawList();
       notify("look");
+    },
+    dropped(item) {
+      if (item.kind === "wait") nextWait.seconds = project().teams[item.team].legs[item.leg].waits[item.index].seconds;
+      editFromTimeline(item.team, item.leg, item.kind, item.index, false);
     },
   });
 

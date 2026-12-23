@@ -1,7 +1,7 @@
 import { MAX_DAYS } from "./clock";
 import { MAX_SWITCHES, tidySwitches } from "./follow";
 import { MAX_AWARDS } from "./points";
-import { MAX_WAITS, WAIT_NOTE } from "./waits";
+import { MAX_WAITS, onGrid, WAIT_NOTE } from "./waits";
 
 /** Grounds that key out cleanly: keying green, keying blue, magenta and black. */
 export const KEY_COLORS = ["#00b140", "#0047bb", "#ff00ff", "#000000"] as const;
@@ -217,6 +217,10 @@ function readLeg(raw: any): Leg {
 
 /** Most camera stops on one leg (or run of legs joined at bend points). */
 export const MAX_CAMERA_STOPS = 4;
+/** Camera detours are at least this share apart. */
+export const STOP_APART = 0.005;
+/** Whether two detours would be too near each other. Exactly `STOP_APART` is not, whatever the rounding makes of it. */
+export const stopsClash = (a: number, b: number) => Math.abs(a - b) < STOP_APART - 1e-9;
 
 /** Most camera moves along one leg. */
 export const MAX_CAMERA_KEYS = 8;
@@ -237,7 +241,7 @@ function readKeys(raw: unknown): CameraKey[] {
     }))
     .sort((a, b) => a.at - b.at)
     // Two moves at the same point would be a hard cut: the later one moves on a little.
-    .map((key, i, keys) => (i > 0 && key.at - keys[i - 1].at < 0.01 ? Object.assign(key, { at: Math.min(0.99, keys[i - 1].at + 0.01) }) : key));
+    .map((key, i, keys) => (i > 0 && key.at - keys[i - 1].at < 0.01 - 1e-9 ? Object.assign(key, { at: Math.min(0.99, keys[i - 1].at + 0.01) }) : key));
 }
 
 /**
@@ -267,7 +271,7 @@ function readCameraStops(raw: unknown): CameraStop[] {
       if (look === "stop" && read.turnBy === undefined) read.turnBy = 90;
       if (look === "place" && read.zoom === undefined) read.zoom = 10;
       return {
-        at: Math.round(number(stop.at, 0.01, 1, 0.5) * 1000) / 1000,
+        at: onGrid(number(stop.at, 0.01, 1, 0.5)),
         hold: number(stop.hold, 0, 30, 3),
         flyIn: number(stop.flyIn, 0.5, 5, 1.5),
         flyOut: number(stop.flyOut, 0.5, 5, 1.5),
@@ -276,7 +280,7 @@ function readCameraStops(raw: unknown): CameraStop[] {
     })
     .filter((stop): stop is CameraStop => stop !== null)
     .sort((a, b) => a.at - b.at);
-  return stops.filter((stop, i) => i === 0 || stop.at - stops[i - 1].at >= 0.005).slice(0, MAX_CAMERA_STOPS);
+  return stops.filter((stop, i) => i === 0 || !stopsClash(stop.at, stops[i - 1].at)).slice(0, MAX_CAMERA_STOPS);
 }
 
 /** Waits along a leg: valid ones only, at most `MAX_WAITS`, sorted, at least 5 % apart. */
@@ -284,7 +288,7 @@ function readWaits(raw: unknown): LegWait[] {
   if (!Array.isArray(raw)) return [];
   const waits = raw.filter((wait) => wait && typeof wait === "object" && typeof wait.at === "number" && Number.isFinite(wait.at) && typeof wait.seconds === "number" && Number.isFinite(wait.seconds))
     .slice(0, MAX_WAITS)
-    .map((wait): LegWait => ({ at: Math.round(number(wait.at, 0.05, 0.95, 0.5) * 100) / 100, seconds: number(wait.seconds, 0.5, 30, 2), note: text(wait.note, 1000).trim().slice(0, WAIT_NOTE).trim() }))
+    .map((wait): LegWait => ({ at: onGrid(number(wait.at, 0.05, 0.95, 0.5)), seconds: number(wait.seconds, 0.5, 30, 2), note: text(wait.note, 1000).trim().slice(0, WAIT_NOTE).trim() }))
     .sort((a, b) => a.at - b.at);
   return waits.filter((wait, i) => i === 0 || wait.at - waits[i - 1].at >= 0.049);
 }

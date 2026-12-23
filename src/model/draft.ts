@@ -1,7 +1,7 @@
 import type { Project } from "./types";
 import { store } from "./store";
 
-// While a length is dragged on the timeline, the change goes to a copy of the project that only the timeline
+// While something is dragged on the timeline, the change goes to a copy of the project that only the timeline
 // and the video read. The project itself is written once, when the drag ends (controller/lengths.ts), so an undo
 // step, an autosave or a late route never sees half a drag.
 
@@ -11,6 +11,8 @@ export interface Draft {
   scale: number;
   /** Seconds the bar's content is moved to the left (the ending grows from the right edge). */
   shift: number;
+  /** Seconds the close-up shows while something in it is dragged: as before, so what is held stays under the hand. */
+  window?: number;
 }
 
 let current: Draft | null = null;

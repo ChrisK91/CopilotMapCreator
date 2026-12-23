@@ -1,6 +1,6 @@
 # Plan: an editing timeline
 
-Status: stages 1 (play head), 2 (lengths) and 3 (close-up) are built, the rest is planned. The owner decided the open questions on 2026-12-23 (Decisions, below). Mocks are in `docs/plans/timeline/` (HTML and PNG).
+Status: stages 1 (play head), 2 (lengths), 3 (close-up) and 4 (dragging in it) are built, the rest is planned. The owner decided the open questions on 2026-12-23 (Decisions, below). Mocks are in `docs/plans/timeline/` (HTML and PNG).
 
 ## In short
 
@@ -231,7 +231,7 @@ Each is one PR, in this order. Sizes: S up to 300 changed lines, M up to 800, L 
 | **1. Play head** (built) | Bar in video time with opening and ending; the dock with play, click to seek and *Map \| Video*; ring on the map; Mini goes. Phones: the bar replaces the slider in the preview. No new editing | `timelineBar.ts`, `timelineMarks.ts` (one time scale), `player.ts` (time in a shared store, no longer modal on computers), `miniPreview.ts` goes, `index.html`, `styles.css` | Unit: scale and marks in both modes. Browser: `timeline`, `editor`, `phone` | M–L, medium |
 | **2. Lengths** (built) | Live picture while dragging; handles for legs (one per run), pause, opening, ending; Escape; switches and pictures move along; Video length | New `model/timelineEdit.ts`, `pace.ts`, `editor.ts`, `history.ts` | Unit: every write and its inverse, moving along, fitting a length, undo. Browser: one drag, one undo step | M, medium |
 | **3. Close-up** (built) | Button and lanes, one selection with the list, "Add at …" with everything the Moment bar offers (also switches and points), one "Use this view"; the Moment bar goes on computers | New `view/legLanes.ts`, `itinerary.ts`, `itemCard.ts`, `player.ts` | Browser: selection both ways; move the Moment bar checks (check `guards.json` first) | L, medium |
-| **4. Dragging in the close-up** | Moves, waits, detours; what a wait does, while dragging and in the card; finer grid | `timelineEdit.ts`, `waits.ts`, `cameraKeys.ts`, `project.ts` (reads 0.1 %) | Unit: time → share → time for all six curves, with and without waits; the wait's sentence. Browser: one drag per kind | M–L, high |
+| **4. Dragging in the close-up** (built) | Moves, waits, detours; what a wait does, while dragging and in the card; finer grid | `timelineEdit.ts`, `waits.ts`, `cameraKeys.ts`, `project.ts` (reads 0.1 %) | Unit: time → share → time for all six curves, with and without waits; the wait's sentence. Browser: one drag per kind | M–L, high |
 | **5. Items on the map** | The switch, pins, selecting, sliding along the leg, map menu, keyboard | New `view/mapItems.ts`, `EditorMap.ts`, `Route.ts` (nearest place near a share), `timelineEdit.ts` | Unit: place → share → place, on an out-and-back route and a run. Browser: `map-controls` | M, medium |
 | **5b. View frames** | A holding detour's view as a frame on the map: drag to move, pull to zoom, keyboard too | `mapItems.ts`, `cameraStops.ts` | Unit: frame ↔ view. Browser: one drag | M, medium |
 | **6. Phones** | Item card with − and +, which replaces the Moment bar there; the hint | `timelineBar.ts`, `player.ts`, `tips.ts` | `phone`: 44 px, no sideways scrolling, the hint shows once | M, low |
@@ -269,10 +269,22 @@ Each is one PR, in this order. Sizes: S up to 300 changed lines, M up to 800, L 
 - *Use the map's angle*, *Use map zoom* (a leg's own camera) and the opening's *Use the map's view* stay: they are not cards and say what they take.
 - The rules of the Moment bar moved to `controller/moment.ts`, shared by the menu and the phones' bar.
 
+**Stage 4 as built** (`docs/areas/timeline.md` → Dragging in the close-up). Decided on the way:
+
+- Camera switches can't be dragged yet: the close-up doesn't show them. That comes with the *Camera with* lane (stage 7).
+- A move's edge is on the side away from its point: left for "Ends here" and automatic moves, right for "Starts here", both for "Centred". The point itself moves with the item.
+- Detours stop at each other with their flights, also those of the legs before and after; one that is dragged into a wait goes to its nearer side.
+- The label lies over the close-up's title and the bracket in place of the times, so neither covers a lane. The dashed box shows for moves and detours too.
+- A wait's stepper stops at the limit too (80 % of the leg). Waits of a file that are longer than that show as they play and the card says how long they are.
+- *Make the leg … longer* adds what is still missing for the marker's old speed, and goes away once it was used.
+- After a pause the close-up shows at least a second more, greyed: at the window's edge there would be no room to pull it on.
+- Arrow keys: Shift moves by 0.1 s, Alt changes the length by 0.5 s, both by 0.1 s. The edges aren't tab stops of their own; the value is said by a status line.
+- *Add at …* still puts new moves and waits on whole percents.
+
 **Why the play head is stage 1:** everything else needs it, it helps everyone at once, and it changes no project data. It also settles the hardest question, whether video and timeline live well side by side, before any drag code exists.
 
 **Why the map comes after the dragging:** it writes the same values through the same functions; only the way from a pointer to a place is new.
 
 **In between:** the trip-clock bar is in video time from stage 1. Until stage 7 a click on a leg opens its times in the panel, as today. Old versions of the app would round a wait's finer place (stage 4) to a whole percent: harmless.
 
-*Camera handles on the timeline* leaves TODO.md with stages 3 and 4 (without the handles for follow switches, which come with 7).
+*Camera handles on the timeline* leaves TODO.md with stages 3 and 4 (without the handles for follow switches, which come with 7: TODO.md keeps those).

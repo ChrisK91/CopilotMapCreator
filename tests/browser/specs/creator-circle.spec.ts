@@ -302,9 +302,9 @@ test("creator circle: the preview bar's notes, the notes of an open leg, the 3D 
   leg = await openLeg(page, 0);
   await openLegPanel(leg, "Camera");
   const waits = leg.locator(".leg-waits");
-  await expect(waits).toContainText("The leg still lasts 4 s");
+  await expect(waits).toContainText("the leg's 4\u00a0s");
   await setIn(leg.locator('input[aria-label="Duration of leg 1 in seconds"]'), 10);
-  await expect(waits).toContainText("lasts 10 s");
+  await expect(waits).toContainText("the leg's 10\u00a0s");
 
   // The 3D mode decides what an open leg offers: Turns, and the flat-video advice.
   await first(zf); await page.click("#tab-route");

@@ -113,6 +113,115 @@ test("close-up: one selection with the list, through undo and Map | Video, keybo
   await expect(page.locator("#add-button")).toBeHidden();
 });
 
+test("close-up: dragging a wait, a move, a detour and the pause, cancel, one undo step, keys, a longer leg", async ({ app: page }) => {
+  test.setTimeout(120_000);
+  const total = await trip(page);
+  await page.click("#closeup-button");
+  await page.locator("#timeline .segment").nth(1).click();
+  // Out of the way: things stick to the play head.
+  await scrubSeconds(page, 5.3, total);
+  const closeup = page.locator("#leg-closeup"), item = (id: string) => closeup.locator(`.lane-item[data-key="${id}"]`);
+  const label = closeup.locator(".closeup-held"), card = page.locator(".leg").nth(1).locator(".leg-waits .item-card > details");
+  const text = async (target: ReturnType<typeof item>) => (await target.innerText()).replaceAll("\u00a0", " ").trim();
+  /** The leg in the project, and in what the browser keeps. */
+  const leg = async () => { const { waits, keys, cameraStops, hold, duration } = (await saveProject(page)).teams[0].legs[1]; return { waits, keys, cameraStops, hold, duration }; };
+  const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem("waypoint-slop:autosave")!).teams[0].legs[1].waits[0].seconds);
+  const px = async () => (await item("wait:0").boundingBox())!.width / (await leg()).waits[0].seconds;
+  /** Takes an item in its middle, or by an edge, and moves it by `seconds`, still holding it. */
+  const drag = async (id: string, edge: "start" | "end" | null, seconds: number) => {
+    const target = edge ? item(id).locator(`[data-grip=${edge}]`) : item(id);
+    await target.scrollIntoViewIfNeeded();
+    const scale = await px(), box = (await target.boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + seconds * scale, y, { steps: 6 });
+  };
+  const start = await leg();
+
+  // Stretching the wait: the leg keeps its length and says so, the wait as it was stays as a dashed box.
+  const before = (await item("wait:0").boundingBox())!;
+  await drag("wait:0", "end", 1);
+  expect(await text(label)).toBe("Lunch 2 s · the way takes 2 s instead of 3 s");
+  await expect(closeup.locator(".closeup-stays")).toHaveText("the leg stays 4\u00a0s");
+  const [now, was] = [(await item("wait:0").boundingBox())!, (await closeup.locator(".lane-was").boundingBox())!];
+  expect(now.width).toBeCloseTo(before.width * 2, -1);
+  expect(now.x, "its start moves to the left").toBeLessThan(before.x - 20);
+  expect([was.x, was.width].map(Math.round)).toEqual([before.x, before.width].map(Math.round));
+  expect(await time(page), "the video stands at the wait's end").toBeCloseTo(8, 1);
+  await settle(page);
+  expect(await kept(), "half a drag isn't saved").toBe(1);
+  await page.mouse.up();
+  await expect(label).toHaveCount(0);
+  expect((await leg()).waits).toEqual([{ at: 0.5, seconds: 2, note: "Lunch" }]);
+  // Its card opens and says what the wait costs. One undo step.
+  await expect(card).toHaveAttribute("open", "");
+  expect(await text(card.locator(".wait-cost"))).toBe("Comes out of the leg's 4 s: the marker does the way in 2 s, 2 × as fast as without waits. Make the leg 2 s longer");
+  await page.click("#undo-button");
+  expect(await leg()).toEqual(start);
+  // It gets no longer than the leg allows, and says why; Escape puts it and the play head back.
+  const head = await time(page);
+  await drag("wait:0", "end", 4);
+  await expect(label).toContainText("waits take at most 80");
+  await page.keyboard.press("Escape");
+  await expect(label).toHaveCount(0);
+  await page.mouse.up();
+  expect(await leg()).toEqual(start);
+  expect(await time(page)).toBe(head);
+
+  // The wait itself, a move (its time), an automatic move's edge, a detour up to the arrival, its stay, the pause.
+  await drag("wait:0", null, 0.3);
+  await expect(label).toContainText("Lunch from 0:06.8");
+  await page.mouse.up();
+  expect((await leg()).waits[0].at).toBeCloseTo(0.6, 2);
+  await drag("move:0", null, 0.4);
+  await page.mouse.up();
+  expect((await leg()).keys[0].at).toBeCloseTo(0.3, 2);
+  await drag("move:1", "start", 1);
+  await expect(label).toContainText("Move 2 takes 1\u00a0s");
+  await page.mouse.up();
+  expect((await leg()).keys[1]).toMatchObject({ at: 0.8, seconds: 1, anchor: "end" });
+  await drag("detour:0", null, 2.77);
+  await expect(label).toContainText("Detour 1 on arrival");
+  await page.mouse.up();
+  expect((await leg()).cameraStops[0].at).toBe(1);
+  await drag("detour:0", "end", 0.5);
+  await page.evaluate(() => window.dispatchEvent(new PointerEvent("pointercancel", { pointerId: 1 })));
+  await expect(label).toHaveCount(0);
+  await page.mouse.up();
+  expect((await leg()).cameraStops[0].hold).toBe(1);
+  await drag("detour:0", "end", 0.5);
+  await page.mouse.up();
+  expect((await leg()).cameraStops[0].hold).toBe(1.5);
+  await drag("pause:0", "end", 0.5);
+  await expect(label).toContainText("Pause 2.5\u00a0s");
+  await page.mouse.up();
+  expect((await leg()).hold).toBe(2.5);
+
+  // Keys: Shift moves, Alt changes the length, in tenths with both. The item keeps the keyboard and the value is said.
+  const said = page.locator("#closeup-said");
+  await item("move:0").focus();
+  await page.keyboard.press("Shift+ArrowLeft");
+  await expect(said).toHaveText(/^Move 1 at 0:06\.1, 2[78]\u00a0% of the time$/);
+  await expect(item("move:0")).toBeFocused();
+  await item("wait:0").focus();
+  await page.keyboard.press("Alt+ArrowRight");
+  await page.keyboard.press("Alt+Shift+ArrowRight");
+  await expect(said).toHaveText(/^Lunch 1\.6\u00a0s, the way takes 2\.4\u00a0s/);
+  await expect(item("wait:0")).toBeFocused();
+  expect((await leg()).waits[0].seconds).toBe(1.6);
+
+  // The other way: the leg gets longer by the wait, the way takes as long as without it, and there is no more to add.
+  await item("wait:0").click();
+  await card.locator(".wait-longer").click();
+  expect((await leg()).duration).toBe(5.6);
+  await expect(card.locator(".wait-cost")).toContainText("does the way in 4\u00a0s");
+  await expect(card.locator(".wait-longer")).toBeHidden();
+  await page.click("#undo-button");
+  expect((await leg()).duration).toBe(4);
+  await expect(card.locator(".wait-longer")).toBeVisible();
+});
+
 test("Add at …: the play head's place, what is there already, a new item picked", async ({ app: page }) => {
   const total = await trip(page);
   await page.click("#closeup-button");

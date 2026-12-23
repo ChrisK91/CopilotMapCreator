@@ -36,17 +36,19 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = 
  * A number field with − and + buttons, easier to use on phones than typing.
  * `onChange` gets the clamped value after every step or edit.
  */
-export function stepper(options: { value: number; min: number | (() => number); max: number; step?: number; label: string; unit?: string; onChange(value: number): void; describe?: (value: number) => string;
+export function stepper(options: { value: number; min: number | (() => number); max: number | (() => number); step?: number; label: string; unit?: string; onChange(value: number): void; describe?: (value: number) => string;
   /** Zero means "nothing": stepping or typing onto it goes on to the next value on the other side (±step). */
   skipZero?: boolean;
   /** Shown instead of "0 s" when the value is zero (e.g. "auto"). */
   zeroLabel?: string }) {
-  const { max, step = 1, label, unit, onChange, describe, skipZero, zeroLabel } = options;
+  const { step = 1, label, unit, onChange, describe, skipZero, zeroLabel } = options;
   const minOf = () => (typeof options.min === "function" ? options.min() : options.min);
+  const maxOf = () => (typeof options.max === "function" ? options.max() : options.max);
+  const max = maxOf();
   // A word for the value next to it (e.g. a zoom's "City").
   const words = describe ? h("output", { class: "stepper-words", "aria-hidden": "true" }, describe(options.value)) : null;
   const decimals = step < 1 ? 1 : 0;
-  const clamp = (value: number) => Math.max(minOf(), Math.min(max, Math.round(value / step) * step));
+  const clamp = (value: number) => Math.max(minOf(), Math.min(maxOf(), Math.round(value / step) * step));
   const input = h("input", { type: "number", inputMode: "decimal", min: minOf(), max, step, value: options.value, "aria-label": label, class: "stepper-input" });
   /** The last value the stepper gave out: the side of zero that a skipped zero goes on to. */
   let previous = options.value;
@@ -68,10 +70,13 @@ export function stepper(options: { value: number; min: number | (() => number); 
     let next = clamp(value);
     if (skipZero && next === 0) next = previous > 0 ? -step : step;
     input.min = String(minOf());
+    input.max = String(maxOf());
     setValue(next);
     onChange(next);
   };
   input.addEventListener("change", () => set(skipZero ? (input.value === "" || !Number.isFinite(Number(input.value)) ? previous : Number(input.value)) : Number(input.value) || minOf()));
+  // Limits can depend on other settings: the browser's own arrow keys need them as they are now.
+  input.addEventListener("focus", () => { input.min = String(minOf()); input.max = String(maxOf()); });
   // − and + are drawn, not typed: font glyphs sit low in the box (Archivo's by about 1.4 px).
   const button = (glyph: IconName, delta: number, name: string) => h("button", {
     type: "button", class: "stepper-button", "aria-label": `${name} ${label}`,

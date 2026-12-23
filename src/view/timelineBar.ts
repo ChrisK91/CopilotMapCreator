@@ -29,8 +29,8 @@ export interface TimelineActions {
   watch(time: number): void;
 }
 
-/** While a length is dragged: which, what its label says, and the bar as it was before the drag (`Draft`). */
-export interface Dragged { item: LengthItem; value: number; what: string; scale: number; shift: number }
+/** While something is dragged: which length and what its label says (null: it is in the close-up, with its own label), and the bar as it was before the drag (`Draft`). */
+export interface Dragged { item: LengthItem | null; value: number; what: string; scale: number; shift: number }
 
 /** Marks closer than this (px) become one "+n" pill. */
 const CLUSTER_GAP = 22;
@@ -133,7 +133,7 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
   tracks.after(hover, detail);
   root.classList.toggle("has-teams", several);
   root.setAttribute("aria-label", schedules ? "Timeline on the trip clock: click to move the play head" : "Timeline: click to move the play head, drag the end of a leg to change its seconds");
-  if (dragged) dragLabel(project, real, dragged, rows, active);
+  if (dragged?.item) dragLabel(project, real, dragged as Dragged & { item: LengthItem }, rows, active);
 
   /** Everything the phone's ‹ › go through: the active team's marks and legs, in time order. */
   const steps = () => {
@@ -347,7 +347,7 @@ function refocus(root: HTMLElement, key: string) {
 }
 
 /** The value beside the dragged edge, what it sticks to and how long the video gets. */
-function dragLabel(project: Project, real: Timeline, { item, value, what, scale, shift }: Dragged, rows: Row[], active: number) {
+function dragLabel(project: Project, real: Timeline, { item, value, what, scale, shift }: Dragged & { item: LengthItem }, rows: Row[], active: number) {
   const row = rows["team" in item ? item.team : active] ?? rows[0];
   const at = Math.max(0, Math.min(1, (edgeTime(project, real, item) - shift) / scale));
   row.element.append(h("span", { class: "timeline-length", "aria-hidden": "true", style: `left: ${at * 100}%; transform: translateX(${-at * 100}%)` },

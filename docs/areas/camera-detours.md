@@ -12,6 +12,7 @@ Camera detours (`leg.cameraStops`, in code still "camera stops", `model/cameraSt
 - A detour plays when the camera follows its team or shows everyone; another team's perspective leaves it out. Zooming on the marker and circling need a followed team.
 - Edited in a leg's Camera group ("Camera detours", one-line cards) and added at the play head with *Add at …* (phones: the Moment bar): Hold this view, Zoom in, Circle the stop; a leg's *After arriving* also offers *Circle the stop*.
 - Each detour says why it doesn't play, when the marker is out of the picture, and when the video or the pause ends before it is back; where one change fixes it, a one-tap fix.
+- In the close-up of a leg a detour can be dragged to another moment (up to the arrival) and by its edge to stay longer (timeline.md).
 - Detours show as bands on the timeline and as rows in the markers CSV (not chapters).
 - Splitting and joining runs keeps them; removing a stop says when its leg's detours went with it.
 

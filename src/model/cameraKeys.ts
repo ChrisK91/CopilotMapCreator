@@ -8,7 +8,7 @@ import type { Timeline } from "./clock";
 import type { Part } from "./parts";
 import { MAX_CAMERA_KEYS } from "./project";
 import { legRuns } from "./runs";
-import { MAX_WAITS, runSeconds, waitedProgress, waitSpans } from "./waits";
+import { MAX_WAITS, runSeconds, waitedProgress, waitsClash, waitSpans } from "./waits";
 import { MAX_PITCH, normalizeBearing } from "./view3d";
 import type { CameraKey, LatLng, Leg, Project, Team } from "./types";
 
@@ -17,7 +17,8 @@ import type { CameraKey, LatLng, Leg, Project, Team } from "./types";
  * searching outwards (later first) from `wanted`, between 1 % and 99 % of the leg.
  */
 export function freeKeyAt(keys: CameraKey[], wanted: number, grid = 0.05, except?: CameraKey): number | null {
-  const taken = (at: number) => keys.some((key) => key !== except && Math.abs(key.at - at) < grid / 2);
+  // A move dragged on the timeline can lie between two steps: moves are at least 1 % apart, as when a file is read.
+  const taken = (at: number) => keys.some((key) => key !== except && Math.abs(key.at - at) < Math.max(grid / 2, 0.01 - 1e-6));
   const steps = Math.ceil(1 / grid);
   for (let step = 0; step <= steps; step += 1) {
     for (const at of [wanted + step * grid, wanted - step * grid]) {
@@ -144,7 +145,7 @@ export function waitSpot(project: Project, timeline: Timeline, at: number, part:
   if (share < 0.05) return { ok: false, reason: `${who} has only just set off: waits go between 5 % and 95 % of the way.` };
   if (share > 0.95) return { ok: false, reason: `${who} is nearly there: waits go between 5 % and 95 % of the way.` };
   if (waits.length >= MAX_WAITS) return { ok: false, reason: `Leg ${run.first + 1} already has ${MAX_WAITS} waits.` };
-  const near = waits.findIndex((wait) => Math.abs(wait.at - share) < 0.049);
+  const near = waits.findIndex((wait) => waitsClash(wait.at, share));
   if (near >= 0) return { ok: false, reason: `Too close to wait ${near + 1}: waits are at least 5 % of the way apart.` };
   return { ok: true, team, leg: run.first, at: share, seconds, inWait: null };
 }

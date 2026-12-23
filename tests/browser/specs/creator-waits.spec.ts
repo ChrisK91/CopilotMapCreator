@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "../fixtures";
 import { creatorDetourTrip, creatorStart, scrubSeconds } from "../creator";
-import { addHere, closePreview, COMPUTER, COVERED, loadProject, openPreview, saveProject, settle, stageIdle } from "../helpers";
+import { addHere, closePreview, COMPUTER, COVERED, loadProject, openLeg, openLegPanel, openPreview, saveProject, settle, stageIdle } from "../helpers";
 
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 const attr = async (page: any, name: string) => (await page.locator("#stage").getAttribute(name)) ?? "";
@@ -100,6 +100,12 @@ test("creator waits: still marker, captions, trip clock, waits from the preview"
   await scrubSeconds(page, 5.0, 10 * n); const inWait = await attr(page, "data-banner");
   await closePreview(page);
   expect([early, inWait]).toEqual(["", "Ferry"]);
+  // The card says what the wait costs; how long the leg is comes from its times, so there is no way to make it longer.
+  const timed = await openLeg(page, 0);
+  await openLegPanel(timed, "Timing");
+  await timed.locator(".leg-waits .card-line").click();
+  await expect(timed.locator(".wait-cost")).toContainText("Comes out of the leg's 10\u00a0s: the marker does the way in 8\u00a0s");
+  await expect(timed.locator(".wait-longer")).toBeHidden();
   first.waits = [];
 
   // Adding a wait at the moment on screen, with "Add at …" (the leg has two camera moves).

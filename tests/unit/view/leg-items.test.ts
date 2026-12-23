@@ -55,6 +55,10 @@ describe.each([["seconds", false], ["trip clock", true]] as const)("a leg's item
     expect(by["detour:0"].end - by["detour:0"].start).toBeCloseTo(0.5 + 1.5 + by["detour:0"].flyOut!, 6);
     expect(by["caption:0"]).toMatchObject({ start: by["wait:0"].start, pick: { kind: "wait", index: 0 } });
     expect(by["event:0"].start).toBeCloseTo(view.arrive, 6);
+    // What can be dragged: on the trip clock the wait at the stop is a matter of its times. After a pause there is room to pull it on.
+    expect(["wait:0", "move:0", "move:1", "detour:0", "pause:0", "clockwait:0", "event:0"].filter((id) => by[id]?.drag)).toEqual(["wait:0", "move:0", "move:1", "detour:0", ...(clock ? [] : ["pause:0"])]);
+    if (!clock) expect(view.end).toBeGreaterThanOrEqual(view.until + 1);
+    expect(legView(project, timeline, routes, 0, 1, 20)!.end, "while dragging it keeps its scale").toBe(view.start + 20);
   });
 
   it("seconds and places on the bar lead to each other, and the ruler is the video's", () => {
