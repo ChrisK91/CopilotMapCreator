@@ -48,7 +48,7 @@ CLAUDE.md (section 3) keeps only the general lessons; these are the area-specifi
 - **Without terrain, `map.project` ignores heights:** it projects every place at the camera's height. While the camera is raised (following a plane), ground markers are projected by the app (`onGround`).
 - **On the globe, `elevation` does nothing and `map.project` knows neither heights nor what is behind the planet.** Flat sums put flight arcs beside the globe. Use `model/globe.ts` for anything in the air there, and hide what the planet covers (`clear`).
 - **Flat sums can't frame a large trip on the globe.** `fitPoints` put half a world trip behind the planet. From about 12° on use `model/ending.ts` (`tripOnGlobe`, `globeFrame`).
-- **A tilt pushes the globe down in the frame**, under the distance card. To move it, use `Camera.shift`. It is MapLibre's padding, which stays set: give it with every `jumpTo`, also 0.
+- **A tilt pushes the globe down in the frame**, under the distance card. To move it, use `Camera.shift`. It is MapLibre's padding, which stays set: give it with every `jumpTo`, also 0. It moves the map by half the frame at most; the overlay must stop there too.
 - **Turn the globe by longitude alone**, at one latitude and zoom, and not through `mix`: a blend takes the short way round and changes the globe's size. A flight out against the turn makes the camera swing back and forth (`outroWay`).
 
 ## UI

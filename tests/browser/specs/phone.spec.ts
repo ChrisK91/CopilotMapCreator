@@ -216,6 +216,8 @@ for (const size of [{ width: 390, height: 844 }, { width: 362, height: 780 }]) t
   await fits("ending");
   const takes = card.locator('input[aria-label="Seconds of the ending"]');
   await expect(takes).toHaveValue("3");
+  // The preview covers the map: its view can't be taken here, unseen.
+  await expect(card.locator('option[value="view"]')).toBeDisabled();
   await card.getByRole("combobox").selectOption({ label: "The last stop" });
   await card.getByRole("button", { name: "More Seconds of the ending" }).tap();
   await expect(takes).toHaveValue("3.5");

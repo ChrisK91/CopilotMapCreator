@@ -22,7 +22,7 @@ import { applyPace, fitLength } from "../model/pace";
 import { openedTrip, Places, tripTimes } from "../model/places";
 import { Route } from "../model/Route";
 import { endingSeconds } from "../model/ending";
-import { chooseEnding, drawEndingChoice, endingHint } from "../view/endingField";
+import { chooseEnding, drawEndingChoice, endingHint, mapShown, takeEndView } from "../view/endingField";
 import { autoLength, isMark, isSwitch, lengthOf, setLength, timeAtSpot, wayOn } from "../model/timelineEdit";
 import { draft, shownProject } from "../model/draft";
 import { legRuns, syncRun, tidyRuns } from "../model/runs";
@@ -523,6 +523,7 @@ export function setupEditor() {
     $("#ending-auto").hidden = outro === null;
     drawEndingChoice(endShowsSelect, project());
     $("#end-view-set").hidden = endShows !== "view";
+    $<HTMLButtonElement>("#end-view-set").disabled = !mapShown();
     const hint = $("#ending-hint");
     const words = endingHint(project(), lookChanged);
     hint.hidden = !words.length;
@@ -534,12 +535,16 @@ export function setupEditor() {
     lookChanged();
   });
   const endShowsSelect = $<HTMLSelectElement>("#end-shows");
-  const choose = (shows: Project["video"]["endShows"]) => {
-    if (chooseEnding(project(), shows)) lookChanged();
-    else drawEnding();
+  const chosen = (done: boolean) => {
+    if (done) return lookChanged();
+    drawEnding();
+    setStatus("The map isn't on screen yet, so its view can't be used. Show the map and choose again.");
   };
-  endShowsSelect.addEventListener("change", () => choose(endShowsSelect.value as Project["video"]["endShows"]));
-  $("#end-view-set").addEventListener("click", () => choose("view"));
+  endShowsSelect.addEventListener("change", () => chosen(chooseEnding(project(), endShowsSelect.value as Project["video"]["endShows"])));
+  $("#end-view-set").addEventListener("click", () => chosen(takeEndView(project())));
+  // Whether the map's view can be taken follows what the picture shows.
+  let endingFor = playhead.view;
+  onPlayhead(() => { if (playhead.view !== endingFor) { endingFor = playhead.view; drawEnding(); } });
   /**
    * What the editor map shows inside the video frame, as a camera view (the zoom raised from the
    * map's size to the frame's). The frame guide is only drawn in the Video tab, so its box is

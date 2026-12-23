@@ -4,9 +4,11 @@ import { CARD_HEIGHT, CARD_RAISE, endingSeconds, FRAME_PAD, TURNING_SECONDS, tur
 import { angleBetween, discRadius, globeView } from "../../../src/model/globe";
 import { defaultLeg } from "../../../src/model/modes";
 import { videoParts } from "../../../src/model/parts";
+import { pictures, playhead } from "../../../src/model/playhead";
 import { createStop, emptyProject, readProject, serializeProject } from "../../../src/model/project";
 import { autoLength, lengthOf, setLength } from "../../../src/model/timelineEdit";
 import type { Aspect, LatLng, Project } from "../../../src/model/types";
+import { chooseEnding, takeEndView } from "../../../src/view/endingField";
 import { frameSize } from "../../../src/view/scene";
 import { trip, turn } from "../helpers/frames";
 
@@ -118,6 +120,28 @@ describe("the size of the globe", () => {
     }
   });
 
+  it("a trip across the far north is seen from above it: in view, and the map's middle stays in the frame", () => {
+    const [tromso, barrow, helsinki, fairbanks]: LatLng[] = [[69.6, 18.9], [71.3, -156.8], [60.2, 24.9], [64.8, -147.7]];
+    // The last one is too wide for a view from there; without a card it needs no room either.
+    for (const places of [[tromso, barrow], [helsinki, fairbanks], [[-54.8, -68.3], [-77.8, 166.7]], [[45, -100], [80, 80], [45, 80]]] as LatLng[][]) {
+      for (const aspect of ["16:9", "9:16"] as Aspect[]) {
+        const project = flights(places, { aspect });
+        const { frames, duration, routes } = trip(project);
+        const size = frameSize(project);
+        for (const { camera } of frames([0, duration])) {
+          if (places.length === 2) expect(Math.abs(camera.center[0]), "above it").toBeGreaterThan(65);
+          // MapLibre moves the picture by half the frame at most; beyond that the marker came loose from the map.
+          expect(Math.abs(camera.shift ?? 0), `${places[0]} ${aspect}`).toBeLessThanOrEqual(size.height / 2);
+          for (const at of routes[0].points.map(globeView(camera, size))) {
+            expect(at!.clear, "in front").toBe(0);
+            expect(Math.abs(at!.x)).toBeLessThan(size.width / 2);
+            expect(Math.abs(at!.y - (camera.shift ?? 0))).toBeLessThan(size.height / 2);
+          }
+        }
+      }
+    }
+  });
+
   it("a trip on one side stands still there, all of it in view; a small one is framed as on the flat map", () => {
     for (const places of [[FRISCO, [40.7, -74]], [TOKYO, FRISCO], [[51.5, -0.1], [40.7, -74]], [BERLIN, [14, 100]]] as LatLng[][]) {
       const project = flights(places);
@@ -170,6 +194,46 @@ describe("the ending's length and choice", () => {
     Object.assign(project.stops[1], { lat: 48, lng: 11 });
     Object.assign(project.stops[2], { lat: 47, lng: 9 });
     expect(endingSeconds(project)).toBe(3);
+  });
+
+  it("a few seconds set for an ending that stood still don't become a whirl: the whole globe stands still, until the turn is chosen", () => {
+    for (const outro of [0.5, 3]) {
+      const project = flights(AROUND, { outro });
+      const late = ending(project, outro / 60).slice(45);
+      const { zoom, shift, center } = ending(flights(AROUND)).at(-1)!;
+      expect(late.at(-1)).toMatchObject({ zoom, shift });
+      expect(turn(late.at(-1)!.center[1], center[1])).toBeCloseTo(0, 6);
+      expect(new Set(late.map(({ center }) => center[1])).size, "still").toBe(1);
+      project.video.endShows = "turn";
+      expect(goes(ending(project, outro / 60)).east).toBeCloseTo(360, 6);
+    }
+  });
+
+  it("the map's view is taken once, and only while the map shows; choosing it again goes back to it", () => {
+    const { video } = flights(AROUND);
+    const project = { video } as Project;
+    const map = { center: [47, 8] as LatLng, zoom: 6, pitch: 0, bearing: 0 };
+    try {
+      expect(chooseEnding(project, "view"), "no map yet").toBe(false);
+      pictures.map = () => map;
+      playhead.view = "video";
+      expect(chooseEnding(project, "view"), "the map is behind the video").toBe(false);
+      expect([video.endShows, video.endView]).toEqual(["auto", null]);
+      playhead.view = "map";
+      expect(chooseEnding(project, "view")).toBe(true);
+      expect(video).toMatchObject({ endShows: "view", endView: map });
+      chooseEnding(project, "auto");
+      map.zoom = 9;
+      playhead.view = "video";
+      expect(chooseEnding(project, "view")).toBe(true);
+      expect(video).toMatchObject({ endShows: "view", endView: { zoom: 6 } });
+      playhead.view = "map";
+      expect(takeEndView(project)).toBe(true);
+      expect(video.endView).toMatchObject({ zoom: 9 });
+    } finally {
+      playhead.view = "map";
+      pictures.map = () => null;
+    }
   });
 
   it("each part decides for its own stretch", () => {

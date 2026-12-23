@@ -156,8 +156,8 @@ export class Stage {
     const terrain = this.map.getTerrain();
     const elevation = camera.elevation !== undefined ? camera.elevation * (terrain ? terrain.exaggeration ?? 1 : 1) : undefined;
     if (this.map.getCenterClampedToGround() !== (elevation === undefined)) this.map.setCenterClampedToGround(elevation === undefined);
-    // Room below or above moves the whole picture up or down.
-    this.shift = camera.shift ?? 0;
+    // Room below or above moves the whole picture up or down. The map keeps its middle in the frame: so does the overlay.
+    this.shift = Math.max(-this.height / 2, Math.min(this.height / 2, camera.shift ?? 0));
     const padding = { top: Math.max(0, -2 * this.shift), bottom: Math.max(0, 2 * this.shift), left: 0, right: 0 };
     this.map.jumpTo({ center: [center[1], center[0]], zoom, pitch, bearing, padding, ...(elevation !== undefined ? { elevation } : {}) });
     this.markers = this.placeMarkers(frame);

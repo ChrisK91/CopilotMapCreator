@@ -424,8 +424,8 @@ export function setupPhoneCard(root: HTMLElement, hooks: CardHooks) {
     const shows = h("select", { "aria-label": "Ending shows", on: { change: () => { if (chooseEnding(project, shows.value as Project["video"]["endShows"])) changed(); else refresh(); } } }) as HTMLSelectElement;
     const hint = h("p", { class: "hint", role: "status" });
     const refresh = () => {
-      drawEndingChoice(shows, project);
-      const words = endingHint(project, changed);
+      drawEndingChoice(shows, project, true);
+      const words = endingHint(project, changed, true);
       hint.hidden = !words.length;
       hint.replaceChildren(...words);
     };

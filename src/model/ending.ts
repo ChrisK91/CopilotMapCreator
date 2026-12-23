@@ -10,7 +10,7 @@ import type { LatLng, Project, VideoSettings } from "./types";
 /** Seconds of an automatic ending: as long as before, or long enough for the globe to turn. */
 export const ENDING_SECONDS = 3;
 export const TURNING_SECONDS = 6;
-/** A turn in fewer seconds than this is hard to watch (the panel says so). */
+/** A turn in fewer seconds than this is hard to watch: only a chosen one plays, and the panel says so. */
 export const FAST_TURN = 4;
 
 /** A trip fits on one side when all of it is this near (degrees) the middle of the view, which stays this far from the poles. */
@@ -98,9 +98,9 @@ export function tripOnGlobe(lines: LatLng[][]): TripOnGlobe | null {
   const ways = lines.filter((line) => line.length);
   const points = thinned(ways);
   if (!points.length) return null;
-  const near = smallestCircle(points, -ONE_SIDE, ONE_SIDE);
-  // A trip in the far north or south is seen from right above it.
-  const side = near.angle < ONE_SIDE / 2 ? smallestCircle(points, -FAR_LATITUDE, FAR_LATITUDE) : near;
+  // A trip in the far north or south is seen from right above it, also one across the pole; only a very large one isn't.
+  const polar = smallestCircle(points, -FAR_LATITUDE, FAR_LATITUDE);
+  const side = polar.angle < ONE_SIDE / 2 ? polar : smallestCircle(points, -ONE_SIDE, ONE_SIDE);
   const lats = points.map(([lat]) => lat);
   const lat = wholeLatitude((Math.min(...lats) + Math.max(...lats)) / 2);
   const home = ways[0][0];
@@ -176,18 +176,20 @@ export function globeFrame({ all, points, side }: TripOnGlobe, frame: FrameSize,
   const box = (zoom: number) => {
     const places = points.map(globeView({ ...whole, zoom }, frame)).flatMap((place) => (place ? [place] : []));
     const ys = places.map(({ y }) => y);
-    return { x: Math.max(...places.map(({ x }) => Math.abs(x))), top: Math.min(...ys), bottom: Math.max(...ys) };
+    const [top, bottom] = [Math.min(...ys), Math.max(...ys)];
+    // The map can't put its middle outside the frame.
+    const shift = Math.max(-frame.height / 2, Math.min(frame.height / 2, (top + bottom) / 2 - middle));
+    const off = Math.max(middle - (top - shift), bottom - shift - middle);
+    return { shift, fits: Math.max(...places.map(({ x }) => Math.abs(x))) * 2 <= width && off * 2 <= height };
   };
   let [low, high] = [whole.zoom, 14];
   for (let step = 0; step < 24; step += 1) {
     const zoom = (low + high) / 2;
-    const { x, top, bottom } = box(zoom);
-    if (x * 2 <= width && bottom - top <= height) low = zoom; else high = zoom;
+    if (box(zoom).fits) low = zoom; else high = zoom;
   }
   // With the distance card (`insetBottom`), a globe with both its sides in the frame stands above it too.
   if (discRadius(low, side.center[0], frame) * 2 < (insetBottom ? Math.max(frame.width, frame.height) : frame.height)) return whole;
-  const { top, bottom } = box(low);
-  return { ...whole, zoom: low, shift: (top + bottom) / 2 - middle };
+  return { ...whole, zoom: low, shift: box(low).shift };
 }
 
 /** The opening of a trip around the globe: the whole planet, from the side of its first stop. */
@@ -198,8 +200,9 @@ export const facing = ([lat, lng]: LatLng, frame: FrameSize, room: Room) => whol
 /** Trips as last asked for: the same stops give the same answer (a frame asks many times). */
 const turning = new WeakMap<Project, { trip: unknown[]; around: boolean }>();
 
-/** Whether the trip goes around the globe, from its stops and drawn tracks alone, so its length doesn't wait for routes. */
-function goesAround(project: Project): boolean {
+/** Whether the trip goes around it, on the globe, from its stops and drawn tracks alone, so its length doesn't wait for routes. */
+export function goesAround(project: Project): boolean {
+  if (project.video.view !== "globe") return false;
   const trip: unknown[] = [];
   for (const team of project.teams) {
     trip.push(team);
@@ -219,11 +222,15 @@ function goesAround(project: Project): boolean {
   return around;
 }
 
-/** Whether the globe turns at the end: chosen, or automatic and the trip (or part: its ways) goes around it. */
+/**
+ * Whether the globe turns at the end: chosen, or automatic, when the trip (or part: its ways) goes around it and the
+ * ending has the time. A few seconds set before, for an ending that stood still, don't become a whirl.
+ */
 export function endingTurns(project: Project, ways?: LatLng[][]): boolean {
-  const { view, endShows } = project.video;
+  const { view, endShows, outro } = project.video;
   if (view !== "globe" || (endShows !== "auto" && endShows !== "turn")) return false;
   if (endShows === "turn") return true;
+  if (outro !== null && outro < FAST_TURN) return false;
   return ways ? tripOnGlobe(ways)?.around ?? false : goesAround(project);
 }
 
