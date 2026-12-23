@@ -1,4 +1,4 @@
-import type { LegTimes, Timeline } from "../model/clock";
+import type { Timeline } from "../model/clock";
 import { formatClock } from "../model/clock";
 import { stopById } from "../model/project";
 import { legRuns } from "../model/runs";
@@ -7,7 +7,6 @@ import { runSeconds, waitSpans } from "../model/waits";
 import { ORBIT_TURN, orbitMotion, stopFlyOut, stopShare } from "../model/cameraStops";
 import { zoomName } from "../model/cameraPresets";
 import { signed, timedAwards } from "../model/points";
-import { projectDuration } from "../model/timeline";
 import type { Project } from "../model/types";
 
 // The marks on the editor's timeline as plain data: what each is, where it sits on the track and
@@ -21,15 +20,15 @@ export type MarkBand = "lane" | "bar" | "strip";
 export interface TimelineMark {
   kind: MarkKind;
   band: MarkBand;
-  /** Where it starts, as a share of the track (0..1). */
+  /** Where it starts, as a share of the bar: of the whole video, opening and ending included (0..1). */
   at: number;
-  /** How long it lasts, as a share of the track (0 for a moment). */
+  /** How long it lasts, as a share of the bar (0 for a moment). */
   span: number;
   team: number;
   /** The leg it happens in (Edit opens it). */
   leg: number;
-  /** Video second where it starts (Watch), or null when the video's timing isn't known yet. */
-  time: number | null;
+  /** Video second where it starts (Watch). */
+  time: number;
   /** Short title ("Camera detour · Prague Castle"). */
   title: string;
   /** The second, quieter line ("Stays 3 s · back on the route in 2 s · starts 0:30"). */
@@ -63,96 +62,108 @@ export const secs = (value: number) => `${Math.round(value * 10) / 10}\u00a0s`;
 
 const place = (project: Project, stopId: string | undefined) => (stopId ? stopById(project, stopId)?.name.split(",")[0].trim() ?? "" : "");
 
-/** A trip minute back to video time (the trip clock maps video time to trip time; this searches it). */
-export function clockToVideo(timeline: Timeline, minutes: number) {
-  let low = 0;
-  let high = timeline.duration;
-  for (let i = 0; i < 40; i += 1) {
-    const middle = (low + high) / 2;
-    if ((timeline.clockAt(middle) ?? 0) < minutes) low = middle;
-    else high = middle;
+/** When a leg starts, arrives and its pause (or wait at the stop) ends, in seconds of the whole video. */
+export interface LegSpan { start: number; arrive: number; until: number }
+
+/** The legs of a team in the video's time: the one scale of the bar, its marks and the play head. */
+export function legSpans(project: Project, timeline: Timeline, t: number): LegSpan[] {
+  const clock = timeline.schedules?.[t];
+  if (clock) {
+    const at = (minutes: number) => timeline.videoAt(minutes) ?? 0;
+    return clock.map((times, i) => ({ start: at(times.depart), arrive: at(times.arrive), until: at(clock[i + 1]?.depart ?? times.arrive) }));
   }
-  return high;
+  let end = project.video.intro;
+  return project.teams[t].legs.map((leg) => {
+    const start = end;
+    end += leg.duration + leg.hold;
+    return { start, arrive: start + leg.duration, until: end };
+  });
 }
 
+/** The leg a video second falls in (the pause after a leg belongs to it; the opening to the first). */
+export const legAtTime = (spans: LegSpan[], time: number) => Math.max(0, spans.filter((span) => span.start <= time + 1e-9).length - 1);
+
+/** One label over the bar: what it says and where it sits (share of the bar). */
+export interface Tick { at: number; text: string }
+
+const SECOND_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
+const MINUTE_STEPS = [5, 10, 15, 30, 60, 120, 180, 360, 720, 1440, 2880, 7200];
+/** Pixels a label needs per character, and the gap to the next one. */
+const TICK_CHAR = 7;
+const TICK_GAP = 26;
+
 /**
- * Every mark of one team, in time order. `timeline` is asked for only when needed (points, the
- * trip clock), because it needs the routes.
+ * The labels over a bar `width` pixels wide: seconds of the video, or times of day on the trip clock
+ * (then only over the trip, and none that would touch the one before it, e.g. after a skipped stretch).
  */
-export function timelineMarks(project: Project, t: number, schedules: LegTimes[][] | null, timeline: () => Timeline | null): TimelineMark[] {
+export function barTicks(timeline: Timeline, width: number): Tick[] {
+  const { duration, schedules } = timeline;
+  if (!duration || width < 1) return [];
+  /** The label ends before the bar does. */
+  const fits = ({ at, text }: Tick) => at * width + (text.length * TICK_CHAR) / 2 <= width;
+  const legs = schedules?.flat() ?? [];
+  if (!legs.length) {
+    const step = SECOND_STEPS.find((seconds) => (seconds / duration) * width >= 4 * TICK_CHAR + TICK_GAP) ?? Math.ceil(duration / 600) * 600;
+    return Array.from({ length: Math.floor(duration / step + 1e-9) + 1 }, (_, k) => ({ at: (k * step) / duration, text: videoClock(k * step) }))
+      .filter(fits);
+  }
+  const from = Math.min(...legs.map((times) => times.depart));
+  const to = Math.max(...legs.map((times) => times.arrive));
+  const x = (minutes: number) => ((timeline.videoAt(minutes) ?? 0) / duration) * width;
+  // The densest stretch counts: skipped ones are shorter than the rest and lose labels below.
+  const quiet = timeline.skipped.reduce((sum, stretch) => sum + stretch.to - stretch.from, 0);
+  const perMinute = (x(to) - x(from)) / Math.max(1, to - from - quiet);
+  const step = MINUTE_STEPS.find((minutes) => minutes * perMinute >= 5 * TICK_CHAR + TICK_GAP) ?? MINUTE_STEPS.at(-1)!;
+  const ticks: Tick[] = [];
+  let free = -Infinity;
+  let day = 0;
+  for (let minutes = Math.ceil(from / step) * step; minutes <= to; minutes += step) {
+    const today = Math.floor(minutes / 1440);
+    const text = `${today !== day ? `+${today}d ` : ""}${formatClock(minutes % 1440)}`;
+    const half = (text.length * TICK_CHAR) / 2;
+    if (x(minutes) - half < free) continue;
+    day = today;
+    free = x(minutes) + half + TICK_GAP / 2;
+    ticks.push({ at: x(minutes) / width, text });
+  }
+  return ticks.filter(fits);
+}
+
+/** Every mark of one team, in time order: where it sits on the bar is its video second over the video's length. */
+export function timelineMarks(project: Project, t: number, timeline: Timeline): TimelineMark[] {
   const team = project.teams[t];
-  if (!team?.legs.length) return [];
+  const { duration } = timeline;
+  if (!team?.legs.length || !duration) return [];
   const runs = legRuns(project, team);
   const marks: TimelineMark[] = [];
-  const intro = project.video.intro;
   const mode = project.video.view3d.mode;
+  const clock = timeline.schedules?.[t] ?? null;
+  const spans = legSpans(project, timeline, t);
 
-  // The scale: seconds mode measures the track in seconds from the trip's start; the trip clock in trip minutes.
-  let toShare: (value: number) => number;
-  let toVideo: (value: number) => number | null;
-  let fromVideo: (time: number) => number | null;
-  /** Where leg i starts, how long it travels and where it arrives, in track units. */
-  let legStart: (i: number) => number;
-  let legTravel: (i: number) => number;
-  /** Video seconds per track unit (for a detour's length). */
-  let perVideoSecond: number;
-  const clock = schedules?.[t] ?? null;
-  if (clock && schedules) {
-    const all = schedules.flat();
-    if (!all.length) return [];
-    const start = Math.min(...all.map((times) => times.depart));
-    const span = Math.max(1, Math.max(...all.map((times) => times.arrive)) - start);
-    const line = timeline();
-    toShare = (minutes) => (minutes - start) / span;
-    toVideo = (minutes) => (line ? clockToVideo(line, minutes) : null);
-    fromVideo = (time) => (line ? line.clockAt(time) : null);
-    legStart = (i) => clock[i]?.depart ?? start;
-    legTravel = (i) => (clock[i] ? clock[i].arrive - clock[i].depart : 0);
-    perVideoSecond = 60 / Math.max(1e-6, project.timing.scale);
-  } else {
-    const longest = projectDuration(project);
-    if (!longest) return [];
-    const begins: number[] = [];
-    let sum = 0;
-    for (const leg of team.legs) { begins.push(sum); sum += leg.duration + leg.hold; }
-    toShare = (seconds) => seconds / longest;
-    toVideo = (seconds) => intro + seconds;
-    fromVideo = (time) => time - intro;
-    legStart = (i) => begins[i] ?? 0;
-    legTravel = (i) => team.legs[i]?.duration ?? 0;
-    perVideoSecond = 1;
-  }
-  const add = (kind: MarkKind, value: number, length: number, leg: number, title: string, detail: string, label: string, extra: Partial<TimelineMark> = {}) => {
-    const at = toShare(value);
+  const add = (kind: MarkKind, time: number, length: number, leg: number, title: string, detail: string, label: string, extra: Partial<TimelineMark> = {}) => {
+    const at = time / duration;
     if (!(at >= -1e-9 && at <= 1 + 1e-9)) return;
-    marks.push({ kind, band: BANDS[kind], at: Math.max(0, at), span: Math.max(0, Math.min(1 - at, toShare(value + length) - at)), team: t, leg, time: toVideo(value), title, detail, label, ...extra });
+    marks.push({ kind, band: BANDS[kind], at: Math.max(0, at), span: Math.max(0, Math.min(1 - at, length / duration)), team: t, leg, time, title, detail, label, ...extra });
   };
-  /** The leg (and the place within it, in track units) a share of a run's travel falls in. */
+  /** The leg and the video second at a share of a run's travel. */
   const inRun = (run: { first: number; last: number }, share: number) => {
-    let travel = 0;
-    for (let k = run.first; k <= run.last; k += 1) travel += legTravel(k);
-    let within = share * travel;
     let k = run.first;
-    if (!clock) {
-      while (k < run.last && within >= legTravel(k)) { within -= legTravel(k); k += 1; }
-      return { leg: k, value: legStart(k) + within, travel };
+    if (clock) {
+      // On the trip clock a run is one stretch from its first departure to its last arrival.
+      const minutes = clock[run.first].depart + share * (clock[run.last].arrive - clock[run.first].depart);
+      while (k < run.last && minutes >= clock[k].arrive) k += 1;
+      return { leg: k, time: timeline.videoAt(minutes) ?? 0 };
     }
-    // On the trip clock a run is one stretch from its first departure to its last arrival.
-    const value = legStart(run.first) + share * (clock[run.last].arrive - clock[run.first].depart);
-    while (k < run.last && value >= clock[k].arrive) k += 1;
-    return { leg: k, value, travel: clock[run.last].arrive - clock[run.first].depart };
+    let within = share * runSeconds(project, team, null, run.first);
+    while (k < run.last && within >= team.legs[k].duration) { within -= team.legs[k].duration; k += 1; }
+    return { leg: k, time: spans[k].start + within };
   };
-  const legAt = (value: number) => {
-    let found = 0;
-    team.legs.forEach((_, i) => { if (legStart(i) <= value + 1e-9) found = i; });
-    return found;
-  };
-  const when = (value: number) => { const time = toVideo(value); return time === null ? "" : videoClock(time); };
+  const legAt = (time: number) => legAtTime(spans, time);
 
   // The marker: pauses at stops, waits on the way, waiting on the trip clock, events.
   team.legs.forEach((leg, i) => {
     const to = place(project, team.stopIds[i + 1]);
-    const arrive = legStart(i) + legTravel(i);
+    const { arrive } = spans[i];
     if (!clock && leg.hold > 0) {
       const title = `Pause${to ? ` at ${to}` : ""} · ${secs(leg.hold)}`;
       add("pause", arrive, leg.hold, i, title, "The marker stands still at the stop", title);
@@ -161,25 +172,25 @@ export function timelineMarks(project: Project, t: number, schedules: LegTimes[]
     if (clock && next && next.depart > clock[i].arrive) {
       const minutes = Math.round(next.depart - clock[i].arrive);
       const title = `Waits${to ? ` at ${to}` : ""} · ${minutes} min`;
-      add("clockwait", clock[i].arrive, next.depart - clock[i].arrive, i, title, `${formatClock(clock[i].arrive)} to ${formatClock(next.depart)}`, title);
+      add("clockwait", arrive, spans[i].until - arrive, i, title, `${formatClock(clock[i].arrive)} to ${formatClock(next.depart)}`, title);
     }
     if (leg.event) {
       const title = `Event: “${leg.event}”`;
-      const detail = `On arrival${to ? ` in ${to}` : ""}${when(arrive) ? ` · ${when(arrive)}` : ""}`;
+      const detail = `On arrival${to ? ` in ${to}` : ""} · ${videoClock(arrive)}`;
       add("event", arrive, 0, i, title, detail, `${title} · ${detail}`);
     }
   });
   runs.forEach((run, i) => {
     const lead = team.legs[run.first];
     if (i !== run.first || !lead.waits.length) return;
-    const seconds = clock ? runSeconds(project, team, clock, i) : inRun(run, 0).travel;
+    const seconds = runSeconds(project, team, clock, i);
     waitSpans(lead.waits, lead.easing, seconds).forEach((span, w) => {
       const wait = lead.waits[w];
       const from = inRun(run, span.start);
-      const length = inRun(run, span.end).value - from.value;
+      const length = inRun(run, span.end).time - from.time;
       const title = `Waits ${secs(wait.seconds)} on the way${wait.note ? `: “${wait.note}”` : ""}`;
-      const detail = `The video goes on${when(from.value) ? ` · ${when(from.value)}` : ""}`;
-      add("wait", from.value, length, from.leg, title, detail, title, { index: w });
+      const detail = `The video goes on · ${videoClock(from.time)}`;
+      add("wait", from.time, length, from.leg, title, detail, title, { index: w });
     });
   });
 
@@ -189,15 +200,14 @@ export function timelineMarks(project: Project, t: number, schedules: LegTimes[]
       const spot = inRun(run, time);
       const parts = [key.zoom !== null ? `zoom ${key.zoom} (${zoomName(key.zoom)})` : "", key.angle ? `tilt ${key.angle.pitch}°` : "", key.look ? `looks at ${key.look.name}` : ""].filter(Boolean);
       const title = `Camera move ${index + 1}`;
-      const at = when(spot.value);
-      const detail = [at ? `at ${at}` : "", parts.join(", ")].filter(Boolean).join(" · ");
-      add("move", spot.value, 0, spot.leg, title, detail || "Changes how the camera follows", [title, detail].filter(Boolean).join(" · "), { index });
+      const detail = [`at ${videoClock(spot.time)}`, parts.join(", ")].filter(Boolean).join(" · ");
+      add("move", spot.time, 0, spot.leg, title, detail, [title, detail].filter(Boolean).join(" · "), { index });
     }
   }
   runs.forEach((run, i) => {
     const lead = team.legs[run.first];
     if (i !== run.first || !lead.cameraStops.length) return;
-    const seconds = clock ? runSeconds(project, team, clock, i) : inRun(run, 0).travel;
+    const seconds = runSeconds(project, team, clock, i);
     lead.cameraStops.forEach((stop, index) => {
       const spot = inRun(run, stopShare(lead, stop.at, seconds));
       const back = stopFlyOut(mode, stop);
@@ -208,34 +218,27 @@ export function timelineMarks(project: Project, t: number, schedules: LegTimes[]
         : kind === "circle" ? (motion?.flat ? "pushes in on the stop" : `circles the stop ${Math.abs(Math.round(motion?.turn ?? stop.view.turnBy ?? ORBIT_TURN))}°`)
         : stop.view.name ? `shows ${stop.view.name}` : "holds a view";
       const title = `Camera detour · ${kind === "hold" ? stop.view.name || "a view" : kind === "zoom" ? "zoom in" : motion?.flat ? "push in" : "circle the stop"}`;
-      const at = when(spot.value);
-      const detail = `Stays ${secs(stop.hold)} · back on the route in ${secs(back)}${at ? ` · starts ${at}` : ""}`;
+      const detail = `Stays ${secs(stop.hold)} · back on the route in ${secs(back)} · starts ${videoClock(spot.time)}`;
       const label = `Camera detour · ${what}${kind === "zoom" ? "" : ` · ${secs(stop.hold)}`}, back in ${secs(back)}`;
-      add(kind, spot.value, window * perVideoSecond, spot.leg, title, detail, label, { index, flyIn: stop.flyIn / window, flyOut: back / window });
+      add(kind, spot.time, window, spot.leg, title, detail, label, { index, flyIn: stop.flyIn / window, flyOut: back / window });
     });
   });
   for (const item of project.video.switches) {
-    const value = fromVideo(item.at);
-    if (value === null) continue;
     const who = item.follow === "all" ? null : project.teams.find((other) => other.id === item.follow);
     if (item.follow !== "all" && !who) continue;
     const label = `From ${videoClock(item.at, true)} the camera ${who ? `follows ${who.name}` : "shows every team"}`;
-    add("follow", value, 0, legAt(value), who ? `Camera follows ${who.name}` : "Camera shows every team", `From ${videoClock(item.at, true)}`, label);
+    add("follow", item.at, 0, legAt(item.at), who ? `Camera follows ${who.name}` : "Camera shows every team", `From ${videoClock(item.at, true)}`, label);
   }
 
   // Points, in the video's time (they sit at a share of a leg's travel).
-  const hasPoints = project.video.points && team.legs.some((leg) => leg.points.length);
-  const line = hasPoints ? timeline() : null;
-  if (line) {
-    for (const award of timedAwards(project, line)) {
+  if (project.video.points && team.legs.some((leg) => leg.points.length)) {
+    for (const award of timedAwards(project, timeline)) {
       if (award.team !== t) continue;
-      const value = fromVideo(award.time);
-      if (value === null) continue;
       const to = place(project, team.stopIds[award.leg + 1]);
       const title = `${team.name} ${signed(award.value)}${award.note ? ` · “${award.note}”` : ""}`;
       const where = award.at >= 1 ? `On arrival${to ? ` in ${to}` : ""}` : `On the way${to ? ` to ${to}` : ""}`;
       const detail = `${where} · ${videoClock(award.time)}`;
-      add("points", value, 0, award.leg, title, detail, `${title} · ${detail}`, { value: signed(award.value) });
+      add("points", award.time, 0, award.leg, title, detail, `${title} · ${detail}`, { value: signed(award.value) });
     }
   }
   return marks.sort((a, b) => a.at - b.at);

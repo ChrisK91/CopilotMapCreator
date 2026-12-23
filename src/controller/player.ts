@@ -1,8 +1,13 @@
 import { notify, onChange, store } from "../model/store";
-import { buildTimeline } from "../model/clock";
+import { buildTimeline, formatClock } from "../model/clock";
+import { playhead, setPlayhead } from "../model/playhead";
+import type { Project } from "../model/types";
 import { routeState } from "./routing";
 import { $, download, h, isPhone, removeButton, setStatus, stepper } from "../view/dom";
 import { icon } from "../view/icons";
+import { drawPlane, setupSeek } from "../view/playhead";
+import { menuIsOpen } from "../view/popover";
+import { videoClock } from "../view/timelineMarks";
 import { cameraTeam, insertKey, moveSpan, moveSpot, takeView, waitSpot } from "../model/cameraKeys";
 import { CURVE_INFO, curveChip } from "../view/curvePicker";
 import { moveTiming } from "../view/moveTiming";
@@ -19,7 +24,7 @@ import { describeFrame, frameSize } from "../view/scene";
 import { heightsLoading } from "../services/elevation";
 import { Stage } from "../view/Stage";
 import { cameraLabel } from "../view/EditorMap";
-import { exportEstimate, exportStill, exportVideo, type Range } from "./exporter";
+import { exportEstimate, exportStill, exportVideo, freezeTrip, type Range, type Trip } from "./exporter";
 import { EXPORTED_EVENT } from "./guide";
 import { MAX_CAMERA_KEYS } from "../model/project";
 import { followAt, tidySwitches } from "../model/follow";
@@ -30,19 +35,31 @@ import { renderExportsPanel } from "../view/exportsPanel";
 
 /** Camera moves changed in the preview: the editor redraws its list. */
 export const MOVES_EVENT = "camera-moves-changed";
-/** The timeline's Watch: open the preview at a moment (whole-video seconds in `detail`). */
+/** The timeline's Watch: play the video from a moment (whole-video seconds in `detail`). */
 export const WATCH_EVENT = "timeline-watch";
-/** A leg's card: open the preview at a moment, paused, with the Moment bar on what is there. */
+/** A leg's card: show the video at a moment, paused, with the Moment bar on what is there. */
 export const MOMENT_EVENT = "edit-moment";
-/** The list's note on sections: open the preview on the parts panel's team choice. */
+/** The list's note on sections: show the video and the parts panel's team choice. */
 export const SECTION_TEAM_EVENT = "section-team";
 import { heavy3d } from "../model/view3d";
-import { autoCuts, partDuration, partTeam, partTitle, videoParts, type Part } from "../model/parts";
+import { autoCuts, partDuration, partTeam, partTitle, samePart, videoParts, type Part } from "../model/parts";
 import { isSectionCut, tidyMessage, tidySections } from "../model/sections";
 import { renderPartsPanel } from "../view/partsPanel";
 
-/** Preview window: plays the video live, lets you scrub, and runs the export. */
+const phone = matchMedia("(max-width: 760px)");
+/** Where the video covers the editor: phones, also on their side (styles.css has the same two). */
+const covering = matchMedia("(max-width: 760px), (max-height: 500px)");
+
+/**
+ * The dock under the picture: play, time, the play head on the timeline and *Map | Video*. The video plays
+ * in place of the map, with the export and its tools in the dock; the panel stays usable, so an edit shows
+ * at once. On phones the same video and dock cover the screen (the preview).
+ */
 export function setupPlayer() {
+  const area = $(".map-area");
+  const mapStage = $(".map-stage");
+  const timelineBox = $("#timeline");
+  /** The picture: the video over the map; hidden while the map shows. */
   const player = $("#player");
   const screen = $("#player-screen");
   const playButton = $<HTMLButtonElement>("#play-button");
@@ -50,15 +67,24 @@ export function setupPlayer() {
   const exportButton = $<HTMLButtonElement>("#export-button");
   const stillButton = $<HTMLButtonElement>("#still-button");
   const status = $("#export-status");
+  const timeText = $("#time");
+  const cameraReadout = $("#camera-zoom");
+  const plane = $("#timeline-plane");
+  const viewMap = $<HTMLInputElement>("#view-map");
+  const viewVideo = $<HTMLInputElement>("#view-video");
   const stage = new Stage($("#stage"));
 
   let time = 0;
   let playing = false;
+  /** The trip can be shown (at least one routed leg). */
+  let ready = false;
   /** The move card's "More" fold stays as it was left when the card is redrawn. */
   let momentMoreOpen = false;
   /** Plays and pauses at this time ("Play this move"). */
   let stopAt: number | null = null;
   let frameRequest = 0;
+  /** While it plays: when the previewed video's second 0 was, on the clock of `performance.now`. */
+  let startedAt = 0;
   let exporting: AbortController | null = null;
   // Export in parts: the parts for the current cuts, and the one being previewed (null = whole video).
   let parts: Part[] = [];
@@ -72,7 +98,7 @@ export function setupPlayer() {
     `waypoint-${new Date().toISOString().slice(0, 10)}${team ? `-${slug(team) || "team"}` : ""}${of ? `-part-${of.index + 1}-of-${of.count}` : ""}${clip ? `-${clip.from.toFixed(1)}s-${clip.to.toFixed(1)}s` : ""}.${extension}`;
 
   /** 1:03.2: in and out points need tenths of a second. */
-  const exact = (seconds: number) => `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(1).padStart(4, "0")}`;
+  const exact = (seconds: number) => videoClock(seconds, true);
   /** "About 40 s to render · about 12 MB": shown before exporting, so a long wait is no surprise. */
   function estimate() {
     const { quality, fps, bitrate, endHold } = store.project.video;
@@ -138,8 +164,11 @@ export function setupPlayer() {
   const rangeButton = $<HTMLButtonElement>("#range-button");
   function drawRange() {
     const length = duration();
-    if (range && (range.from >= length || range.to - range.from < 0.1)) range = null;
-    if (range) range.to = Math.min(range.to, length);
+    // While legs are routed the video can be shorter for a moment (a straight line in between): the stretch stays.
+    if (!routeState().waiting) {
+      if (range && (range.from >= length || range.to - range.from < 0.1)) range = null;
+      if (range) range.to = Math.min(range.to, length);
+    }
     $("#range-text").textContent = range
       ? `Exports ${exact(range.from)} – ${exact(range.to)} (${(range.to - range.from).toFixed(1)} s)`
       : "Move to where the clip starts and press Set in (I), then where it ends: Set out (O).";
@@ -147,12 +176,8 @@ export function setupPlayer() {
     if (range) { rangeBar.dataset.from = range.from.toFixed(4); rangeBar.dataset.to = range.to.toFixed(4); }
     else { delete rangeBar.dataset.from; delete rangeBar.dataset.to; }
     rangeButton.setAttribute("aria-pressed", String(Boolean(range)));
-    scrubber.classList.toggle("has-range", Boolean(range));
-    if (range && length) {
-      scrubber.style.setProperty("--range-from", `${(range.from / length) * 100}%`);
-      scrubber.style.setProperty("--range-to", `${(range.to / length) * 100}%`);
-    }
-    exportButton.textContent = range ? "Export range" : part ? `Export part ${part.index + 1}` : "Export MP4";
+    drawHead();
+    exportButton.textContent = endWait || exporting ? "Cancel" : range ? "Export range" : part ? `Export part ${part.index + 1}` : "Export MP4";
   }
   function mark(which: "in" | "out") {
     pause();
@@ -194,8 +219,11 @@ export function setupPlayer() {
    * The move bar for the moment on screen: why there can't be a move here, "Add a camera move
    * here", or the move that is here with its zoom (changed live) and Remove.
    */
-  /** The preview's moment on the whole video's timeline (a part starts later in it). */
-  const videoTime = () => (part ? Math.max(part.start, Math.min(part.end, part.start + time - part.intro)) : time);
+  /** A moment of the previewed video on the whole video's timeline (a part starts later in it). */
+  const wholeTime = (at: number) => (part ? Math.max(part.start, Math.min(part.end, part.start + at - part.intro)) : at);
+  const videoTime = () => wholeTime(time);
+  /** The way back: before the previewed part is its opening, after it its end. */
+  const ownTime = (at: number) => (!part ? at : at < part.start ? 0 : at > part.end ? duration() : at - part.start + part.intro);
 
   /** What a kind of item offers at the moment on screen: its controls, or why there are none. */
   type Offer = {
@@ -627,6 +655,28 @@ export function setupPlayer() {
       pair("View", useView, ...(taken ? [h("span", { class: "range-text" }, taken)] : [])),
     ], more, strip)] };
   }
+  /**
+   * The Moment bar can change its height, which moves the dock's row above it. A press that ends the typing in a
+   * field changes the trip while the button is still down: drawing right then would move the pressed control away
+   * from the pointer and lose the click, so it waits until the press is over.
+   */
+  let pressed = false;
+  /** A control of the Moment bar is making a change (a field that is left has lost the focus already). */
+  let barBusy = false;
+  for (const kind of ["change", "click", "keydown"]) moveBar.addEventListener(kind, () => {
+    barBusy = true;
+    setTimeout(() => { barBusy = false; });
+  }, true);
+  let drawLater = false;
+  document.addEventListener("pointerdown", () => { pressed = true; }, true);
+  for (const over of ["pointerup", "pointercancel"]) document.addEventListener(over, () => {
+    pressed = false;
+    if (drawLater) setTimeout(() => { drawLater = false; drawMove(); });
+  }, true);
+  function drawMoveAfterPress() {
+    if (pressed) drawLater = true;
+    else drawMove();
+  }
   function toggleMoves(open = moveBar.hidden) {
     pause();
     moveBar.hidden = !open;
@@ -635,17 +685,29 @@ export function setupPlayer() {
   }
   moveButton.addEventListener("click", () => toggleMoves());
 
+  /** Goes to a moment of the previewed video: the picture (while it shows) and the play head. */
   function show(at: number) {
     time = Math.max(0, Math.min(duration(), at));
+    if (playhead.view === "video") drawPicture();
+    drawPosition();
+  }
+
+  function drawPicture() {
     const frame = describeFrame(store.project, store.routes, store.paths, time, part);
     shownCamera = frame.camera;
     stage.render(frame);
     // On terrain, ground heights for the camera may still be loading: draw again once they are.
     if (frame.heightsMissing) {
       const shown = time;
-      heightsLoading()?.then(() => { if (!playing && time === shown) show(shown); });
+      heightsLoading()?.then(() => { if (!playing && time === shown && !exporting) show(shown); });
     }
-    scrubber.value = String(duration() ? Math.round((time / duration()) * 1000) : 0);
+    const readout = cameraLabel(frame.camera.zoom, frame.camera.pitch, frame.camera.bearing);
+    if (cameraReadout.textContent !== readout) cameraReadout.textContent = readout;
+  }
+
+  function drawPosition() {
+    const length = duration();
+    scrubber.value = String(length ? Math.round((time / length) * 1000) : 0);
     // The exact moment (the slider itself has 1000 steps), and what a screen reader says;
     // while playing, not on every frame.
     const now = performance.now();
@@ -654,10 +716,24 @@ export function setupPlayer() {
       scrubber.dataset.time = time.toFixed(4);
       scrubber.setAttribute("aria-valuetext", `${exact(time)}, frame ${Math.round(time * fps()) + 1} of ${lastFrame() + 1}`);
     }
-    $("#time").textContent = `${formatTime(time)} / ${formatTime(duration())}`;
-    const readout = cameraLabel(frame.camera.zoom, frame.camera.pitch, frame.camera.bearing);
-    // The bar's readout and its copy on the info line (which one shows depends on the bar's room).
-    document.querySelectorAll<HTMLElement>(".camera-zoom").forEach((element) => { element.textContent = readout; });
+    const text = `${formatTime(time)} / ${formatTime(length)}`;
+    if (timeText.textContent !== text) timeText.textContent = text;
+    drawHead();
+    setPlayhead({ time: videoTime() });
+  }
+
+  /** The play head on the bar, with the previewed part and the in/out stretch. The bar is always the whole video. */
+  function drawHead(at = videoTime(), { project, routes, paths }: Trip = store) {
+    const timeline = buildTimeline(project, routes, paths);
+    const whole = timeline.duration || 1;
+    const minutes = timeline.clockAt(at);
+    const share = (seconds: number) => Math.max(0, Math.min(1, seconds / whole));
+    drawPlane(plane, {
+      at: share(at),
+      part: part ? { from: share(part.start), to: share(part.end) } : null,
+      range: range ? { from: share(wholeTime(range.from)), to: share(wholeTime(range.to)) } : null,
+      text: minutes === null ? exact(at) : formatClock(minutes % 1440),
+    });
   }
 
   let spokenAt = 0;
@@ -674,27 +750,39 @@ export function setupPlayer() {
   }
 
   function pause() {
+    const played = playing;
     playing = false;
     stopAt = null;
     cancelAnimationFrame(frameRequest);
     playButton.replaceChildren(icon("play_arrow", 24));
     playButton.setAttribute("aria-label", "Play");
+    // The slider's exact moment is only kept up a few times a second while it plays.
+    if (played) drawPosition();
     drawMove();
   }
 
   function play() {
-    // With a range, play plays the clip.
-    const end = range ? range.to : duration();
-    if (time >= end - 0.01 || (range && time < range.from)) time = range ? range.from : 0;
+    if (!ready || exporting) return;
+    // Playing is for the video: from the map it switches there.
+    if (playhead.view === "map") enterVideo();
+    // With a range, play plays the clip. Its end can move while it plays (an edit in the panel).
+    const end = () => (range ? Math.min(range.to, duration()) : duration());
+    if (time >= end() - 0.01 || (range && time < range.from)) time = range ? range.from : 0;
+    cancelAnimationFrame(frameRequest);
     playing = true;
     drawMove();
     playButton.replaceChildren(icon("pause", 24));
     playButton.setAttribute("aria-label", "Pause");
-    const startedAt = performance.now() - time * 1000;
+    startedAt = performance.now() - time * 1000;
     const tick = (now: number) => {
-      show(Math.min(end, (now - startedAt) / 1000));
-      if (time >= end || (stopAt !== null && time >= stopAt)) pause();
-      else frameRequest = requestAnimationFrame(tick);
+      const last = end();
+      const at = (now - startedAt) / 1000;
+      show(Math.min(last, at));
+      if (time >= last || (stopAt !== null && time >= stopAt)) {
+        pause();
+        // It ended early because a leg is a straight line for now: the moment comes back with the route.
+        if (routeState().waiting && at > last + 0.2) time = at;
+      } else frameRequest = requestAnimationFrame(tick);
     };
     frameRequest = requestAnimationFrame(tick);
   }
@@ -717,10 +805,18 @@ export function setupPlayer() {
 
   const partSelect = $<HTMLSelectElement>("#part-select");
   const panel = $<HTMLDialogElement>("#parts-panel");
-  /** Recomputes the parts after a change; the previewed part stays the same by number. */
+  /** Recomputes the parts after a change. When the previewed part is gone the whole video shows, at the same moment. */
   function updateParts() {
     parts = videoParts(store.project, store.routes, store.paths);
-    part = parts.length > 1 && part ? parts[Math.min(part.index, parts.length - 1)] : null;
+    const before = part;
+    const next = before && parts.length > 1 ? samePart(before, parts) : null;
+    if (before && !next) {
+      // The time and the in/out stretch are seconds of that part.
+      time = videoTime();
+      startedAt = performance.now() - time * 1000;
+      range = null;
+    }
+    part = next;
     partSelect.hidden = parts.length < 2;
     partSelect.replaceChildren(
       new Option(`Whole video · ${formatTime(buildTimeline(store.project, store.routes, store.paths).duration)}`, ""),
@@ -776,35 +872,79 @@ export function setupPlayer() {
     if (event.target === panel || (event.target as HTMLElement).closest("[data-close]")) panel.close();
   });
 
-  /** Opens the preview; with `at` (whole-video seconds, from the timeline's Watch) it plays from there; `still`: paused, with the Moment bar. */
-  function open(at?: unknown, still = false) {
-    const from = typeof at === "number" ? at : null;
-    // A moment outside the previewed part shows in the whole video.
-    if (from !== null && part && (from < part.start || from > part.end)) { part = null; range = null; }
-    player.hidden = false;
+  // --- Map | Video ---
+
+  /** Shows the map or the video in the picture area. The map keeps its size under the video, so nothing jumps on the way back. */
+  function setView(view: "map" | "video") {
+    const video = view === "video";
+    // A phone's preview is larger than the map area: the map waits at its own size.
+    const covers = video && covering.matches;
+    if (covers && !playhead.covers) mapStage.style.cssText = `inset: auto; width: ${mapStage.clientWidth}px; height: ${mapStage.clientHeight}px`;
+    else if (!covers) mapStage.style.cssText = "";
+    area.dataset.view = view;
+    player.hidden = !video;
+    viewMap.checked = !video;
+    viewVideo.checked = video;
+    setPlayhead({ view, covers });
+    drawReach();
+  }
+  /** What can be reached: not the map under the video, nothing behind a phone's preview, only Cancel while rendering. */
+  function drawReach() {
+    const { view, covers, rendering } = playhead;
+    mapStage.inert = view === "video";
+    timelineBox.inert = rendering;
+    document.querySelectorAll<HTMLElement>(".panel, .topbar").forEach((element) => { element.inert = covers || rendering; });
+  }
+
+  /** Brings the picture area up to date and shows the video there, at the play head. */
+  function enterVideo() {
+    const entering = playhead.view === "map";
+    if (entering) setView("video");
     updateParts();
+    if (entering) showOffer();
+    else if (status.textContent === idleShown) showIdle();
     rangeBar.hidden = !range;
     rangeButton.setAttribute("aria-expanded", String(!rangeBar.hidden));
     renderFollow();
     stage.setLook(store.project.theme, store.project.video);
     layout();
-    show(from === null ? 0 : part ? from - part.start + part.intro : from);
-    if (still) { toggleMoves(true); moveButton.focus(); }
-    else { play(); playButton.focus(); }
+    show(time);
+    drawMove();
+  }
+  /** The line under the bar: what an export would be (phones: a tip first). */
+  function showOffer() {
     // Phones often run out of graphics memory at high resolutions and record a gray video.
-    const phone = isPhone();
-    status.textContent = phone && store.project.video.quality > 720
-      ? "Tip: on phones, export at 1080p or 4K may fail or come out gray. Pick 720p in the Video tab, or export on a computer."
-      : (idleShown = idleText());
+    if (isPhone() && store.project.video.quality > 720) status.textContent = "Tip: on phones, export at 1080p or 4K may fail or come out gray. Pick 720p in the Video tab, or export on a computer.";
+    else showIdle();
   }
 
-  function close() {
-    if (exporting) return;
+  /** Shows the video; with `at` (whole-video seconds, from the timeline's Watch) it plays from there; `still`: paused, with the Moment bar. */
+  function open(at?: unknown, still = false) {
+    if (!ready || exporting) return;
+    pause();
+    const from = typeof at === "number" ? at : null;
+    // A moment outside the previewed part shows in the whole video.
+    if (from !== null && part && (from < part.start || from > part.end)) { part = null; range = null; }
+    // A phone's preview starts from the beginning; on a computer the video goes on from the play head.
+    if (from !== null) time = ownTime(from);
+    else if (phone.matches) time = 0;
+    enterVideo();
+    if (still) { toggleMoves(true); moveButton.focus(); }
+    else { play(); playButton.focus(); }
+  }
+
+  /** Back to the map; the play head stays. */
+  function close(focus = true) {
+    if (exporting || playhead.view === "map") return;
     endWait?.(false);
     pause();
-    player.hidden = true;
-    $("#preview-button").focus();
+    setView("map");
+    if (focus) $("#preview-button").focus();
   }
+  viewMap.addEventListener("change", () => close(false));
+  viewVideo.addEventListener("change", enterVideo);
+  // Turning a phone or narrowing the window switches between the preview and the dock.
+  covering.addEventListener("change", () => { setView(playhead.view); if (playhead.view === "video") layout(); });
 
   /** On phones the finished videos can go straight to WhatsApp, Instagram and co. */
   const shareButton = $<HTMLButtonElement>("#share-video");
@@ -844,13 +984,20 @@ export function setupPlayer() {
       if (jobs?.some((job) => job.part)) return showIdle();
     }
     const list: Job[] = jobs ?? [{ part, range }];
+    if (list.some((job) => job.range && job.range.from >= duration())) {
+      status.textContent = "The in/out stretch lies after the end of the video while legs are straight lines. Wait for the route, or clear In/out.";
+      return;
+    }
     pause();
     exporting = new AbortController();
     exportButton.textContent = "Cancel";
-    const controls = [playButton, stillButton, scrubber, follow, partSelect, $<HTMLButtonElement>("#parts-button"), moreButton, rangeButton, moveButton, $<HTMLButtonElement>("#mark-in"), $<HTMLButtonElement>("#mark-out"), $<HTMLButtonElement>("#clear-range")];
-    const followBefore = store.project.video.follow;
-    const switchesBefore = store.project.video.switches;
-    const newsBefore = store.project.video.news;
+    setPlayhead({ rendering: true });
+    drawReach();
+    // Every job renders the same copy: nothing that changes meanwhile (a late route, automatic seconds) reaches the videos.
+    const trip = freezeTrip();
+    const { project } = trip;
+    const { follow: followBefore, switches: switchesBefore, news: newsBefore } = project.video;
+    const controls = [viewMap, viewVideo, playButton, stillButton, scrubber, follow, partSelect, $<HTMLButtonElement>("#parts-button"), moreButton, rangeButton, moveButton, $<HTMLButtonElement>("#mark-in"), $<HTMLButtonElement>("#mark-out"), $<HTMLButtonElement>("#clear-range")];
     for (const control of controls) control.disabled = true;
     const started = performance.now();
     const previewed = part;
@@ -860,16 +1007,19 @@ export function setupPlayer() {
       for (const [n, job] of list.entries()) {
         const item = job.part;
         part = item;
-        const team = job.follow ? store.project.teams.find((candidate) => candidate.id === job.follow) : undefined;
-        store.project.video.follow = job.follow ?? followBefore;
-        store.project.video.switches = job.follow ? [] : switchesBefore;
+        const team = job.follow ? project.teams.find((candidate) => candidate.id === job.follow) : undefined;
+        project.video.follow = job.follow ?? followBefore;
+        project.video.switches = job.follow ? [] : switchesBefore;
         // A perspective stays with its team: other teams' news shows as a note.
-        store.project.video.news = job.follow && newsBefore === "visit" ? "note" : newsBefore;
+        project.video.news = job.follow && newsBefore === "visit" ? "note" : newsBefore;
         const label = job.name ?? team?.name;
         const what = label ? `${label === "main" ? "the main" : `${label}'s`} video (${n + 1} of ${list.length})` : list.length > 1 ? `part ${n + 1} of ${list.length}` : item ? `part ${item.index + 1}` : "video";
-        const result = await exportVideo(stage, (share) => {
+        const from = job.range?.from ?? 0;
+        const length = (job.range?.to ?? (item ? partDuration(project, item) : buildTimeline(project, trip.routes, trip.paths).duration)) - from;
+        const result = await exportVideo(stage, trip, (share) => {
           status.textContent = `Rendering ${what}… ${Math.round(share * 100)} %`;
           scrubber.value = String(Math.round(share * 1000));
+          drawHead(wholeTime(from + share * length), trip);
         }, exporting.signal, item, job.range ?? null);
         const blob = result.blob;
         slowFrames += result.slowFrames;
@@ -895,44 +1045,60 @@ export function setupPlayer() {
     } finally {
       exporting = null;
       part = previewed;
-      store.project.video.follow = followBefore;
-      store.project.video.switches = switchesBefore;
-      store.project.video.news = newsBefore;
-      drawRange();
       for (const control of controls) control.disabled = false;
-      layout();
-      show(time);
+      rendered();
     }
   }
 
-  $("#preview-button").addEventListener("click", open);
+  /** After rendering a video or picture: the editor is back in reach, and the picture shows the trip as it is now. */
+  function rendered() {
+    setPlayhead({ rendering: false });
+    drawReach();
+    if (!ready) return close();
+    stage.setLook(store.project.theme, store.project.video);
+    updateParts();
+    layout();
+    show(time);
+  }
+
+  $("#preview-button").addEventListener("click", () => open());
   document.addEventListener(WATCH_EVENT, (event) => {
-    if ($<HTMLButtonElement>("#preview-button").disabled || !player.hidden) return;
     open((event as CustomEvent<number>).detail);
   });
   document.addEventListener(MOMENT_EVENT, (event) => {
-    if ($<HTMLButtonElement>("#preview-button").disabled || !player.hidden) return;
     open((event as CustomEvent<number>).detail, true);
   });
   document.addEventListener(SECTION_TEAM_EVENT, () => {
-    if ($<HTMLButtonElement>("#preview-button").disabled || !player.hidden) return;
+    if (!ready || exporting) return;
     open(undefined, true);
     $("#parts-button").click();
     panel.querySelector<HTMLSelectElement>(".parts-team")?.focus();
   });
-  $("#close-player").addEventListener("click", close);
+  $("#close-player").addEventListener("click", () => close());
   playButton.addEventListener("click", () => (playing ? pause() : play()));
   scrubber.addEventListener("input", () => {
+    // Read first: pausing sets the slider to where the video stopped.
+    const at = (Number(scrubber.value) / 1000) * duration();
     pause();
-    show((Number(scrubber.value) / 1000) * duration());
+    show(at);
     drawMove();
+  });
+  setupSeek($("#timeline-tracks"), plane, {
+    // On phones the timeline under the map keeps its own taps; it seeks in the preview.
+    ready: () => ready && !exporting && (playhead.view === "video" || !phone.matches),
+    only: () => playhead.covers,
+    seek(share) {
+      if (playing) pause();
+      show(ownTime(share * buildTimeline(store.project, store.routes, store.paths).duration));
+      drawMove();
+    },
   });
   exportButton.addEventListener("click", () => runExport());
   // --- More exports: perspectives, markers and chapters, pictures at every arrival ---
 
   const exportsPanel = $<HTMLDialogElement>("#exports-panel");
   /** The stretch the files cover: the previewed part (or whole video) and the in/out range. */
-  const clip = (): Clip => ({ part, from: range ? range.from : 0, to: range ? range.to : duration() });
+  const clip = (): Clip => ({ part, from: range ? range.from : 0, to: range ? Math.min(range.to, duration()) : duration() });
   const clipMarkers = () => videoMarkers(store.project, buildTimeline(store.project, store.routes, store.paths), clip());
   const exportsStatus = (text: string) => { const element = exportsPanel.querySelector("#exports-status"); if (element) element.textContent = text; };
   /** "trip-markers.csv" next to the video's own name. */
@@ -966,12 +1132,16 @@ export function setupPlayer() {
         const moments = clipMarkers().filter((marker) => marker.kind === "arrival");
         const files: { name: string; data: Uint8Array }[] = [];
         pause();
+        exporting = new AbortController();
+        setPlayhead({ rendering: true });
+        drawReach();
+        const trip = freezeTrip();
         try {
           for (const [k, marker] of moments.entries()) {
             exportsStatus(`Saving picture ${k + 1} of ${moments.length}…`);
             // A moment after arriving, when the marker has settled at the stop.
             const at = Math.min(to, from + marker.at + 0.8);
-            const blob = await exportStill(stage, at, part);
+            const blob = await exportStill(stage, trip, at, part);
             const seconds = Math.floor(marker.at);
             files.push({ name: `${String(k + 1).padStart(2, "0")}-${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, "0")}s-${slug(marker.name) || "arrival"}.png`, data: new Uint8Array(await blob.arrayBuffer()) });
           }
@@ -979,9 +1149,10 @@ export function setupPlayer() {
           exportsStatus(`${files.length} pictures saved in one ZIP file.`);
         } catch (error) {
           exportsStatus((error as Error).message);
+        } finally {
+          exporting = null;
+          rendered();
         }
-        layout();
-        show(time);
       },
     });
   }
@@ -994,60 +1165,102 @@ export function setupPlayer() {
     if (event.target === exportsPanel || (event.target as HTMLElement).closest("[data-close]")) exportsPanel.close();
   });
   stillButton.addEventListener("click", async () => {
+    if (exporting) return;
     pause();
+    exporting = new AbortController();
+    setPlayhead({ rendering: true });
+    drawReach();
     status.textContent = "Saving image…";
     try {
-      download(await exportStill(stage, time, part), filename("png", part));
+      download(await exportStill(stage, freezeTrip(), time, part), filename("png", part));
       status.textContent = "Image saved.";
       window.dispatchEvent(new Event(EXPORTED_EVENT));
     } catch (error) {
       status.textContent = (error as Error).message;
+    } finally {
+      exporting = null;
+      rendered();
     }
-    layout();
-    show(time);
   });
-  player.addEventListener("keydown", (event) => {
-    // Escape in the parts panel closes only the panel.
-    if (panel.open || exportsPanel.open) return;
-    if (event.key === "Escape") close();
-    // Video editors' keys for in and out points.
-    const typing = (event.target as HTMLElement).closest("input:not([type=range]), select, textarea");
-    if (!exporting && !typing && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      if (event.key === "i" || event.key === "I") mark("in");
-      if (event.key === "o" || event.key === "O") mark("out");
-      if (event.key === "m" || event.key === "M") toggleMoves();
-      // One frame back or forward with , and . (Shift: a second); on the position slider also ← →.
-      // (Shift changes the typed character, and AZERTY or German keyboards put the keys elsewhere: with Shift the key's place counts.)
-      const back = event.key === "," || (event.shiftKey && event.code === "Comma");
-      const forward = event.key === "." || (event.shiftKey && event.code === "Period");
-      const arrow = event.target === scrubber && (event.key === "ArrowLeft" || event.key === "ArrowRight");
-      if (back || forward || arrow) {
-        event.preventDefault();
-        const direction = back || event.key === "ArrowLeft" ? -1 : 1;
-        stepFrames(direction * (event.shiftKey ? fps() : 1));
-      }
+
+  // The dock's keys work wherever the keyboard is, unless something there uses them itself.
+  document.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || !ready || menuIsOpen() || document.querySelector("dialog[open]")) return;
+    const target = event.target as HTMLElement;
+    const inPanel = Boolean(target.closest(".panel, .topbar"));
+    const video = playhead.view === "video";
+    if (event.key === "Escape") {
+      // In the panel Escape closes what is open there (controller/shortcuts.ts).
+      if (video && !inPanel) { event.preventDefault(); close(); }
+      return;
     }
-    if (event.key === " " && event.target === player) {
+    if (exporting || (phone.matches && !video) || event.ctrlKey || event.metaKey || event.altKey) return;
+    const dockChoice = target === scrubber || target === viewMap || target === viewVideo;
+    // Text and number fields, lists and sliders of the panel keep every key.
+    if (!dockChoice && target.closest("input:not([type=checkbox]):not([type=radio]), select, textarea, [contenteditable]")) return;
+    const key = event.key.toLowerCase();
+    if (event.key === " ") {
+      // Space presses what has the focus; anywhere else it plays.
+      if (!dockChoice && target.closest("button, a, summary, input, [role=menuitem], [role=tab]")) return;
       event.preventDefault();
-      playing ? pause() : play();
+      if (!event.repeat) playing ? pause() : play();
+      return;
+    }
+    if (video) {
+      // Video editors' keys for in and out points.
+      if (key === "i") mark("in");
+      if (key === "o") mark("out");
+      if (key === "m") toggleMoves();
+    }
+    // One frame back or forward with , and . (Shift: a second); on the position slider also ← →.
+    // (Shift changes the typed character, and AZERTY or German keyboards put the keys elsewhere: with Shift the key's place counts.)
+    const back = event.key === "," || (event.shiftKey && event.code === "Comma");
+    const forward = event.key === "." || (event.shiftKey && event.code === "Period");
+    const arrow = target === scrubber && (event.key === "ArrowLeft" || event.key === "ArrowRight");
+    if (back || forward || arrow) {
+      event.preventDefault();
+      const direction = back || event.key === "ArrowLeft" ? -1 : 1;
+      stepFrames(direction * (event.shiftKey ? fps() : 1));
     }
   });
   new ResizeObserver(() => { if (!player.hidden) layout(); }).observe(screen);
 
   onChange((change) => {
+    const video = playhead.view === "video";
     // Routing notes come after each answer: say what is still straight, and go on if waiting.
     if (change === "notes") {
-      if (player.hidden || exporting) return;
+      if (!video || exporting) return;
       if (endWait) return checkWait();
       return status.textContent === idleShown ? showIdle() : undefined;
     }
-    const ready = store.project.teams.some((team, t) => team.legs.length > 0 && store.routes[t] && !store.routes[t].isEmpty);
+    ready = store.project.teams.some((team, t) => team.legs.length > 0 && store.routes[t] && !store.routes[t].isEmpty);
     $<HTMLButtonElement>("#preview-button").disabled = !ready;
-    if (player.hidden || exporting) return;
-    if (!ready) return close();
-    if (change === "look" || change === "load" || change === "history") stage.setLook(store.project.theme, store.project.video);
+    if (exporting) return;
+    for (const control of [playButton, viewVideo, scrubber]) control.disabled = !ready;
+    // Another trip starts at its beginning, on the map.
+    if (change === "load") {
+      close(false);
+      time = 0;
+      part = null;
+      range = null;
+    }
+    if (!ready) close(false);
+    if (video && ready && (change === "look" || change === "history")) stage.setLook(store.project.theme, store.project.video);
     updateParts();
-    layout();
-    if (!playing) show(time);
+    if (playhead.view === "video") {
+      renderFollow();
+      layout();
+      if (status.textContent === idleShown) showIdle();
+    }
+    // While it plays the next frame shows the change; paused, the moment stays (a shorter trip ends earlier).
+    if (!playing) {
+      const kept = time;
+      show(kept);
+      // Shorter only until the route is there: keep the moment for then.
+      if (routeState().waiting) time = kept;
+    }
+    // The Moment bar's own controls redraw it when they need to; redrawing here would take their focus.
+    if (!barBusy && !moveBar.contains(document.activeElement)) drawMoveAfterPress();
   });
+  setView("map");
 }

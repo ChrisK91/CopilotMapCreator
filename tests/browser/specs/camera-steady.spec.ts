@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "../fixtures";
 import { fixedLegs } from "../camera";
-import { loadProject, openLeg, openPreview, routeReady, saveProject, scrubTo, stageIdle, teamsOn, openLegPanel } from "../helpers";
+import { closePreview, loadProject, openLeg, openPreview, routeReady, saveProject, scrubTo, stageIdle, teamsOn, openLegPanel } from "../helpers";
 
 const contract = (name: string) => JSON.parse(readFileSync(fileURLToPath(new URL(`../../fixtures/contract/${name}`, import.meta.url)), "utf8"));
 
@@ -63,7 +63,7 @@ test("damping, marker path and the preview contract", async ({ app: page }) => {
     const xs: number[] = [];
     for (let k = 300; k < 400; k += 2) xs.push((await markerAt(k))[0]);
     const end = await markerAt(1000);
-    await page.click("#close-player");
+    await closePreview(page);
     return { range: Math.max(...xs) - Math.min(...xs), end };
   };
   const exact = await markerPath(0);
@@ -90,6 +90,6 @@ test("damping, marker path and the preview contract", async ({ app: page }) => {
     const [zoom, bearing, pitch] = await Promise.all(["data-zoom", "data-bearing", "data-pitch"].map(async (k) => Number(await st.getAttribute(k))));
     if (Math.abs(zoom - g.zoom) > 2e-3 || Math.abs(lat - g.center[0]) > 1e-4 || Math.abs(lng - g.center[1]) > 1e-4 || Math.abs(bearing - g.bearing) > 0.1 || Math.abs(pitch - g.pitch) > 0.1) off.push([g.position, [zoom, lat, lng, bearing, pitch], g]);
   }
-  await page.click("#close-player");
+  await closePreview(page);
   expect(off.slice(0, 2), "the stage shows the camera describeFrame gives").toEqual([]);
 });

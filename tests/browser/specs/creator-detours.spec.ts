@@ -1,7 +1,7 @@
 import { expect, test } from "../fixtures";
 import { creatorDetourTrip, creatorStart, creatorTrip, scrubSeconds } from "../creator";
 import { FITS, PLAYER_BAR_FITS, SAME_LINE, UNIT_GAP, inkOffset } from "../layout";
-import { loadProject, openLeg, openPreview, saveProject, settle, stageIdle, stopMenu, openLegPanel, openItemCard, pickSegment } from "../helpers";
+import { closePreview, loadProject, openLeg, openPreview, saveProject, settle, stageIdle, stopMenu, openLegPanel, openItemCard, pickSegment } from "../helpers";
 
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 const play = async (page: any) => { await openPreview(page); await page.click("#play-button"); };
@@ -39,7 +39,7 @@ test("creator detours: the preview's bar and the detours in the leg list", async
     }
   }
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.click("#close-player");
+  await closePreview(page);
   await loadProject(page, cs);
   await play(page);
   await scrubSeconds(page, 0.5, ctotal);
@@ -87,7 +87,7 @@ test("creator detours: the preview's bar and the detours in the leg list", async
     const a = t.getBoundingClientRect(), d = c.getBoundingClientRect();
     return Math.abs((a.top + a.bottom) / 2 - (d.top + d.bottom) / 2) <= 6;
   }), "the trash ends the title line").toBe(true);
-  await page.click("#close-player"); await settle(page);
+  await closePreview(page); await settle(page);
   const added = (await saveProject(page)).teams[0].legs[0].cameraStops;
   expect(added).toHaveLength(1);
   expect(added[0].view.look).toBe("place");
@@ -106,7 +106,7 @@ test("creator detours: the preview's bar and the detours in the leg list", async
   await bar.locator('button[aria-label="More How long camera detour 1 stays"]').click();
   await bar.locator('button[aria-label="More How long camera detour 1 takes back to the route"]').click();
   expect(await bar.innerText()).toContain("Camera detour 1 ·");
-  await page.click("#close-player"); await settle(page);
+  await closePreview(page); await settle(page);
   const edited = (await saveProject(page)).teams[0].legs[0].cameraStops;
   expect(edited).toHaveLength(1);
   expect(edited[0].hold).toBe(3.5);
@@ -119,7 +119,7 @@ test("creator detours: the preview's bar and the detours in the leg list", async
   await bar.getByRole("button", { name: "Remove camera detour 1" }).click();
   const goneText = await bar.innerText();
   expect(await bar.locator(".stop-zoom").count()).toBe(1);
-  await page.click("#close-player"); await settle(page);
+  await closePreview(page); await settle(page);
   const legsNow = (await saveProject(page)).teams[0].legs;
   expect(zoomText).toContain("zooms in by 2");
   expect(goneText).not.toContain("zooms in by 2");
@@ -135,7 +135,11 @@ test("creator detours: the preview's bar and the detours in the leg list", async
   const cmark = page.locator("#timeline .stop-mark");
   await expect(cmark).toHaveCount(1);
   await expect(cmark).toHaveAttribute("data-kind", "zoom");
-  expect(Math.abs((await cmark.evaluate((e) => parseFloat((e as HTMLElement).style.left))) - 50 / cclock.teams[0].legs.length)).toBeLessThan(0.5);
+  // Halfway along the first leg's bar (which starts after the opening).
+  expect(await cmark.evaluate((e) => {
+    const mark = e.getBoundingClientRect(), leg = document.querySelector("#timeline .segment")!.getBoundingClientRect();
+    return Math.abs(mark.left - leg.left - leg.width / 2) / leg.width;
+  })).toBeLessThan(0.02);
   // Removing a stop removes the leg to it with its camera stops, and says so.
   const withStop = { ...cs, teams: [{ ...cs.teams[0], legs: [{ ...cs.teams[0].legs[0], cameraStops: [zoomStop(0.5)] }, ...cs.teams[0].legs.slice(1)] }] };
   await loadProject(page, withStop);
@@ -381,7 +385,7 @@ test.describe("on a phone", () => {
     expect(sizes.buttons).toBeGreaterThanOrEqual(2);
     expect(sizes.small).toEqual([]);
     expect(sizes.video, "the video keeps 40 % of the height").toBeGreaterThanOrEqual(0.4 * 844);
-    await page.evaluate("document.querySelector('#close-player').click()"); await settle(page);
+    await closePreview(page); await settle(page);
     await loadProject(page, far);
     pfold = await openFold();
     await pfold.locator('button[aria-label="More How long camera detour 1 stays"]').tap();

@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { exportTimeout, exportTo, ffprobe, openLeg, openPreview, routeReady, scrubTo, setBound, settle, stageIdle, teamsOn } from "../helpers";
+import { closePreview, exportTimeout, exportTo, ffprobe, openLeg, openPreview, routeReady, scrubTo, setBound, settle, stageIdle, teamsOn } from "../helpers";
 
 // Trip clock: estimates, waits, conflicts, leaving together, clock video export.
 test("estimates, leaving before arriving, waits, leaving together, one clock axis, a 2 s export", async ({ app: page }, info) => {
@@ -35,12 +35,12 @@ test("estimates, leaving before arriving, waits, leaving together, one clock axi
   await time.fill("09:45");
   await time.blur();
   await expect(page.locator(".timeline-clock")).toHaveCount(2); // one clock axis
-  await expect(page.locator(".timeline-row.is-active .timeline-total")).toContainText("09:45");
+  await expect(page.locator(".timeline-row.is-active .timeline-team")).toHaveAttribute("title", /09:45/);
 
   await openPreview(page);
   await stageIdle(page, () => page.locator("#scrubber").fill("450"));
   const length = (await page.innerText("#time")).split("/")[1].trim();
-  await page.click("#close-player");
+  await closePreview(page);
   expect(["0:15", "0:00"], `clock-mode video length follows the scale (${length})`).not.toContain(length);
 
   // A short export to check the whole clock pipeline.
@@ -64,6 +64,6 @@ test("estimates, leaving before arriving, waits, leaving together, one clock axi
   expect(total, "length of the clock video (s)").toBeGreaterThan(6);
   expect(Math.abs(video.duration - 2)).toBeLessThan(0.2);
   await page.click("#clear-range");
-  await page.click("#close-player");
+  await closePreview(page);
   await page.locator('input[name="timing"][value="seconds"]').check({ force: true });
 });

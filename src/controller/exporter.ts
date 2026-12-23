@@ -82,14 +82,24 @@ async function stayAwake(): Promise<(() => void) | null> {
   }
 }
 
+/** What is rendered: the project with its routes. */
+export interface Trip { project: Project; routes: Route[]; paths: LatLng[][][] }
+
+/**
+ * The trip as it is now, taken once when an export starts: an edit, an undo, a route that arrives or new automatic
+ * seconds never reach the video. (Routing fills the store's path lists in place, so they are copied too.)
+ */
+export const freezeTrip = (): Trip => ({
+  project: structuredClone(store.project), routes: store.routes.slice(), paths: store.paths.map((legs) => legs.slice()),
+});
+
 /**
  * Exports the whole video, a part, or only `range` of it (seconds of that video; exactly that
  * stretch, without the still end).
  */
-export async function exportVideo(stage: Stage, onProgress: (share: number) => void, signal: AbortSignal, part: Part | null = null, range: Range | null = null): Promise<ExportResult> {
+export async function exportVideo(stage: Stage, { project, routes, paths }: Trip, onProgress: (share: number) => void, signal: AbortSignal, part: Part | null = null, range: Range | null = null): Promise<ExportResult> {
   // Loaded only when needed; it is not used anywhere else.
   const { BufferTarget, CanvasSource, getFirstEncodableVideoCodec, Mp4OutputFormat, Output, Quality } = await import("mediabunny");
-  const project = store.project;
   const { fps, bitrate } = project.video;
   const frame = frameSize(project);
   const scale = project.video.quality / SHORT_SIDE;
@@ -108,8 +118,6 @@ export async function exportVideo(stage: Stage, onProgress: (share: number) => v
   const quality = new Quality(BITRATE_QUALITY[bitrate] + fpsBoost(fps));
   const source = new CanvasSource(canvas, { codec, bitrate: quality, keyFrameInterval: bitrate === "high" ? 1 : 2 });
   output.addVideoTrack(source, { frameRate: fps });
-  // The routes as they are now: one that arrives while rendering would jump into the video.
-  const { routes, paths } = store;
   const duration = part ? partDuration(project, part) : buildTimeline(project, routes, paths).duration;
 
   const previousRatio = stage.map.getPixelRatio();
@@ -167,8 +175,7 @@ async function completeFrame(project: Project, routes: Route[], paths: LatLng[][
 }
 
 /** One frame at export resolution as PNG. */
-export async function exportStill(stage: Stage, time: number, part: Part | null = null): Promise<Blob> {
-  const project = store.project;
+export async function exportStill(stage: Stage, { project, routes, paths }: Trip, time: number, part: Part | null = null): Promise<Blob> {
   const frame = frameSize(project);
   const scale = project.video.quality / SHORT_SIDE;
   const canvas = document.createElement("canvas");
@@ -177,7 +184,7 @@ export async function exportStill(stage: Stage, time: number, part: Part | null 
   const previousRatio = stage.map.getPixelRatio();
   stage.setPixelRatio(scale);
   try {
-    stage.render(await completeFrame(project, store.routes, store.paths, time, part));
+    stage.render(await completeFrame(project, routes, paths, time, part));
     await stage.settle();
     stage.composite(canvas.getContext("2d")!, scale);
   } finally {

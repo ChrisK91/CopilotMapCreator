@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "../fixtures";
 import { fixedLegs, zoomAt } from "../camera";
-import { exportTimeout, exportTo, ffprobe, loadProject, MAGENTA_MARKER, openPreview, routeReady, saveProject, setBound, settle } from "../helpers";
+import { closePreview, exportTimeout, exportTo, ffprobe, loadProject, MAGENTA_MARKER, openPreview, routeReady, saveProject, setBound, settle } from "../helpers";
 
 const glyphs = readFileSync(fileURLToPath(new URL("../../fixtures/fonts/noto-sans-bold-0-255.pbf", import.meta.url)));
 
@@ -63,7 +63,7 @@ test("camera view: readouts, start view, still end, stop names, layer order", as
   await loadProject(page, short); await settle(page);
   await openPreview(page);
   const holdPath = await exportTo(page, info.outputPath("end-hold.mp4"), exportTimeout(3));
-  await page.click("#close-player");
+  await closePreview(page);
   expect(Math.abs(ffprobe(holdPath).duration - 3), "1 s of trip and 2 s of still end").toBeLessThan(0.1);
 
   // Stop names keep clear of the marker when it arrives (it covered the start of the name).
@@ -81,7 +81,7 @@ test("camera view: readouts, start view, still end, stop names, layer order", as
     await page.click("#still-button");
     const path = info.outputPath(`names-${on}.png`);
     await (await dl).saveAs(path);
-    await page.click("#close-player");
+    await closePreview(page);
     return readFileSync(path).toString("base64");
   };
   const withNames = await still(true), without = await still(false);

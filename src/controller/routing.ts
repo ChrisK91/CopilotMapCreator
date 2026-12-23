@@ -151,6 +151,8 @@ async function recalculate() {
     }
     if (id !== run) return;
     group.forEach((i) => pending.get(team.id)!.delete(i));
+    // Failed legs that are tried again still count as waiting when the last answer is told.
+    if (autoRetries > 0 && !routeState().waiting && routeState().straight) retrying = true;
     publish(paths.map((teamPaths) => teamPaths.slice()));
     notify("notes");
     showBusy();

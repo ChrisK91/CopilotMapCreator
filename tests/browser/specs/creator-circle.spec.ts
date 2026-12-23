@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { creatorDetourTrip, creatorStart, scrubSeconds } from "../creator";
 import { FITS, SAME_LINE } from "../layout";
-import { loadProject, openLeg, openPreview, saveProject, settle, openLegPanel, openItemCard, pickSegment, segmentValue } from "../helpers";
+import { closePreview, loadProject, openLeg, openPreview, saveProject, settle, openLegPanel, openItemCard, pickSegment, segmentValue } from "../helpers";
 
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 const play = async (page: any) => { await openPreview(page); await page.click("#play-button"); };
@@ -62,7 +62,7 @@ test("creator circle: circling a stop from the preview and the leg row, the way 
   await expect(bar.locator(".stop-orbit")).toBeEnabled();
   await bar.locator(".stop-orbit").click();
   const orbitText = await bar.innerText();
-  await page.click("#close-player"); await settle(page);
+  await closePreview(page); await settle(page);
   const circle = await stopsOf();
   expect(circle).toHaveLength(1);
   expect(circle[0]).toMatchObject({ at: 1, view: { look: "stop", turnBy: 90 }, hold: 3.5, flyIn: 0.5, flyOut: 2 });
@@ -81,7 +81,7 @@ test("creator circle: circling a stop from the preview and the leg row, the way 
   await bar.locator(".stop-orbit").click();
   const status = await page.innerText("#status");
   await bar.locator('button[aria-label="More How far camera detour 1 circles"]').click();
-  await page.click("#close-player"); await settle(page);
+  await closePreview(page); await settle(page);
   const leg0 = (await saveProject(page)).teams[0].legs[0];
   expect(leg0.shot).toBeNull();
   expect(status).toContain("replaced the camera step (Area: Area)");
@@ -94,7 +94,7 @@ test("creator circle: circling a stop from the preview and the leg row, the way 
   await atWait(flat, 7.0, ototal);
   await expect(bar.locator(".stop-orbit")).toBeEnabled();
   await expect(bar).toContainText("pushes in instead of circling");
-  await page.click("#close-player");
+  await closePreview(page);
 
   // "After arriving → Circle the stop" in the leg row: one choice, a 3 s pause if there was none.
   await first(cs); await page.click("#tab-route");
@@ -182,7 +182,7 @@ test("creator circle: circling a stop from the preview and the leg row, the way 
   const etotal = 1 + 4 * ze.teams[0].legs.length + 6;
   await atWait(ze, etotal - 1, etotal);
   await bar.locator(".stop-orbit").click();
-  await page.click("#close-player"); await settle(page);
+  await closePreview(page); await settle(page);
   const endCircle = (await saveProject(page)).teams[0].legs[lastLeg].cameraStops;
   expect(endCircle).toHaveLength(1);
   expect(endCircle[0]).toMatchObject({ hold: 3.5, flyIn: 0.5, flyOut: 2 });
@@ -232,7 +232,7 @@ test("creator circle: the preview bar's notes, the notes of an open leg, the 3D 
   await setIn(turns(), 90);
   await expect(back()).toHaveValue("2");
   await expect(back()).toHaveAttribute("min", "2");
-  await page.click("#close-player"); await settle(page);
+  await closePreview(page); await settle(page);
   const saved = await stopsOf();
   expect(saved).toHaveLength(1);
   expect(saved[0].flyOut).toBe(2);
@@ -245,7 +245,7 @@ test("creator circle: the preview bar's notes, the notes of an open leg, the 3D 
   const atHalf = await zoomIn.inputValue();
   await less.click();
   const below = await zoomIn.inputValue();
-  await page.click("#close-player"); await settle(page);
+  await closePreview(page); await settle(page);
   expect([atHalf, below]).toEqual(["0.5", "-0.5"]);
   expect((await stopsOf())[0].view.zoomBy).toBe(-0.5);
 

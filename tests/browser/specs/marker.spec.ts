@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { differingPixels, loadProject, MAGENTA_MARKER, openPreview, routeReady, saveProject, settle, stageIdle } from "../helpers";
+import { closePreview, differingPixels, loadProject, MAGENTA_MARKER, openPreview, routeReady, saveProject, settle, stageIdle } from "../helpers";
 
 test.use({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
 
@@ -82,7 +82,7 @@ test("reopening the preview leaves no frozen marker and draws the travelled rout
     await stageIdle(page, () => page.locator("#scrubber").fill(at));
     await page.addStyleTag({ content: "#stage canvas.stage-overlay { opacity: 0 }" });
     const shot = await page.locator("#stage").screenshot();
-    await page.click("#close-player");
+    await closePreview(page);
     return shot;
   };
   await mapOnly("500");

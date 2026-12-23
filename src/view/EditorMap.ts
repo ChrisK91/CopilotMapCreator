@@ -327,6 +327,23 @@ export class EditorMap {
     this.map.fitBounds(target, { padding: 60, maxZoom: Math.max(this.map.getZoom(), 6), duration: 500 });
   }
 
+  private ring: maplibregl.Marker | null = null;
+
+  /** The ring at the play head: where the marker is in the video at that moment (null: none). */
+  showPlayhead(at: LatLng | null) {
+    if (!at) {
+      this.ring?.remove();
+      this.ring = null;
+      return;
+    }
+    if (!this.ring) {
+      const element = document.createElement("div");
+      element.className = "playhead-ring";
+      element.setAttribute("aria-hidden", "true");
+      this.ring = new maplibregl.Marker({ element }).setLngLat([at[1], at[0]]).addTo(this.map);
+    } else this.ring.setLngLat([at[1], at[0]]);
+  }
+
   private previewMarkers: maplibregl.Marker[] = [];
 
   /**

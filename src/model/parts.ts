@@ -41,6 +41,17 @@ export function partTeam(project: Project): Team {
 /** "Berlin → Prague": where a part goes. */
 export const partRoute = (part: Pick<Part, "from" | "to">) => `${part.from} → ${part.to}`;
 
+/**
+ * The same part after a change, or null when it is gone: the one that begins at the same stop. An undo gives stops
+ * new ids, so with as many parts as before the one in its place counts too, when it leaves from the same stop's name.
+ */
+export function samePart(part: Part, parts: Part[]): Part | null {
+  const byStop = parts.find((candidate) => candidate.key === part.key);
+  if (byStop) return byStop;
+  const inPlace = parts[part.index];
+  return inPlace && inPlace.count === part.count && inPlace.from === part.from ? inPlace : null;
+}
+
 /** What a part is called: its section's name, else where it goes. */
 export const partTitle = (part: Pick<Part, "from" | "to" | "name">) => part.name || partRoute(part);
 

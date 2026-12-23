@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
-import { addStop, loadProject, openLeg, openPreview, routeReady, saveProject, scrubTo, setBound, settle, openLegPanel, openItemCard } from "../helpers";
+import { closePreview, addStop, loadProject, openLeg, openPreview, routeReady, saveProject, scrubTo, setBound, settle, openLegPanel, openItemCard } from "../helpers";
 
 test.use({ permissions: ["clipboard-read", "clipboard-write"] });
 
@@ -50,7 +50,7 @@ test("editing: follow switches, perspectives, timecode, markers, points, news", 
   expect(followingA, "lng following A").toBeGreaterThan(13.8);
   expect(followingB, "lng after the switch").toBeLessThan(12.5);
   await page.click("#move-button");
-  await page.click("#close-player");
+  await closePreview(page);
   expect(await page.locator(".switch-mark").count()).toBeGreaterThanOrEqual(1);
   await page.click("#tab-video");
   await expect(page.locator("#switch-list .switch-row")).toHaveCount(1);
@@ -121,7 +121,7 @@ test("editing: follow switches, perspectives, timecode, markers, points, news", 
   expect(listing).toHaveLength(3);
   expect(listing.every((l) => l.endsWith("|89504e470d0a1a0a"))).toBe(true);
   expect(listing[0]).toContain("arrives");
-  await page.keyboard.press("Escape"); await page.click("#close-player");
+  await page.keyboard.press("Escape"); await closePreview(page);
 
   // Camera stops play with the team the camera follows; the markers CSV lists the ones that play.
   const stopped = clone(data);
@@ -144,7 +144,7 @@ test("editing: follow switches, perspectives, timecode, markers, points, news", 
   expect(stopRows).toHaveLength(1);
   expect(stopRows[0].Name).toContain("Camera detour: Somewhere");
   expect(Math.abs(Number(stopRows[0].Seconds) - 2.5)).toBeLessThan(0.05);
-  await page.keyboard.press("Escape"); await page.click("#close-player");
+  await page.keyboard.press("Escape"); await closePreview(page);
 
   // Chapters on a longer trip: the first at 0:00, then the followed team's arrivals.
   const long = clone(data);
@@ -161,7 +161,7 @@ test("editing: follow switches, perspectives, timecode, markers, points, news", 
   expect(chapters, chapters.join(" | ")).toHaveLength(3);
   expect(chapters[0].startsWith("0:00 ")).toBe(true);
   expect(chapters[1].startsWith("0:16 ")).toBe(true);
-  await page.keyboard.press("Escape"); await page.click("#close-player");
+  await page.keyboard.press("Escape"); await closePreview(page);
 
   // Text only, on a key colour: the cards without the map.
   const short = clone(data);
@@ -186,7 +186,7 @@ test("editing: follow switches, perspectives, timecode, markers, points, news", 
   }, readFileSync(stillPath).toString("base64"));
   for (const [r, g, bl] of pix.corners) { expect(Math.abs(r)).toBeLessThan(20); expect(Math.abs(g - 71)).toBeLessThan(20); expect(Math.abs(bl - 187)).toBeLessThan(20); }
   expect(pix.dark, "dark pixels").toBeGreaterThan(50);
-  await page.click("#close-player");
+  await closePreview(page);
 
   // Points scoring: switched on in the Video tab, given in a leg's settings and in the preview.
   const pts = clone(data);
@@ -254,7 +254,7 @@ test("editing: follow switches, perspectives, timecode, markers, points, news", 
   const board2 = await attr(page, "data-board");
   expect(board2.startsWith("Team A:"), board2).toBe(true);
   expect(board2.split("|")[0]).toContain(":7");
-  await page.click("#move-button"); await page.click("#close-player");
+  await page.click("#move-button"); await closePreview(page);
   const withPoints = await saveProject(page);
   const given = withPoints.teams.flatMap((t: any) => t.legs.flatMap((l: any) => l.points));
   expect(given.map((p: any) => p.value).sort()).toEqual([5, 7]);
@@ -262,7 +262,7 @@ test("editing: follow switches, perspectives, timecode, markers, points, news", 
   await page.click("#tab-video"); await page.locator("#points-switch").uncheck({ force: true });
   await play(page); await scrub(page, 2.5);
   expect(await attr(page, "data-board")).toContain("%");
-  await page.click("#close-player");
+  await closePreview(page);
 
   // Who the camera follows decides whether an open leg's camera stops play.
   const fl = clone(pts);
@@ -302,13 +302,13 @@ test("editing: follow switches, perspectives, timecode, markers, points, news", 
   expect(banner).toBe("Lost the tickets");
   await scrub(page, 9.5);
   expect(await centerLng(page), "back").toBeGreaterThan(12);
-  await page.click("#close-player");
+  await closePreview(page);
   await page.locator('input[name="news"][value="note"]').check({ force: true });
   await play(page);
   await scrub(page, 4.6);
   expect(await centerLng(page)).toBeGreaterThan(12);
   expect(await attr(page, "data-banner")).toBe("Meanwhile · Team B: Lost the tickets");
-  await page.click("#close-player");
+  await closePreview(page);
   // A long wait doesn't keep the banner on screen: at most 6 s.
   news.teams[1].legs[0].hold = 10;
   news.video.news = "note";
@@ -318,7 +318,7 @@ test("editing: follow switches, perspectives, timecode, markers, points, news", 
   await scrub(page, 10.6); const late = await attr(page, "data-banner");
   expect(early).toContain("Lost the tickets");
   expect(late).toBe("");
-  await page.click("#close-player");
+  await closePreview(page);
   // A captioned wait along another team's leg is news too: visited, or a short note.
   const paused = clone(news);
   Object.assign(paused.teams[1].legs[0], { event: "", hold: 0, duration: 8, easing: "ease", waits: [{ at: 0.6, seconds: 2, note: "Coffee stop" }] });
@@ -328,14 +328,14 @@ test("editing: follow switches, perspectives, timecode, markers, points, news", 
   await scrub(page, 4.9);
   expect(await centerLng(page)).toBeLessThan(10);
   expect(await attr(page, "data-banner")).toBe("Coffee stop");
-  await page.click("#close-player");
+  await closePreview(page);
   paused.video.news = "note";
   await loadProject(page, paused); await routeReady(page);
   await play(page);
   await scrub(page, 4.9);
   expect(await centerLng(page)).toBeGreaterThan(12);
   expect(await attr(page, "data-banner")).toBe("Meanwhile · Team B: Coffee stop");
-  await page.click("#close-player");
+  await closePreview(page);
   // A switch made while the camera is still flying over starts from where the camera is: no jump.
   const quick = clone(trip);
   Object.assign(quick.video, { follow: a.id, switches: [{ at: 2.0, follow: "tb" }, { at: 2.5, follow: a.id }], news: "note" });

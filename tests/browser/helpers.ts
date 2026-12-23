@@ -36,6 +36,13 @@ export const openPreview = async (page: Page) => {
   await page.waitForFunction((b) => (document.querySelector("#scrubber") as HTMLElement).dataset.time !== b, before, { timeout: 5000 * slow }).catch(() => {});
 };
 
+/** From the video back to the map: *Map* in the dock, or × in a phone's preview. */
+export const closePreview = async (page: Page) => {
+  const close = page.locator("#close-player");
+  if (await close.isVisible()) await close.click();
+  else await page.locator("#view-map").check({ force: true });
+};
+
 /** Opens leg `i` in the list (a click on a leg that is open would close it) and returns it. */
 export async function openLeg(page: Page, i: number) {
   const leg = page.locator(".leg").nth(i);

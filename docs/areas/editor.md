@@ -14,7 +14,7 @@ The editing side of the app: stops and legs in the list, bend points and runs, t
 - **Status line:** "Route ready.", notes with Undo and errors show on every tab.
 - **Getting started:** the four steps to a video (Route, Map style, Video, Preview) are numbered badges until the first export; they can be switched off and back on in the ⋯ menu.
 - **The ⋯ menu** groups *Trip* (new, open, save, share, History & versions, trip from photos), *Extras* (Teams, Arrival photos, Steps to a video) and *Appearance*.
-- **Mini** (desktop) plays a small live video while editing; **History & versions** lists undo steps and keeps named versions.
+- **History & versions** lists undo steps and keeps named versions.
 - **Map labels:** *Local*, *Translated* (22 Latin, Greek and Cyrillic languages, via `name:xx` with a fallback) or *Both*. The app itself stays in English.
 - **Style:** presets, place-name size and detail level, projection (including globe), hill shading, and pictures placed on the map.
 
@@ -38,7 +38,7 @@ The default app is a single traveller with seconds per leg; teams, the trip cloc
 - **Status line** (`#status`, `setStatus`): sits between the tabs and the tab panels, so it shows on every tab (at most two lines, full text in its title); the Route tab's first hint (`#start-hint`) is replaced by the first message.
 - **Step badges** (`controller/guide.ts`): `.tab-step` with `data-guide-step` (never `data-step`, which the steppers' listener picks up): Route 1, Map style 2, Video 3, and a 4 on the Preview button's corner. A done step is a tick (Material `check`, ink), the next one its number in accent, the others outlined. The badges are `aria-hidden`; each tab gets an `.sr-only` " · step 2 of 4, next" (or "done") after its name. Below 370 px only the next step keeps its number (the others are dots). Look and Format are ticked once the person has gone on from the Map style or Video tab (to another tab or the preview), not when it opens. They go after the first export, or when switched off in the ⋯ menu.
 - **The ⋯ menu** (`controller/chrome.ts`) is grouped, with thin dividers: *Trip* (New trip, Open file…, Save as file, Share a link on phones, History & versions…, Trip from photos…), *Extras* (switches with a bold name and one muted line in the label: Teams "Several markers racing", or "This trip has several teams: delete the extras to switch this off" while it can't be switched off; Arrival photos "A photo at each stop"; **Steps to a video** "Numbers on the tabs until your first video", which also brings them back after an export), *Appearance*, then Keyboard shortcuts (desktop only) and a one-line footer. Undo, redo and ⋯ are Material icons (`undo`, `redo`, `more_horiz`).
-- **Mini** (`controller/miniPreview.ts`, desktop) is a small live video next to the editor, with its own `Stage`. **History & versions** (`controller/versions.ts`): see below.
+- **History & versions** (`controller/versions.ts`): see below.
 
 ### Editing: short rows, one selection
 
@@ -58,7 +58,7 @@ The default app is a single traveller with seconds per leg; teams, the trip cloc
 - **Hints under controls** (Video tab, `renderVideoSummaries` in `view/videoSummary.ts`): one line for the chosen option (In the video, News, Teams close together), the credits warning only while credits are off, the phone export note only on a phone above 720p, and no preset hint while a preset card is pressed. Opening & ending uses those two words everywhere (steppers "Opening" / "Ending", "Opening starts on", the summary "Opening 2 s · ending 3 s").
 - **Hints** (`view/tips.ts`): one at a time, chosen by the state of the trip, dismissed for good (localStorage); doing what a hint says also dismisses it.
 - **Phones** (`controller/sheet.ts`): the layout container uses `overflow: clip`, so a browser scrolling a focused control into view can't slide the sheet away (hidden radio buttons used to sit outside the panel; Detail, Place names, Projection and "Draw as it goes" moved the sheet off the screen). the layout becomes a grid of top bar, map and a sheet whose height is a CSS variable (peek, half, full). The editor map's `ResizeObserver` resizes and redraws MapLibre in the same frame while the sheet moves: resizing clears the canvas, and drawing a frame later showed empty frames (flicker).
-- **Shortcuts** (`controller/shortcuts.ts`): single keys, ignored while typing, in the preview, or when a menu or control handles the key itself.
+- **Shortcuts** (`controller/shortcuts.ts`): single keys, ignored while typing, while a phone's preview covers the editor or an export renders (`editorBlocked`), or when a menu or control handles the key itself. They work while the video shows on a computer; E and F go back to the map first. The dock's own keys (Space, `,` `.`, I, O, M, Esc) are in `controller/player.ts`: see timeline.md.
 
 ### Sections in the list
 

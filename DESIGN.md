@@ -19,7 +19,7 @@ While an amateur might use this app on a phone, an expert is more likely to use 
 3. **One thing open, one main action.** Only one stop or leg row is open at a time, and one card (move, detour, wait) in a leg. At most one primary (accent) button is in view: *Preview & export*, *Add* in the search, *Export* in the preview.
 4. **Automatic until touched.** Values start automatic ("auto"). A value set by hand is marked ✎ (a leg's duration also on the timeline) and gets ↺ to make it automatic again. The pace factor scales only automatic durations. Per-leg settings (camera, zoom, overlap …) take the video's value ("Video (…)"), and a leg can override them.
 5. **Say what happened, where it happened.** A routing failure is flagged on the leg row, in the trip check and in the status line, not only as a colour. Anything destructive offers Undo in the status line.
-6. **Phones are first-class.** The map stays above a sheet; the main actions are 44 px; the preview is full screen. Nothing may scroll sideways.
+6. **Phones are first-class.** The map stays above a sheet; the main actions are 44 px; the preview is full screen, with the timeline as its position slider. Nothing may scroll sideways.
 
 ## Look
 

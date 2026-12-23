@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { loadProject, routeReady, saveProject, settle } from "../helpers";
+import { closePreview, loadProject, openLeg, routeReady, saveProject, seconds, settle } from "../helpers";
 
 // The timeline's marks: camera lane, strip, key, detail with Edit and Watch, keyboard, phone layout and clusters.
 async function trip(page: import("@playwright/test").Page) {
@@ -79,7 +79,7 @@ test("marks, key, hover, popover with Edit and Watch, keyboard", async ({ app: p
   const shown = Number((await page.getAttribute("#scrubber", "data-time")) ?? -1);
   expect(shown).toBeGreaterThanOrEqual(when - 0.1);
   expect(shown).toBeLessThanOrEqual(when + 2.5);
-  await page.locator("#close-player").click();
+  await closePreview(page);
 
   // Keyboard: the lane is one tab stop, arrows move between marks, Enter opens.
   const first = page.locator("#timeline .timeline-lane .tl-mark[tabindex='0']");
@@ -92,6 +92,151 @@ test("marks, key, hover, popover with Edit and Watch, keyboard", async ({ app: p
   expect(moved).toBe(true);
   await expect(page.locator(".popover-mark")).toHaveCount(1);
   await page.keyboard.press("Escape");
+});
+
+// The play head: one scale for legs, marks and time; seeking on the map and in the video; Map | Video.
+test("play head: seek on the bar, ring on the map, Map | Video, keys, editing while the video plays", async ({ app: page }) => {
+  const data = withMarks(await trip(page));
+  Object.assign(data.video, { intro: 3, outro: 2 });
+  for (const leg of data.teams[0].legs) leg.autoDuration = false;
+  await loadProject(page, data);
+  await settle(page);
+  const at = async () => Number(await page.getAttribute("#scrubber", "data-time"));
+  const view = () => page.getAttribute(".map-area", "data-view");
+  const total = 3 + 2 + data.teams[0].legs.reduce((sum: number, leg: any) => sum + leg.duration + leg.hold, 0);
+  const plane = (await page.locator("#timeline-plane").boundingBox())!;
+  const x = (time: number) => plane.x + (time / total) * plane.width;
+  const bar = (await page.locator("#timeline .timeline-row.is-active .timeline-track").boundingBox())!;
+  const ring = async () => { const box = (await page.locator(".playhead-ring").boundingBox())!; return [box.x + box.width / 2, box.y + box.height / 2]; };
+
+  // Legs, opening, ending and every mark sit at their second over the video's length.
+  const lefts = await page.$$eval("#timeline .timeline-row.is-active .timeline-track > :is(.segment, .segment-end)", (els) => els.map((e) => e.getBoundingClientRect().left));
+  const starts = [0, 3, 11, 22, 30, 38];
+  expect(lefts).toHaveLength(starts.length);
+  lefts.forEach((left, i) => expect(Math.abs(left - x(starts[i])), `block ${i}`).toBeLessThan(1.5));
+  const marks = await page.$$eval("#timeline .tl-mark", (els) => els.map((e) => [Number((e as HTMLElement).dataset.time), parseFloat((e as HTMLElement).style.left)]));
+  for (const [time, left] of marks) expect(Math.abs(left - (time / total) * 100)).toBeLessThan(0.05);
+
+  // On the map: a click on a leg opens it and moves the play head there; a drag moves it on. The ring shows the place.
+  await expect(page.locator(".playhead-ring")).toHaveCount(0);
+  const y = bar.y + bar.height / 2;
+  await page.mouse.click(x(13), y);
+  expect(Math.abs((await at()) - 13)).toBeLessThan(0.1);
+  await expect(page.locator(".leg").nth(1)).toHaveClass(/is-open/);
+  expect(await view()).toBe("map");
+  await page.evaluate("document.querySelector('.leg.is-open .leg-summary').click()");
+  await settle(page);
+  // At the end of the first leg it is around the second stop's pin.
+  await page.mouse.move(x(13), y);
+  await page.mouse.down();
+  await page.mouse.move(x(16), y, { steps: 4 });
+  await page.mouse.move(x(11), y, { steps: 4 });
+  await page.mouse.up();
+  expect(Math.abs((await at()) - 11)).toBeLessThan(0.1);
+  await expect(page.locator(".leg.is-open")).toHaveCount(0);
+  const pin = (await page.locator(".pin").nth(1).boundingBox())!;
+  const spot = await ring();
+  expect(Math.hypot(spot[0] - pin.x - pin.width / 2, spot[1] - pin.y - pin.height / 2)).toBeLessThan(8);
+  await expect(page.locator(".playhead-bubble")).toHaveText(/^0:1[01]\.\d$/);
+
+  // Space plays: the video takes the map's place and starts at the play head. Nothing else is covered.
+  await page.evaluate("document.activeElement.blur()");
+  const mapBox = await page.locator(".map-stage").boundingBox();
+  await page.keyboard.press("Space");
+  await expect(page.locator("#player")).toBeVisible();
+  await expect(page.locator("#play-button")).toHaveAttribute("aria-label", "Pause");
+  await expect.poll(at).toBeGreaterThan(11.3);
+  expect(await at()).toBeLessThan(16);
+  expect(await page.evaluate(() => [".map-stage", ".panel", ".topbar", "#timeline"].map((s) => (document.querySelector(s) as HTMLElement).inert))).toEqual([true, false, false, false]);
+  // An edit in the panel shows at once and it plays on; so does undoing it.
+  const length = () => page.locator("#time").innerText().then((text) => seconds(text.split("/")[1].trim()));
+  const leg = await openLeg(page, 3);
+  await leg.locator('.leg-duration button[aria-label^="More"]').click({ clickCount: 2 });
+  expect(await length()).toBe(total + 1);
+  await settle(page);
+  await page.click("#undo-button");
+  expect(await length()).toBe(total);
+  await expect(page.locator("#play-button")).toHaveAttribute("aria-label", "Pause");
+  // The slider says the moment and takes the arrow keys, one frame each; the last frame is the end.
+  await page.locator("#scrubber").focus();
+  await page.keyboard.press("Space");
+  await expect(page.locator("#play-button")).toHaveAttribute("aria-label", "Play");
+  const paused = await at();
+  await page.keyboard.press("ArrowRight");
+  expect((await at()) - paused).toBeGreaterThan(0);
+  expect((await at()) - paused).toBeLessThan(0.05);
+  expect(await page.getAttribute("#scrubber", "aria-valuetext")).toMatch(/^0:1\d\.\d, frame \d+ of \d+$/);
+  // Esc goes back to the map; the moment and the open leg stay, and the map kept its size.
+  const kept = await at();
+  await page.keyboard.press("Escape");
+  expect(await view()).toBe("map");
+  await expect(page.locator("#preview-button")).toBeFocused();
+  expect(await at()).toBe(kept);
+  await expect(page.locator(".leg").nth(3)).toHaveClass(/is-open/);
+  expect((await page.locator(".map-stage").boundingBox())!.width).toBe(mapBox!.width);
+  expect(await page.locator("#timeline .segment.is-selected").count()).toBe(1);
+  // Another trip starts at its beginning.
+  await loadProject(page, data);
+  expect(await at()).toBe(0);
+});
+
+test("a previewed part that goes away: the same moment of the whole video, without its in/out stretch", async ({ app: page }) => {
+  const data = await trip(page);
+  const team = data.teams[0];
+  for (const leg of team.legs) leg.autoDuration = false;
+  Object.assign(data.video, { intro: 2, outro: 2, partIntro: false, partOutro: false, cuts: [team.stopIds[1], team.stopIds[3]] });
+  await loadProject(page, data);
+  await settle(page);
+  await page.locator("#view-video").check({ force: true });
+  const at = async () => Number(await page.getAttribute("#scrubber", "data-time"));
+  // The third part begins 26 s into the video.
+  await page.locator("#part-select").selectOption({ index: 3 });
+  const plane = (await page.locator("#timeline-plane").boundingBox())!;
+  const seek = (time: number) => page.mouse.click(plane.x + (time / 36) * plane.width, plane.y + plane.height / 2);
+  await seek(29);
+  expect(Math.abs((await at()) - 3)).toBeLessThan(0.1);
+  await page.evaluate("document.activeElement.blur()");
+  await page.keyboard.press("i");
+  await expect(page.locator("#export-button")).toHaveText("Export range");
+  // Without the first cut it is the second part, still the same one; without its own it is gone.
+  const uncut = async (i: number) => {
+    await page.click("#parts-button");
+    await page.locator("#parts-panel .cut-list").evaluate((list) => { const fold = list.closest("details"); if (fold) fold.open = true; });
+    await page.locator("#parts-panel .cut-list input").nth(i).uncheck({ force: true });
+    await page.locator("#parts-panel [data-close]").first().click();
+  };
+  await uncut(0);
+  await expect(page.locator("#part-select")).toHaveValue("1");
+  expect(Math.abs((await at()) - 3)).toBeLessThan(0.1);
+  await expect(page.locator("#export-button")).toHaveText("Export range");
+  await uncut(2);
+  await expect(page.locator("#part-select")).toBeHidden();
+  expect(Math.abs((await at()) - 29)).toBeLessThan(0.1);
+  await expect(page.locator("#export-button")).toHaveText("Export MP4");
+});
+
+test("trip clock: the bar follows the video, with a skipped quiet stretch as narrow as it plays", async ({ app: page }) => {
+  const data = await trip(page);
+  Object.assign(data.timing, { mode: "clock", scale: 6, skipQuiet: true });
+  Object.assign(data.video, { intro: 2, outro: 2 });
+  const legs = data.teams[0].legs;
+  [[480, 600], [600, 660], [1080, 1200], [1230, 1290]].forEach(([depart, arrive], i) => Object.assign(legs[i], { depart, arrive }));
+  await loadProject(page, data);
+  await settle(page);
+  // 2 s opening, 12 s, 6 s, 0.8 s for seven quiet hours, 12 s, 0.8 s (half an hour takes 3 s), 6 s, 2 s ending.
+  const total = 2 + 12 + 6 + 0.8 + 12 + 0.8 + 6 + 2;
+  const plane = (await page.locator("#timeline-plane").boundingBox())!;
+  const boxes = await page.$$eval("#timeline .segment", (els) => els.map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.right]; }));
+  [[2, 14], [14, 20], [20.8, 32.8], [33.6, 39.6]].forEach(([from, to], i) => {
+    expect(Math.abs(boxes[i][0] - plane.x - (from / total) * plane.width), `leg ${i + 1} starts`).toBeLessThan(2);
+    expect(Math.abs(boxes[i][1] - plane.x - (to / total) * plane.width), `leg ${i + 1} arrives`).toBeLessThan(2);
+  });
+  await expect(page.locator("#timeline .timeline-break")).toHaveCount(2);
+  await expect(page.locator("#timeline .timeline-tick").first()).toHaveText(/^\d\d:\d\d$/);
+  // Halfway along the first leg it is nine o'clock; the click also opens the leg and its times.
+  await page.mouse.click(plane.x + (8 / total) * plane.width, plane.y + plane.height / 2);
+  await expect(page.locator(".playhead-bubble")).toHaveText(/^(08:59|09:0[01])$/);
+  await expect(page.locator(".leg").nth(0)).toHaveClass(/is-open/);
 });
 
 test.describe("on a phone", () => {

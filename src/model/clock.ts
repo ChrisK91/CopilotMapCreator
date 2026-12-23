@@ -1,6 +1,6 @@
 import { pathKm } from "./geo";
 import { waitedProgress } from "./waits";
-import type { Route } from "./Route";
+import { Route } from "./Route";
 import { blendCurve, momentAt, totalDuration, type Moment } from "./timeline";
 import { legRuns } from "./runs";
 import type { LatLng, Leg, LegMode, Project, Team } from "./types";
@@ -98,6 +98,8 @@ export const formatWait = (minutes: number) =>
 class TimeMap {
   /** Pairs of [trip minute, video second], increasing. */
   private readonly points: [number, number][];
+  /** Quiet stretches that take less video than the scale says: [trip from, trip to]. */
+  readonly skipped: [number, number][] = [];
 
   constructor(schedules: LegTimes[][], secondsPerHour: number, skipQuiet: boolean) {
     const legs = schedules.flat();
@@ -119,7 +121,9 @@ class TimeMap {
     merged.forEach(([start, end], i) => {
       if (i > 0) {
         const quiet = start - merged[i - 1][1];
-        video += skipQuiet ? Math.min(quiet * perMinute, QUIET_MAX) : quiet * perMinute;
+        const skip = skipQuiet && quiet * perMinute > QUIET_MAX;
+        if (skip) this.skipped.push([merged[i - 1][1], start]);
+        video += skip ? QUIET_MAX : quiet * perMinute;
         this.points.push([start, video]);
       }
       video += (end - start) * perMinute;
@@ -168,9 +172,12 @@ export interface Timeline {
   duration: number;
   /** Trip clock (minutes) at a video time, or null in seconds mode. */
   clockAt(time: number): number | null;
+  /** The way back: the video time of a trip minute, or null in seconds mode. */
+  videoAt(minutes: number): number | null;
+  /** Quiet stretches the video hurries through, in video seconds and trip minutes (clock mode). */
+  skipped: { at: number; until: number; from: number; to: number }[];
   team(index: number, time: number): TeamFrame;
   meetUps: MeetUp[];
-  /** Video second at which each team arrives at each stop after its first (for arrival photos). */
   /** When each team reaches the end of each of its legs (`leg`), and how long it stays. */
   arrivals: { at: number; team: number; leg: number; stopId: string; hold: number }[];
   /** Per team, the leg times (clock mode only). */
@@ -192,6 +199,8 @@ export function buildTimeline(project: Project, routes: Route[], paths: LatLng[]
   return {
     duration: intro + main.duration + outro,
     clockAt: (time) => main.clockAt(inner(time)),
+    videoAt: (minutes) => { const at = main.videoAt(minutes); return at === null ? null : intro + at; },
+    skipped: main.skipped.map((quiet) => ({ ...quiet, at: quiet.at + intro, until: quiet.until + intro })),
     team: (index, time) => main.team(index, inner(time)),
     meetUps: main.meetUps.map((meetUp) => ({ ...meetUp, at: meetUp.at + intro })),
     arrivals: main.arrivals.map((arrival) => ({ ...arrival, at: arrival.at + intro })),
@@ -209,6 +218,7 @@ const smooth = (t: number) => {
 };
 
 type MainTimeline = Omit<Timeline, "phase">;
+const NO_ROUTE = new Route([]);
 
 /** The trip itself, in seconds mode or clock mode. */
 function buildMainTimeline(project: Project, routes: Route[], paths: LatLng[][][]): MainTimeline {
@@ -227,7 +237,10 @@ function buildMainTimeline(project: Project, routes: Route[], paths: LatLng[][][
     return {
       duration: Math.max(0, ...teams.map((team) => totalDuration(team.legs))),
       clockAt: () => null,
-      team: (index, time) => ({ moment: momentAt(time, teams[index].legs, routes[index], runs[index], project.video.camera), waiting: null }),
+      videoAt: () => null,
+      skipped: [],
+      // Without its route (not worked out yet) a team still has its times, only no place on the way.
+      team: (index, time) => ({ moment: momentAt(time, teams[index].legs, routes[index] ?? NO_ROUTE, runs[index], project.video.camera), waiting: null }),
       meetUps: [],
       arrivals,
       schedules: null,
@@ -291,6 +304,8 @@ function buildMainTimeline(project: Project, routes: Route[], paths: LatLng[][][
   return {
     duration: map.duration,
     clockAt: (time) => map.toTrip(time),
+    videoAt: (minutes) => map.toVideo(minutes),
+    skipped: map.skipped.map(([from, to]) => ({ at: map.toVideo(from), until: map.toVideo(to), from, to })),
     team,
     meetUps: findMeetUps(teams, schedules).map(({ trip, stopId, teams: pair }) => ({ at: map.toVideo(trip), stopId, teams: pair })),
     arrivals: teams.flatMap((team, t) => schedules[t].map((times, i) => {

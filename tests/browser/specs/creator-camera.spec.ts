@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "../fixtures";
 import { creatorTrip, scrubSeconds } from "../creator";
-import { MAGENTA_MARKER, countPixels, loadProject, openLeg, openPreview, routeReady, saveProject, setBound, settle, stageIdle, stopMenu, openLegPanel, openItemCard, pickSegment } from "../helpers";
+import { closePreview, MAGENTA_MARKER, countPixels, loadProject, openLeg, openPreview, routeReady, saveProject, setBound, settle, stageIdle, stopMenu, openLegPanel, openItemCard, pickSegment } from "../helpers";
 
 const cameraZoom = async (page: any) => Number((await page.innerText("#camera-zoom")).split("Zoom ")[1].split(" ")[0]);
 
@@ -182,12 +182,12 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
   await expect(bar).toBeVisible();
   await expect(addHere).toBeVisible();
   expect((await bar.locator(".moment-head").innerText()).toLowerCase()).toContain("leg 1 ·");
-  // The tool is "Moment" (it does more than camera moves), outlined while its bar is open.
+  // The tool is "Moment" (it does more than camera moves), filled while its bar is open.
   const mb = page.locator("#move-button");
   await expect(mb).toHaveAttribute("aria-label", "This moment");
   expect((await mb.getAttribute("title")) ?? "").toMatch(/^This moment:/);
   await expect(mb).toHaveAttribute("aria-expanded", "true");
-  expect(await mb.evaluate((b) => getComputedStyle(b).outlineStyle)).toBe("solid");
+  expect(await mb.evaluate((b) => getComputedStyle(b).backgroundColor !== getComputedStyle(document.querySelector("#still-button")!).backgroundColor)).toBe(true);
   const zoomBefore = await cameraZoom(page);
   await addHere.click();
   await expect(bar).toContainText("Move 1");
@@ -220,7 +220,7 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
   await expect(page.locator("#play-button")).toHaveAttribute("aria-label", "Pause");
   await expect(page.locator("#play-button")).toHaveAttribute("aria-label", "Play", { timeout: 8000 });
   if (!(await bar.isVisible())) await page.click("#move-button");
-  await page.click("#close-player");
+  await closePreview(page);
   keys = (await saveProject(page)).teams[0].legs[0].keys;
   expect(keys).toHaveLength(1);
   expect(keys[0].at).toBeGreaterThan(0.2); expect(keys[0].at).toBeLessThan(0.8);
@@ -233,7 +233,7 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
   if (!(await bar.isVisible())) await page.click("#move-button");
   await bar.getByRole("button", { name: "Remove move 1" }).click();
   await expect(addHere).toBeVisible();
-  await page.click("#close-player");
+  await closePreview(page);
 
   // Looking at a place far away lets the marker leave the frame.
   data.teams[0].image = await page.evaluate(MAGENTA_MARKER);
@@ -247,7 +247,7 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
     await page.click("#still-button");
     const path = info.outputPath(`creator-look-${seconds}.png`);
     await (await dl).saveAs(path);
-    await page.click("#close-player");
+    await closePreview(page);
     return countPixels(page, readFileSync(path), "r === 255 && g === 0 && b === 255");
   };
   const before = await pinkAt(0.4), looking = await pinkAt(3.5);

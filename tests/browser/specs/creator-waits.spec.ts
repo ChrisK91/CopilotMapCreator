@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "../fixtures";
 import { creatorDetourTrip, creatorStart, scrubSeconds } from "../creator";
-import { loadProject, openPreview, saveProject, settle, stageIdle } from "../helpers";
+import { closePreview, loadProject, openPreview, saveProject, settle, stageIdle } from "../helpers";
 
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 const attr = async (page: any, name: string) => (await page.locator("#stage").getAttribute(name)) ?? "";
@@ -27,7 +27,7 @@ test("creator waits: still marker, captions, trip clock, waits from the preview"
     await play(page);
     const found = [];
     for (const t of times) found.push(await markerAt(t));
-    await page.click("#close-player");
+    await closePreview(page);
     return found;
   };
   const dist = (a: readonly any[], b: readonly any[]) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
@@ -36,7 +36,7 @@ test("creator waits: still marker, captions, trip clock, waits from the preview"
   const plain = await runPreview(times);
   const old = await saveProject(page);
   expect(old.teams[0].legs.every((l: any) => l.waits.length === 0), "a file from before opens without waits").toBe(true);
-  const plainTotal = await page.locator("#timeline .timeline-total").innerText();
+  const plainTotal = (await page.locator("#time").innerText()).split("/")[1];
   first.waits = [{ at: 0.5, seconds: 1.5 }];
   const waited = await runPreview(times);
   const still = Math.max(...waited.slice(2, 4).map((b, i) => dist(waited[1 + i], b)));
@@ -45,7 +45,7 @@ test("creator waits: still marker, captions, trip clock, waits from the preview"
   expect(moving).toBeGreaterThan(5);
   expect(dist(waited[0], plain[0]), "moves on faster before the wait").toBeGreaterThan(3);
   waited.slice(4).forEach((a, i) => expect(dist(a, plain[4 + i]), "arrives at the same moment").toBeLessThan(1.5));
-  expect(await page.locator("#timeline .timeline-total").innerText(), "the leg keeps its length").toBe(plainTotal);
+  expect((await page.locator("#time").innerText()).split("/")[1], "the leg keeps its length").toBe(plainTotal);
 
   // A caption shows as a banner while the marker waits (1.25–2.75 s here; a banner stays at least 3 s).
   first.waits = [{ at: 0.5, seconds: 1.5, note: "Lunch in Lyon" }];
@@ -66,7 +66,7 @@ test("creator waits: still marker, captions, trip clock, waits from the preview"
   expect(rows[0].Name).toBe("Lunch in Lyon");
   expect(Math.abs(Number(rows[0].Seconds) - 1.25)).toBeLessThan(0.05);
   await page.keyboard.press("Escape");
-  await page.click("#close-player");
+  await closePreview(page);
 
   // A camera move inside the wait: on a leg with waits, moves are at a share of its time.
   for (const l of data.teams[0].legs) l.camera = "auto";
@@ -98,7 +98,7 @@ test("creator waits: still marker, captions, trip clock, waits from the preview"
   await play(page);
   await scrubSeconds(page, 2.0, 10 * n); const early = await attr(page, "data-banner");
   await scrubSeconds(page, 5.0, 10 * n); const inWait = await attr(page, "data-banner");
-  await page.click("#close-player");
+  await closePreview(page);
   expect([early, inWait]).toEqual(["", "Ferry"]);
   first.waits = [];
 
@@ -120,7 +120,7 @@ test("creator waits: still marker, captions, trip clock, waits from the preview"
   await expect(bar).toContainText("stayed where the marker is");
   const centerAt = async (s: number) => { await stageIdle(page, () => scrubSeconds(page, s, total)); return (await attr(page, "data-center")).split(",").map(Number); };
   const a = await centerAt(1.1), b = await centerAt(1.9);
-  await page.click("#close-player"); await settle(page);
+  await closePreview(page); await settle(page);
   const added = (await saveProject(page)).teams[0].legs[0];
   expect(added.waits).toHaveLength(1);
   expect(Math.abs(added.waits[0].at - 0.156)).toBeLessThan(0.011);
@@ -142,7 +142,7 @@ test("creator waits: still marker, captions, trip clock, waits from the preview"
   await note.fill("Ferry ride"); await note.dispatchEvent("change");
   const banner = await attr(page, "data-banner");
   expect(await bar.innerText()).toContain("Wait 1 ·");
-  await page.click("#close-player"); await settle(page);
+  await closePreview(page); await settle(page);
   const edited = (await saveProject(page)).teams[0].legs[0].waits;
   expect(edited).toHaveLength(1);
   expect(edited[0].seconds).toBe(2.5);
@@ -154,7 +154,7 @@ test("creator waits: still marker, captions, trip clock, waits from the preview"
   await bar.getByRole("button", { name: "Remove wait" }).click();
   await expect(bar.getByRole("button", { name: "Remove wait 1" })).toHaveCount(0);
   expect(await bar.innerText()).not.toContain("Wait 1 ·");
-  await page.click("#close-player");
+  await closePreview(page);
   expect((await saveProject(page)).teams[0].legs[0].waits).toEqual([]);
 
   // The wait spacing check in the preview accepts a gap of exactly 5 % (0.30 after 0.25 used to read "too close").
@@ -170,7 +170,7 @@ test("creator waits: still marker, captions, trip clock, waits from the preview"
     const text = await bar.innerText();
     if ((await bar.locator(".wait-add").count()) && !text.includes("Too close") && !text.includes("Wait 1 ·") && !text.includes("Wait 2 ·")) { await bar.locator(".wait-add").click(); placed = true; break; }
   }
-  await page.click("#close-player"); await settle(page);
+  await closePreview(page); await settle(page);
   const waitsNow = (await saveProject(page)).teams[0].legs[0].waits;
   expect(placed).toBe(true);
   expect(waitsNow).toHaveLength(2);

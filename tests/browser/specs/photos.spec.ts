@@ -2,7 +2,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "../fixtures";
-import { legMode, openPreview, openStop, settle } from "../helpers";
+import { closePreview, legMode, openPreview, openStop, settle } from "../helpers";
 
 const dir = (name: string) => { const root = join(fileURLToPath(new URL("../../fixtures/", import.meta.url)), name); return readdirSync(root).sort().map((f) => join(root, f)); };
 
@@ -47,7 +47,7 @@ test.describe("a trip from photos, in another time zone", () => {
     await openPreview(page);
     const total = (await page.innerText("#time")).split("/")[1].trim();
     expect(total < "1:40", `the video stays short (${total})`).toBe(true);
-    await page.click("#close-player");
+    await closePreview(page);
   });
 });
 

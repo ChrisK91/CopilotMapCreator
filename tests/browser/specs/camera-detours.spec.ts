@@ -1,6 +1,6 @@
 import { expect, test } from "../fixtures";
 import { cameraSample, fixedLegs, frameJumps } from "../camera";
-import { loadProject, openPreview, routeReady, saveProject, teamsOn } from "../helpers";
+import { closePreview, loadProject, openPreview, routeReady, saveProject, teamsOn } from "../helpers";
 
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 const place = { look: "place", center: [48.5, 15.5], zoom: 8, pitch: 0, bearing: 0, name: "Wachau" };
@@ -31,11 +31,11 @@ test("detours: zoom keeps the marker, circling keeps it put, chase cam, timeline
   await play(page);
   const ztimes = Array.from({ length: 22 }, (_, i) => 3.5 + 0.25 * i);
   const zf = await sample(ztimes);
-  await page.click("#close-player");
+  await closePreview(page);
   await loadProject(page, bare);
   await play(page);
   const zb = await sample(ztimes);
-  await page.click("#close-player");
+  await closePreview(page);
   let miss = 0, rise = -Infinity;
   zf.forEach((a, i) => { const b = zb[i]; rise = Math.max(rise, a.zoom - b.zoom); if (a.marker && b.marker) miss = Math.max(miss, Math.hypot(a.marker[0] - b.marker[0], a.marker[1] - b.marker[1])); });
   expect(Math.abs(rise - 2), `zoom +${rise.toFixed(2)}`).toBeLessThan(0.01);
@@ -53,7 +53,7 @@ test("detours: zoom keeps the marker, circling keeps it put, chase cam, timeline
     await loadProject(page, p);
     await play(page);
     const frames = await sample(times, total + pause);
-    await page.click("#close-player");
+    await closePreview(page);
     return { times, frames };
   };
   const circle = await orbit(90);
@@ -101,7 +101,7 @@ test("detours: four stops keep scrubbing under three times as slow", async ({ ap
       for (let i = 0; i < n; i++) { s.value = String(100 + i * 17); s.dispatchEvent(new Event("input")); }
       return performance.now() - t0;
     }, 40);
-    await page.click("#close-player");
+    await closePreview(page);
     return cost;
   };
   const four = clone(race);

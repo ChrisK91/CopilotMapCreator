@@ -1,5 +1,5 @@
 import { test } from "../fixtures";
-import { openLeg, routeReady, scrubTo, settle, stageIdle, teamsOn, newProject, openLegPanel } from "../helpers";
+import { closePreview, openLeg, routeReady, scrubTo, settle, stageIdle, teamsOn, newProject, openLegPanel } from "../helpers";
 
 // Screenshots for UX reviews (desktop and phone, light and dark): empty start, demo, open leg, tabs, preview, team race.
 // On demand: it asserts almost nothing. Run it with E2E_SCREENS=1 (`E2E_SCREENS=1 npm run test:browser -- screens`); the
@@ -33,7 +33,7 @@ for (const [label, options] of [
         // The Moment bar open at that moment (heading, buttons, reason line).
         await page.evaluate("document.querySelector('#move-button').click()");
         await shot("6b-moment");
-        await page.locator("#close-player").click();
+        await closePreview(page);
         await page.locator("#tab-route").click();
         await teamsOn(page);
         await newProject(page);

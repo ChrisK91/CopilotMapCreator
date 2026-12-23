@@ -12,7 +12,7 @@ const PAIRS: [text: string, background: string, need: number, example: string][]
   ["--accent-dark", "--card", 4.5, "Warnings in rows"],
   ["--on-accent", "--accent", 3, "Primary button (bold)"],
   ["--warn-ink", "--warn-bg", 4.5, "Trip check chip"],
-  ["--stage-muted", "--stage-bar", 4.5, "Player time and status"],
+  ["--paper", "--ink", 4.5, "Play, the chosen view, open tools"],
   ["--on-map", "--scrim-strong", 4.5, "Labels on the map"],
 ];
 

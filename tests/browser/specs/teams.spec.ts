@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
 import { expect, test } from "../fixtures";
-import { addStop, legMode, openLeg, openPreview, routeReady, saveProject, setMode, settle, stageIdle, openLegPanel } from "../helpers";
+import { closePreview, addStop, legMode, openLeg, openPreview, routeReady, saveProject, setMode, settle, stageIdle, openLegPanel } from "../helpers";
 
 // Request batching, share links, teams (split, ride along, meet, delete), autosave, dark mode.
 test("batching, share link, teams, ride along, meet, delete, follow, still, autosave, dark", async ({ app: page, context, fakes }, info) => {
@@ -110,7 +110,7 @@ test("batching, share link, teams, ride along, meet, delete, follow, still, auto
   await (await download).saveAs(still);
   expect(statSync(still).size, "still image with several teams").toBeGreaterThan(10000);
   expect(readFileSync(still).subarray(1, 4).toString()).toBe("PNG");
-  await page.click("#close-player");
+  await closePreview(page);
 
   // Autosave: a reload keeps the trip.
   await page.reload();

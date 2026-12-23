@@ -15,13 +15,14 @@ export const SAME_LINE = (root: Element, labels: string[]) => labels.map((name) 
 /** Elements that scroll sideways. Use with `locator.evaluateAll`. */
 export const FITS = (els: Element[]) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.className + " " + e.scrollWidth + ">" + e.clientWidth);
 
-/** The preview's bar: nothing sticks out of it or the window, Export and Close inside ('' when it fits). Use with `page.evaluate`. */
+/** The dock with the video: nothing sticks out of it or the window, Export and (on phones) Close inside ('' when it fits). Use with `page.evaluate`. */
 export const PLAYER_BAR_FITS = () => {
-  const bar = document.querySelector(".player-bar")!, r = bar.getBoundingClientRect(), bad: string[] = [];
+  const bar = document.querySelector(".dock")!, r = bar.getBoundingClientRect(), bad: string[] = [];
   if (bar.scrollWidth > bar.clientWidth + 1) bad.push(`bar ${bar.scrollWidth}>${bar.clientWidth}`);
   if (document.documentElement.scrollWidth > innerWidth) bad.push(`page ${document.documentElement.scrollWidth}>${innerWidth}`);
   for (const id of ["export-button", "close-player", "more-exports"]) {
     const b = document.getElementById(id)!.getBoundingClientRect();
+    if (!b.width && id === "close-player" && innerWidth > 760) continue;
     if (b.right > r.right + 1 || b.left < r.left - 1 || b.bottom > r.bottom + 1) bad.push(`${id} at ${Math.round(b.left)}..${Math.round(b.right)} of ${Math.round(r.right)}`);
   }
   return bad.join(", ");

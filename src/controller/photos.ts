@@ -1,6 +1,7 @@
 import { dayOf, groupPhotos, guessMode, middlePhoto, minutesOfDay } from "../model/photoTrip";
 import { MAX_DAYS } from "../model/clock";
 import { MAX_STOPS } from "../model/project";
+import { editorBlocked } from "../model/playhead";
 import { store } from "../model/store";
 import type { LegMode } from "../model/types";
 import { placeNameAt } from "../services/geocoding";
@@ -59,15 +60,16 @@ export function setupPhotos(handlers: PhotoHandlers) {
     if (files.length) start(files);
   });
 
-  // Photos dropped anywhere on the editor start the same way.
+  // Photos dropped anywhere on the editor start the same way. A dropped file never opens in place of the app, which
+  // would lose the trip or the export under way; while the editor can't be used it does nothing.
   window.addEventListener("dragover", (event) => {
-    if (event.dataTransfer?.types.includes("Files") && $("#player").hidden) event.preventDefault();
+    if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
   });
   window.addEventListener("drop", (event) => {
-    const files = Array.from(event.dataTransfer?.files ?? []).filter(isPhoto);
-    if (!files.length || !$("#player").hidden) return;
+    if (!event.dataTransfer?.types.includes("Files")) return;
     event.preventDefault();
-    start(files);
+    const files = Array.from(event.dataTransfer.files).filter(isPhoto);
+    if (files.length && !editorBlocked()) start(files);
   });
 
   /** No photo could be placed: the dialog says what was found and why, instead of nothing happening. */

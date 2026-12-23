@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { loadProject, openLeg, openPreview, saveProject, scrubTo, settle, stageIdle, stopMenu, threeStops, openLegPanel } from "../helpers";
+import { closePreview, loadProject, openLeg, openPreview, saveProject, scrubTo, settle, stageIdle, stopMenu, threeStops, openLegPanel } from "../helpers";
 
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 const at450 = (page: any) => stageIdle(page, () => scrubTo(page, 450));
@@ -38,15 +38,15 @@ test("shapes: the picker, where each shape stands, the picture section", async (
     return m;
   };
   const round = await measure(null);
-  await page.click("#close-player");
+  await closePreview(page);
   const pin = await measure("pin");
   expect(round.below, `round ${round.below}, pin ${pin.below}`).toBeGreaterThan(150);
   expect(pin.below).toBeLessThan(25);
-  await page.click("#close-player");
+  await closePreview(page);
   const flag = await measure("flag");
   expect(flag.left, `round ${round.left}, flag ${flag.left}`).toBeLessThan(25);
   expect(round.left).toBeGreaterThan(80);
-  await page.click("#close-player");
+  await closePreview(page);
   // Float hovers; a flat view keeps it round.
   await page.locator("#marker-shapes [data-shape=float]").click();
   expect(((await page.innerText("#status")) + (await page.innerText("#marker-shape-hint"))).toLowerCase()).toContain("tilted");
@@ -54,7 +54,7 @@ test("shapes: the picker, where each shape stands, the picture section", async (
   await at450(page); await drawn(page);
   const flatFloat = await below(page);
   expect(Math.abs(flatFloat.below - round.below), `round ${round.below}, float ${flatFloat.below}`).toBeLessThan(40);
-  await page.click("#close-player");
+  await closePreview(page);
   // A leg can have its own shape; the video's stays for the others.
   await page.locator("#marker-shapes [data-shape=round]").click();
   await page.click("#tab-route");
@@ -133,7 +133,7 @@ test("shapes: arrow, dot, team shape, fine-tuning, old files, from this leg on",
   // Turning the camera turns the arrow on screen with the route.
   const heads: number[] = [];
   for (const bearing of [0, 90]) {
-    await page.click("#close-player");
+    await closePreview(page);
     const data = await saveProject(page);
     Object.assign(data.video.view3d, { mode: "free", pitch: 0, bearing, turn: "fixed", terrain: false });
     await loadProject(page, data);
@@ -143,7 +143,7 @@ test("shapes: arrow, dot, team shape, fine-tuning, old files, from this leg on",
     heads.push(heading((await ink()).icon));
   }
   expect(Math.abs((((heads[0] - heads[1]) % 360) + 360) % 360 - 90), String(heads)).toBeLessThanOrEqual(6);
-  await page.click("#close-player");
+  await closePreview(page);
   // Dot: a ring pulses from it, in time with the video.
   await page.locator("#marker-shapes [data-shape=dot]").click();
   await expect(page.locator("#marker-pulse-field")).toBeVisible();
@@ -151,11 +151,11 @@ test("shapes: arrow, dot, team shape, fine-tuning, old files, from this leg on",
   await openPreview(page);
   await scrub(450); const on1 = await ink();
   await scrub(460); const on2 = await ink();
-  await page.click("#close-player");
+  await closePreview(page);
   await page.locator("#marker-pulse-field input").uncheck();
   await openPreview(page);
   await scrub(450); const off1 = await ink();
-  await page.click("#close-player");
+  await closePreview(page);
   expect(on1.pulse).not.toBe("");
   expect(on2.pulse).not.toBe("");
   expect(on1.pulse).not.toBe(on2.pulse);
@@ -173,7 +173,7 @@ test("shapes: arrow, dot, team shape, fine-tuning, old files, from this leg on",
   await teamShape.selectOption("pin"); await settle(page);
   await openPreview(page); await scrub(300);
   const teamIcon = (await ink()).icon;
-  await page.click("#close-player");
+  await closePreview(page);
   let leg = await openLeg(page, 0);
   await openLegPanel(leg);
   const legShape = leg.locator("select").filter({ has: page.locator("option", { hasText: "Team (Pin)" }) });
@@ -181,7 +181,7 @@ test("shapes: arrow, dot, team shape, fine-tuning, old files, from this leg on",
   await legShape.selectOption("flag"); await settle(page);
   await openPreview(page); await scrub(150);
   const legIcon = (await ink()).icon; await scrub(800); const laterIcon = (await ink()).icon;
-  await page.click("#close-player");
+  await closePreview(page);
   expect(teamIcon).toContain("|pin:");
   expect(legIcon).toContain("|flag:");
   expect(laterIcon).toContain("|pin:");
@@ -224,7 +224,7 @@ test("shapes: arrow, dot, team shape, fine-tuning, old files, from this leg on",
   await loadProject(page, old);
   await openPreview(page); await scrub(300);
   const oldIcon = (await ink()).icon;
-  await page.click("#close-player");
+  await closePreview(page);
   const again = await saveProject(page);
   const t = again.video.traveler;
   // Perspective: tilted, with the marker low in the frame (closer), its size follows the view when asked.
@@ -238,7 +238,7 @@ test("shapes: arrow, dot, team shape, fine-tuning, old files, from this leg on",
     const checked = await page.locator('input[data-bind="video.traveler.perspective"]').isChecked();
     await openPreview(page); await scrub(300);
     const value = Number(await page.locator("#stage").getAttribute("data-marker-size"));
-    await page.click("#close-player");
+    await closePreview(page);
     return { value, checked };
   };
   const flat = await sizeAt(false), near = await sizeAt(true);

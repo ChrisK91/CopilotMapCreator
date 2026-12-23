@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { autoCuts, cutCandidates, partDuration, videoParts } from "../../../src/model/parts";
+import { autoCuts, cutCandidates, partDuration, samePart, videoParts } from "../../../src/model/parts";
 import { tidySections } from "../../../src/model/sections";
 import { straightTrip } from "../../fixtures/trip";
 
@@ -22,6 +22,18 @@ describe("parts", () => {
     expect(parts.map((p) => `${p.from}→${p.to}`)).toEqual(["Stop 1→Stop 2", "Stop 2→Stop 3", "Stop 3→Stop 4"]);
     expect(parts.map((p) => p.lastLeg)).toEqual([0, 1, null]);
     expect(parts.every((p) => p.count === 3)).toBe(true);
+  });
+
+  it("after a change the same part is the one from the same stop, also when undo gave the stops new ids", () => {
+    const { project, routes, paths } = straightTrip([5, 5, 5, 5]);
+    const [, second, third, fourth] = project.stops.map((stop) => stop.id);
+    const cut = (...cuts: string[]) => { project.video.cuts = cuts; return videoParts(project, routes, paths); };
+    const parts = cut(second, fourth);
+    expect(samePart(parts[2], cut(fourth))?.index).toBe(1);
+    expect(samePart(parts[2], cut(second))).toBeNull();
+    expect(samePart(parts[1], cut(third, fourth))).toBeNull();
+    const renewed = cut(second, fourth).map((part) => ({ ...part, key: `new ${part.key}` }));
+    expect(samePart(parts[1], renewed)?.index).toBe(1);
   });
 
   it("a bend point is no place for a cut: it isn't offered, and a cut that ends up there moves to the end of the joined leg", () => {

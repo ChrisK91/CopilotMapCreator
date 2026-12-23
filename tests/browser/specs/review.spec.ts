@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { newProject, openLeg, openPreview, routeReady, setBound, settle, stageIdle, teamsOn, openLegPanel } from "../helpers";
+import { closePreview, newProject, openLeg, openPreview, routeReady, setBound, settle, stageIdle, teamsOn, openLegPanel } from "../helpers";
 
 // One marker identity, team settings, timeline labels, folded video sections (a flow: each step builds on the last).
 test("team chips, flag marker, leg badge, timeline labels, folded video sections", async ({ app: page }, info) => {
@@ -43,7 +43,7 @@ test("team chips, flag marker, leg badge, timeline labels, folded video sections
   await openPreview(page);
   await stageIdle(page, () => page.locator("#scrubber").fill("450"));
   await page.screenshot({ path: info.outputPath("review-legend.png") }).catch(() => {});
-  await page.click("#close-player");
+  await closePreview(page);
 
   // Video tab: fine-tuning sections are closed and say their values, which follow the settings.
   await page.click("#tab-video");

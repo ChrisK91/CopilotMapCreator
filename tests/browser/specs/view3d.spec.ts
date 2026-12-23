@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { exportTimeout, loadProject, openLeg, openPreview, routeReady, saveProject, scrubTo, setBound, settle, stageIdle, openLegPanel } from "../helpers";
+import { closePreview, exportTimeout, loadProject, openLeg, openPreview, routeReady, saveProject, scrubTo, setBound, settle, stageIdle, openLegPanel } from "../helpers";
 
 // 3D: tilted and free views, angles in the video, turning with the route, per-leg angles, heights on terrain, flight arcs.
 test("3D views, angles, turning, per-leg angle, smoothed heights, flight arcs", async ({ app: page }, info) => {
@@ -39,14 +39,14 @@ test("3D views, angles, turning, per-leg angle, smoothed heights, flight arcs", 
   await page.click("#still-button");
   await (await still).saveAs(info.outputPath("3d-still.png"));
   await expect(page.locator("#export-status")).toContainText("Image saved");
-  await page.click("#close-player");
+  await closePreview(page);
 
   // Turn with the route: the camera faces the way the marker travels (Amsterdam → Berlin: east).
   await page.locator('input[name="view3d-turn"][value="route"]').check({ force: true });
   await openPreview(page);
   await stageIdle(page, () => scrubTo(page, 150));
   const east = await page.locator("#camera-zoom").innerText();
-  await page.click("#close-player");
+  await closePreview(page);
   const turned = east.includes("turn ") ? Number(east.split("turn ")[1].replace("°", "")) : 0;
   expect(turned, east).toBeGreaterThanOrEqual(60);
   expect(turned, east).toBeLessThanOrEqual(120);
@@ -64,7 +64,7 @@ test("3D views, angles, turning, per-leg angle, smoothed heights, flight arcs", 
     }
     return out;
   });
-  await page.click("#close-player");
+  await closePreview(page);
   const steps = turns.slice(1).map((b, i) => ((b - turns[i] + 540) % 360) - 180);
   const swings = steps.slice(1).filter((b, i) => steps[i] * b < 0 && Math.abs(steps[i]) >= 1 && Math.abs(b) >= 1).length;
   expect(Math.max(...steps.map(Math.abs)), "degrees per step").toBeLessThanOrEqual(3);
@@ -90,7 +90,7 @@ test("3D views, angles, turning, per-leg angle, smoothed heights, flight arcs", 
   await openPreview(page);
   await stageIdle(page, () => scrubTo(page, 400));
   await expect(page.locator("#camera-zoom")).toContainText("tilt 20°");
-  await page.click("#close-player");
+  await closePreview(page);
 
   // Heights on terrain: the camera glides over ridges instead of jumping with the ground under it.
   const heights = async (choice: string) => {
@@ -103,7 +103,7 @@ test("3D views, angles, turning, per-leg angle, smoothed heights, flight arcs", 
       const st = page.locator("#stage");
       rows.push([Number((await st.getAttribute("data-elevation")) ?? 0), Number((await st.getAttribute("data-clearance")) ?? 0), await st.getAttribute("data-moved")]);
     }
-    await page.click("#close-player");
+    await closePreview(page);
     return rows;
   };
   await page.click("#tab-style");
@@ -128,7 +128,7 @@ test("3D views, angles, turning, per-leg angle, smoothed heights, flight arcs", 
     await stageIdle(page, () => scrubTo(page, Math.round((mid / total) * 1000)), 20000);
     const lift = Number((await page.locator("#stage").getAttribute("data-marker-lift")) ?? 0);
     const marker = (await page.locator("#stage").getAttribute("data-marker")) ?? "";
-    await page.click("#close-player");
+    await closePreview(page);
     return { lift, marker };
   };
   const high = await planeLift(trip);

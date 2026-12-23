@@ -90,17 +90,73 @@ test("sheet, tabs, menu, preview and notes on a phone", async ({ app: page }) =>
   await settle(page);
   await expect(page.locator(".stop.is-open")).toBeVisible();
 
-  // Preview: fills the screen, 9:16 uses most of it, exports at 720p, controls reachable.
+  // Preview: the video and its dock fill the screen, 9:16 uses most of it, exports at 720p, controls reachable.
   await page.tap("#tab-video");
   await page.locator('input[value="9:16"]').check({ force: true });
   await page.tap("#preview-button");
   await settle(page);
-  expect(await page.evaluate(() => { const r = document.querySelector("#player")!.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })).toEqual([0, 0, 390, 844]);
+  expect(await page.evaluate(() => { const r = document.querySelector(".map-area")!.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })).toEqual([0, 0, 390, 844]);
   expect((await page.locator("#stage").boundingBox())!.height).toBeGreaterThan(600);
   await stageIdle(page, () => page.locator("#scrubber").fill("500"));
+  // The timeline is the position slider: 44 px tall, a tap or drag anywhere on it seeks, and no leg opens behind the video.
+  const behindIt = () => page.evaluate(() => [document.querySelector(".stop.is-open, .leg.is-open")?.className, document.querySelector("#tab-video")!.getAttribute("aria-selected")]);
+  const behind = await behindIt();
+  const track = (await page.locator("#timeline .timeline-row.is-active .timeline-track").boundingBox())!;
+  expect(track.height).toBeGreaterThanOrEqual(44);
+  const total = await page.evaluate(() => { const [m, s] = document.querySelector("#time")!.textContent!.split("/")[1].split(":").map(Number); return m * 60 + s; });
+  await page.touchscreen.tap(track.x + track.width * 0.75, track.y + track.height / 2);
+  expect(Math.abs(Number(await page.getAttribute("#scrubber", "data-time")) - 0.75 * total)).toBeLessThan(0.02 * total + 0.6);
+  expect(await behindIt()).toEqual(behind);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && (document.querySelector(".panel") as HTMLElement).inert)).toBe(true);
   expect(await page.evaluate("document.querySelector('select[data-bind=\"video.quality\"]').value")).toBe("720");
   await expect(page.locator("#export-button")).toBeVisible();
+  await expect(page.locator("#view-map")).toBeHidden();
+  await page.locator("#close-player").tap();
+  await expect(page.locator("#player")).toBeHidden();
+  await expect(page.locator("#play-button")).toBeHidden();
+  expect(await page.evaluate(() => (document.querySelector(".panel") as HTMLElement).inert)).toBe(false);
+});
+
+// A phone on its side is wider than 760 px, but low: its preview covers the editor all the same.
+test("preview on its side: finger sizes, a press on a leg's end only seeks, a dropped file never replaces the app", async ({ app: page }) => {
+  await page.locator("text=Start from the demo").tap();
+  await routeReady(page);
+  const data = await saveProject(page);
+  data.teams.push({ ...JSON.parse(JSON.stringify(data.teams[0])), id: "blue", name: "Team Blue" });
+  data.video.cuts = [data.teams[0].stopIds[2]];
+  await loadProject(page, data);
+  await settle(page);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.locator("#preview-button").click();
+  await settle(page);
+  await page.click("#play-button");
+  await expect(page.locator("#view-map")).toBeHidden();
   await expect(page.locator("#close-player")).toBeVisible();
+  const small = await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>("#dock :is(button, select), #dock .timeline-row.is-active .timeline-track"))
+    .filter((e) => e.offsetParent && e.getBoundingClientRect().height < 44).map((e) => e.id || e.className));
+  expect(small).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector("#dock")!.scrollWidth <= innerWidth && document.querySelector("#dock")!.getBoundingClientRect().bottom <= innerHeight)).toBe(true);
+  expect((await page.locator("#player-screen").boundingBox())!.height).toBeGreaterThan(180);
+
+  // Where the first leg's length handle is on a computer: the drag seeks, the leg keeps its automatic seconds.
+  const legs = async () => (await saveProject(page)).teams[0].legs.map((leg: any) => [leg.duration, leg.autoDuration]);
+  const first = (await page.locator("#timeline .segment").first().boundingBox())!;
+  const x = first.x + first.width - 3;
+  await page.mouse.move(x, first.y + first.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x + 60, first.y + first.height / 2, { steps: 5 });
+  await page.mouse.up();
+  const plane = (await page.locator("#timeline-plane").boundingBox())!;
+  expect(Math.abs(Number(await page.locator("#scrubber").inputValue()) - (1000 * (x + 60 - plane.x)) / plane.width)).toBeLessThan(5);
+  await expect(page.locator("#timeline.is-dragging")).toHaveCount(0);
+  const dropped = await page.evaluate(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(["x"], "photo.jpg", { type: "image/jpeg" }));
+    return ["dragover", "drop"].map((type) => !document.body.dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true })));
+  });
+  expect(dropped, "the browser doesn't open the file").toEqual([true, true]);
+  await page.locator("#close-player").click();
+  expect((await legs()).every(([, auto]: [number, boolean]) => auto)).toBe(true);
 });
 
 // Closed leg rows say what each leg has: up to three pills ("+n" for the rest), all of it in words for screen readers;

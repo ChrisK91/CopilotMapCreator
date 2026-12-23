@@ -1,8 +1,8 @@
 import { expect, test } from "../fixtures";
-import { addStop, legMode, loadProject, openLeg, openPreview, routeReady, saveProject, setBound, setMode, settle, stopMenu, teamsOn, threeStops, openLegPanel, segmentValue } from "../helpers";
+import { closePreview, addStop, legMode, loadProject, openLeg, openPreview, routeReady, saveProject, setBound, setMode, settle, stopMenu, teamsOn, threeStops, openLegPanel, segmentValue } from "../helpers";
 
-// Guided start, mini preview, history and versions, bend-point legs, video camera, teams extras.
-test("guide badges, menu, undo, history and versions, reorder, bend points, video camera, mini preview", async ({ app: page }) => {
+// Guided start, history and versions, bend-point legs, video camera, teams extras.
+test("guide badges, menu, undo, history and versions, reorder, bend points, video camera", async ({ app: page }) => {
   const steps = () => page.locator(".tab-step[data-guide-step]").evaluateAll((bs) => bs.map((b) => `${(b as HTMLElement).dataset.guideStep}${b.classList.contains("is-done") ? "+" : "-"}`));
   expect(await steps(), "four steps on an empty trip, none done").toEqual(["places-", "look-", "format-", "export-"]);
   // The steps are badges on the tabs and the Preview button; each tab is read with its name first.
@@ -110,19 +110,6 @@ test("guide badges, menu, undo, history and versions, reorder, bend points, vide
   await expect(leg.locator('input[aria-label="Zoom"]')).toHaveValue("9");
   await expect(leg.locator(".zoom-row")).toContainText("Video (");
   await expect(segmentValue(leg, "View of this leg").locator("xpath=..")).toContainText("Video (");
-
-  // Mini preview: off by default, hidden while the full preview is open.
-  await expect(page.locator("#mini-preview")).toBeHidden();
-  await page.click("#mini-button");
-  await settle(page);
-  await expect(page.locator("#mini-preview")).toBeVisible();
-  expect(await page.locator("#mini-stage canvas").count()).toBeGreaterThanOrEqual(1);
-  await openPreview(page);
-  await expect(page.locator("#mini-preview")).toBeHidden();
-  await expect(page.locator("#export-status")).toContainText("roughly");
-  await page.click("#close-player");
-  await page.click("#mini-close");
-  await expect(page.locator("#mini-preview")).toBeHidden();
 });
 
 // Teams: notes for shared stops and splits, leaderboard switch, events.

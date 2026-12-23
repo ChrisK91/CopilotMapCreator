@@ -11,7 +11,6 @@ Feature ideas and open work, roughly by area. Nothing here is promised; the owne
 
 ## Editor and timeline
 
-- **A play head on the timeline.** Show the current moment on the timeline under the map and let it play there, so changes (camera, timing, events) can be watched in real time without opening the preview. The Mini preview is a start.
 - **Unclutter the desktop UI and improve density.** Fewer nested folds, more on screen at once on large displays, while keeping the simple first view.
 
 ## Teams and race videos

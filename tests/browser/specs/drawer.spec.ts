@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { loadProject, openItemCard, openLeg, openLegPanel, pickSegment, saveProject, segmentValue, settle } from "../helpers";
+import { closePreview, loadProject, openItemCard, openLeg, openLegPanel, pickSegment, saveProject, segmentValue, settle } from "../helpers";
 
 // The open leg: a short glance card (mode, duration, pause, event) and a drawer with every other setting.
 const PLACES: [string, number, number][] = [["Berlin", 52.52, 13.4], ["Dresden", 51.05, 13.74], ["Prague", 50.08, 14.43], ["Vienna", 48.21, 16.37]];
@@ -147,14 +147,14 @@ test("leg cards: one open at a time, kept when the list is drawn again, edited i
   await expect(bar.locator(".stop-title")).toContainText("Move 1 ·");
   await expect(page.locator("#play-button")).toHaveAttribute("aria-label", "Play");
   await bar.locator('button[aria-label="More Zoom of move 1"]').click();
-  await page.click("#close-player");
+  await closePreview(page);
   await expect(moves.locator(".card-detail").nth(0)).toContainText("zoom 7.5");
   await expect(moves.locator(".item-card > details").nth(0)).toHaveAttribute("open", "");
   await watch(detours);
   await expect(bar.locator(".stop-title", { hasText: "Camera detour 1 ·" })).toBeVisible();
-  await page.click("#close-player");
+  await closePreview(page);
   await openLegPanel(leg, "Timing");
   await watch(waits);
   await expect(bar.locator(".stop-title", { hasText: "Wait 1 ·" })).toBeVisible();
-  await page.click("#close-player");
+  await closePreview(page);
 });

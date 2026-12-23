@@ -7,7 +7,6 @@ import { setupFiles } from "./controller/files";
 import { savedProject, setupHistory } from "./controller/history";
 import { setupVersions } from "./controller/versions";
 import { setupPlayer } from "./controller/player";
-import { setupMiniPreview } from "./controller/miniPreview";
 import { notify, store } from "./model/store";
 import { fillIcons, isPhone, setStatus } from "./view/dom";
 
@@ -19,7 +18,6 @@ fillIcons();
 setupChrome();
 setupEditor();
 setupPlayer();
-setupMiniPreview();
 setupFiles();
 setupHistory();
 setupVersions();

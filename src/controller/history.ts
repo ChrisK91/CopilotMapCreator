@@ -1,4 +1,5 @@
 import { readProject, serializeProject } from "../model/project";
+import { playhead } from "../model/playhead";
 import { notify, onChange, store } from "../model/store";
 import { $, markPending, setStatus, setUndoHandler } from "../view/dom";
 
@@ -186,7 +187,7 @@ export function setupHistory() {
     // Text fields keep their own undo.
     const target = event.target as HTMLElement;
     // A dialog over the editor works on the trip as it is: nothing changes behind it.
-    if (document.querySelector("dialog[open]")) return;
+    if (document.querySelector("dialog[open]") || playhead.rendering) return;
     if (target.matches("input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]), textarea, select")) return;
     const key = event.key.toLowerCase();
     if (key === "z" && !event.shiftKey) { event.preventDefault(); undo(); }

@@ -12,6 +12,7 @@ import { rememberPaths } from "../services/routing";
 import { parseGpx, MAX_GPX_BYTES } from "../model/gpx";
 import { changeMode, defaultLeg } from "../model/modes";
 import { createStop, createTeam, joinOptions, joinTeam, legKey, moveStopInTeam, removeStopFromTeam, MARKER_FINE, MAX_PICTURES, MAX_STOP_PHOTOS, MAX_STOPS, newId, pruneStops, stopById, syncSharedLeg, teamStops } from "../model/project";
+import { onPlayhead, playhead } from "../model/playhead";
 import { activeTeam, allRoutePoints, notify, onChange, photosEnabled, store, teamsEnabled } from "../model/store";
 import type { Leg, LegMode, Stop, Team, LatLng } from "../model/types";
 import { lookupPlace, placeNameAt } from "../services/geocoding";
@@ -1065,7 +1066,7 @@ export function setupEditor() {
   };
   const drawTeams = () => renderTeams($("#teams"), $("#marker-settings"), project(), store.activeTeam, teamsEnabled(), teamActions);
   const drawPictures = () => renderPictures($("#pictures"), project().pictures, pictureActions);
-  const drawTimeline = () => renderTimeline($("#timeline"), project(), store.activeTeam, schedules(), {
+  const drawTimeline = () => renderTimeline($("#timeline"), project(), store.activeTeam, buildTimeline(project(), store.routes, store.paths), {
     select: (teamIndex, legIndex) => openInList(teamIndex, { kind: "leg", index: legIndex }),
     changed() {
       drawList();
@@ -1073,8 +1074,14 @@ export function setupEditor() {
     },
     edit: editFromTimeline,
     watch: (time) => document.dispatchEvent(new CustomEvent(WATCH_EVENT, { detail: time })),
-    timeline: () => (store.routes.length ? buildTimeline(project(), store.routes, store.paths) : null),
   });
+  /** The ring on the map: where the open team is in the video at the play head (none at the very start, where its first pin is). */
+  function drawPlayhead() {
+    const route = store.routes[store.activeTeam];
+    const show = playhead.view === "map" && playhead.time > 0 && route && !route.isEmpty && activeTeam().legs.length > 0;
+    editorMap.showPlayhead(show ? route.pointAt(buildTimeline(project(), store.routes, store.paths).team(store.activeTeam, playhead.time).moment.progress) : null);
+  }
+  onPlayhead(drawPlayhead);
   const smooth = (): ScrollBehavior => (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
   /** Edit from a timeline mark: the leg with the right card open and in view (a follow switch: the Video tab). */
   function editFromTimeline(teamIndex: number, legIndex: number, kind: string | null, index?: number) {
@@ -1445,5 +1452,6 @@ export function setupEditor() {
         break;
       }
     }
+    if (change !== "notes") drawPlayhead();
   });
 }

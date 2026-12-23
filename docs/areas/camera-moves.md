@@ -27,8 +27,9 @@ Keyframed camera moves on a following leg (`leg.keys`) and waits along a leg (`l
 
 ### The preview's Moment bar
 
+- **It stays in step:** a change in the panel or an undo redraws the bar, unless one of its own controls is making the change or has the focus (it redraws itself then). A press that ends typing in a field waits until the button is up (`drawMoveAfterPress`): the bar changing height would move the pressed control away and lose the click.
 - **From a leg's card:** the play button beside a move, wait or detour opens the preview paused at that item with the bar open (`editor.md` → Edit in Preview → Moment).
-- **The tool:** icon `more_time`, key M, aria-label "This moment", outlined while its bar is open.
+- **The tool:** icon `more_time`, key M, aria-label "This moment", filled while its bar is open.
 - **Heading:** names the moment: "At 0:04.0 · Team Red · leg 1 · 50 %" (the preview's time from `exact()`, then the team the camera shows, its leg and how far along); "Opening", "Ending" or "Team Red · waits at Salzburg Hbf" otherwise (`momentWhere` in `controller/player.ts`).
 - **Buttons:** one row of icon-and-word buttons, one per kind that can be added here (`.moment-add`, the timeline's icons, the sentence in `title`): Camera move, Wait 2 s, Hold view, Zoom in, Circle, From here ▾ and Points (`aria-expanded`, opens the points row). Kinds that can't be here are hidden, not disabled (phones show no tooltips).
 - **The item here** (a camera move, a wait, a detour, a follow switch, awards) is edited in one card above the buttons (`.moment-item`, also `.stop-panel`; `itemCard` in `controller/player.ts`): a title line naming it ("Move 1 · leg 1 at 50 %", "Wait 1 · …", "Camera detour 1 · …", "Switch at 0:12.0") with the trash at its end, then label + control pairs (Zoom; Stays and Caption; Follows).

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "../fixtures";
-import { countPixels, exportTimeout, ffprobe, mapSettled, openLeg, openPreview, openStop, routeReady, setBound, setMode, settle, solidPng, stageIdle, stopMenu, threeStops, scrubTo, openLegPanel, pickSegment, segmentValue } from "../helpers";
+import { closePreview, countPixels, exportTimeout, ffprobe, mapSettled, openLeg, openPreview, openStop, routeReady, setBound, setMode, settle, solidPng, stageIdle, stopMenu, threeStops, scrubTo, openLegPanel, pickSegment, segmentValue } from "../helpers";
 
 test.use({ permissions: ["clipboard-read", "clipboard-write"] });
 
@@ -246,7 +246,7 @@ test("editor: selection, menus, leg details, styles, preview, export and saving"
   await expect(page.locator("#export-status")).toContainText("Done");
 
   // ---- Saving ----
-  await page.click("#close-player");
+  await closePreview(page);
   const save = page.waitForEvent("download");
   await page.click("#menu summary"); await page.click("#save-project");
   const projectPath = info.outputPath("project.json");
