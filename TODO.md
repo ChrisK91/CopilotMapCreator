@@ -31,13 +31,7 @@ Feature ideas and open work, roughly by area. Nothing here is promised; the owne
 
 Built in this order. Simple use needs no new settings; the fine control is tucked away for experts.
 
-6. **A look per leg.**
-   - *Map look* in the leg's card: the video's look (default) or another one; it fades in as the leg starts. Experts: fade length, curve and timing against departure, per leg and for the video.
-   - Up to 4 extra looks, each fully editable in the Map style tab. Ending: a look of its own.
-   - Following one team uses its leg's look, following everyone the video's.
-   - One style whose colours and opacities are blended by global state, computed from video time like follow switches. All colors and strengths already go through `inkOf` (`view/mapStyle.ts`), the place to mix two looks. Height colors, the light of hill shading and the glow can't be mixed there (docs/pitfalls.md): a layer per look. With satellite pictures a color is a zoom curve (`tone`): mix its stops, taken at the turning zooms of both looks. Not `setStyle` (no fade) and not two maps (twice the tiles). Text size, font, language and filters can't fade and stay video-wide; names are recoloured, never cross-faded.
-   - Data: `project.looks`, `leg.look`, `video.lookChange`, `video.endLook`; empty means inherited. Unknown ids fall back to the video's look with a message. Bend points share it (`SHARED` in `runs.ts`).
-7. **A look at a moment**, on the same engine.
+7. **A look at a moment**, on the engine of the looks per leg (docs/areas/looks.md).
    - *Add at … → Map look*, marks in a *Look* lane shown only when used; phones use the mark's card. A moment holds until the next one or *Back to the legs' looks*.
    - *Night look after dark* with the trip clock: one switch, fixed local hours (20:00–6:00), adjustable by experts.
    - Order of precedence: ending, moment, night, leg, video. Moments keep their place when timings change, as follow switches do.

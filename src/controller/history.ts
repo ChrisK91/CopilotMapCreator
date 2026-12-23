@@ -58,6 +58,7 @@ export function describeChange(before: string, after: string): string {
     }
     if (!same("pictures")) return "Changed pictures";
     if (!same("theme")) return "Map style";
+    if (!same("looks")) return "Map look";
     if (!same("timing")) return "Timing";
     if (!same("video")) {
       // Only the sections changed: a few words on which way.

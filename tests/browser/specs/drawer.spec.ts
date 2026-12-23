@@ -19,7 +19,8 @@ test("leg drawer: glance card, tabs, J/K from leg to leg, Back, beside the list 
   await expect(leg.locator('.leg-info input[aria-label="Pause at end"]')).toBeVisible();
   await expect(leg.locator(".leg-drawer")).toBeHidden();
   const card = await leg.locator(".leg-open").boundingBox();
-  expect(card!.height, "glance card height").toBeLessThan(380);
+  // Five values of a line each: travel mode, duration, pause, event, map look.
+  expect(card!.height, "glance card height").toBeLessThan(410);
 
   // Four tabs, one panel at a time; the arrow keys move between tabs.
   // Opened by the person, the keyboard goes on in the drawer.

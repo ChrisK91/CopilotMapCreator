@@ -174,6 +174,42 @@
       "layer": "browser",
       "file": "tests/browser/specs/creator-export.spec.ts",
       "title": "the street map shows where they are missing"
+    },
+    {
+      "pitfall": "A mixed style must show each look as it is alone",
+      "layer": "unit",
+      "file": "tests/unit/view/map-style.test.ts",
+      "title": "shows each look exactly as it is alone, at every zoom, when it is the only one"
+    },
+    {
+      "pitfall": "Two half-strong layers don't cover like one",
+      "layer": "unit",
+      "file": "tests/unit/view/map-style.test.ts",
+      "title": "halfway, colors and strengths lie between, and height colors let nothing under them through"
+    },
+    {
+      "pitfall": "A layer at opacity 0 still loads its tiles, and its names push others away",
+      "layer": "unit",
+      "file": "tests/unit/view/map-style.test.ts",
+      "title": "pictures, heights and contour lines load only while their look is near; names give way to none unseen"
+    },
+    {
+      "pitfall": "Satellite pictures must not be asked for before their look is near",
+      "layer": "browser",
+      "file": "tests/browser/specs/looks.spec.ts",
+      "title": "no picture is asked for before its leg is near"
+    },
+    {
+      "pitfall": "A global-state value in a per-feature expression reloads the tiles (looks)",
+      "layer": "unit",
+      "file": "tests/unit/view/map-style.test.ts",
+      "title": "is a valid style, and no value of a feature hangs on the shares (that would load the tiles again)"
+    },
+    {
+      "pitfall": "A look change during another one starts from what shows",
+      "layer": "unit",
+      "file": "tests/unit/model/looks.test.ts",
+      "title": "a change during another starts from what shows: no step is large"
     }
   ]
 }

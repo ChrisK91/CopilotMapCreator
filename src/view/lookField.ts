@@ -100,7 +100,7 @@ export function lookChangeFold(leg: Leg, open: boolean, toggled: (open: boolean)
       back.hidden = own ? false : true;
       field.setValue(lookChangeOf(leg, project().video)[key]);
     };
-    return { element: h("div", { class: "field field-row" }, h("span", { class: "field-label" }, label), h("span", { class: "zoom-row look-value" }, field, back)), draw };
+    return { element: h("div", { class: "field field-row" }, h("span", { class: "field-label" }, label), h("span", { class: "look-value" }, field, back)), draw };
   };
   const takes = row("seconds", "Fades in", 0, MAX_LOOK_SECONDS, (seconds) => (seconds ? "" : "at once"));
   const starts = row("offset", "Starts", -MAX_LOOK_OFFSET, MAX_LOOK_OFFSET, (offset) => (offset > 0 ? "after the start" : offset < 0 ? "before the start" : "with the leg"));
