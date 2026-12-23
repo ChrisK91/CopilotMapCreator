@@ -7,6 +7,7 @@ import { runSeconds, waitSpans } from "../model/waits";
 import { ORBIT_TURN, orbitMotion, stopFlyOut, stopShare } from "../model/cameraStops";
 import { zoomName } from "../model/cameraPresets";
 import { signed, timedAwards } from "../model/points";
+import { legAtTime, legSpans } from "../model/timelineEdit";
 import type { Project } from "../model/types";
 
 // The marks on the editor's timeline as plain data: what each is, where it sits on the track and
@@ -61,27 +62,6 @@ export function videoClock(seconds: number, tenths = false) {
 export const secs = (value: number) => `${Math.round(value * 10) / 10}\u00a0s`;
 
 const place = (project: Project, stopId: string | undefined) => (stopId ? stopById(project, stopId)?.name.split(",")[0].trim() ?? "" : "");
-
-/** When a leg starts, arrives and its pause (or wait at the stop) ends, in seconds of the whole video. */
-export interface LegSpan { start: number; arrive: number; until: number }
-
-/** The legs of a team in the video's time: the one scale of the bar, its marks and the play head. */
-export function legSpans(project: Project, timeline: Timeline, t: number): LegSpan[] {
-  const clock = timeline.schedules?.[t];
-  if (clock) {
-    const at = (minutes: number) => timeline.videoAt(minutes) ?? 0;
-    return clock.map((times, i) => ({ start: at(times.depart), arrive: at(times.arrive), until: at(clock[i + 1]?.depart ?? times.arrive) }));
-  }
-  let end = project.video.intro;
-  return project.teams[t].legs.map((leg) => {
-    const start = end;
-    end += leg.duration + leg.hold;
-    return { start, arrive: start + leg.duration, until: end };
-  });
-}
-
-/** The leg a video second falls in (the pause after a leg belongs to it; the opening to the first). */
-export const legAtTime = (spans: LegSpan[], time: number) => Math.max(0, spans.filter((span) => span.start <= time + 1e-9).length - 1);
 
 /** One label over the bar: what it says and where it sits (share of the bar). */
 export interface Tick { at: number; text: string }

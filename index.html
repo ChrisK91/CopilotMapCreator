@@ -208,12 +208,13 @@
             <label class="field field-row pace-factor"><span class="field-label">Leg length</span>
               <span class="stepper">
                 <button class="stepper-button" type="button" data-step="-0.25" aria-label="Shorter legs" data-icon="remove" data-icon-size="20"></button>
-                <span class="sfield"><input class="stepper-input" type="number" inputmode="decimal" min="0.25" max="4" step="0.25" data-bind="timing.paceFactor" aria-label="Leg length factor"><span class="stepper-unit">×</span></span>
+                <span class="sfield"><input class="stepper-input" type="number" inputmode="decimal" min="0.25" max="4" step="0.25" data-bind="timing.paceFactor" data-decimals="2" aria-label="Leg length factor"><span class="stepper-unit">×</span></span>
                 <button class="stepper-button" type="button" data-step="0.25" aria-label="Longer legs" data-icon="add" data-icon-size="20"></button>
               </span>
             </label>
             <p class="hint">Scales automatic legs only; legs you timed yourself (✎) keep their seconds.</p>
           </div>
+          <div id="video-length"></div>
           <h2>Fine-tuning</h2>
           <details class="more more-section video-more" id="camera-section">
             <summary><span class="summary-title">Camera</span><span class="summary-value" data-summary="camera"></span></summary>
@@ -375,7 +376,7 @@
               <label class="field field-row"><span class="field-label">Video speed</span>
                 <span class="stepper">
                   <button class="stepper-button" type="button" data-step="-1" aria-label="Slower" data-icon="remove" data-icon-size="20"></button>
-                  <span class="sfield"><input class="stepper-input" type="number" inputmode="decimal" min="1" max="120" step="1" data-bind="timing.scale" aria-label="Seconds of video per hour of trip"><span class="stepper-unit">s</span></span>
+                  <span class="sfield"><input class="stepper-input" type="number" inputmode="decimal" min="1" max="120" step="1" data-bind="timing.scale" data-decimals="2" aria-label="Seconds of video per hour of trip"><span class="stepper-unit">s</span></span>
                   <button class="stepper-button" type="button" data-step="1" aria-label="Faster" data-icon="add" data-icon-size="20"></button>
                 </span>
                 <span class="stepper-words">per trip hour</span>
@@ -461,7 +462,7 @@
         <div class="dock" id="dock">
           <div class="player-bar">
             <button class="button button-round" id="play-button" type="button" aria-label="Play" title="Play the video (Space)" data-icon="play_arrow" data-icon-size="24" disabled></button>
-            <span class="time" id="time">0:00 / 0:00</span>
+            <span class="time" id="time"><span id="time-now">0:00</span> / <button class="time-total" id="time-total" type="button" title="Video length: click to change it" aria-haspopup="dialog" disabled>0:00</button></span>
             <div class="segmented segmented-small view-switch" role="radiogroup" aria-label="What the picture shows">
               <label title="Show the map, to edit on it (Esc)"><input type="radio" name="picture" id="view-map" value="map" checked><span>Map</span></label>
               <label title="Show the video in place of the map"><input type="radio" name="picture" id="view-video" value="video" disabled><span>Video</span></label>

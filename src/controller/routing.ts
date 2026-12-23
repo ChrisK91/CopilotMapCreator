@@ -3,7 +3,7 @@ import { MODES } from "../model/modes";
 import { teamStops } from "../model/project";
 import { Route } from "../model/Route";
 import { notify, store } from "../model/store";
-import type { LatLng, LegMode, Team } from "../model/types";
+import type { LatLng, Leg, LegMode, Project, Team } from "../model/types";
 import { knownPath, MAX_STOPS_PER_REQUEST, routeLegs } from "../services/routing";
 import { markPending, setBusy, setStatus } from "../view/dom";
 
@@ -48,6 +48,15 @@ function publish(paths: LatLng[][][]) {
   store.routes = paths.map((teamPaths) => new Route(teamPaths));
   notify("geometry");
 }
+
+/** A leg's path as known without asking a server, or null. */
+const knownLeg = (leg: Leg, from: LatLng, to: LatLng) => (leg.mode === "gpx" ? leg.track ?? greatCirclePath([from, to]) : knownPath(leg.mode, from, to));
+
+/** The paths of any trip as far as known, straight lines for the rest. */
+export const knownPaths = (project: Project): LatLng[][][] => project.teams.map((team) => {
+  const points = teamStops(project, team).map((stop): LatLng => [stop.lat, stop.lng]);
+  return team.legs.map((leg, i) => knownLeg(leg, points[i], points[i + 1]) ?? greatCirclePath([points[i], points[i + 1]]));
+});
 
 /**
  * What of the route isn't the real one yet: `waiting` legs a server is still asked for (a
@@ -110,8 +119,7 @@ async function recalculate() {
     const points = stops.map((stop): LatLng => [stop.lat, stop.lng]);
     const todo: number[] = [];
     const teamPaths = team.legs.map((leg, i) => {
-      if (leg.mode === "gpx") return leg.track ?? greatCirclePath([points[i], points[i + 1]]);
-      const known = knownPath(leg.mode, points[i], points[i + 1]);
+      const known = knownLeg(leg, points[i], points[i + 1]);
       if (known) return known;
       todo.push(i);
       return greatCirclePath([points[i], points[i + 1]]);

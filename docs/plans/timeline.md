@@ -1,6 +1,6 @@
 # Plan: an editing timeline
 
-Status: stage 1 (play head) is built, the rest is planned. The owner decided the open questions on 2026-12-23 (Decisions, below). Mocks are in `docs/plans/timeline/` (HTML and PNG).
+Status: stages 1 (play head) and 2 (lengths) are built, the rest is planned. The owner decided the open questions on 2026-12-23 (Decisions, below). Mocks are in `docs/plans/timeline/` (HTML and PNG).
 
 ## In short
 
@@ -229,7 +229,7 @@ Each is one PR, in this order. Sizes: S up to 300 changed lines, M up to 800, L 
 | | Scope | Code | Tests | Size, risk |
 |---|---|---|---|---|
 | **1. Play head** (built) | Bar in video time with opening and ending; the dock with play, click to seek and *Map \| Video*; ring on the map; Mini goes. Phones: the bar replaces the slider in the preview. No new editing | `timelineBar.ts`, `timelineMarks.ts` (one time scale), `player.ts` (time in a shared store, no longer modal on computers), `miniPreview.ts` goes, `index.html`, `styles.css` | Unit: scale and marks in both modes. Browser: `timeline`, `editor`, `phone` | M–L, medium |
-| **2. Lengths** | Live picture while dragging; handles for legs (one per run), pause, opening, ending; Escape; switches and pictures move along; Video length | New `model/timelineEdit.ts`, `pace.ts`, `editor.ts`, `history.ts` | Unit: every write and its inverse, moving along, fitting a length, undo. Browser: one drag, one undo step | M, medium |
+| **2. Lengths** (built) | Live picture while dragging; handles for legs (one per run), pause, opening, ending; Escape; switches and pictures move along; Video length | New `model/timelineEdit.ts`, `pace.ts`, `editor.ts`, `history.ts` | Unit: every write and its inverse, moving along, fitting a length, undo. Browser: one drag, one undo step | M, medium |
 | **3. Close-up** | Button and lanes, one selection with the list, "Add at …" with everything the Moment bar offers (also switches and points), one "Use this view"; the Moment bar goes on computers | New `view/legLanes.ts`, `itinerary.ts`, `itemCard.ts`, `player.ts` | Browser: selection both ways; move the Moment bar checks (check `guards.json` first) | L, medium |
 | **4. Dragging in the close-up** | Moves, waits, detours; what a wait does, while dragging and in the card; finer grid | `timelineEdit.ts`, `waits.ts`, `cameraKeys.ts`, `project.ts` (reads 0.1 %) | Unit: time → share → time for all six curves, with and without waits; the wait's sentence. Browser: one drag per kind | M–L, high |
 | **5. Items on the map** | The switch, pins, selecting, sliding along the leg, map menu, keyboard | New `view/mapItems.ts`, `EditorMap.ts`, `Route.ts` (nearest place near a share), `timelineEdit.ts` | Unit: place → share → place, on an out-and-back route and a run. Browser: `map-controls` | M, medium |
@@ -246,6 +246,16 @@ Each is one PR, in this order. Sizes: S up to 300 changed lines, M up to 800, L 
 - Phones on their side (up to 500 px high) get the full-screen preview too: a dock beside the panel left no room for the video.
 - On phones the play head is only in the preview; under the map the bar keeps its taps for legs and marks until stage 6.
 - The ring follows the active team only, and isn't shown at 0:00, where it would lie on the first pin.
+
+**Stage 2 as built** (`docs/areas/timeline.md` → Lengths). Decided on the way:
+
+- The ending's handle is on its left edge and the bar's content moves left as it grows: at the right edge there is no room.
+- A drag sticks to the play head and other teams' stops only; the team's own items move along.
+- A switch or picture keeps its share of the *time* between two stops, so a change inside a leg (a wait, a curve) doesn't move it.
+- *Video length* marks a fitted factor by a tiny extra amount in its last decimals, and only those trips use tenths. Factors now go from 0.05 to 25 (older versions of the app read them as 0.25 to 4).
+- The field leaves out the export's still last frame, like the total time, and says so.
+- Phones keep only the leg's handle under the map until stage 6; *Video length* works there too.
+- Fixed on the way: an edit that changed automatic seconds (Leg length, hiding a stop) got no undo step.
 
 **Why the play head is stage 1:** everything else needs it, it helps everyone at once, and it changes no project data. It also settles the hardest question, whether video and timeline live well side by side, before any drag code exists.
 

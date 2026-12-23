@@ -1,4 +1,4 @@
-import { pathKm } from "./geo";
+import { legKm } from "./geo";
 import { waitedProgress } from "./waits";
 import { Route } from "./Route";
 import { blendCurve, momentAt, totalDuration, type Moment } from "./timeline";
@@ -40,13 +40,7 @@ export function travelMinutes(mode: LegMode, straightKm: number): number {
   return Math.max(1, Math.round((km / SPEED[mode]) * 60 + (EXTRA_MINUTES[mode] ?? 0)));
 }
 
-const kmCache = new WeakMap<LatLng[], number>();
-const lengthOf = (path: LatLng[] | undefined) => {
-  if (!path) return 0;
-  let km = kmCache.get(path);
-  if (km === undefined) kmCache.set(path, (km = pathKm(path)));
-  return km;
-};
+const lengthOf = (path: LatLng[] | undefined) => (path ? legKm(path) : 0);
 
 export const estimateMinutes = (leg: Leg, path: LatLng[] | undefined) =>
   Math.max(1, Math.round((lengthOf(path) / SPEED[leg.mode]) * 60 + (EXTRA_MINUTES[leg.mode] ?? 0)));

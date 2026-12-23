@@ -1,5 +1,6 @@
 import { notify, onChange, store } from "../model/store";
 import { buildTimeline, formatClock } from "../model/clock";
+import { draft, onDraft, shownProject } from "../model/draft";
 import { playhead, setPlayhead } from "../model/playhead";
 import type { Project } from "../model/types";
 import { routeState } from "./routing";
@@ -37,6 +38,8 @@ import { renderExportsPanel } from "../view/exportsPanel";
 export const MOVES_EVENT = "camera-moves-changed";
 /** The timeline's Watch: play the video from a moment (whole-video seconds in `detail`). */
 export const WATCH_EVENT = "timeline-watch";
+/** A length is dragged on the timeline: stop there (whole-video seconds in `detail`), on the map or in the video. */
+export const SEEK_EVENT = "timeline-seek";
 /** A leg's card: show the video at a moment, paused, with the Moment bar on what is there. */
 export const MOMENT_EVENT = "edit-moment";
 /** The list's note on sections: show the video and the parts panel's team choice. */
@@ -67,7 +70,8 @@ export function setupPlayer() {
   const exportButton = $<HTMLButtonElement>("#export-button");
   const stillButton = $<HTMLButtonElement>("#still-button");
   const status = $("#export-status");
-  const timeText = $("#time");
+  const timeNow = $("#time-now");
+  const timeTotal = $<HTMLButtonElement>("#time-total");
   const cameraReadout = $("#camera-zoom");
   const plane = $("#timeline-plane");
   const viewMap = $<HTMLInputElement>("#view-map");
@@ -92,7 +96,9 @@ export function setupPlayer() {
   // In and out points (seconds of the previewed video or part): export only that stretch.
   // Editing state, like the previewed part, so it isn't saved with the trip.
   let range: Range | null = null;
-  const duration = () => (part ? partDuration(store.project, part) : buildTimeline(store.project, store.routes, store.paths).duration);
+  /** What the picture shows: the trip, or the copy a length is being dragged on. */
+  const shown = (): Trip => ({ project: shownProject(), routes: store.routes, paths: store.paths });
+  const duration = () => (part ? partDuration(shownProject(), part) : buildTimeline(shownProject(), store.routes, store.paths).duration);
   const slug = (text: string) => text.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30);
   const filename = (extension: string, of: Part | null = null, team = "", clip: Range | null = null) =>
     `waypoint-${new Date().toISOString().slice(0, 10)}${team ? `-${slug(team) || "team"}` : ""}${of ? `-part-${of.index + 1}-of-${of.count}` : ""}${clip ? `-${clip.from.toFixed(1)}s-${clip.to.toFixed(1)}s` : ""}.${extension}`;
@@ -165,7 +171,8 @@ export function setupPlayer() {
   function drawRange() {
     const length = duration();
     // While legs are routed the video can be shorter for a moment (a straight line in between): the stretch stays.
-    if (!routeState().waiting) {
+    // The same while a length is dragged: it may come back.
+    if (!routeState().waiting && !draft()) {
       if (range && (range.from >= length || range.to - range.from < 0.1)) range = null;
       if (range) range.to = Math.min(range.to, length);
     }
@@ -693,13 +700,13 @@ export function setupPlayer() {
   }
 
   function drawPicture() {
-    const frame = describeFrame(store.project, store.routes, store.paths, time, part);
+    const frame = describeFrame(shownProject(), store.routes, store.paths, time, part);
     shownCamera = frame.camera;
     stage.render(frame);
     // On terrain, ground heights for the camera may still be loading: draw again once they are.
     if (frame.heightsMissing) {
-      const shown = time;
-      heightsLoading()?.then(() => { if (!playing && time === shown && !exporting) show(shown); });
+      const asked = time;
+      heightsLoading()?.then(() => { if (!playing && time === asked && !exporting) show(asked); });
     }
     const readout = cameraLabel(frame.camera.zoom, frame.camera.pitch, frame.camera.bearing);
     if (cameraReadout.textContent !== readout) cameraReadout.textContent = readout;
@@ -716,16 +723,16 @@ export function setupPlayer() {
       scrubber.dataset.time = time.toFixed(4);
       scrubber.setAttribute("aria-valuetext", `${exact(time)}, frame ${Math.round(time * fps()) + 1} of ${lastFrame() + 1}`);
     }
-    const text = `${formatTime(time)} / ${formatTime(length)}`;
-    if (timeText.textContent !== text) timeText.textContent = text;
+    for (const [element, text] of [[timeNow, formatTime(time)], [timeTotal, formatTime(length)]] as const) if (element.textContent !== text) element.textContent = text;
     drawHead();
     setPlayhead({ time: videoTime() });
   }
 
   /** The play head on the bar, with the previewed part and the in/out stretch. The bar is always the whole video. */
-  function drawHead(at = videoTime(), { project, routes, paths }: Trip = store) {
+  function drawHead(at = videoTime(), { project, routes, paths }: Trip = shown()) {
     const timeline = buildTimeline(project, routes, paths);
-    const whole = timeline.duration || 1;
+    // During a drag the bar keeps the scale it had.
+    const whole = draft()?.scale ?? (timeline.duration || 1);
     const minutes = timeline.clockAt(at);
     const share = (seconds: number) => Math.max(0, Math.min(1, seconds / whole));
     drawPlane(plane, {
@@ -807,7 +814,7 @@ export function setupPlayer() {
   const panel = $<HTMLDialogElement>("#parts-panel");
   /** Recomputes the parts after a change. When the previewed part is gone the whole video shows, at the same moment. */
   function updateParts() {
-    parts = videoParts(store.project, store.routes, store.paths);
+    parts = videoParts(shownProject(), store.routes, store.paths);
     const before = part;
     const next = before && parts.length > 1 ? samePart(before, parts) : null;
     if (before && !next) {
@@ -819,8 +826,8 @@ export function setupPlayer() {
     part = next;
     partSelect.hidden = parts.length < 2;
     partSelect.replaceChildren(
-      new Option(`Whole video · ${formatTime(buildTimeline(store.project, store.routes, store.paths).duration)}`, ""),
-      ...parts.map((candidate) => new Option(`Part ${candidate.index + 1}/${candidate.count} · ${partTitle(candidate)} · ${formatTime(partDuration(store.project, candidate))}`, String(candidate.index))));
+      new Option(`Whole video · ${formatTime(buildTimeline(shownProject(), store.routes, store.paths).duration)}`, ""),
+      ...parts.map((candidate) => new Option(`Part ${candidate.index + 1}/${candidate.count} · ${partTitle(candidate)} · ${formatTime(partDuration(shownProject(), candidate))}`, String(candidate.index))));
     partSelect.value = part ? String(part.index) : "";
     drawRange();
     if (panel.open) drawPanel();
@@ -997,7 +1004,7 @@ export function setupPlayer() {
     const trip = freezeTrip();
     const { project } = trip;
     const { follow: followBefore, switches: switchesBefore, news: newsBefore } = project.video;
-    const controls = [viewMap, viewVideo, playButton, stillButton, scrubber, follow, partSelect, $<HTMLButtonElement>("#parts-button"), moreButton, rangeButton, moveButton, $<HTMLButtonElement>("#mark-in"), $<HTMLButtonElement>("#mark-out"), $<HTMLButtonElement>("#clear-range")];
+    const controls = [timeTotal, viewMap, viewVideo, playButton, stillButton, scrubber, follow, partSelect, $<HTMLButtonElement>("#parts-button"), moreButton, rangeButton, moveButton, $<HTMLButtonElement>("#mark-in"), $<HTMLButtonElement>("#mark-out"), $<HTMLButtonElement>("#clear-range")];
     for (const control of controls) control.disabled = true;
     const started = performance.now();
     const previewed = part;
@@ -1093,6 +1100,14 @@ export function setupPlayer() {
       drawMove();
     },
   });
+  document.addEventListener(SEEK_EVENT, (event) => {
+    if (!ready || exporting) return;
+    if (playing) pause();
+    show(ownTime((event as CustomEvent<number>).detail));
+    drawMove();
+  });
+  // Every value of a drag: the parts and the picture as they would be (its seek follows).
+  onDraft(() => { if (ready && !exporting) updateParts(); });
   exportButton.addEventListener("click", () => runExport());
   // --- More exports: perspectives, markers and chapters, pictures at every arrival ---
 
@@ -1236,7 +1251,7 @@ export function setupPlayer() {
     ready = store.project.teams.some((team, t) => team.legs.length > 0 && store.routes[t] && !store.routes[t].isEmpty);
     $<HTMLButtonElement>("#preview-button").disabled = !ready;
     if (exporting) return;
-    for (const control of [playButton, viewVideo, scrubber]) control.disabled = !ready;
+    for (const control of [playButton, viewVideo, scrubber, timeTotal]) control.disabled = !ready;
     // Another trip starts at its beginning, on the map.
     if (change === "load") {
       close(false);

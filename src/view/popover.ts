@@ -26,6 +26,56 @@ let open: { element: HTMLElement; close: () => void } | null = null;
 export const closeMenu = () => open?.close();
 export const menuIsOpen = () => Boolean(open);
 
+/** Below the anchor if there is room, otherwise above; always inside the window. On its right edge, or its left one (`start`). */
+function place(element: HTMLElement, anchor: HTMLElement | { x: number; y: number }, start = false) {
+  const box = anchor instanceof HTMLElement ? anchor.getBoundingClientRect() : { left: anchor.x, right: anchor.x, top: anchor.y, bottom: anchor.y };
+  const width = element.offsetWidth;
+  const height = element.offsetHeight;
+  const left = anchor instanceof HTMLElement && !start ? box.right - width : box.left;
+  element.style.left = `${Math.max(8, Math.min(window.innerWidth - width - 8, left))}px`;
+  const below = box.bottom + 6;
+  element.style.top = `${below + height > window.innerHeight - 8 ? Math.max(8, box.top - height - 6) : below}px`;
+}
+
+/**
+ * Opens a small panel with a control next to `anchor`. Escape or a press elsewhere closes it, and the focus goes back.
+ * It stays through a resize: a phone's keyboard makes one.
+ */
+export function showPanel(anchor: HTMLElement, title: string, ...content: Node[]) {
+  closeMenu();
+  const element = h("div", { class: "popover popover-panel", role: "dialog", "aria-label": title, tabindex: "-1" }, h("p", { class: "popover-title" }, title), ...content);
+  document.body.append(element);
+  const settle = () => place(element, anchor, true);
+  settle();
+  const onKey = (event: KeyboardEvent) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    close();
+    anchor.focus();
+  };
+  const onPointer = (event: Event) => { if (!element.contains(event.target as Node)) close(); };
+  // Its words change with what was asked for.
+  const sizes = new ResizeObserver(settle);
+  sizes.observe(element);
+  function close() {
+    // Leaving a field that is being typed in counts (its change is written) before it goes.
+    if (element.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+    sizes.disconnect();
+    element.remove();
+    document.removeEventListener("keydown", onKey, true);
+    document.removeEventListener("pointerdown", onPointer, true);
+    window.removeEventListener("resize", settle);
+    open = null;
+  }
+  document.addEventListener("keydown", onKey, true);
+  setTimeout(() => { if (open?.element === element) document.addEventListener("pointerdown", onPointer, true); });
+  window.addEventListener("resize", settle);
+  open = { element, close };
+  // On a touch screen the keyboard would cover the video at once.
+  (matchMedia("(pointer: coarse)").matches ? element : element.querySelector<HTMLElement>("input") ?? element).focus();
+}
+
 /**
  * Opens a menu next to `anchor` (an element, or a point on the screen, e.g. a right-click).
  * `title` is a short heading above the items.
@@ -52,15 +102,7 @@ export function showMenu(anchor: HTMLElement | { x: number; y: number }, items: 
   const element = h("div", { class: `popover${options.className ? ` ${options.className}` : ""}`, role: "menu", "aria-label": title ?? "Menu" },
     title ? h("p", { class: "popover-title" }, title) : null, ...children);
   document.body.append(element);
-
-  // Below the anchor if there is room, otherwise above; always inside the window.
-  const box = anchor instanceof HTMLElement ? anchor.getBoundingClientRect() : { left: anchor.x, right: anchor.x, top: anchor.y, bottom: anchor.y };
-  const width = element.offsetWidth;
-  const height = element.offsetHeight;
-  const left = anchor instanceof HTMLElement ? box.right - width : box.left;
-  element.style.left = `${Math.max(8, Math.min(window.innerWidth - width - 8, left))}px`;
-  const below = box.bottom + 6;
-  element.style.top = `${below + height > window.innerHeight - 8 ? Math.max(8, box.top - height - 6) : below}px`;
+  place(element, anchor);
 
   const onKey = (event: KeyboardEvent) => {
     if (event.key === "Escape") { event.preventDefault(); close(); returnFocus?.focus(); return; }

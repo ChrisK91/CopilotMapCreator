@@ -57,6 +57,8 @@ export interface ItineraryActions {
   setMode(legIndex: number, mode: LegMode): void;
   /** `route` = the path must be recalculated, otherwise only the look changed. */
   legChanged(legIndex: number, route: boolean): void;
+  /** Back to automatic seconds (a run of legs joined at bend points as a whole). */
+  autoDuration(legIndex: number): void;
   loadGpx(legIndex: number, file: File): void;
   findPlace(query: string): Promise<{ name: string; lat: number; lng: number }>;
   /** A place's area for a camera shot (e.g. "Mallorca"): its name and bounds. */
@@ -1436,7 +1438,7 @@ function legDuration(leg: Leg, index: number, actions: ItineraryActions) {
   });
   const reset = () => h("button", {
     type: "button", class: "stepper-button stepper-reset", title: "Back to automatic (by distance)", "aria-label": `Automatic duration for leg ${index + 1}`,
-    on: { click: () => { leg.autoDuration = true; actions.legChanged(index, true); } },
+    on: { click: () => { actions.autoDuration(index); actions.legChanged(index, true); } },
   }, "↺");
   field.classList.add("leg-duration");
   // "auto" is a word about the value, not its unit: it sits after the box.

@@ -93,6 +93,15 @@ function record(label?: string) {
   updateButtons();
 }
 
+/** Makes the edit that waits for more tweaks its own undo step now: what comes next is another one. */
+export function settle() {
+  if (!timer) return;
+  clearTimeout(timer);
+  timer = 0;
+  markPending("history", false);
+  record();
+}
+
 function restore(step: Step) {
   store.project = readProject(JSON.parse(step.json));
   // Opening gives stops new ids, so the restored trip is the snapshot of what is now live,

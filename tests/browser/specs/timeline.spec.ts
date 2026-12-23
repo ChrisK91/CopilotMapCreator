@@ -180,6 +180,220 @@ test("play head: seek on the bar, ring on the map, Map | Video, keys, editing wh
   expect(await at()).toBe(0);
 });
 
+// Lengths: a drag shows its value in the timeline and the video, and is written once, as one undo step, or not at all.
+test("lengths: dragging edges, cancel, undo, a late route, keys, video length", async ({ app: page, context }) => {
+  const data = withMarks(await trip(page));
+  Object.assign(data.video, { intro: 3, outro: 2, switches: [{ at: 25, follow: data.teams[0].id }] });
+  data.pictures = [];
+  for (const leg of data.teams[0].legs) leg.autoDuration = false;
+  // The second leg ends at a bend point: it is one leg with the third (8 s each, the pause goes with the bend).
+  data.stops.find((stop: any) => stop.id === data.teams[0].stopIds[2]).showMarker = false;
+  Object.assign(data.teams[0].legs[1], { hold: 0, event: "" });
+  Object.assign(data.teams[0].legs[0], { hold: 3 });
+  await loadProject(page, data);
+  await settle(page);
+  const total = 3 + 3 + 32 + 2;
+  const now = async () => {
+    const { teams, video } = await saveProject(page);
+    return { seconds: teams[0].legs.map((leg: any) => leg.duration), hold: teams[0].legs[0].hold, ends: [video.intro, video.outro], switch: video.switches[0].at };
+  };
+  const start = await now();
+  expect(start).toEqual({ seconds: [8, 8, 8, 8], hold: 3, ends: [3, 2], switch: 25 });
+  const at = async () => Number(await page.getAttribute("#scrubber", "data-time"));
+  const plane = (await page.locator("#timeline-plane").boundingBox())!;
+  const px = plane.width / total;
+  const handle = (key: string) => page.locator(`#timeline [data-key="${key}"]`);
+  const label = page.locator("#timeline .timeline-length");
+  /** Takes an edge and moves it by `seconds`, still holding it. */
+  const drag = async (key: string, seconds: number) => {
+    const box = (await handle(key).boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + seconds * px, y, { steps: 5 });
+  };
+  const steps = async () => {
+    // The list is drawn a moment after the dialog opens.
+    await page.evaluate(() => document.querySelector("#history-panel")!.replaceChildren());
+    await page.click("#menu summary");
+    await page.click("#history-item");
+    await page.locator("#history-panel .history-list").waitFor();
+    const count = await page.locator("#history-panel .history-step").count();
+    await page.locator("#history-panel [data-close]").first().click();
+    return count;
+  };
+
+  // One handle for the run of two legs; none inside it.
+  await expect(page.locator("#timeline [data-handle=leg]")).toHaveCount(3);
+  await page.locator("#view-video").check({ force: true });
+  const before = await steps();
+  const headline = page.locator('[data-bind="video.headline"]');
+
+  // The drag shows in the video at once, not in the project.
+  await drag("leg:0:2", 4);
+  await expect(label).toHaveText("20\u00a0s · video 0:44.0");
+  expect(await at(), "the video stands at the edge").toBeCloseTo(3 + 11 + 20, 3);
+  await expect(page.locator("#time-total")).toHaveText("0:44");
+  const held = (await handle("leg:0:2").boundingBox())!;
+  expect(Math.abs(held.x + held.width / 2 - plane.x - 34 * px), "the edge is under the hand").toBeLessThan(3);
+  await settle(page);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("waypoint-slop:autosave")!).teams[0].legs.map((leg: any) => leg.duration)), "half a drag isn't saved").toEqual([8, 8, 8, 8]);
+  // An edit that still waits for its undo step when the hand lets go gets one of its own.
+  await headline.evaluate((input: HTMLInputElement) => {
+    input.value = "Trip";
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    window.dispatchEvent(new PointerEvent("pointerup", { pointerId: 1 }));
+  });
+  await page.mouse.up();
+  await expect(label).toHaveCount(0);
+  // The camera switch, 3 s into the third leg, stays at its place.
+  expect(await now()).toEqual({ ...start, seconds: [8, 10, 10, 8], switch: 27.8 });
+  expect(await steps(), "the headline and the drag").toBe(before + 2);
+  await page.click("#undo-button");
+  expect(await now()).toEqual(start);
+  await expect(headline).toHaveValue("Trip");
+
+  // A redo (or a file) that arrives while an edge is held ends the drag: nothing is written into the other trip.
+  await drag("leg:0:0", 3);
+  await page.evaluate(() => document.querySelector<HTMLButtonElement>("#redo-button")!.click());
+  await page.mouse.move(plane.x, plane.y + 5);
+  await page.mouse.up();
+  expect(await now()).toEqual({ ...start, seconds: [8, 10, 10, 8], switch: 27.8 });
+  await drag("leg:0:0", 3);
+  await page.evaluate(() => document.querySelector<HTMLButtonElement>("#undo-button")!.click());
+  await page.mouse.up();
+  expect(await now()).toEqual(start);
+  await expect(page.locator("#redo-button"), "Redo is still there").toBeEnabled();
+
+  // Escape, a cancelled touch, and coming back to the start leave everything as it was, the play head too.
+  const count = await steps();
+  await page.mouse.click(plane.x + 20 * px, plane.y + plane.height / 2);
+  const moment = await at();
+  await drag("pause:0:0", 2);
+  await expect(label).toContainText("5\u00a0s");
+  await page.keyboard.press("Escape");
+  await expect(label).toHaveCount(0);
+  expect(await at()).toBe(moment);
+  await expect(page.locator(".map-area"), "Escape was for the drag").toHaveAttribute("data-view", "video");
+  await page.mouse.up();
+  await drag("opening", 1);
+  await page.evaluate(() => window.dispatchEvent(new PointerEvent("pointercancel", { pointerId: 1 })));
+  await expect(label).toHaveCount(0);
+  await page.mouse.up();
+  await drag("leg:0:0", 3);
+  await page.mouse.move((await handle("leg:0:0").boundingBox())!.x + 6 - 3 * px, plane.y + plane.height / 2, { steps: 4 });
+  await page.mouse.up();
+  expect(await now()).toEqual(start);
+  expect(await steps()).toBe(count);
+
+  // It sticks to the play head; the ending grows to the left, away from the edge of the window.
+  await page.mouse.click(plane.x + 11.7 * px, plane.y + plane.height / 2);
+  const head = await at();
+  await drag("leg:0:0", 0.65);
+  await expect(label).toContainText("at the play head");
+  await page.mouse.up();
+  expect((await now()).seconds[0]).toBeCloseTo(head - 3, 1);
+  await page.click("#undo-button");
+  await drag("ending", -3);
+  await expect(label).toContainText("5\u00a0s");
+  const ending = (await handle("ending").boundingBox())!;
+  expect(Math.abs(ending.x - plane.x - 35 * px)).toBeLessThan(3);
+  await page.mouse.up();
+  expect((await now()).ends).toEqual([3, 5]);
+  await page.click("#undo-button");
+
+  // Keys: half seconds, with Alt tenths; the handle keeps the keyboard and says its value.
+  await handle("leg:0:0").focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Alt+ArrowRight");
+  await expect(handle("leg:0:0")).toBeFocused();
+  await expect(handle("leg:0:0")).toHaveAttribute("aria-valuetext", "8.6 seconds");
+  await settle(page);
+  await handle("pause:0:0").focus();
+  for (let i = 0; i < 6; i += 1) await page.keyboard.press("ArrowLeft");
+  await expect(handle("pause:0:0")).toHaveCount(0);
+  await expect(handle("leg:0:0"), "without the pause its leg's edge is next").toBeFocused();
+  await settle(page);
+  expect(await now()).toMatchObject({ seconds: [8.6, 8, 8, 8], hold: 0, switch: 22.6 });
+  await page.click("#undo-button");
+  await page.click("#undo-button");
+  expect(await now()).toEqual(start);
+
+  // A route that arrives during a drag changes the automatic legs, not the drag; both survive it.
+  for (const leg of data.teams[0].legs) leg.autoDuration = true;
+  data.stops.find((stop: any) => stop.id === data.teams[0].stopIds[4]).lng += 3;
+  // Long legs, on tenths of a second: the route is only a little longer than the straight line.
+  data.timing.paceFactor = 5.4321 + 7.3e-10; // as Video length writes it
+  let answer = () => {};
+  const late = new Promise<void>((done) => { answer = done; });
+  await context.route(/brouter|osrm|routed-|route\/v1|rail/, async (route) => { await late; await route.fallback(); });
+  await page.setInputFiles("#project-file", { name: "f.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(data)) });
+  await expect(page.locator("#map-busy")).toBeVisible();
+  const last = async () => (await handle("leg:0:3").getAttribute("aria-valuenow"))!;
+  const straight = await last();
+  await drag("pause:0:0", 4);
+  const value = await label.locator("b").innerText();
+  answer();
+  await settle(page);
+  expect(await last(), "the routed leg has its own seconds").not.toBe(straight);
+  await expect(label.locator("b")).toHaveText(value);
+  await page.mouse.up();
+  await settle(page);
+  const routed = await now();
+  expect(`${routed.hold}\u00a0s`).toBe(value);
+  await page.click("#undo-button");
+  expect(await now(), "only the pause goes back").toMatchObject({ seconds: routed.seconds, hold: 3 });
+
+  // Video length: at the total time. Legs that follow the pace fill it; one undo step.
+  const whole = Number(((await page.locator(".video-length input").first().inputValue())));
+  await page.locator("#view-video").check({ force: true });
+  await page.locator("#time-total").click();
+  const panel = page.locator(".popover-panel");
+  await expect(panel.locator("input")).toBeFocused();
+  await panel.locator("input").fill("40");
+  await panel.locator("input").press("Enter");
+  await expect(page.locator("#time-total")).toHaveText("0:40");
+  await expect(page.locator(".video-length input").first(), "also in the Video tab").toHaveValue("40");
+  await panel.locator("input").fill("5");
+  await panel.locator("input").press("Enter");
+  await expect(panel.locator(".hint-warn")).toContainText("doesn't fit");
+  await expect(panel.locator("input")).toHaveValue("40");
+  await panel.locator(".link-button").click();
+  await expect(panel.locator(".hint-warn")).toBeHidden();
+  expect(Number(await panel.locator("input").inputValue())).toBeLessThan(15);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#time-total")).toBeFocused();
+  await expect(page.locator(".map-area")).toHaveAttribute("data-view", "video");
+  await page.click("#undo-button");
+  await expect(page.locator(".video-length input").first()).toHaveValue("40");
+  await page.click("#undo-button");
+  await expect(page.locator(".video-length input").first()).toHaveValue(String(whole));
+});
+
+test("trip clock: a time typed before the routes are there moves the camera switch too", async ({ app: page, context }) => {
+  const data = await trip(page);
+  const team = data.teams[0];
+  Object.assign(data.timing, { mode: "clock", scale: 6, skipQuiet: false });
+  team.legs.forEach((leg: any, i: number) => Object.assign(leg, { depart: 480 + i * 120, arrive: 600 + i * 120 }));
+  // Halfway along the first leg (12 s after an opening of 2 s).
+  Object.assign(data.video, { intro: 2, outro: 0, switches: [{ at: 8, follow: team.id }], follow: "all" });
+  data.pictures = [];
+  data.stops.find((stop: any) => stop.id === team.stopIds[4]).lng += 3;
+  let answer = () => {};
+  const late = new Promise<void>((done) => { answer = done; });
+  await context.route(/brouter|osrm|routed-|route\/v1|rail/, async (route) => { await late; await route.fallback(); });
+  await page.setInputFiles("#project-file", { name: "f.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(data)) });
+  await expect(page.locator("#map-busy")).toBeVisible();
+  await openLeg(page, 0);
+  const depart = page.locator('.leg.is-open input[type="time"]').first();
+  await depart.fill("07:00");
+  await depart.blur();
+  answer();
+  await settle(page);
+  // The leg takes 18 s now: halfway is at 11 s.
+  expect((await saveProject(page)).video.switches[0].at).toBe(11);
+});
+
 test("a previewed part that goes away: the same moment of the whole video, without its in/out stretch", async ({ app: page }) => {
   const data = await trip(page);
   const team = data.teams[0];

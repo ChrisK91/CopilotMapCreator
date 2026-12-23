@@ -104,7 +104,7 @@ test("editor: selection, menus, leg details, styles, preview, export and saving"
   await page.click("#redo-button");
   expect(Number(await page.locator(".leg-duration input").nth(0).inputValue())).toBe(beforeDur + 0.5);
   // Timeline: drag the first segment's edge to the right.
-  const hb = (await page.locator(".segment-handle").first().boundingBox())!;
+  const hb = (await page.locator(".segment-handle[data-handle=leg]").first().boundingBox())!;
   await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2); await page.mouse.down();
   await page.mouse.move(hb.x + 80, hb.y + hb.height / 2, { steps: 6 }); await page.mouse.up();
   expect(Number(await page.locator(".leg-duration input").nth(0).inputValue())).toBeGreaterThan(beforeDur + 1);

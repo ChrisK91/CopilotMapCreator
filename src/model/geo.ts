@@ -120,3 +120,11 @@ export function pathKm(path: LatLng[]): number {
   }
   return km;
 }
+
+const kmOf = new WeakMap<LatLng[], number>();
+/** `pathKm` of a leg's routed path, worked out once: a new route is a new array. */
+export function legKm(path: LatLng[]): number {
+  let km = kmOf.get(path);
+  if (km === undefined) kmOf.set(path, (km = pathKm(path)));
+  return km;
+}

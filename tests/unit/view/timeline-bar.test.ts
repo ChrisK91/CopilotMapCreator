@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildTimeline } from "../../../src/model/clock";
-import { barTicks, legAtTime, legSpans, timelineMarks } from "../../../src/view/timelineMarks";
+import { legAtTime, legSpans } from "../../../src/model/timelineEdit";
+import { barTicks, timelineMarks } from "../../../src/view/timelineMarks";
 import { straightTrip } from "../../fixtures/trip";
 
 // The bar has one scale in both timing modes: seconds of the whole video, opening and ending included.

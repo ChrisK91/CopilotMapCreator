@@ -80,6 +80,19 @@ describe("history", () => {
     expect(h.store.project.video.headline).not.toBe("Trip");
   });
 
+  it("an edit of its own (settle) doesn't share a step with the tweak just before it", async () => {
+    const h = await start();
+    h.store.project.video.headline = "Trip"; h.notify("look");
+    h.settle();
+    h.store.project.video.intro = 5; h.notify("look");
+    h.settle();
+    expect(h.historySteps().past).toHaveLength(2);
+    h.undo();
+    expect(h.store.project.video).toMatchObject({ headline: "Trip", intro: 2 });
+    vi.advanceTimersByTime(600); // the timer is gone with the step
+    expect(h.historySteps().past).toHaveLength(1);
+  });
+
   it("the history list names what changed", async () => {
     const h = await start();
     h.addStop("A");

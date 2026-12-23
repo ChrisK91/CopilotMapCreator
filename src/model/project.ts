@@ -57,6 +57,10 @@ export function createTeam(index: number): Team {
 /** Seconds a leg can take and the marker can pause at its end. Parts of a leg with bend points can be shorter than a second. */
 export const LEG_SECONDS = { min: 0.2, max: 60 };
 export const MAX_PAUSE = 30;
+/** How much longer or shorter automatic legs may be: the control goes from 0.25 to 4, a fitted video length can need more. */
+export const PACE_FACTOR = { min: 0.05, max: 25 };
+/** Trip clock: seconds of video per hour of trip. */
+export const CLOCK_SCALE = { min: 1, max: 120 };
 
 /** Most parts a video can be cut into. */
 export const MAX_PARTS = 32;
@@ -318,8 +322,8 @@ function readTiming(raw: any): TimingSettings {
   return {
     mode: oneOf(raw?.mode, ["seconds", "clock"] as const, timing.mode),
     pace: oneOf(raw?.pace, ["distance", "even"] as const, timing.pace),
-    paceFactor: number(raw?.paceFactor, 0.25, 4, timing.paceFactor),
-    scale: number(raw?.scale, 1, 120, timing.scale),
+    paceFactor: number(raw?.paceFactor, PACE_FACTOR.min, PACE_FACTOR.max, timing.paceFactor),
+    scale: number(raw?.scale, CLOCK_SCALE.min, CLOCK_SCALE.max, timing.scale),
     skipQuiet: bool(raw?.skipQuiet, timing.skipQuiet),
     showClock: bool(raw?.showClock, timing.showClock),
     showWaiting: bool(raw?.showWaiting, timing.showWaiting),
