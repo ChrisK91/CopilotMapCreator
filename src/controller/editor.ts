@@ -11,7 +11,7 @@ import { exampleProject } from "../model/example";
 import { rememberPaths } from "../services/routing";
 import { parseGpx, MAX_GPX_BYTES } from "../model/gpx";
 import { changeMode, defaultLeg } from "../model/modes";
-import { createStop, createTeam, joinOptions, joinTeam, legKey, moveStopInTeam, removeStopFromTeam, MARKER_FINE, MAX_PICTURES, MAX_STOP_PHOTOS, MAX_STOPS, newId, pruneStops, removeTeam, stopById, syncSharedLeg, teamStops } from "../model/project";
+import { ARROW_STEADY, createStop, createTeam, joinOptions, joinTeam, legKey, moveStopInTeam, removeStopFromTeam, MARKER_FINE, MAX_PICTURES, MAX_STOP_PHOTOS, MAX_STOPS, newId, pruneStops, removeTeam, stopById, syncSharedLeg, teamStops, usesShape } from "../model/project";
 import { onPlayhead, pictures, pictureView, playhead } from "../model/playhead";
 import { activeTeam, allRoutePoints, notify, onChange, photosEnabled, store, teamsEnabled, type Change } from "../model/store";
 import type { Leg, LegMode, Project, Stop, Team, LatLng } from "../model/types";
@@ -615,8 +615,8 @@ export function setupEditor() {
     $("#marker-fine-preview").replaceChildren(markerPreview(markerLook(team, team.legs[0], multi, markerSettings({ ...video, view3d: { ...video.view3d, mode: "tilt" } }, undefined, team)), 64, "marker-preview"));
     // "Classic" (the ring from before the shapes) is offered only while the trip uses it.
     $<HTMLOptionElement>('#marker-ring-select option[value="classic"]').hidden = video.traveler.ring !== "classic";
-    const dots = video.traveler.shape === "dot" || project().teams.some((other) => other.markerShape === "dot" || other.legs.some((leg) => leg.markerShape === "dot"));
-    $("#marker-pulse-field").hidden = !dots;
+    $("#marker-pulse-field").hidden = !usesShape(project(), "dot");
+    $("#marker-steady-field").hidden = !usesShape(project(), "arrow");
     const wanted = video.traveler.shape;
     $("#marker-shape-hint").textContent = `${SHAPE_HINTS[wanted]}.${wanted === "float" && flat ? " Round until the view is tilted (Map style → 3D view)." : ""} A leg can have its own shape (All settings → Look).`;
     const picture = project().teams.some(hasPicture);
@@ -632,7 +632,7 @@ export function setupEditor() {
     drawShapes();
   });
   $("#marker-fine-reset").addEventListener("click", () => {
-    Object.assign(project().video.traveler, MARKER_FINE, { shadowOpacity: 0.26 });
+    Object.assign(project().video.traveler, MARKER_FINE, { shadowOpacity: 0.26, steady: ARROW_STEADY });
     refreshForms();
     drawList();
     drawTeams();

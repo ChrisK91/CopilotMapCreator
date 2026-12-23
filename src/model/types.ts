@@ -326,7 +326,10 @@ export interface VideoSettings {
   routeAhead: "show" | "faint" | "hide";
   /** The moving marker: shown, its size, and how far (frame pixels) it rounds off the route's corners. */
   traveler: {
-    show: boolean; size: number; smooth: number; shape: MarkerShape; ring: MarkerRing; shadow: boolean;
+    show: boolean; size: number; smooth: number;
+    /** Seconds before and after over which an arrow's direction is averaged, so it doesn't swing with every bend (0 = every bend). */
+    steady: number;
+    shape: MarkerShape; ring: MarkerRing; shadow: boolean;
     /** A Dot marker sends out a slow ring in its colour. */
     pulse: boolean;
     /** The marker's size follows perspective in tilted views: smaller far away, larger close up. Off: the same size on screen. */

@@ -50,7 +50,7 @@ describe("a flight across the date line", () => {
   });
 
   it("the arrow keeps pointing the way it flies, eastwards and westwards, with a fixed and a turning camera", () => {
-    for (const turning of ["fixed", "route"] as const) {
+    for (const [turning, steady] of [["fixed", 0], ["route", 0], ["fixed", 0.5]] as const) {
       for (const [from, to] of [[[34.4, 135.2], [37.8, -122.4]], [[37.8, -122.4], [34.4, 135.2]]] as LatLng[][]) {
         const project = emptyProject();
         const stops = [createStop("From", ...from), createStop("To", ...to)];
@@ -59,6 +59,7 @@ describe("a flight across the date line", () => {
         Object.assign(project.video, { intro: 0, outro: 0 });
         project.video.traveler.shape = "arrow";
         project.video.view3d.turn = turning;
+        project.video.traveler.steady = steady;
         const headings = trip(project).sweep(0.2, 3.8, 1 / 30).map(({ frame }) => Number(/:h(\d+)/.exec(frame.data.traveler.features[0].properties!.image)![1]));
         expect(headings.length).toBeGreaterThan(100);
         expect(Math.max(...headings.slice(1).map((heading, i) => Math.abs(turn(headings[i], heading))))).toBeLessThan(10);

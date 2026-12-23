@@ -321,6 +321,7 @@
    "show": true,
    "size": 1,
    "smooth": 12,
+   "steady": 0.5,
    "shape": "round",
    "ring": "edge",
    "shadow": true,

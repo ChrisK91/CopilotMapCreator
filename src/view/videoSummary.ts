@@ -1,3 +1,4 @@
+import { ARROW_STEADY, usesShape } from "../model/project";
 import type { Project } from "../model/types";
 import { isStandardFine } from "./markerShape";
 
@@ -39,6 +40,7 @@ export function renderVideoSummaries(project: Project, photos: boolean) {
     marker: [
       isStandardFine(video.traveler) && video.traveler.shadowOpacity === 0.26 ? "Standard" : "Custom",
       { classic: "", edge: "", team: "team-colour ring", band: "colour band", white: "white ring" }[video.traveler.ring],
+      usesShape(project, "arrow") && video.traveler.steady !== ARROW_STEADY ? (video.traveler.steady > ARROW_STEADY ? "very steady arrow" : video.traveler.steady > 0 ? "" : "arrow follows every bend") : "",
       video.traveler.perspective ? "size by perspective" : "",
     ].filter(Boolean).join(" · "),
     timing: timing.mode === "clock" ? "Trip clock" : "Seconds per leg",

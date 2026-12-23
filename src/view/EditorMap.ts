@@ -1,7 +1,7 @@
 import * as maplibregl from "maplibre-gl";
 import { zoomName } from "../model/cameraPresets";
 import { fitPoints, type Camera } from "../model/camera";
-import { acrossDateLine } from "../model/geo";
+import { acrossDateLine, boxToReveal } from "../model/geo";
 import type { LatLng, MapPicture, MapTheme, Project, VideoSettings } from "../model/types";
 import { MAX_PITCH, styleExtras, type View3DMode } from "../model/view3d";
 import { icon, type IconName } from "./icons";
@@ -345,10 +345,9 @@ export class EditorMap {
   reveal(points: LatLng[]) {
     if (!points.length) return;
     const bounds = this.map.getBounds();
-    if (points.every(([lat, lng]) => bounds.contains([lng, lat]))) return;
-    const target = new maplibregl.LngLatBounds();
-    points.forEach(([lat, lng]) => target.extend([lng, lat]));
-    this.map.fitBounds(target, { padding: 60, maxZoom: Math.max(this.map.getZoom(), 6), duration: 500 });
+    const box = boxToReveal(points, { west: bounds.getWest(), south: bounds.getSouth(), east: bounds.getEast(), north: bounds.getNorth() });
+    if (!box) return;
+    this.map.fitBounds([box.west, box.south, box.east, box.north], { padding: 60, maxZoom: Math.max(this.map.getZoom(), 6), duration: 500 });
   }
 
   private ring: maplibregl.Marker | null = null;

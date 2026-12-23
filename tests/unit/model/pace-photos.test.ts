@@ -14,6 +14,11 @@ describe("photo trip", () => {
     expect(stops.map((s) => s.photos)).toEqual([[0, 1], [2, 3]]);
     expect(stops[0].lat).toBeCloseTo(52.525, 6);
   });
+  it("photos on both sides of the date line are one stop, placed between them", () => {
+    const [stop, ...others] = groupPhotos([photo(-16.8, 179.99, 0), photo(-16.8, -179.99, 1), photo(-16.8, -179.985, 2)]);
+    expect(others).toEqual([]);
+    expect(stop.lng).toBeCloseTo(-179.995, 6);
+  });
   it("a short stop with one or two photos between two others is 'passing'", () => {
     const stops = groupPhotos([photo(52.5, 13.4, 0), photo(52.5, 13.4, 0.1), photo(51.5, 13.6, 1), photo(50.1, 14.4, 3), photo(50.1, 14.4, 5)]);
     expect(stops.map((s) => s.passing)).toEqual([false, true, false]);

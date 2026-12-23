@@ -124,7 +124,7 @@ export function levelFades(zoom: number, zoomAt: (step: number) => number, at: n
  * Grid zooms for the fades, kept while nothing that moves the camera changes (preview and export
  * render frame after frame, so each frame adds about one new zoom instead of a dozen).
  */
-const zoomMemo = { key: "", routes: null as Route[] | null, zooms: new Map<number, number>(), cameras: new Map<number, Camera>(), heights: new Map<number, number | null>(), starts: new Map<string, { start: number; end: number } | null>(), turns: new Map<string, number | undefined>(), orbits: new Map<string, { camera: Camera; point: LatLng } | undefined>() };
+const zoomMemo = { key: "", routes: null as Route[] | null, zooms: new Map<number, number>(), cameras: new Map<number, Camera>(), heights: new Map<number, number | null>(), starts: new Map<string, { start: number; end: number } | null>(), turns: new Map<string, number | undefined>(), orbits: new Map<string, { camera: Camera; point: LatLng } | undefined>(), courses: new Map<string, number | null>() };
 
 /** Ground heights for a smoothed camera are taken on this grid of video time (seconds). */
 const HEIGHT_GRID = 0.1;
@@ -207,6 +207,8 @@ const MARKER_FADE = 0.5;
 
 /** How far (frame pixels each way along the route) an arrow looks to find its heading, at least. */
 const HEADING_PX = 16;
+/** Seconds between the moments over which a steady arrow averages its heading. */
+const COURSE_STEP = 1 / 30;
 
 /** Seconds between two rings of a pulsing Dot. */
 const PULSE_SECONDS = 2;
@@ -235,7 +237,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   const { video, theme, teams, timing } = project;
   const frame = frameSize(project);
   const key = cameraKey(project, part);
-  if (zoomMemo.key !== key || zoomMemo.routes !== routes) Object.assign(zoomMemo, { key, routes, zooms: new Map(), cameras: new Map(), heights: new Map(), starts: new Map(), turns: new Map(), orbits: new Map() });
+  if (zoomMemo.key !== key || zoomMemo.routes !== routes) Object.assign(zoomMemo, { key, routes, zooms: new Map(), cameras: new Map(), heights: new Map(), starts: new Map(), turns: new Map(), orbits: new Map(), courses: new Map() });
   const timeline = buildTimeline(project, routes, paths);
   // News of other teams: with "visit", the camera flies over for it (extra follow switches).
   const awards = timedAwards(project, timeline);
@@ -622,25 +624,82 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     }));
   }
   /**
-   * Which way a marker at `progress` travels on screen, in degrees clockwise from up: the chord
-   * across a few screen pixels of its route (within its run), turned by the camera. It depends
-   * only on where the marker is, so it holds still while the marker waits.
+   * Which way team `t`'s marker faces at `when`, as a compass bearing: the chord of its route
+   * across `HEADING_PX` screen pixels each way, or as far as it usually gets in `seconds`, within
+   * its run. It depends only on where the marker is, so it holds still while the marker waits.
+   * Null if the route goes nowhere.
    */
-  const screenHeading = (route: Route, progress: number, from: number, to: number, here: LatLng) => {
-    const reach = Math.max(HEADING_PX, video.traveler.smooth) * route.progressPerPixel(progress, camera.zoom);
-    const a = route.pointAt(Math.max(from, progress - reach));
-    const b = route.pointAt(Math.min(to, progress + reach));
-    if (a[0] === b[0] && a[1] === b[1]) return 0;
-    // The short way round: across the date line the plain difference points back round the world.
-    const eastward = wrappedLongitudeDelta(a[1], b[1]);
-    const ahead: LatLng = [here[0] + (b[0] - a[0]) * 0.05, here[1] + eastward * 0.05];
+  const courseAt = (t: number, when: number, seconds?: number): number | null => {
+    const route = routes[t];
+    const { legs } = teams[t];
+    let { legIndex, progress } = timeline.team(t, when).moment;
+    // In a part, the marker stays as it arrived: the next leg belongs to the next part.
+    if (part && part.lastLeg !== null && t === part.team && legIndex > part.lastLeg) {
+      legIndex = part.lastLeg;
+      progress = route.legStarts[legIndex + 1];
+    }
+    const { first, last } = legRuns(project, teams[t]).find((run) => run.first <= legIndex && legIndex <= run.last) ?? { first: legIndex, last: legIndex };
+    const from = route.legStarts[first] ?? 0;
+    const to = route.legStarts[last + 1] ?? 1;
+    let reach = Math.max(HEADING_PX, video.traveler.smooth) * route.progressPerPixel(progress, camera.zoom);
+    if (seconds !== undefined) {
+      const times = timeline.schedules?.[t];
+      const taken = times
+        ? (timeline.videoAt(times[last].arrive) ?? 0) - (timeline.videoAt(times[first].depart) ?? 0)
+        : legs.slice(first, last + 1).reduce((sum, leg) => sum + leg.duration, 0);
+      // On a leg to the same place, a few hundred metres.
+      reach = (to - from) * Math.min(1, seconds / Math.max(taken, 1e-6)) || HEADING_PX * route.progressPerPixel(progress, 12);
+    }
+    const bearing = (start: number, end: number) => {
+      const a = route.pointAt(Math.max(0, start));
+      const b = route.pointAt(Math.min(1, end));
+      // The short way round: across the date line the plain difference points back round the world.
+      const east = wrappedLongitudeDelta(a[1], b[1]) * Math.cos((route.pointAt(progress)[0] * Math.PI) / 180);
+      const north = b[0] - a[0];
+      return east || north ? (Math.atan2(east, north) * 180) / Math.PI : null;
+    };
+    // On a leg to the same place it faces as it came, or as it will go.
+    return bearing(Math.max(from, progress - reach), Math.min(to, progress + reach)) ?? bearing(progress - reach, progress) ?? bearing(progress, progress + reach);
+  };
+  /**
+   * Which way team `t`'s marker points, on the frame's moment: the average of where it faces
+   * over `traveler.steady` seconds before and after, so an arrow follows the turns of the way but
+   * doesn't swing with every bend, and turns at a stop instead of jumping. The samples lie on
+   * fixed times and don't depend on the camera, so every frame adds up the same turns, also
+   * right round (a U-turn, a loop).
+   */
+  const steadyCourse = (t: number): number | null => {
+    const span = video.traveler.steady;
+    if (!(span > 0)) return courseAt(t, time);
+    const [first, last] = part ? [part.start, part.end] : [0, duration];
+    let course: number | null = null;
+    let sum = 0;
+    let weights = 0;
+    for (let k = Math.ceil((time - span) / COURSE_STEP); k * COURSE_STEP <= time + span; k += 1) {
+      const memo = `${t}|${k}`;
+      if (!zoomMemo.courses.has(memo)) zoomMemo.courses.set(memo, courseAt(t, Math.max(first, Math.min(last, k * COURSE_STEP)), span));
+      const next = zoomMemo.courses.get(memo) ?? null;
+      if (next === null) return null;
+      course = course === null ? next : course + turnBetween(course, next);
+      const weight = 0.5 + 0.5 * Math.cos((Math.PI * (k * COURSE_STEP - time)) / span);
+      sum += course * weight;
+      weights += weight;
+    }
+    return sum / weights;
+  };
+  /** The direction on screen (degrees clockwise from up) in which team `t`'s marker at `here` travels. */
+  const screenHeading = (t: number, here: LatLng) => {
+    const course = steadyCourse(t);
+    if (course === null) return 0;
+    // About a pixel on.
+    const step = 360 / (512 * 2 ** camera.zoom);
+    const radians = (course * Math.PI) / 180;
+    const ahead: LatLng = [here[0] + Math.cos(radians) * step * Math.cos((here[0] * Math.PI) / 180), here[1] + Math.sin(radians) * step];
     const p = project2d(camera, here, frame);
     const q = project2d(camera, ahead, frame);
     if (p && q && (p[0] !== q[0] || p[1] !== q[1])) return (Math.atan2(q[0] - p[0], p[1] - q[1]) * 180) / Math.PI;
     // Behind the camera: the compass direction, turned by the camera.
-    const north = b[0] - a[0];
-    const east = eastward * Math.cos((here[0] * Math.PI) / 180);
-    return (Math.atan2(east, north) * 180) / Math.PI - camera.bearing;
+    return course - camera.bearing;
   };
   const quiet = phase.intro !== null || phase.outro !== null;
   const moving = states.filter((state) => state.point);
@@ -669,7 +728,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       // An arrow points the way the marker travels on screen (part of its icon, so the same
       // heading for the look before keeps a turn from fading as a new look).
       const heading = shapeOf(leg).shape === "arrow" || (previous && shapeOf(previous).shape === "arrow")
-        ? screenHeading(routes[t], moment.progress, runFrom ?? 0, runTo ?? 1, path) : 0;
+        ? screenHeading(t, path) : 0;
       const look = (l: typeof leg) => markerLook(team, l, teams.length > 1, { ...shapeOf(l), heading });
       const now = look(leg);
       // A new leg's look (e.g. 🚆 → ✈️) fades in over the first half second instead of switching.

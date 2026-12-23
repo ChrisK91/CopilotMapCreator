@@ -83,7 +83,7 @@ export function defaultVideo(): VideoSettings {
     stopNamePlace: "right",
     credits: true,
     routeAhead: "faint",
-    traveler: { show: true, size: 1, smooth: 12, shape: "round", ring: "edge", shadow: true, pulse: true, perspective: false, shadowOpacity: 0.26, ...MARKER_FINE },
+    traveler: { show: true, size: 1, smooth: 12, steady: ARROW_STEADY, shape: "round", ring: "edge", shadow: true, pulse: true, perspective: false, shadowOpacity: 0.26, ...MARKER_FINE },
     follow: "all",
     switches: [],
     news: "visit",
@@ -138,6 +138,11 @@ class InvalidProject extends Error {
 export const MARKER_SHAPES: readonly MarkerShape[] = ["round", "pin", "tile", "flag", "arrow", "dot", "float"];
 /** The marker's fine-tuning as standard: paints it exactly as without it. */
 export const MARKER_FINE: Readonly<MarkerFine> = { border: 1, icon: 1, iconX: 0, iconY: 0, badge: "auto", badgeSize: 1 };
+/** Seconds around a moment over which an arrow's direction is averaged, as standard. */
+export const ARROW_STEADY = 0.5;
+/** Whether any marker of the trip has this shape: the video's, a team's or a leg's. */
+export const usesShape = ({ video, teams }: Pick<Project, "video" | "teams">, shape: MarkerShape) =>
+  video.traveler.shape === shape || teams.some((team) => team.markerShape === shape || team.legs.some((leg) => leg.markerShape === shape));
 
 const isColor = (value: unknown): value is string => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
 const text = (value: unknown, max: number, fallback = "") => typeof value === "string" ? value.slice(0, max) : fallback;
@@ -414,6 +419,8 @@ function readVideo(v: any = {}): VideoSettings {
     credits: bool(v.credits, video.credits),
     routeAhead: oneOf(v.routeAhead, ["show", "faint", "hide"] as const, video.routeAhead),
     traveler: { show: bool(v.traveler?.show, true), size: number(v.traveler?.size, 0.5, 2, 1), smooth: number(v.traveler?.smooth, 0, 120, 0),
+      // Files from before: the arrow follows every bend, as it did.
+      steady: number(v.traveler?.steady, 0, 3, 0),
       // Files from before the marker shapes keep today's round marker and its classic ring, without a shadow.
       shape: oneOf(v.traveler?.shape, MARKER_SHAPES, "round"),
       ring: oneOf(v.traveler?.ring, ["classic", "edge", "team", "band", "white"] as const, "classic"),

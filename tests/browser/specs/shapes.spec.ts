@@ -117,7 +117,18 @@ test("shapes: arrow, dot, team shape, fine-tuning, old files, from this leg on",
   const center = async () => ((await page.locator("#stage").getAttribute("data-center")) ?? "").split(",").map(Number);
   const heading = (icon: string) => Number(icon.split(":h").at(-1));
   const diff = (x: number, y: number) => Math.abs((((x - y + 180) % 360) + 360) % 360 - 180);
+  // "Arrow turns" shows in the fine-tuning only while an arrow is used, and is steady in a new trip.
+  const turns = page.locator("#marker-steady");
+  const tuning = page.locator("#marker-fine > summary");
+  await tuning.click();
+  await expect(turns).toBeHidden();
   await page.locator("#marker-shapes [data-shape=arrow]").click();
+  await expect(turns).toHaveValue("0.5");
+  await turns.selectOption("0");
+  await expect(tuning).toContainText("arrow follows every bend");
+  expect((await saveProject(page)).video.traveler.steady).toBe(0);
+  await turns.selectOption("0.5");
+  await tuning.click();
   await openPreview(page);
   const results: number[][] = [];
   for (const value of [300, 700]) {
@@ -246,7 +257,7 @@ test("shapes: arrow, dot, team shape, fine-tuning, old files, from this leg on",
   expect(near.checked).toBe(true);
   expect(near.value, `${flat.value} vs ${near.value}`).toBeGreaterThan(flat.value * 1.08);
   expect(oldIcon.split("|")).toHaveLength(4);
-  expect(t).toMatchObject({ shape: "round", ring: "classic", pulse: false, badge: "auto" });
+  expect(t).toMatchObject({ shape: "round", ring: "classic", pulse: false, badge: "auto", steady: 0 });
   expect(again.teams[0].markerShape).toBe("auto");
   // "From this leg on": a leg's shape for it and every later leg, in one undo step.
   const four = await saveProject(page);
