@@ -125,8 +125,22 @@ test("editor: selection, menus, leg details, styles, preview, export and saving"
 
   // ---- Style gallery ----
   await page.click("#tab-style");
-  await expect(page.locator(".style-card")).toHaveCount(10);
-  await expect(page.locator(".style-card svg")).toHaveCount(10);
+  await expect(page.locator(".style-card")).toHaveCount(11);
+  await expect(page.locator(".style-card svg")).toHaveCount(11);
+  // Relief offers 3D terrain (styles don't carry it): one tap, and the offer is gone. Undo brings both back.
+  const terrainHint = page.locator("#terrain-hint");
+  await expect(terrainHint).toBeHidden();
+  await page.locator('[data-style="relief"]').click();
+  await settle(page);
+  await terrainHint.locator("button").click();
+  await expect(terrainHint).toBeHidden();
+  await expect(page.locator("#zoom-readout")).toContainText("tilt 45°");
+  await expect(page.locator('[data-style="relief"]')).toBeFocused();
+  await expect(page.locator("#status")).toContainText("3D terrain is on");
+  await settle(page);
+  await page.locator("#status button").click();
+  await expect(terrainHint).toBeVisible();
+  await expect(page.locator('[data-style="relief"]')).toHaveAttribute("aria-checked", "true");
   await page.locator('[data-style="pop"]').click();
   await expect(page.locator('[data-style="pop"]')).toHaveAttribute("aria-checked", "true");
   await page.locator('input[name="detail"][value="detailed"]').check({ force: true });

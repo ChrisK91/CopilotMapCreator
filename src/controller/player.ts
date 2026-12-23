@@ -11,7 +11,7 @@ import { videoClock } from "../view/timelineMarks";
 import { formatTime } from "../view/itinerary";
 import { describeFrame, frameSize } from "../view/scene";
 import { heightsLoading, retryHeights } from "../services/elevation";
-import { TileGaps } from "../model/tileGaps";
+import { demName, TileGaps } from "../model/tileGaps";
 import { Stage } from "../view/Stage";
 import { cameraLabel } from "../view/EditorMap";
 import { exportEstimate, exportStill, exportVideo, freezeTrip, type Range, type Trip } from "./exporter";
@@ -626,7 +626,7 @@ export function setupPlayer() {
     const previewed = part;
     const files: File[] = [];
     let slowFrames = 0;
-    const gaps = new TileGaps();
+    const gaps = new TileGaps(demName(store.project.theme));
     try {
       for (const [n, job] of list.entries()) {
         const item = job.part;
@@ -779,7 +779,7 @@ export function setupPlayer() {
         setPlayhead({ rendering: true });
         drawReach();
         const trip = freezeTrip();
-        const gaps = new TileGaps();
+        const gaps = new TileGaps(demName(store.project.theme));
         try {
           for (const [k, marker] of moments.entries()) {
             exportsStatus(`Saving picture ${k + 1} of ${moments.length}…`);
@@ -820,7 +820,7 @@ export function setupPlayer() {
     warns(false);
     status.textContent = "Saving image…";
     try {
-      const gaps = new TileGaps();
+      const gaps = new TileGaps(demName(store.project.theme));
       download(await exportStill(stage, freezeTrip(), time, part, gaps), filename("png", part));
       status.textContent = `Image saved.${gapsNote(gaps, "image")}`;
       warns(Boolean(gaps.text(videoClock)));

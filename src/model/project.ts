@@ -10,7 +10,7 @@ import { CONTOUR_SPACINGS, type ContourSpacing } from "./contours";
 import { readCurve } from "./easing";
 import { validPoint } from "./geo";
 import { MODES, defaultLeg } from "./modes";
-import { LAYERS, LAYER_IDS, MAX_ZOOM, PRESETS, defaultTheme, themeFromPreset, type LayerId, LABEL_LANGUAGES } from "./themes";
+import { HILL_LIGHTS, LAYERS, LAYER_IDS, MAX_ZOOM, PRESETS, defaultTheme, themeFromPreset, type LayerId, LABEL_LANGUAGES, TOP_RANGE, type HillLight } from "./themes";
 import type { Aspect, Award, VideoCamera, CameraKey, CameraStop, StopView, CameraShot, Leg, LegAngle, LegWait, LatLng, LegMode, MapPicture, MapTheme, MarkerFine, MarkerShape, Project, StartView, Stop, Team, TimingSettings, VideoSettings } from "./types";
 
 export const FORMAT = "waypoint-slop-project";
@@ -360,7 +360,7 @@ export function readTheme(raw: any): MapTheme {
         continue;
       }
       const [min, max] = LAYERS[id].zoomRange;
-      const { until, colors, spacing } = theme.layers[id];
+      const { until, colors, spacing, top, light } = theme.layers[id];
       theme.layers[id] = {
         show: bool(layer.show, theme.layers[id].show),
         color: isColor(layer.color) ? layer.color : theme.layers[id].color,
@@ -369,6 +369,8 @@ export function readTheme(raw: any): MapTheme {
         opacity: number(layer.opacity, 0, 1, theme.layers[id].opacity),
         ...(colors ? { colors: Object.fromEntries(Object.entries(colors).map(([key, color]) => [key, isColor(layer.colors?.[key]) ? layer.colors[key] : color])) as typeof colors } : {}),
         ...(spacing ? { spacing: oneOf(layer.spacing, Object.keys(CONTOUR_SPACINGS) as ContourSpacing[], spacing) } : {}),
+        ...(top ? { top: number(layer.top, TOP_RANGE[0], TOP_RANGE[1], top) } : {}),
+        ...(light ? { light: oneOf(layer.light, Object.keys(HILL_LIGHTS) as HillLight[], light) } : {}),
       };
     }
     theme.labels = {
@@ -382,7 +384,7 @@ export function readTheme(raw: any): MapTheme {
   // Older look: a preset name, eight colors, a few switches and two label zooms.
   const old: Record<string, string> = { paper: "mono" };
   const theme = themeFromPreset(old[raw.preset] ?? (PRESETS[raw.preset] ? raw.preset : "atlas"), "balanced");
-  for (const id of ["contours", "ground", "paths", "ferries", "peaks"] as const) theme.layers[id].show = false;
+  for (const id of ["heightColors", "contours", "ground", "paths", "ferries", "peaks"] as const) theme.layers[id].show = false;
   const color = (key: string) => (isColor(raw.colors?.[key]) ? raw.colors[key] : null);
   const paint = (key: string, ...ids: LayerId[]) => {
     const value = color(key);

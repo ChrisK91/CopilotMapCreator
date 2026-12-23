@@ -164,10 +164,12 @@ test("an export names the map data that failed to load, and only that", async ({
   await save();
   await expect(status).toHaveText("Image saved.");
 
-  // A picture waits for the contour lines, which a worker works out from height tiles that take their time.
+  // A picture waits for the height colors and for the contour lines, which a worker works out from height tiles that take their time.
   await closePreview(page);
   fakes.tileStatus = () => null;
   data.theme.layers.hillshade.show = false;
+  const cyan = "#00ffff";
+  Object.assign(data.theme.layers.heightColors, { show: true, color: cyan, colors: { hills: cyan, mountains: cyan, summits: cyan } });
   await page.context().route(/terrarium/, async (route) => {
     await new Promise((done) => setTimeout(done, 1200));
     await route.fallback();
@@ -178,10 +180,11 @@ test("an export names the map data that failed to load, and only that", async ({
   const contours = await save();
   await expect(status).toHaveText("Image saved.");
   expect(await countPixels(page, contours, "r > 200 && g < 120 && b > 200"), "contour lines are in the picture").toBeGreaterThan(2000);
+  expect(await countPixels(page, contours, "r < 40 && g > 215 && b > 215"), "the land has its height's color").toBeGreaterThan(100_000);
 
   // On terrain a picture names the ground and the camera's own heights.
   await closePreview(page);
-  data.theme.layers.contours.show = false;
+  data.theme.layers.contours.show = data.theme.layers.heightColors.show = false;
   Object.assign(data.video.view3d, { mode: "tilt", terrain: true });
   fakes.tileStatus = (url) => (url.includes("elevation-tiles-prod") ? 503 : null);
   await loadProject(page, data);

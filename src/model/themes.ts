@@ -5,12 +5,16 @@ import type { MapTheme } from "./types";
 // own switch, color, strength and the zoom level from which it appears.
 
 export type LayerId =
-  | "water" | "coastline" | "rivers" | "parks" | "ground" | "urban" | "buildings" | "hillshade" | "contours"
+  | "water" | "coastline" | "rivers" | "parks" | "ground" | "urban" | "buildings" | "heightColors" | "hillshade" | "contours"
   | "roadsMajor" | "roadsMinor" | "paths" | "rail" | "ferries" | "borders" | "regions"
   | "countryNames" | "cityNames" | "townNames" | "districtNames" | "streetNames" | "stationNames" | "airports" | "peaks" | "waterNames";
 
-/** What "Natural ground" shows besides rock, each with a color of its own. */
-export type GroundColor = "ice" | "sand" | "wetland";
+/** Where the light of the hill shading comes from. "all" brings out ridges and valleys whichever way they run. */
+export const HILL_LIGHTS = { side: "From one side", all: "From all sides" } as const;
+export type HillLight = keyof typeof HILL_LIGHTS;
+
+/** The height (metres) at which the height colors reach the last one. */
+export const TOP_RANGE: [number, number] = [500, 6000];
 
 export interface LayerSetting {
   show: boolean;
@@ -21,8 +25,15 @@ export interface LayerSetting {
   until: number | null;
   /** 0..1 */
   opacity: number;
-  /** Natural ground only: the colors of its other classes (`color` is rock). */
-  colors?: Record<GroundColor, string>;
+  /**
+   * Layers with several colors: the others, by the name the panel shows. Natural ground: ice, sand and
+   * wetland (`color` is rock). Height colors: hills, mountains and summits (`color` is the lowlands).
+   */
+  colors?: Record<string, string>;
+  /** Height colors only: metres from which the ground has the summits' color. */
+  top?: number;
+  /** Hill shading only. */
+  light?: HillLight;
   /** Contour lines only: how close they lie. */
   spacing?: ContourSpacing;
 }
@@ -53,6 +64,7 @@ export const LAYERS: Record<LayerId, LayerInfo> = {
   ground: { label: "Natural ground", group: "Land & water", zoomRange: [0, 13], colorLabel: "Rock", hint: "Glaciers, rock, sand and wetland. The color above is rock." },
   urban: { label: "Built-up areas", group: "Land & water", zoomRange: [5, 14], hint: "Shows where towns and cities are." },
   buildings: { label: "Buildings", group: "Land & water", zoomRange: [13, 17], hint: "Only at street level." },
+  heightColors: { label: "Height colors", group: "Land & water", zoomRange: [0, 10], colorLabel: "Lowlands", hint: "Colors the land by its height. The color above is the lowlands; a lower summit height suits hills. Elevation data from Mapzen / AWS Open Data." },
   hillshade: { label: "Hill shading", group: "Land & water", zoomRange: [0, 10], hint: "Elevation data from Mapzen / AWS Open Data." },
   contours: { label: "Contour lines", group: "Land & water", zoomRange: [9, 15], hint: "Lines of equal height: every 200 m, and down to every 10 m close up. Closer suits hills and flat country." },
   roadsMajor: { label: "Main roads", group: "Roads & railways", zoomRange: [3, 12] },
@@ -84,6 +96,7 @@ const DETAIL: Record<LayerId, [number | null, number | null, number | null]> = {
   ground: [null, null, 0],
   urban: [null, null, 8],
   buildings: [null, null, 14],
+  heightColors: [null, null, null],
   hillshade: [null, null, null],
   contours: [null, null, null],
   roadsMajor: [null, 6, 5],
@@ -110,7 +123,11 @@ interface Palette {
   land: string; water: string; park: string; urban: string; building: string;
   road: string; minor: string; rail: string; border: string; label: string; space: string; shade: string;
   ice: string; rock: string; sand: string; wetland: string;
+  heights?: [string, string, string, string];
 }
+
+/** The colors by height: lowlands, hills, mountains, summits. A style without its own takes them from its ground. */
+const heightsOf = (p: Palette) => p.heights ?? [p.park, p.sand, blend(p.rock, p.shade, 0.15), p.ice];
 
 interface Preset {
   label: string;
@@ -120,6 +137,9 @@ interface Preset {
   detail: Detail;
   /** Layers this style turns on (or moves) whatever the detail level: "from zoom". */
   extra?: Partial<Record<LayerId, number>>;
+  /** Strengths of its own. */
+  strength?: Partial<Record<LayerId, number>>;
+  light?: HillLight;
   glow?: boolean;
   labelSize?: number;
   /** Line under the route in the base color, so it stands out (off on dark styles with glow). */
@@ -156,6 +176,12 @@ export const PRESETS: Record<string, Preset> = {
     label: "Outdoor", use: "Hiking & cycling", detail: "detailed", extra: { hillshade: 0, contours: 9, roadsMinor: 10, peaks: 8, paths: 12 },
     palette: { land: "#eef0e2", water: "#9ec9e2", park: "#c4dcae", urban: "#e3e0d2", building: "#d6d1bf", road: "#ffffff", minor: "#fbfaf4", rail: "#8a7f6f", border: "#a58e7a", label: "#3d4a32", space: "#14201a", shade: "#3c4a2c", ice: "#e6f3fa", rock: "#dad6cb", sand: "#f1e2b4", wetland: "#b3d6ca" },
   },
+  relief: {
+    label: "Relief", use: "Mountains & road trips", detail: "balanced", light: "all",
+    extra: { heightColors: 0, hillshade: 0, contours: 9, ground: 0, peaks: 8 }, strength: { hillshade: 0.8, parks: 0.35, ground: 0.6, contours: 0.45 },
+    // Land is only the paper around the route and the names: the ground has the height colors, all light, so both stay readable.
+    palette: { land: "#f8f5ea", water: "#93c3df", park: "#9cc48a", urban: "#e8ddd0", building: "#d9cbb8", road: "#fffdf7", minor: "#fffdf7", rail: "#7d7266", border: "#8c5f4c", label: "#33291f", space: "#12181c", shade: "#474458", ice: "#dbeffa", rock: "#d8cbbb", sand: "#f3e3b3", wetland: "#b4d5c3", heights: ["#c5dcae", "#ece9c0", "#dfc49c", "#f6f3ef"] },
+  },
   rail: {
     label: "Rail", use: "Train trips", detail: "minimal", extra: { rail: 4, stationNames: 9, rivers: 7, townNames: 9 },
     palette: { land: "#f4f2ee", water: "#cfe0ea", park: "#e7ecdf", urban: "#ebe8e2", building: "#e0ddd6", road: "#ffffff", minor: "#ffffff", rail: "#3b3f46", border: "#b9aea1", label: "#2f3338", space: "#16191d", shade: "#55524c", ice: "#ebf4f9", rock: "#e1ddd6", sand: "#f1e8cf", wetland: "#d3e2dc" },
@@ -187,6 +213,7 @@ function colorFor(id: LayerId, p: Palette): string {
     case "ground": return p.rock;
     case "urban": return p.urban;
     case "buildings": return p.building;
+    case "heightColors": return heightsOf(p)[0];
     case "hillshade": return p.shade;
     case "contours": return blend(p.border, p.label, 0.35);
     case "roadsMajor": return p.road;
@@ -221,13 +248,16 @@ export function applyDetail(theme: MapTheme, detail: Detail) {
 /** A complete look from a style, at its own detail level unless one is given. */
 export function themeFromPreset(id: string, detail?: Detail): MapTheme {
   const preset = PRESETS[id] ?? PRESETS.atlas;
+  const heights = heightsOf(preset.palette);
   const layers = Object.fromEntries(LAYER_IDS.map((layer) => [layer, {
     show: false,
     color: colorFor(layer, preset.palette),
     minZoom: LAYERS[layer].zoomRange[0],
     until: LAYERS[layer].until ?? null,
-    opacity: OPACITY[layer] ?? 1,
+    opacity: preset.strength?.[layer] ?? OPACITY[layer] ?? 1,
     ...(layer === "ground" ? { colors: { ice: preset.palette.ice, sand: preset.palette.sand, wetland: preset.palette.wetland } } : {}),
+    ...(layer === "heightColors" ? { colors: { hills: heights[1], mountains: heights[2], summits: heights[3] }, top: 3000 } : {}),
+    ...(layer === "hillshade" ? { light: preset.light ?? "side" } : {}),
     ...(layer === "contours" ? { spacing: "normal" as const } : {}),
   }])) as Record<LayerId, LayerSetting>;
   const theme: MapTheme = {
@@ -261,7 +291,9 @@ export const LABEL_LANGUAGES: [code: string, name: string][] = [
 export const languageName = (code: string) => LABEL_LANGUAGES.find(([candidate]) => candidate === code)?.[1] ?? "English";
 
 export const swatchOf = (theme: MapTheme) => ({
-  land: theme.land,
+  land: theme.layers.heightColors.show ? theme.layers.heightColors.color : theme.land,
+  /** The mountains' colors, where the land is colored by height. */
+  heights: theme.layers.heightColors.show ? theme.layers.heightColors.colors! : null,
   water: theme.layers.water.color,
   park: theme.layers.parks.color,
   urban: theme.layers.urban.color,

@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { featureFilter, validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import { LAYER_IDS, PRESETS, defaultTheme, themeFromPreset } from "../../../src/model/themes";
@@ -81,6 +83,34 @@ describe("the map's layers", () => {
   });
 });
 
+// The map styles of finished videos must not change by accident. After a deliberate change to an existing
+// style: `UPDATE_GOLDEN=1 npm test -- map-style`.
+describe("the styles so far", () => {
+  const GOLDEN = "tests/fixtures/contract/map-styles.json";
+  const SO_FAR = ["atlas", "journal", "pop", "night", "mono", "pastel", "outdoor", "rail", "blueprint", "ink"];
+  const LAYERS_SO_FAR = [
+    "water", "coastline", "rivers", "parks", "ground", "urban", "buildings", "hillshade", "contours", "roadsMajor", "roadsMinor", "paths", "rail", "ferries",
+    "borders", "regions", "countryNames", "cityNames", "townNames", "districtNames", "streetNames", "stationNames", "airports", "peaks", "waterNames",
+  ] as const;
+
+  it("build exactly the same map as before, to the last value", () => {
+    const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 16);
+    const built = Object.fromEntries(SO_FAR.flatMap((preset) => {
+      const every = themeFromPreset(preset);
+      for (const [i, id] of LAYERS_SO_FAR.entries()) Object.assign(every.layers[id], { show: true, until: i % 3 ? null : 9 });
+      every.effects = { glow: true, casing: true, routeOnTop: true };
+      return [
+        ...(["minimal", "balanced", "detailed"] as const).map((detail) => [`${preset} ${detail}`, hash(buildStyle(themeFromPreset(preset, detail), "flat"))]),
+        [`${preset} every layer`, hash(buildStyle(every, "flat"))],
+        [`${preset} 3D`, hash(buildStyle(every, "flat", {}, { terrain: 1.5, buildings: true, stopNamePlace: "auto", markerSize: 1 }))],
+        [`${preset} plain globe`, hash(buildStyle(videoTheme(every, "plain"), "globe"))],
+      ];
+    }));
+    if (process.env.UPDATE_GOLDEN) writeFileSync(GOLDEN, `${JSON.stringify(built, null, 1)}\n`);
+    expect(built).toEqual(JSON.parse(readFileSync(GOLDEN, "utf8")));
+  });
+});
+
 describe("contour lines", () => {
   const lines = (theme = themeFromPreset("outdoor")) => (buildStyle(theme, "flat").layers as any[]).filter((layer) => layer.source === "contours");
 
@@ -123,6 +153,50 @@ describe("contour lines", () => {
 
   it("no change of the look is ever half done in an exported frame", () => {
     expect(buildStyle(defaultTheme(), "flat").transition).toEqual({ duration: 0, delay: 0 });
+  });
+});
+
+describe("the Relief style", () => {
+  const theme = themeFromPreset("relief");
+  const style = buildStyle(theme, "flat");
+  const find = (id: string) => style.layers.find((layer) => layer.id === id) as any;
+
+  it("colors the land by height under everything else; the sea stays the water's, and low land is no sea", () => {
+    const ids = style.layers.map((layer) => layer.id);
+    expect(ids.slice(0, 2)).toEqual(["land", "heightColors"]);
+    expect(ids).toEqual(expect.arrayContaining(["ground-ice", "contours-200", "hillshade", "water"]));
+    const [, , input, ...stops] = find("heightColors").paint["color-relief-color"];
+    expect(input).toEqual(["elevation"]);
+    // Nothing below 0: polders keep the lowlands' color, and the seabed lies under the water.
+    expect(stops.filter((_: unknown, i: number) => i % 2 === 0)).toEqual([0, 600, 1650, 3000]);
+    expect(stops[1]).not.toBe(theme.layers.water.color);
+    expect(find("water").paint["fill-opacity"]).toBe(1);
+    // Only this style has the many lights; the switch in any other draws the old shading.
+    expect(Object.keys(PRESETS).filter((id) => themeFromPreset(id).layers.hillshade.light === "all")).toEqual(["relief"]);
+    expect(find("hillshade").paint["hillshade-method"]).toBe("multidirectional");
+  });
+
+  it("names and the route's outline stay readable on every height", () => {
+    const light = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .reduce((sum, c, i) => sum + (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4) * [0.2126, 0.7152, 0.0722][i], 0);
+    const contrast = (a: string, b: string) => (Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05);
+    const { color, colors } = theme.layers.heightColors;
+    const label = theme.layers.cityNames.color;
+    for (const ground of [color, ...Object.values(colors!), theme.land]) expect(contrast(label, ground)).toBeGreaterThan(7);
+    // The halo is lighter than the darkest ground, so it still lifts names off shaded slopes.
+    for (const ground of [color, ...Object.values(colors!)]) expect(light(theme.land)).toBeGreaterThanOrEqual(light(ground) - 0.05);
+  });
+
+  it("the height colors alone load the height tiles and are credited; plain and key videos have neither", () => {
+    const only = themeFromPreset("relief");
+    only.layers.hillshade.show = only.layers.contours.show = false;
+    expect(buildStyle(only, "flat").sources.dem).toBeDefined();
+    expect(attributionFor(only)).toContain("Mapzen");
+    for (const layers of ["plain", "key"] as const) {
+      const bare = videoTheme(theme, layers);
+      expect(Object.keys(buildStyle(bare, "flat").sources)).not.toContain("dem");
+      expect(attributionFor(bare)).not.toContain("Mapzen");
+    }
   });
 });
 

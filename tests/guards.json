@@ -150,6 +150,18 @@
       "layer": "unit",
       "file": "tests/unit/view/map-style.test.ts",
       "title": "no change of the look is ever half done in an exported frame"
+    },
+    {
+      "pitfall": "Work on the map style must not change the styles of finished videos",
+      "layer": "unit",
+      "file": "tests/unit/view/map-style.test.ts",
+      "title": "build exactly the same map as before, to the last value"
+    },
+    {
+      "pitfall": "Land below sea level drawn as sea by a height ramp",
+      "layer": "unit",
+      "file": "tests/unit/view/map-style.test.ts",
+      "title": "colors the land by height under everything else; the sea stays the water's, and low land is no sea"
     }
   ]
 }

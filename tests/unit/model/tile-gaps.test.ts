@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { TileGaps, type FailedTile } from "../../../src/model/tileGaps";
+import { themeFromPreset } from "../../../src/model/themes";
+import { demName, TileGaps, type FailedTile } from "../../../src/model/tileGaps";
 
 const tile = (x: number, source = "omt"): FailedTile => ({ source, tile: { z: 5, x, y: 1 } });
 const clock = (seconds: number) => `0:${String(Math.round(seconds)).padStart(2, "0")}`;
@@ -35,5 +36,11 @@ describe("naming the gaps", () => {
     const still = new TileGaps();
     still.note(["terrain", "satellite"]);
     expect(still.text(clock)).toBe("3D terrain, satellite");
+    // Two layers draw the same height tiles: the warning names what the look shows.
+    const theme = themeFromPreset("relief");
+    const named = () => { const relief = new TileGaps(demName(theme)); relief.note(["dem"], 1); return relief.text(clock); };
+    expect(named()).toBe("height colors and hill shading (0:01)");
+    theme.layers.hillshade.show = false;
+    expect(named()).toBe("height colors (0:01)");
   });
 });

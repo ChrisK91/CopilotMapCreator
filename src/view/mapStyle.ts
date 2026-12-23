@@ -72,15 +72,13 @@ function zoomCurve(from: number, rise: number, to: number, until?: number): numb
 export const FADE_LEVELS = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15] as const;
 export const levelKey = (level: number) => `level${level}`;
 
-/** Multiplies an opacity (a number or a zoom curve) by its tile level's fade. */
+/** Multiplies an opacity (a value or a zoom curve) by its tile level's fade. MapLibre wants the zoom outermost. */
 function atLevel(opacity: unknown, level: number): unknown {
   const fade = ["global-state", levelKey(level)];
-  if (typeof opacity === "number") return ["*", opacity, fade];
-  const curve = opacity as unknown[];
-  if (Array.isArray(curve) && curve[0] === "interpolate") {
-    return [...curve.slice(0, 3), ...curve.slice(3).map((value, i) => (i % 2 ? ["*", value, fade] : value))];
+  if (Array.isArray(opacity) && opacity[0] === "interpolate" && opacity[2][0] === "zoom") {
+    return [...opacity.slice(0, 3), ...opacity.slice(3).map((value, i) => (i % 2 ? ["*", value, fade] : value))];
   }
-  return opacity;
+  return ["*", opacity, fade];
 }
 
 const OPACITY = ["fill-opacity", "line-opacity", "text-opacity", "icon-opacity", "circle-opacity", "circle-stroke-opacity"];
@@ -154,10 +152,35 @@ function withLevels(layer: LayerSpecification): LayerSpecification[] {
 /** A layer without id and zooms; those come from the layer settings. */
 type LayerBody = Record<string, unknown>;
 
-/** The zooms a layer is drawn at. */
-function zoomsOf(setting: LayerSetting) {
-  const until = untilOf(setting);
-  return { minzoom: setting.minZoom, ...(until === undefined ? {} : { maxzoom: until + 1 }) };
+/**
+ * The one way colors, strengths and zooms get from the look into the map's layers. Each is asked for as
+ * "this of a look" and never read from the theme in place, so that two looks can later be mixed here
+ * alone (TODO.md, "A look per leg"): a color as steps over a global-state value, a strength as one zoom
+ * curve whose stops mix both looks. Neither may depend on the feature, or every step reloads the tiles.
+ * What can't mix is not in here: text size, font, language, line widths and which features show.
+ */
+interface Ink {
+  /** Whether a layer is drawn at all. */
+  shows(id: LayerId): boolean;
+  /** The zooms a layer is drawn at. */
+  zooms(id: LayerId): { minzoom: number; maxzoom?: number };
+  /** A color, or a list where the map takes one per light. */
+  color<T extends string | string[]>(of: (look: MapTheme) => T): T;
+  /** A layer's strength over the zoom: `share` of its setting, grown over `rise` levels (0: at once), then out from "until". */
+  strength(id: LayerId, share?: number, rise?: number): number | ExpressionSpecification;
+}
+
+function inkOf(look: MapTheme): Ink {
+  const L = look.layers;
+  return {
+    shows: (id) => L[id].show,
+    zooms: (id) => {
+      const until = untilOf(L[id]);
+      return { minzoom: L[id].minZoom, ...(until === undefined ? {} : { maxzoom: until + 1 }) };
+    },
+    color: (of) => of(look),
+    strength: (id, share = 1, rise = 1) => zoomCurve(L[id].minZoom, rise, L[id].opacity * share, untilOf(L[id])),
+  };
 }
 
 /**
@@ -165,13 +188,13 @@ function zoomsOf(setting: LayerSetting) {
  * fade in with it. Which lines are major depends on their height alone, and lines only get wider
  * with the zoom, so none changes when finer ones come in between.
  */
-function contourLayers(setting: LayerSetting, opacity: unknown): LayerSpecification[] {
+function contourLayers(setting: LayerSetting, ink: Ink): LayerSpecification[] {
   const steps = contourSteps(setting.spacing);
   const last = steps.at(-1)!.level + 1;
   const every = (metres: number): ExpressionSpecification => ["==", ["%", ["get", "ele"], metres], 0];
   const layer = (metres: number, filter: FilterSpecification, width: unknown) => ({
-    id: `contours-${metres}`, type: "line", source: "contours", "source-layer": "contours", ...zoomsOf(setting), filter,
-    layout: { "line-join": "round" }, paint: { "line-color": setting.color, "line-width": width, "line-opacity": opacity },
+    id: `contours-${metres}`, type: "line", source: "contours", "source-layer": "contours", ...ink.zooms("contours"), filter,
+    layout: { "line-join": "round" }, paint: { "line-color": ink.color((look) => look.layers.contours.color), "line-width": width, "line-opacity": ink.strength("contours") },
   }) as LayerSpecification;
   const major = (rest: number, thousands: number) => ["case", every(1000), thousands, rest];
   return steps.flatMap(({ metres, level }, i) => (i
@@ -181,69 +204,97 @@ function contourLayers(setting: LayerSetting, opacity: unknown): LayerSpecificat
   )).reverse();
 }
 
+/** Where the lights of "From all sides" stand, how strongly each shades. Mostly from the top left: lit from below, mountains look like valleys. */
+const LIGHTS: [direction: number, alpha: string][] = [[315, "ff"], [270, "99"], [0, "99"], [45, "55"]];
+
+/**
+ * Hill shading. "From all sides" can't be mixed with "From one side": the method is no color or
+ * strength. Two such looks need a layer each, with the strength of the other at 0.
+ */
+function hillPaint(light: LayerSetting["light"], ink: Ink) {
+  if (light !== "all") {
+    return {
+      "hillshade-exaggeration": ink.strength("hillshade", 0.7, 3),
+      "hillshade-shadow-color": ink.color((look) => look.layers.hillshade.color), "hillshade-highlight-color": "rgba(255,255,255,0.18)",
+    };
+  }
+  return {
+    "hillshade-method": "multidirectional",
+    "hillshade-exaggeration": ink.strength("hillshade", 0.45, 3),
+    "hillshade-illumination-direction": LIGHTS.map(([direction]) => direction),
+    // At 30° flat ground gets neither shade nor light.
+    "hillshade-illumination-altitude": LIGHTS.map(() => 30),
+    "hillshade-shadow-color": ink.color((look) => LIGHTS.map(([, alpha]) => look.layers.hillshade.color + alpha)),
+    "hillshade-highlight-color": LIGHTS.map(([, alpha]) => `#ffffff${alpha}`),
+  };
+}
+
+/**
+ * Colors by height: lowlands from sea level, then hills, mountains and summits. Below sea level it stays
+ * the lowlands' color, as there is land there too; the sea is the water layer's. MapLibre reads this ramp
+ * without global state, so two looks with other colors need a layer each.
+ */
+function heightRamp({ color, colors, top }: LayerSetting): ExpressionSpecification {
+  const { hills, mountains, summits } = colors!;
+  return ["interpolate", ["linear"], ["elevation"], 0, color, Math.round(top! * 0.2), hills, Math.round(top! * 0.55), mountains, top!, summits];
+}
+
 /**
  * The map below the route, built from the look's layer settings. Every layer starts at its
  * "from zoom" and fades in over one level; hidden layers are left out entirely.
  */
-function mapLayers(theme: MapTheme): LayerSpecification[] {
-  const L = theme.layers;
-  const on = (id: LayerId) => L[id].show;
-  const from = (id: LayerId) => L[id].minZoom;
-  const fade = (id: LayerId, share = 1) => zoomCurve(from(id), 1, L[id].opacity * share, untilOf(L[id]));
-  const layers: LayerSpecification[] = [{ id: "land", type: "background", paint: { "background-color": theme.land } }];
-  /** For layers without a fade at their start: constant, then out from "until". */
-  const steady = (id: LayerId) => zoomCurve(from(id), 0, L[id].opacity, untilOf(L[id]));
+function mapLayers(theme: MapTheme, ink: Ink): LayerSpecification[] {
+  const from = (id: LayerId) => theme.layers[id].minZoom;
+  const color = (id: LayerId) => ink.color((look) => look.layers[id].color);
+  const layers: LayerSpecification[] = [{ id: "land", type: "background", paint: { "background-color": ink.color((look) => look.land) } }];
   const add = (id: LayerId, layer: LayerBody, suffix = "") => {
-    if (on(id)) layers.push(...withLevels({ ...layer, id: id + suffix, ...zoomsOf(L[id]) } as LayerSpecification));
+    if (ink.shows(id)) layers.push(...withLevels({ ...layer, id: id + suffix, ...ink.zooms(id) } as LayerSpecification));
   };
 
-  // Land and water.
-  add("urban", { type: "fill", source: "omt", "source-layer": "landuse", filter: classIn("residential", "commercial", "industrial", "retail", "suburb", "neighbourhood"), paint: { "fill-color": L.urban.color, "fill-opacity": fade("urban") } });
-  add("parks", { type: "fill", source: "omt", "source-layer": "landcover", filter: classIn("wood", "grass"), paint: { "fill-color": L.parks.color, "fill-opacity": fade("parks", 0.75) } });
-  add("parks", { type: "fill", source: "omt", "source-layer": "park", paint: { "fill-color": L.parks.color, "fill-opacity": fade("parks") } }, "-areas");
+  // Land and water. Heights come first: they are the ground everything else lies on.
+  add("heightColors", { type: "color-relief", source: "dem", paint: { "color-relief-color": heightRamp(theme.layers.heightColors), "color-relief-opacity": ink.strength("heightColors") } });
+  add("urban", { type: "fill", source: "omt", "source-layer": "landuse", filter: classIn("residential", "commercial", "industrial", "retail", "suburb", "neighbourhood"), paint: { "fill-color": color("urban"), "fill-opacity": ink.strength("urban") } });
+  add("parks", { type: "fill", source: "omt", "source-layer": "landcover", filter: classIn("wood", "grass"), paint: { "fill-color": color("parks"), "fill-opacity": ink.strength("parks", 0.75) } });
+  add("parks", { type: "fill", source: "omt", "source-layer": "park", paint: { "fill-color": color("parks"), "fill-opacity": ink.strength("parks") } }, "-areas");
   // Over the parks: a glacier in a national park is still white. A layer per class, so no color depends on the feature.
-  const ground = { rock: L.ground.color, ...L.ground.colors! };
   for (const kind of ["wetland", "sand", "rock", "ice"] as const) {
-    add("ground", { type: "fill", source: "omt", "source-layer": "landcover", filter: classIn(kind), paint: { "fill-color": ground[kind], "fill-opacity": fade("ground") } }, `-${kind}`);
+    add("ground", { type: "fill", source: "omt", "source-layer": "landcover", filter: classIn(kind), paint: { "fill-color": ink.color(({ layers: { ground } }) => (kind === "rock" ? ground.color : ground.colors![kind])), "fill-opacity": ink.strength("ground") } }, `-${kind}`);
   }
   // Shading grows in gently; at continent scale it would only look like noise.
-  add("hillshade", { type: "hillshade", source: "dem", paint: {
-    "hillshade-exaggeration": zoomCurve(from("hillshade"), 3, L.hillshade.opacity * 0.7, untilOf(L.hillshade)),
-    "hillshade-shadow-color": L.hillshade.color, "hillshade-highlight-color": "rgba(255,255,255,0.18)",
-  } });
+  add("hillshade", { type: "hillshade", source: "dem", paint: hillPaint(theme.layers.hillshade.light, ink) });
   // Below the water, which hides the seabed's lines.
-  if (on("contours")) layers.push(...contourLayers(L.contours, fade("contours")));
-  add("water", { type: "fill", source: "omt", "source-layer": "water", paint: { "fill-color": L.water.color, "fill-opacity": steady("water") } });
-  add("coastline", { type: "line", source: "omt", "source-layer": "water", paint: { "line-color": L.coastline.color, "line-width": byZoom(from("coastline"), 0.6, 12, 1.6), "line-opacity": fade("coastline") } });
-  add("rivers", { type: "line", source: "omt", "source-layer": "waterway", filter: classIn("river", "canal"), paint: { "line-color": L.rivers.color, "line-width": byZoom(from("rivers"), 0.6, 14, 3), "line-opacity": fade("rivers") } });
-  add("buildings", { type: "fill", source: "omt", "source-layer": "building", paint: { "fill-color": L.buildings.color, "fill-opacity": fade("buildings") } });
+  if (ink.shows("contours")) layers.push(...contourLayers(theme.layers.contours, ink));
+  add("water", { type: "fill", source: "omt", "source-layer": "water", paint: { "fill-color": color("water"), "fill-opacity": ink.strength("water", 1, 0) } });
+  add("coastline", { type: "line", source: "omt", "source-layer": "water", paint: { "line-color": color("coastline"), "line-width": byZoom(from("coastline"), 0.6, 12, 1.6), "line-opacity": ink.strength("coastline") } });
+  add("rivers", { type: "line", source: "omt", "source-layer": "waterway", filter: classIn("river", "canal"), paint: { "line-color": color("rivers"), "line-width": byZoom(from("rivers"), 0.6, 14, 3), "line-opacity": ink.strength("rivers") } });
+  add("buildings", { type: "fill", source: "omt", "source-layer": "building", paint: { "fill-color": color("buildings"), "fill-opacity": ink.strength("buildings") } });
 
   // Borders, roads, rail.
-  add("regions", { type: "line", source: "omt", "source-layer": "boundary", filter: ["all", ["==", ["get", "admin_level"], 4], ["!", ["to-boolean", ["get", "maritime"]]]], paint: { "line-color": L.regions.color, "line-width": 0.8, "line-dasharray": [3, 2], "line-opacity": fade("regions") } });
+  add("regions", { type: "line", source: "omt", "source-layer": "boundary", filter: ["all", ["==", ["get", "admin_level"], 4], ["!", ["to-boolean", ["get", "maritime"]]]], paint: { "line-color": color("regions"), "line-width": 0.8, "line-dasharray": [3, 2], "line-opacity": ink.strength("regions") } });
   // Platforms and corridors are parts of buildings, not ways across the land.
-  add("paths", { type: "line", source: "omt", "source-layer": "transportation", filter: ["all", classIn("path"), ["!", ["in", ["get", "subclass"], ["literal", ["platform", "corridor"]]]]], paint: { "line-color": L.paths.color, "line-width": byZoom(12, 0.7, 17, 2), "line-dasharray": [3, 1.5], "line-opacity": fade("paths") } });
-  add("roadsMinor", { type: "line", source: "omt", "source-layer": "transportation", filter: classIn("tertiary", "minor", "service"), layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": L.roadsMinor.color, "line-width": byZoom(from("roadsMinor"), 0.5, 16, 5), "line-opacity": fade("roadsMinor") } });
-  add("roadsMajor", { type: "line", source: "omt", "source-layer": "transportation", filter: classIn("motorway", "trunk", "primary", "secondary"), layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": L.roadsMajor.color, "line-width": byZoom(from("roadsMajor"), 0.4, 10, 1.6, 16, 8), "line-opacity": fade("roadsMajor") } });
-  add("rail", { type: "line", source: "omt", "source-layer": "transportation", filter: classIn("rail", "transit"), paint: { "line-color": L.rail.color, "line-width": byZoom(from("rail"), 0.7, 14, 2.4), "line-opacity": fade("rail") } });
-  add("ferries", { type: "line", source: "omt", "source-layer": "transportation", filter: classIn("ferry"), paint: { "line-color": L.ferries.color, "line-width": byZoom(4, 0.7, 14, 1.6), "line-dasharray": [4, 3], "line-opacity": fade("ferries") } });
-  add("borders", { type: "line", source: "omt", "source-layer": "boundary", filter: ["all", ["==", ["get", "admin_level"], 2], ["!", ["to-boolean", ["get", "maritime"]]]], paint: { "line-color": L.borders.color, "line-width": byZoom(2, 0.8, 8, 1.6), "line-opacity": steady("borders") } });
+  add("paths", { type: "line", source: "omt", "source-layer": "transportation", filter: ["all", classIn("path"), ["!", ["in", ["get", "subclass"], ["literal", ["platform", "corridor"]]]]], paint: { "line-color": color("paths"), "line-width": byZoom(12, 0.7, 17, 2), "line-dasharray": [3, 1.5], "line-opacity": ink.strength("paths") } });
+  add("roadsMinor", { type: "line", source: "omt", "source-layer": "transportation", filter: classIn("tertiary", "minor", "service"), layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": color("roadsMinor"), "line-width": byZoom(from("roadsMinor"), 0.5, 16, 5), "line-opacity": ink.strength("roadsMinor") } });
+  add("roadsMajor", { type: "line", source: "omt", "source-layer": "transportation", filter: classIn("motorway", "trunk", "primary", "secondary"), layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": color("roadsMajor"), "line-width": byZoom(from("roadsMajor"), 0.4, 10, 1.6, 16, 8), "line-opacity": ink.strength("roadsMajor") } });
+  add("rail", { type: "line", source: "omt", "source-layer": "transportation", filter: classIn("rail", "transit"), paint: { "line-color": color("rail"), "line-width": byZoom(from("rail"), 0.7, 14, 2.4), "line-opacity": ink.strength("rail") } });
+  add("ferries", { type: "line", source: "omt", "source-layer": "transportation", filter: classIn("ferry"), paint: { "line-color": color("ferries"), "line-width": byZoom(4, 0.7, 14, 1.6), "line-dasharray": [4, 3], "line-opacity": ink.strength("ferries") } });
+  add("borders", { type: "line", source: "omt", "source-layer": "boundary", filter: ["all", ["==", ["get", "admin_level"], 2], ["!", ["to-boolean", ["get", "maritime"]]]], paint: { "line-color": color("borders"), "line-width": byZoom(2, 0.8, 8, 1.6), "line-opacity": ink.strength("borders", 1, 0) } });
   return layers;
 }
 
 /** Names go above the route so they stay readable. */
-function nameLayers(theme: MapTheme): LayerSpecification[] {
-  const L = theme.layers;
-  const from = (id: LayerId) => L[id].minZoom;
-  const fade = (id: LayerId, share = 1) => zoomCurve(from(id), 1, L[id].opacity * share, untilOf(L[id]));
+function nameLayers(theme: MapTheme, ink: Ink): LayerSpecification[] {
+  const from = (id: LayerId) => theme.layers[id].minZoom;
+  const color = (id: LayerId) => ink.color((look) => look.layers[id].color);
+  const land = ink.color((look) => look.land);
   const k = theme.labels.size;
   const size = (id: LayerId, small: number, big: number) => byZoom(from(id), small * k, from(id) + 8, big * k);
   const name = nameIn(theme.labels);
-  const text = (id: LayerId) => ({ "text-color": L[id].color, "text-halo-color": theme.land, "text-halo-width": 1.4, "text-opacity": fade(id) });
+  const text = (id: LayerId) => ({ "text-color": color(id), "text-halo-color": land, "text-halo-width": 1.4, "text-opacity": ink.strength(id) });
   const layers: LayerSpecification[] = [];
   const add = (id: LayerId, layer: LayerBody, suffix = "") => {
-    if (L[id].show) layers.push(...withLevels({ ...layer, id: id + suffix, ...zoomsOf(L[id]) } as LayerSpecification));
+    if (ink.shows(id)) layers.push(...withLevels({ ...layer, id: id + suffix, ...ink.zooms(id) } as LayerSpecification));
   };
-  add("waterNames", { type: "symbol", source: "omt", "source-layer": "water_name", layout: { "text-field": name, "text-font": ITALIC, "text-size": 12 * k, "text-letter-spacing": 0.15, "text-max-width": 8 }, paint: { ...text("waterNames"), "text-halo-color": L.water.color } });
+  add("waterNames", { type: "symbol", source: "omt", "source-layer": "water_name", layout: { "text-field": name, "text-font": ITALIC, "text-size": 12 * k, "text-letter-spacing": 0.15, "text-max-width": 8 }, paint: { ...text("waterNames"), "text-halo-color": color("water") } });
   add("streetNames", { type: "symbol", source: "omt", "source-layer": "transportation_name", filter: ["!", ["in", ["get", "class"], ["literal", ["rail", "transit", "ferry"]]]], layout: { "symbol-placement": "line", "text-field": LOCAL, "text-font": REGULAR, "text-size": size("streetNames", 10, 14), "text-max-angle": 30 }, paint: text("streetNames") });
   add("districtNames", { type: "symbol", source: "omt", "source-layer": "place", filter: classIn("suburb", "quarter", "neighbourhood"), layout: { "text-field": LOCAL, "text-font": BOLD, "text-size": size("districtNames", 10, 13), "text-transform": "uppercase", "text-letter-spacing": 0.1, "text-max-width": 7 }, paint: text("districtNames") });
   // Peaks: a triangle on the spot, the name and the height below. All one text, so nothing shows half; the highest are placed first.
@@ -251,9 +302,9 @@ function nameLayers(theme: MapTheme): LayerSpecification[] {
   add("peaks", { type: "symbol", source: "omt", "source-layer": "mountain_peak", filter: ["all", classIn("peak", "volcano"), ["has", "name"]], layout: { "text-field": ["format", "▲\n", { "font-scale": 0.9 }, name, {}, height, { "font-scale": 0.85 }], "text-font": REGULAR, "text-size": size("peaks", 10, 13), "text-anchor": "top", "text-offset": [0, -0.5], "text-line-height": 1.1, "text-max-width": 8, "text-padding": 6, "symbol-sort-key": ["-", 0, ["to-number", ["get", "ele"], 0]] }, paint: text("peaks") });
   // Stations and airports: a dot with the name next to it.
   const stations: FilterSpecification = ["all", ["==", ["get", "class"], "railway"], ["in", ["get", "subclass"], ["literal", ["station", "halt"]]]];
-  add("stationNames", { type: "circle", source: "omt", "source-layer": "poi", filter: stations, paint: { "circle-radius": byZoom(from("stationNames"), 2.5, 14, 5), "circle-color": theme.land, "circle-stroke-color": L.rail.show ? L.rail.color : L.stationNames.color, "circle-stroke-width": 1.8, "circle-opacity": fade("stationNames"), "circle-stroke-opacity": fade("stationNames") } }, "-dots");
+  add("stationNames", { type: "circle", source: "omt", "source-layer": "poi", filter: stations, paint: { "circle-radius": byZoom(from("stationNames"), 2.5, 14, 5), "circle-color": land, "circle-stroke-color": ink.color(({ layers: { rail, stationNames } }) => (rail.show ? rail : stationNames).color), "circle-stroke-width": 1.8, "circle-opacity": ink.strength("stationNames"), "circle-stroke-opacity": ink.strength("stationNames") } }, "-dots");
   add("stationNames", { type: "symbol", source: "omt", "source-layer": "poi", filter: stations, layout: { "text-field": name, "text-font": REGULAR, "text-size": size("stationNames", 10, 13), "text-anchor": "left", "text-offset": [0.7, 0], "text-optional": true }, paint: text("stationNames") });
-  add("airports", { type: "circle", source: "omt", "source-layer": "aerodrome_label", paint: { "circle-radius": 4, "circle-color": L.airports.color, "circle-stroke-color": theme.land, "circle-stroke-width": 1.5, "circle-opacity": fade("airports"), "circle-stroke-opacity": fade("airports") } }, "-dots");
+  add("airports", { type: "circle", source: "omt", "source-layer": "aerodrome_label", paint: { "circle-radius": 4, "circle-color": color("airports"), "circle-stroke-color": land, "circle-stroke-width": 1.5, "circle-opacity": ink.strength("airports"), "circle-stroke-opacity": ink.strength("airports") } }, "-dots");
   add("airports", { type: "symbol", source: "omt", "source-layer": "aerodrome_label", layout: { "text-field": name, "text-font": ITALIC, "text-size": size("airports", 10, 13), "text-anchor": "left", "text-offset": [0.7, 0], "text-optional": true }, paint: text("airports") });
   add("townNames", { type: "symbol", source: "omt", "source-layer": "place", filter: classIn("town", "village"), layout: { "text-field": name, "text-font": REGULAR, "text-size": size("townNames", 10, 14) }, paint: text("townNames") });
   add("cityNames", { type: "symbol", source: "omt", "source-layer": "place", filter: ["==", ["get", "class"], "city"], layout: { "text-field": name, "text-font": REGULAR, "text-size": size("cityNames", 11, 17) }, paint: text("cityNames") });
@@ -262,9 +313,10 @@ function nameLayers(theme: MapTheme): LayerSpecification[] {
 }
 
 /** Layers for the trip itself. Their data comes from the functions below. */
-function tripLayers(theme: MapTheme, extras: Look3D): LayerSpecification[] {
+function tripLayers(theme: MapTheme, ink: Ink, extras: Look3D): LayerSpecification[] {
   // Stop names use the city name color.
-  const ink = theme.layers.cityNames.color;
+  const text = ink.color((look) => look.layers.cityNames.color);
+  const land = ink.color((look) => look.land);
   // Opacity of the part of the route that is still ahead, set per feature.
   const opacity: ExpressionSpecification = ["get", "opacity"];
   const width: ExpressionSpecification = ["get", "width"];
@@ -278,27 +330,27 @@ function tripLayers(theme: MapTheme, extras: Look3D): LayerSpecification[] {
   return [
     // Optional glow under the route, then a thin outline in the land color, then the line itself.
     ...(theme.effects.glow ? [{ id: "route-glow", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["get", "color"], "line-width": ["+", width, 12], "line-blur": 10, "line-opacity": ["*", 0.55, opacity] } } as LayerSpecification] : []),
-    ...(theme.effects.casing ? [{ id: "route-casing", type: "line", source: "route", filter: ["==", ["get", "line"], "solid"], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": theme.land, "line-width": ["+", width, 3], "line-opacity": opacity } } as LayerSpecification] : []),
+    ...(theme.effects.casing ? [{ id: "route-casing", type: "line", source: "route", filter: ["==", ["get", "line"], "solid"], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": land, "line-width": ["+", width, 3], "line-opacity": opacity } } as LayerSpecification] : []),
     // Layer order: the map's place names lie over the route, unless the route should be on top.
-    ...(theme.effects.routeOnTop ? nameLayers(theme) : []),
+    ...(theme.effects.routeOnTop ? nameLayers(theme, ink) : []),
     lineLayer("route-solid", null, "round"),
     lineLayer("route-dashed", [2, 1.5], "butt"),
     lineLayer("route-dotted", [0, 2], "round"),
-    ...(theme.effects.routeOnTop ? [] : nameLayers(theme)),
+    ...(theme.effects.routeOnTop ? [] : nameLayers(theme, ink)),
     // Invisible, only for label placement: it keeps the map's own place name from showing half
     // hidden under a named stop, a second time beside the stop's name. Stop names lie above it
     // (placed first), so it never hides them.
     { id: "stop-clear", type: "symbol", source: "stops", filter: ["has", "title"], layout: { "text-field": "MM", "text-font": BOLD, "text-size": 16, "text-padding": 8, "text-allow-overlap": true }, paint: { "text-opacity": 0 } },
-    { id: "stops", type: "circle", source: "stops", filter: ["!", ["has", "icon"]], paint: { "circle-radius": 6, "circle-color": "#ffffff", "circle-stroke-color": ink, "circle-stroke-width": 2.5 } },
+    { id: "stops", type: "circle", source: "stops", filter: ["!", ["has", "icon"]], paint: { "circle-radius": 6, "circle-color": "#ffffff", "circle-stroke-color": text, "circle-stroke-width": 2.5 } },
     { id: "stop-images", type: "symbol", source: "stops", filter: ["has", "icon"], layout: { "icon-image": ["get", "icon"], ...always } },
-    { id: "stop-names", type: "symbol", source: "stops", filter: ["has", "title"], layout: { "text-field": ["get", "title"], "text-font": BOLD, "text-size": STOP_TEXT, ...stopNameLayout(extras.stopNamePlace ?? "right", extras.markerSize ?? 0), "text-optional": true }, paint: { "text-color": ink, "text-halo-color": theme.land, "text-halo-width": 2 } },
+    { id: "stop-names", type: "symbol", source: "stops", filter: ["has", "title"], layout: { "text-field": ["get", "title"], "text-font": BOLD, "text-size": STOP_TEXT, ...stopNameLayout(extras.stopNamePlace ?? "right", extras.markerSize ?? 0), "text-optional": true }, paint: { "text-color": text, "text-halo-color": land, "text-halo-width": 2 } },
     {
       id: "pictures", type: "symbol", source: "pictures",
       layout: {
         "icon-image": ["get", "icon"], "icon-size": ["get", "size"], "icon-anchor": "bottom", ...always,
         "text-field": ["get", "label"], "text-font": BOLD, "text-size": 13, "text-anchor": "top", "text-offset": [0, 0.3], "text-optional": true,
       },
-      paint: { "icon-opacity": ["get", "opacity"], "text-opacity": ["get", "opacity"], "text-color": ink, "text-halo-color": theme.land, "text-halo-width": 2 },
+      paint: { "icon-opacity": ["get", "opacity"], "text-opacity": ["get", "opacity"], "text-color": text, "text-halo-color": land, "text-halo-width": 2 },
     },
     { id: "pulses", type: "circle", source: "pulses", paint: { "circle-radius": ["get", "radius"], "circle-opacity": 0, "circle-stroke-width": 5, "circle-stroke-color": ["get", "color"], "circle-stroke-opacity": ["get", "opacity"] } },
     {
@@ -343,16 +395,17 @@ export function videoTheme(theme: MapTheme, layers: VideoLayers, keyColor = KEY_
 
 export function buildStyle(theme: MapTheme, view: "flat" | "globe", data: TripData = {}, look3d: Look3D = FLAT): StyleSpecification {
   const terrain = look3d.terrain !== null;
-  const trip = tripLayers(theme, look3d);
+  const ink = inkOf(theme);
+  const trip = tripLayers(theme, ink, look3d);
   return {
     version: 8,
     projection: { type: view === "globe" ? "globe" : "mercator" },
     // The sky shows once the map is tilted: a light tint of the water color, hazy at the horizon.
     sky: {
       "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 0.8, 5, 0.6, 7, 0],
-      "sky-color": blend(theme.layers.water.color, "#ffffff", 0.35),
-      "horizon-color": blend(theme.land, "#ffffff", 0.45),
-      "fog-color": theme.land,
+      "sky-color": ink.color((look) => blend(look.layers.water.color, "#ffffff", 0.35)),
+      "horizon-color": ink.color((look) => blend(look.land, "#ffffff", 0.45)),
+      "fog-color": ink.color((look) => look.land),
       "sky-horizon-blend": 0.6,
       "horizon-fog-blend": 0.7,
       "fog-ground-blend": 0.6,
@@ -365,7 +418,7 @@ export function buildStyle(theme: MapTheme, view: "flat" | "globe", data: TripDa
     state: Object.fromEntries(FADE_LEVELS.map((level) => [levelKey(level), { default: 1 }])),
     sources: {
       omt: { type: "vector", url: TILES, attribution: ATTRIBUTION },
-      ...(theme.layers.hillshade.show ? { dem: { type: "raster-dem", tiles: [DEM], tileSize: 256, maxzoom: 14, encoding: "terrarium", attribution: DEM_ATTRIBUTION } } : {}),
+      ...(theme.layers.hillshade.show || theme.layers.heightColors.show ? { dem: { type: "raster-dem", tiles: [DEM], tileSize: 256, maxzoom: 14, encoding: "terrarium", attribution: DEM_ATTRIBUTION } } : {}),
       ...(theme.layers.contours.show ? { contours: { type: "vector", tiles: [contourTiles(theme.layers.contours.spacing)], maxzoom: contourSteps(theme.layers.contours.spacing).at(-1)!.level, attribution: DEM_ATTRIBUTION } } : {}),
       route: { type: "geojson", data: data.route ?? emptyCollection() },
       stops: { type: "geojson", data: data.stops ?? emptyCollection() },
@@ -376,8 +429,8 @@ export function buildStyle(theme: MapTheme, view: "flat" | "globe", data: TripDa
       ...(terrain ? { terrain: { type: "raster-dem", tiles: [DEM], tileSize: 256, maxzoom: 14, encoding: "terrarium", attribution: DEM_ATTRIBUTION } } : {}),
     },
     layers: [
-      ...mapLayers(theme),
-      ...(look3d.buildings ? [buildings3d(theme)] : []),
+      ...mapLayers(theme, ink),
+      ...(look3d.buildings ? [buildings3d(ink)] : []),
       // On terrain, markers and names float a little above the ground instead of being cut by slopes.
       ...(terrain ? trip.map(liftSymbol) : trip),
     ],
@@ -436,11 +489,11 @@ function stopNameLayout(place: NonNullable<Look3D["stopNamePlace"]>, markerSize:
 }
 
 /** Buildings as blocks at street level, in the style's building color. */
-function buildings3d(theme: MapTheme): LayerSpecification {
+function buildings3d(ink: Ink): LayerSpecification {
   return {
     id: "buildings-3d", type: "fill-extrusion", source: "omt", "source-layer": "building", minzoom: 14,
     paint: {
-      "fill-extrusion-color": theme.layers.buildings.color,
+      "fill-extrusion-color": ink.color((look) => look.layers.buildings.color),
       "fill-extrusion-height": ["coalesce", ["get", "render_height"], 8],
       "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
       "fill-extrusion-opacity": ["interpolate", ["linear"], ["zoom"], 14, 0, 14.5, 0.9],
@@ -685,6 +738,8 @@ export const legEnds = (project: Project, teamIndex: number, legIndex: number) =
   return [stopById(project, team.stopIds[legIndex]), stopById(project, team.stopIds[legIndex + 1])] as const;
 };
 
-/** Credits for the video: map data, and elevation data whenever hill shading, contour lines or terrain use it. */
+const usesHeights = ({ layers }: MapTheme) => layers.hillshade.show || layers.heightColors.show || layers.contours.show;
+
+/** Credits for the video: map data, and elevation data whenever hill shading, height colors, contour lines or terrain use it. */
 export const attributionFor = (theme: MapTheme, terrain = false) =>
-  (theme.layers.hillshade.show || theme.layers.contours.show || terrain ? `${ATTRIBUTION} · ${DEM_ATTRIBUTION}` : ATTRIBUTION);
+  (usesHeights(theme) || terrain ? `${ATTRIBUTION} · ${DEM_ATTRIBUTION}` : ATTRIBUTION);

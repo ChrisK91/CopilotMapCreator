@@ -7,7 +7,7 @@ Frame-by-frame MP4 export, formats and options, what the video shows (layers, ke
 - MP4 export, frame by frame, in 16:9, 9:16, 1:1 or 4:5, at 720p, 1080p or 4K. The preview is exactly what you get.
 - On phones, 1080p and 4K can fail; the app says so.
 - Before exporting, the preview estimates render time and file size; the export keeps the screen awake and warns when frames didn't finish loading.
-- When map data fails to load (the server is down, busy or limits requests), the export asks again a few times. What is still missing is named afterwards with its time in the video: map, hill shading, contour lines, 3D terrain or camera height. *Save image* and the pictures ZIP say it too.
+- When map data fails to load (the server is down, busy or limits requests), the export asks again a few times. What is still missing is named afterwards with its time in the video: map, hill shading, height colors, contour lines, 3D terrain or camera height. *Save image* and the pictures ZIP say it too.
 - Fine-tuning → **Export**: 25, 30 (default) or 60 fps; a small, standard (default) or high ("for editing") file; and what the video shows: everything, the map without text, route and markers on a plain or key-colour ground, or the text alone on a key colour.
 - A **timecode** track (from 00:00:00:00 or 01:00:00:00) that lines up across parts, stretches and perspectives.
 - **More** in the preview: one video per perspective, a markers CSV, YouTube chapters (says why when there are too few) and a picture a moment after every arrival (ZIP).
@@ -53,7 +53,7 @@ Legs still being routed are straight placeholder lines. The preview's info line 
 - `drawFrame` (exporter) asks again after 1 s and 3 s, then goes on without. `TileGaps` (`model/tileGaps.ts`, one per export, shared by all its files) keeps the count: at most two more tries per tile, and a source is left alone for the rest of the export after three rounds in a row that brought nothing back, so a server that is down or limits requests isn't flooded. The waits don't count towards the speed the estimate learns.
 - The camera's own height tiles (`services/elevation.ts`) follow the same rules as `heights`: `describeFrame` says `heightsFailed` when a height it needed is missing. Failed ones are also asked for again whenever the video is opened.
 - Times are seconds of the file itself, with the part or perspective when there are several, or the picture's number in the ZIP. `gapsNote` (player) writes the sentence.
-- **A new tile source only needs its name in `TILE_SOURCES`** (the key is its id in the map style).
+- **A new tile source only needs its name in `TILE_SOURCES`** (the key is its id in the map style). Hill shading and height colors share one source, so its name follows the look (`demName`).
 
 ### Export confidence
 

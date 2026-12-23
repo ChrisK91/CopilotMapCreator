@@ -1,7 +1,7 @@
 import { CONTOUR_SPACINGS } from "../model/contours";
-import { LABEL_LANGUAGES, LAYERS, LAYER_IDS, MAX_ZOOM, PRESETS, languageName, swatchOf, themeFromPreset, untilOf, type Detail, type LayerId } from "../model/themes";
+import { HILL_LIGHTS, LABEL_LANGUAGES, LAYERS, LAYER_IDS, MAX_ZOOM, PRESETS, TOP_RANGE, languageName, swatchOf, themeFromPreset, untilOf, type Detail, type LayerId } from "../model/themes";
 import type { MapTheme, VideoSettings } from "../model/types";
-import { EXAGGERATION_RANGE, HEIGHT_SMOOTHING, MAX_ARC, MAX_PITCH, TILT_PITCH, type View3DMode } from "../model/view3d";
+import { EXAGGERATION_RANGE, HEIGHT_SMOOTHING, MAX_ARC, MAX_PITCH, TILT_PITCH, terrainOn, type View3DMode } from "../model/view3d";
 import { h } from "./dom";
 import { icon } from "./icons";
 
@@ -24,6 +24,8 @@ export interface StylePanelActions {
   shareStyle(): void;
   /** Zooms the editor map to where a layer is fully visible. */
   showLayer(id: LayerId): void;
+  /** Tilts the map and switches its 3D terrain on. */
+  showTerrain(): void;
   /** Back to the chosen style and detail level, dropping fine-tuning. */
   reset(): void;
 }
@@ -43,6 +45,8 @@ function thumbnail(theme: MapTheme) {
   svg.setAttribute("aria-hidden", "true");
   svg.innerHTML = `
     <rect width="120" height="72" fill="${c.land}"/>
+    ${c.heights ? `<path d="M0 0 H92 C86 30 64 44 40 36 C24 32 12 40 0 38Z" fill="${c.heights.hills}"/>
+    <path d="M10 0 H80 C70 22 50 28 34 20 C24 14 16 16 10 0Z" fill="${c.heights.mountains}"/><path d="M22 0 H50 C44 12 30 12 22 0Z" fill="${c.heights.summits}"/>` : ""}
     <path d="M0 50 C18 44 26 58 44 72 L0 72Z M84 0 C80 14 96 22 120 20 L120 0Z" fill="${c.water}"/>
     <path d="M58 8 C70 4 78 14 72 22 C66 30 52 24 58 8Z" fill="${c.park}"/>
     <rect x="76" y="40" width="18" height="12" rx="3" fill="${c.urban}"/>
@@ -140,11 +144,29 @@ function layerRow(theme: MapTheme, id: LayerId, actions: StylePanelActions) {
         h("label", { class: "mini-field" }, h("span", {}, "Until zoom ", untilValue), until),
         ...Object.entries(setting.colors ?? {}).map(([key, color]) => h("label", { class: "mini-field" }, key,
           h("input", { type: "color", class: "layer-color", value: color, "data-bind": bind(`colors.${key}`) }))),
+        setting.top ? topField(setting.top, bind("top")) : null,
+        setting.light ? h("label", { class: "mini-field" }, "Light",
+          h("select", { "data-bind": bind("light"), "aria-label": `${info.label} light` },
+            ...Object.entries(HILL_LIGHTS).map(([key, name]) => h("option", { value: key, selected: setting.light === key }, name)))) : null,
         setting.spacing ? h("label", { class: "mini-field" }, "Spacing",
           h("select", { "data-bind": bind("spacing"), "aria-label": `${info.label} spacing` },
             ...Object.entries(CONTOUR_SPACINGS).map(([key, name]) => h("option", { value: key, selected: setting.spacing === key }, name)))) : null,
         h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => actions.showLayer(id) } }, icon("my_location", 16), "Zoom map here"),
         info.hint ? h("span", { class: "hint" }, info.hint) : null));
+}
+
+/** From which height the ground has the summits' color. */
+function topField(top: number, bind: string) {
+  const [min, max] = TOP_RANGE;
+  const output = h("output", { class: "until-value" });
+  const input = h("input", { type: "range", min, max, step: 100, value: top, "data-bind": bind, "aria-label": "Summits from (metres)" });
+  const show = () => {
+    output.textContent = `${input.value} m`;
+    input.setAttribute("aria-valuetext", output.textContent);
+  };
+  for (const type of ["input", "bindsync"]) input.addEventListener(type, show);
+  show();
+  return h("label", { class: "mini-field" }, h("span", {}, "Summits from ", output), input);
 }
 /** Rows whose extra settings are open (kept across redraws). */
 const openRows = new Set<LayerId>();
@@ -192,6 +214,8 @@ export function renderStylePanel(root: HTMLElement, theme: MapTheme, video: Vide
   root.replaceChildren(
     h("h2", {}, "Style"),
     gallery(theme, saved, actions),
+    h("p", { class: "hint", id: "terrain-hint" }, "Mountains can also stand up from the map. ",
+      h("button", { type: "button", class: "link-button", on: { click: actions.showTerrain } }, "Show them in 3D")),
     h("div", { class: "detail-head" },
       h("h2", {}, "Detail"),
       customized ? h("span", { class: "pill pill-soft", id: "customized" }, "Fine-tuned") : null),
@@ -214,6 +238,12 @@ export function renderStylePanel(root: HTMLElement, theme: MapTheme, video: Vide
     view3dSection(video),
     fineTune,
   );
+  showTerrainHint(root, theme, video);
+}
+
+/** 3D terrain is no part of a style, so one that colors by height only offers it, while the flat map lies there without it. */
+export function showTerrainHint(root: HTMLElement, theme: MapTheme, video: VideoSettings) {
+  root.querySelector<HTMLElement>("#terrain-hint")!.hidden = !theme.layers.heightColors.show || video.view === "globe" || terrainOn(video);
 }
 
 let view3dOpen = false;

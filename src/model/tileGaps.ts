@@ -1,3 +1,5 @@
+import type { MapTheme } from "./types";
+
 /**
  * The servers a picture of the video needs data from, as the export's warning names them. The keys are
  * the map style's source ids; `heights` are the camera's own height tiles (services/elevation.ts).
@@ -10,6 +12,10 @@ export const TILE_SOURCES: Record<string, string> = {
   terrain: "3D terrain",
   heights: "camera height",
 };
+
+/** What a look draws from the `dem` source, for the warning. */
+export const demName = ({ layers }: MapTheme) =>
+  [layers.heightColors.show && "height colors", layers.hillshade.show && TILE_SOURCES.dem].filter(Boolean).join(" and ") || TILE_SOURCES.dem;
 
 /** A tile that failed to load (not one that doesn't exist); without `tile`, the source itself did. */
 export interface FailedTile { source: string; tile?: { z: number; x: number; y: number } }
@@ -31,6 +37,7 @@ export class TileGaps {
   clip = "";
   /** Milliseconds spent waiting before asking again. */
   waited = 0;
+  constructor(private readonly dem = TILE_SOURCES.dem) {}
   private readonly tries = new Map<string, number>();
   private readonly fruitless = new Map<string, number>();
   /** What the last round asked for, per source. */
@@ -80,7 +87,7 @@ export class TileGaps {
         return [clip, times].filter(Boolean).join(", ");
       }).filter(Boolean);
       const shown = places.slice(0, most).join("; ") + (places.length > most ? `; and ${places.length - most} more` : "");
-      return `${TILE_SOURCES[source] ?? source}${shown ? ` (${shown})` : ""}`;
+      return `${source === "dem" ? this.dem : TILE_SOURCES[source] ?? source}${shown ? ` (${shown})` : ""}`;
     }).join(", ");
   }
 }

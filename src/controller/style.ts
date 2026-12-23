@@ -4,7 +4,7 @@ import { LAYERS, PRESETS, applyDetail, languageName, themeFromPreset, untilOf } 
 import type { MapTheme } from "../model/types";
 import { $, download, h, setStatus } from "../view/dom";
 import type { EditorMap } from "../view/EditorMap";
-import { isCustomized, renderStylePanel, showMapZoom, type SavedStyle } from "../view/stylePanel";
+import { isCustomized, VIEW3D_EVENT, renderStylePanel, showMapZoom, showTerrainHint, type SavedStyle } from "../view/stylePanel";
 import { decompress, linkTo } from "./links";
 
 // The Map style tab: styles, detail level, fine-tuning and saved styles.
@@ -165,6 +165,15 @@ export function setupStyle(editorMap: EditorMap) {
         }
         editorMap.map.easeTo({ zoom: Math.min(17, target), duration: 900 });
       },
+      showTerrain() {
+        // Through the 3D section's own controls, so everything that depends on them follows.
+        const { mode, terrain } = store.project.video.view3d;
+        if (!terrain) root.querySelector<HTMLInputElement>('[data-bind="video.view3d.terrain"]')!.click();
+        if (mode === "2d") root.querySelector<HTMLInputElement>('input[name="view3d"][value="tilt"]')!.click();
+        // The button is gone now: the focus goes on to the style it belongs to.
+        root.querySelector<HTMLElement>('.style-card[aria-checked="true"]')?.focus({ preventScroll: true });
+        setStatus("3D terrain is on (3D view, below). Exports take several times longer with it.", true);
+      },
       reset() {
         const next = themeFromPreset(theme().preset, theme().detail);
         next.labels.language = theme().labels.language;
@@ -188,6 +197,10 @@ export function setupStyle(editorMap: EditorMap) {
     if (customized && !pill) root.querySelector(".detail-head")?.append(h("span", { class: "pill pill-soft", id: "customized" }, "Fine-tuned"));
     if (!customized) pill?.remove();
   }
+
+  const terrainHint = () => showTerrainHint(root, theme(), store.project.video);
+  root.addEventListener("change", () => requestAnimationFrame(terrainHint));
+  document.addEventListener(VIEW3D_EVENT, terrainHint);
 
   openStyleFromLink();
   window.addEventListener("hashchange", openStyleFromLink);

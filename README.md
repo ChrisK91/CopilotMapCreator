@@ -43,7 +43,7 @@ Click one to open it in better quality.
 
 1. **Add places.** Type a city, an address, a flight number like `LH400`, or a whole list. You can also right-click the map (long-press on a phone) or let your holiday photos build the route.
 2. **Pick how you travelled.** Road, bike, walk, train, flight, boat or your own GPX track. Roads and rails follow the real network.
-3. **Pick a look.** There are ten map styles.
+3. **Pick a look.** There are eleven map styles.
 4. **Export.** 16:9, 9:16, 1:1 or 4:5. The preview is exactly what you get.
 
 That's it. Apart from that you can ignore everything below.

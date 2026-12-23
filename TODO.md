@@ -22,6 +22,7 @@ Feature ideas and open work, roughly by area. Nothing here is promised; the owne
 ## Export
 
 - **Real transparency** for overlay-only video (WebM with alpha or a PNG sequence). A key colour stands in for it today.
+- **Save image on terrain can save an incomplete picture** after 8 s without a warning.
 - **Faster 3D exports.** With terrain, each frame is drawn about five times while hillshade height tiles load (the camera reaches new terrain every frame). Loading hillshade one level coarser (512 px tiles) would load a quarter of the tiles, at the cost of slightly softer shading. Measure the look first.
 
 ## Map
@@ -30,8 +31,6 @@ Feature ideas and open work, roughly by area. Nothing here is promised; the owne
 
 Built in this order. Simple use needs no new settings; the fine control is tucked away for experts.
 
-4. ***Relief* style:** height colouring (`color-relief`), stronger (multidirectional) hill shading, contours, ground cover, and a hint to switch 3D terrain on.
-   - Put all colours and opacities through one helper, so looks can be blended later.
 5. ***Satellite* style, with the change by zoom.** EOX Sentinel-2 cloudless 2016 (CC BY 4.0, with credit; later years are non-commercial). Mock-up first.
    - The free service is rate-limited and has a fair-use policy: say so on the style, and warn when tiles failed. Where imagery fails, the street map shows through.
    - **Close up it fades to a matching street map**, because the imagery blurs from about zoom 13. Experts: switch zoom, fade width, curve, never switch, satellite strength, roads and borders on top, which street map. Store these in the look from the start (style files and links carry them).
@@ -41,7 +40,7 @@ Built in this order. Simple use needs no new settings; the fine control is tucke
    - *Map look* in the leg's card: the video's look (default) or another one; it fades in as the leg starts. Experts: fade length, curve and timing against departure, per leg and for the video.
    - Up to 4 extra looks, each fully editable in the Map style tab. Ending: a look of its own.
    - Following one team uses its leg's look, following everyone the video's.
-   - One style whose colours and opacities are blended by global state, computed from video time like follow switches. Not `setStyle` (no fade) and not two maps (twice the tiles). Text size, font, language and filters can't fade and stay video-wide; names are recoloured, never cross-faded.
+   - One style whose colours and opacities are blended by global state, computed from video time like follow switches. All colors and strengths already go through `inkOf` (`view/mapStyle.ts`), the place to mix two looks. Height colors, the light of hill shading and the glow can't be mixed there (docs/pitfalls.md): a layer per look. Not `setStyle` (no fade) and not two maps (twice the tiles). Text size, font, language and filters can't fade and stay video-wide; names are recoloured, never cross-faded.
    - Data: `project.looks`, `leg.look`, `video.lookChange`, `video.endLook`; empty means inherited. Unknown ids fall back to the video's look with a message. Bend points share it (`SHARED` in `runs.ts`).
 7. **A look at a moment**, on the same engine.
    - *Add at … → Map look*, marks in a *Look* lane shown only when used; phones use the mark's card. A moment holds until the next one or *Back to the legs' looks*.
@@ -50,7 +49,7 @@ Built in this order. Simple use needs no new settings; the fine control is tucke
 
 ### Other
 
-- **Remaining pop-in at tile levels.** Water and park outlines that change shape, small rivers and lakes, and labels that collision re-places still switch at whole zooms; hill shading switches at every half zoom, and contour lines shift a little at whole ones.
+- **Remaining pop-in at tile levels.** Water and park outlines that change shape, small rivers and lakes, and labels that collision re-places still switch at whole zooms; hill shading and height colors switch at every half zoom (most visible in Relief on tilted terrain, as a small step in brightness), and contour lines shift a little at whole ones.
 
 ## README
 
