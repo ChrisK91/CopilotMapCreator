@@ -36,17 +36,19 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = 
  * A number field with − and + buttons, easier to use on phones than typing.
  * `onChange` gets the clamped value after every step or edit.
  */
-export function stepper(options: { value: number; min: number | (() => number); max: number; step?: number; label: string; unit?: string; onChange(value: number): void; describe?: (value: number) => string;
+export function stepper(options: { value: number; min: number | (() => number); max: number | (() => number); step?: number; label: string; unit?: string; onChange(value: number): void; describe?: (value: number) => string;
   /** Zero means "nothing": stepping or typing onto it goes on to the next value on the other side (±step). */
   skipZero?: boolean;
   /** Shown instead of "0 s" when the value is zero (e.g. "auto"). */
   zeroLabel?: string }) {
-  const { max, step = 1, label, unit, onChange, describe, skipZero, zeroLabel } = options;
+  const { step = 1, label, unit, onChange, describe, skipZero, zeroLabel } = options;
   const minOf = () => (typeof options.min === "function" ? options.min() : options.min);
+  const maxOf = () => (typeof options.max === "function" ? options.max() : options.max);
+  const max = maxOf();
   // A word for the value next to it (e.g. a zoom's "City").
   const words = describe ? h("output", { class: "stepper-words", "aria-hidden": "true" }, describe(options.value)) : null;
   const decimals = step < 1 ? 1 : 0;
-  const clamp = (value: number) => Math.max(minOf(), Math.min(max, Math.round(value / step) * step));
+  const clamp = (value: number) => Math.max(minOf(), Math.min(maxOf(), Math.round(value / step) * step));
   const input = h("input", { type: "number", inputMode: "decimal", min: minOf(), max, step, value: options.value, "aria-label": label, class: "stepper-input" });
   /** The last value the stepper gave out: the side of zero that a skipped zero goes on to. */
   let previous = options.value;
@@ -68,10 +70,13 @@ export function stepper(options: { value: number; min: number | (() => number); 
     let next = clamp(value);
     if (skipZero && next === 0) next = previous > 0 ? -step : step;
     input.min = String(minOf());
+    input.max = String(maxOf());
     setValue(next);
     onChange(next);
   };
   input.addEventListener("change", () => set(skipZero ? (input.value === "" || !Number.isFinite(Number(input.value)) ? previous : Number(input.value)) : Number(input.value) || minOf()));
+  // Limits can depend on other settings: the browser's own arrow keys need them as they are now.
+  input.addEventListener("focus", () => { input.min = String(minOf()); input.max = String(maxOf()); });
   // − and + are drawn, not typed: font glyphs sit low in the box (Archivo's by about 1.4 px).
   const button = (glyph: IconName, delta: number, name: string) => h("button", {
     type: "button", class: "stepper-button", "aria-label": `${name} ${label}`,
@@ -94,6 +99,17 @@ export function stepper(options: { value: number; min: number | (() => number); 
   if (zeroLabel && options.value === 0) { input.value = ""; input.placeholder = zeroLabel; field.classList.add("is-zero"); fit(); }
   const control = h("span", { class: "stepper" }, button("remove", -step, "Less"), field, button("add", step, "More"));
   return Object.assign(words ? h("span", { class: "stepper-with-words" }, control, words) : control, { setValue });
+}
+
+/** After a drag on the map the browser still sends a click, to whatever is around both ends: the map would take it as one on empty map and close the leg. */
+export function dropNextClick() {
+  const drop = (event: Event) => { event.stopPropagation(); event.preventDefault(); };
+  window.addEventListener("click", drop, true);
+  const up = () => {
+    for (const type of ["pointerup", "pointercancel"]) window.removeEventListener(type, up, true);
+    setTimeout(() => window.removeEventListener("click", drop, true));
+  };
+  for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, up, true);
 }
 
 let segmentedGroups = 0;
@@ -119,8 +135,37 @@ export function segmented<T extends string>(options: { value: T; label: string; 
   return Object.assign(root, { setValue, get: value });
 }
 
+/** Takes an item out of its list; nothing when it isn't there (`splice(-1, 1)` would take the last). */
+export function drop<T>(list: T[], item: T) {
+  const at = list.indexOf(item);
+  if (at >= 0) list.splice(at, 1);
+}
+
 /** A phone or small tablet (touch, small screen): export defaults to 720p there. */
 export const isPhone = () => navigator.maxTouchPoints > 0 && Math.min(window.screen.width, window.screen.height) < 820;
+
+/** Where the preview covers the editor: phones, also on their side (styles.css has the same two). */
+export const COVERING = "(max-width: 760px), (max-height: 500px)";
+export const previewCovers = () => matchMedia(COVERING).matches;
+
+/**
+ * Items that are one tab stop together: ← → Home End go between them (`items`, in the order they are gone through),
+ * and the one gone to is where Tab comes back to.
+ */
+export function roving(root: HTMLElement, items: () => HTMLElement[]) {
+  root.addEventListener("keydown", (event) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1, Home: -Infinity, End: Infinity }[event.key];
+    if (step === undefined || event.altKey || event.shiftKey || event.ctrlKey || event.metaKey) return;
+    const all = items();
+    const at = all.indexOf(document.activeElement as HTMLElement);
+    if (at < 0) return;
+    event.preventDefault();
+    const next = all[Math.max(0, Math.min(all.length - 1, at + step))];
+    tabStop(all, next);
+    next.focus();
+  });
+}
+export const tabStop = (items: HTMLElement[], stop: HTMLElement | undefined) => items.forEach((item) => { item.tabIndex = item === stop ? 0 : -1; });
 
 let undoHandler: (() => void) | null = null;
 /** Set once by the history controller, so status messages can offer "Undo". */
@@ -196,7 +241,10 @@ function readInput(input: HTMLInputElement | HTMLSelectElement): unknown {
   if (input instanceof HTMLInputElement && input.type === "checkbox") return input.checked;
   // A number box that may be left empty for "automatic".
   if (input.dataset.empty === "auto" && input.value === "") return null;
-  if (input.type === "range" || input.type === "number" || input.dataset.type === "number") return Number(input.value);
+  if (input.type === "range" || input.type === "number" || input.dataset.type === "number") {
+    // Stored as it is shown (`refresh`).
+    return input.dataset.decimals ? Number(Number(input.value).toFixed(Number(input.dataset.decimals))) : Number(input.value);
+  }
   return input.value;
 }
 
@@ -237,7 +285,8 @@ export function bindForms(root: ParentNode, getTarget: () => object, onChange: (
       const value = getPath(getTarget(), input.dataset.bind!.split("."));
       if (input instanceof HTMLInputElement && input.type === "checkbox") input.checked = Boolean(value);
       else if (input instanceof HTMLInputElement && input.type === "radio") input.checked = String(value) === input.value;
-      else input.value = String(value ?? "");
+      // A number worked out by the app (a fitted video length) is stored more exactly than it is shown.
+      else input.value = typeof value === "number" && input.dataset.decimals ? String(Number(value.toFixed(Number(input.dataset.decimals)))) : String(value ?? "");
       showReadout(input);
       // Custom controls (the curve chip) show the new value.
       input.dispatchEvent(new Event("bindsync"));

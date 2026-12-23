@@ -2,15 +2,30 @@ import type { Timeline } from "./clock";
 import { cameraTeam, moveSpot, moveTimes, waitSpot } from "./cameraKeys";
 import { stopSpot, timedStops } from "./cameraStops";
 import { legRuns } from "./runs";
+import { followAt } from "./follow";
 import type { Project } from "./types";
 import { runSeconds, waitTimes } from "./waits";
 
-/** Seconds of the whole video, or null when the preview's Moment bar can't show that item. */
+/** The other team the camera is with at a moment, "all", or null when it is with team `t` (or there is only one). */
+export function cameraElsewhere(project: Project, t: number, time: number) {
+  if (project.teams.length < 2) return null;
+  const follow = followAt(project.video, time).to;
+  return project.teams.find((team) => team.id === follow) === project.teams[t] ? null : project.teams.find((team) => team.id === follow) ?? "all";
+}
+/** Why a camera move or detour that starts at `time` isn't seen: the camera is with another team, or with everyone. */
+export function whyUnseen(project: Project, t: number, time: number, kind: "move" | "marker" | "stop" | "place") {
+  const other = cameraElsewhere(project, t, time);
+  if (!other || (other === "all" && kind === "place")) return "";
+  if (other !== "all") return `Doesn't play: the camera follows ${other.name} at ${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, "0")}`;
+  return `Skipped: ${{ move: "a camera move", stop: "circling the stop", marker: "zooming on the marker" }[kind as "move"]} needs the camera on one team`;
+}
+
+/** Seconds of the whole video, or null when the item doesn't play. */
 export interface ItemMoments { moves: (number | null)[]; detours: (number | null)[]; waits: (number | null)[] }
 
 /**
- * Where in the video the preview's Moment bar edits each camera move, detour and wait of a leg (of its run).
- * Every time is checked with what the bar itself asks (`moveSpot`, `stopSpot`, `waitSpot`), so an item
+ * Where the video shows each camera move, detour and wait of a leg (of its run).
+ * Every time is checked with what adding at a moment asks (`moveSpot`, `stopSpot`, `waitSpot`), so an item
  * that doesn't play (another team is followed, the leg shows its whole length) has none.
  */
 export function itemMoments(project: Project, timeline: Timeline, t: number, index: number): ItemMoments {

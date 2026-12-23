@@ -7,7 +7,7 @@ test("the toolkit lists the tokens and its contrast pairs meet WCAG AA in both t
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/design.html");
   await page.locator("#ds-contrast .ds-pair").first().waitFor();
-  expect(await page.locator("#ds-colours .ds-swatch").count()).toBeGreaterThanOrEqual(25);
+  expect(await page.locator("#ds-colours .ds-swatch").count()).toBeGreaterThanOrEqual(20);
   expect(await page.locator("#ds-type .ds-type").count()).toBe(9);
   for (const theme of ["light", "dark"]) {
     await page.locator(`input[name="ds-theme"][value="${theme}"] + span`).click();

@@ -48,6 +48,9 @@ export function followBlends(video: Pick<Video, "follow" | "switches">, time: nu
   return { base, steps };
 }
 
+/** The least seconds between two switches (nearer ones become one: `tidySwitches`). */
+export const SWITCHES_APART = 0.3;
+
 /** Keeps switches sorted, at least the blend apart, and drops ones that change nothing. */
 export function tidySwitches(video: Pick<Video, "follow" | "switches">) {
   const sorted = [...video.switches].sort((a, b) => a.at - b.at);

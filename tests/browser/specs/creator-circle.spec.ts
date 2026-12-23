@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { creatorDetourTrip, creatorStart, scrubSeconds } from "../creator";
 import { FITS, SAME_LINE } from "../layout";
-import { loadProject, openLeg, openPreview, saveProject, settle, openLegPanel, openItemCard, pickSegment, segmentValue } from "../helpers";
+import { addHere, closePreview, COMPUTER, COVERED, loadProject, openLeg, openPreview, saveProject, settle, openLegPanel, openItemCard, pickSegment, segmentValue } from "../helpers";
 
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 const play = async (page: any) => { await openPreview(page); await page.click("#play-button"); };
@@ -13,8 +13,8 @@ const setIn = async (box: any, value: number | string) => { await box.fill(Strin
 async function setup(page: Page) {
   const data = await creatorStart(page);
   const { cs, total: ctotal } = creatorDetourTrip(data);
-  const bar = page.locator("#move-bar");
-  const first = async (project: any) => { await loadProject(page, project); };
+  const bar = page.locator("#phone-card");
+  const first = async (project: any) => { await page.setViewportSize(COMPUTER); await loadProject(page, project); };
   const stopsOf = async () => (await saveProject(page)).teams[0].legs[0].cameraStops;
   const openFold = async (i = 0) => {
     const leg = await openLeg(page, i);
@@ -25,9 +25,10 @@ async function setup(page: Page) {
   };
   const atWait = async (project: any, seconds: number, total: number) => {
     await first(project);
+    // Where the preview covers the editor, the picked item has a card under the bar.
+    await page.setViewportSize(COVERED);
     await play(page);
     await scrubSeconds(page, seconds, total);
-    if (!(await bar.isVisible())) await page.click("#move-button");
   };
 
   // A free 3D view and a pause at the first stop: the marker waits there.
@@ -52,36 +53,41 @@ test("creator circle: circling a stop from the preview and the leg row, the way 
   const { cs, bar, first, stopsOf, openFold, atWait, co, ototal, zs, zf } = await setup(page);
 
   // Circling the stop from the preview: only while the marker waits at a stop.
-  await first(co);
-  await play(page);
-  await scrubSeconds(page, 3.0, ototal);
-  if (!(await bar.isVisible())) await page.click("#move-button");
-  const travelling = await bar.locator(".stop-orbit").count();
+  await atWait(co, 3.0, ototal);
+  const circleItem = (await addHere(page)).getByRole("menuitem", { name: /^Circle the stop/ });
+  await expect(circleItem, "no circle while travelling").toHaveCount(0);
+  await page.keyboard.press("Escape");
   await scrubSeconds(page, 7.0, ototal);
-  expect(travelling, "no circle button while travelling").toBe(0);
-  await expect(bar.locator(".stop-orbit")).toBeEnabled();
-  await bar.locator(".stop-orbit").click();
+  await addHere(page, /^Circle the stop/);
   const orbitText = await bar.innerText();
-  await page.click("#close-player"); await settle(page);
+  await closePreview(page); await settle(page);
   const circle = await stopsOf();
   expect(circle).toHaveLength(1);
   expect(circle[0]).toMatchObject({ at: 1, view: { look: "stop", turnBy: 90 }, hold: 3.5, flyIn: 0.5, flyOut: 2 });
-  expect(orbitText).toContain("circles the stop");
-  expect(orbitText).toContain("Turns");
+  expect(orbitText).toContain("Circles the stop");
+  expect(orbitText).toMatch(/turns/i);
   expect(orbitText).toContain("clockwise (the map turns anticlockwise)");
   const omark = page.locator("#timeline .stop-mark");
   await expect(omark).toHaveCount(1);
   await expect(omark).toHaveAttribute("data-kind", "circle");
   await page.click("#undo-button"); await settle(page);
   expect(await stopsOf()).toEqual([]);
+  // On a computer "Add at …" has it, under the same rule.
+  await first(co);
+  await scrubSeconds(page, 3.0, ototal);
+  await expect((await addHere(page)).getByRole("menuitem", { name: /Circle the stop/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await scrubSeconds(page, 7.0, ototal);
+  await addHere(page, /Circle the stop/); await settle(page);
+  expect(await stopsOf()).toEqual(circle);
 
   // A camera step in the same pause is replaced (with Undo in the status), and the turn is set in the bar.
   co.teams[0].legs[0].shot = { kind: "area", name: "Area", bounds: [47.0, 12.0, 48.0, 14.0] };
   await atWait(co, 7.0, ototal);
-  await bar.locator(".stop-orbit").click();
+  await addHere(page, /^Circle the stop/);
   const status = await page.innerText("#status");
   await bar.locator('button[aria-label="More How far camera detour 1 circles"]').click();
-  await page.click("#close-player"); await settle(page);
+  await closePreview(page); await settle(page);
   const leg0 = (await saveProject(page)).teams[0].legs[0];
   expect(leg0.shot).toBeNull();
   expect(status).toContain("replaced the camera step (Area: Area)");
@@ -92,9 +98,10 @@ test("creator circle: circling a stop from the preview and the leg row, the way 
   const flat = clone(co);
   flat.video.view3d.mode = "2d"; flat.teams[0].legs[0].shot = null;
   await atWait(flat, 7.0, ototal);
-  await expect(bar.locator(".stop-orbit")).toBeEnabled();
-  await expect(bar).toContainText("pushes in instead of circling");
-  await page.click("#close-player");
+  await expect(await addHere(page)).toContainText("pushes in instead of circling");
+  await expect(circleItem).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await closePreview(page);
 
   // "After arriving → Circle the stop" in the leg row: one choice, a 3 s pause if there was none.
   await first(cs); await page.click("#tab-route");
@@ -129,7 +136,7 @@ test("creator circle: circling a stop from the preview and the leg row, the way 
   expect(foldText).toContain("Turns 45° in 1 s: at most 45°/s. Stay 2 s for the full 90°.");
   expect(foldText).toContain("sets off before the circle ends");
   expect(await ofold.evaluate(SAME_LINE, ["Stays", "Back in", "Turns"])).toEqual([]);
-  expect(await ofold.locator(".camera-stop, .detour-field").evaluateAll(FITS)).toEqual([]);
+  expect(await ofold.locator(".camera-stop, .card-row").evaluateAll(FITS)).toEqual([]);
   expect(await ofold.evaluate((d) => d.scrollWidth <= d.clientWidth + 1)).toBe(true);
   const fix = ofold.locator(".orbit-fix");
   await expect(fix).toHaveCount(1);
@@ -152,7 +159,7 @@ test("creator circle: circling a stop from the preview and the leg row, the way 
   ({ fold: ofold } = await openFold());
   const hfText = await ofold.innerText();
   expect(hfText).toContain("The way back takes 4 s: the camera turns at most 45°/s");
-  await expect(ofold.locator(".detour-sublabel")).toHaveText("clockwise");
+  await expect(ofold.locator(".card-sublabel")).toHaveText("clockwise");
   expect(hfText).toContain("(the map turns anticlockwise)");
   await ofold.locator('button[aria-label="Less How far camera detour 1 circles"]').click();
   expect((await stopsOf())[0].flyOut, "turning it less keeps the way back at least what the turn needs").toBe(4);
@@ -181,8 +188,8 @@ test("creator circle: circling a stop from the preview and the leg row, the way 
   Object.assign(ze.teams[0].legs[lastLeg], { hold: 6, cameraStops: [] });
   const etotal = 1 + 4 * ze.teams[0].legs.length + 6;
   await atWait(ze, etotal - 1, etotal);
-  await bar.locator(".stop-orbit").click();
-  await page.click("#close-player"); await settle(page);
+  await addHere(page, /^Circle the stop/);
+  await closePreview(page); await settle(page);
   const endCircle = (await saveProject(page)).teams[0].legs[lastLeg].cameraStops;
   expect(endCircle).toHaveLength(1);
   expect(endCircle[0]).toMatchObject({ hold: 3.5, flyIn: 0.5, flyOut: 2 });
@@ -214,7 +221,7 @@ test("creator circle: the preview bar's notes, the notes of an open leg, the 3D 
   const turns = () => bar.locator('input[aria-label="How far camera detour 1 circles"]');
   const back = () => bar.locator('input[aria-label="How long camera detour 1 takes back to the route"]');
   await atWait(co, 7.0, ototal);
-  await bar.locator(".stop-orbit").click();
+  await addHere(page, /^Circle the stop/);
   expect(await orbitNote(), "a long enough stay shows no note").toBe("");
   await setIn(stays(), 1);
   expect(await orbitNote()).toBe("Turns 45° in 1 s: at most 45°/s. Stay 2 s for the full 90°.");
@@ -232,20 +239,20 @@ test("creator circle: the preview bar's notes, the notes of an open leg, the 3D 
   await setIn(turns(), 90);
   await expect(back()).toHaveValue("2");
   await expect(back()).toHaveAttribute("min", "2");
-  await page.click("#close-player"); await settle(page);
+  await closePreview(page); await settle(page);
   const saved = await stopsOf();
   expect(saved).toHaveLength(1);
   expect(saved[0].flyOut).toBe(2);
   expect(saved[0].hold).toBe(4);
   await atWait(co, 3.0, ototal);
-  await bar.locator(".stop-zoom").click();
+  await addHere(page, /^Zoom in/);
   const zoomIn = bar.locator('input[aria-label="How much closer camera detour 1 zooms"]');
   const less = bar.locator('button[aria-label="Less How much closer camera detour 1 zooms"]');
   for (let i = 0; i < 3; i++) await less.click();
   const atHalf = await zoomIn.inputValue();
   await less.click();
   const below = await zoomIn.inputValue();
-  await page.click("#close-player"); await settle(page);
+  await closePreview(page); await settle(page);
   expect([atHalf, below]).toEqual(["0.5", "-0.5"]);
   expect((await stopsOf())[0].view.zoomBy).toBe(-0.5);
 
@@ -295,9 +302,9 @@ test("creator circle: the preview bar's notes, the notes of an open leg, the 3D 
   leg = await openLeg(page, 0);
   await openLegPanel(leg, "Camera");
   const waits = leg.locator(".leg-waits");
-  await expect(waits).toContainText("The leg still lasts 4 s");
+  await expect(waits).toContainText("the leg's 4\u00a0s");
   await setIn(leg.locator('input[aria-label="Duration of leg 1 in seconds"]'), 10);
-  await expect(waits).toContainText("lasts 10 s");
+  await expect(waits).toContainText("the leg's 10\u00a0s");
 
   // The 3D mode decides what an open leg offers: Turns, and the flat-video advice.
   await first(zf); await page.click("#tab-route");

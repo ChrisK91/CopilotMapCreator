@@ -12,6 +12,8 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=IBM+Plex+Mono:wght@500&display=swap">
     <link rel="stylesheet" href="./styles.css">
     <script type="module" src="./src/main.ts"></script>
+    <!-- Visitor counts (umami, the owner's own server). The hash is left out: share links carry the whole trip in it. -->
+    <script defer src="https://analytics.chrisk91.me/script.js" data-website-id="5a247147-998a-4f84-a2a4-e5215f899bf4" data-domains="chrisk91.me" data-exclude-hash="true" data-do-not-track="true"></script>
   </head>
   <body>
     <div class="app">
@@ -119,7 +121,7 @@
           <div class="switch-list" id="switch-list" hidden></div>
           <p class="hint" id="follow-hint" hidden>Leg cameras can widen the frame. Tilt and turn need one followed team.</p>
           <div class="field field-row" id="news-field" hidden><span class="field-label" id="news-label">News from other teams</span>
-            <div class="segmented segmented-small" role="radiogroup" aria-labelledby="news-label">
+            <div class="segmented segmented-small segmented-fit" role="radiogroup" aria-labelledby="news-label">
               <label><input type="radio" name="news" value="visit" data-bind="video.news"><span>Fly there</span></label>
               <label><input type="radio" name="news" value="note" data-bind="video.news"><span>Short note</span></label>
               <label><input type="radio" name="news" value="all" data-bind="video.news"><span>Show all</span></label>
@@ -127,7 +129,7 @@
           </div>
           <p class="hint" id="news-hint" hidden></p>
           <div class="field field-row" id="overlap-field" hidden><span class="field-label">Teams close together</span>
-            <div class="segmented segmented-small" role="radiogroup" aria-label="Markers of teams close together">
+            <div class="segmented segmented-small segmented-fit" role="radiogroup" aria-label="Markers of teams close together">
               <label><input type="radio" name="overlap" value="group" data-bind="video.overlap"><span>Group</span></label>
               <label><input type="radio" name="overlap" value="side" data-bind="video.overlap"><span>Side by side</span></label>
               <label><input type="radio" name="overlap" value="combine" data-bind="video.overlap"><span>Combined</span></label>
@@ -148,7 +150,7 @@
             <label class="switch" id="points-field" hidden title="Advanced: rank teams by points you give along their legs"><input type="checkbox" id="points-switch" data-bind="video.points"><span>Points scoring</span></label>
           </div>
           <p class="hint hint-warn" id="credits-hint" hidden>Map credits off: only for strictly private videos. The map data licences require them when you share or publish.</p>
-          <p class="hint" id="points-hint" hidden>The leaderboard ranks teams by points. Give points on a leg (All settings → Teams), or at a moment with Moment in the preview.</p>
+          <p class="hint" id="points-hint" hidden>The leaderboard ranks teams by points. Give points on a leg (All settings → Teams), or at a moment with “Add at …” under the map (phones: Add in the preview).</p>
           <label class="field field-row range-row"><span class="field-label">Marker size</span><input type="range" min="0.5" max="2" step="0.1" data-bind="video.traveler.size" data-readout="times" aria-label="Marker size"><output class="range-value" aria-hidden="true"></output></label>
           <div class="switches"><label class="switch" id="marker-perspective-field" title="Tilted and 3D views: the marker looks smaller far away and larger close up. Off: it keeps its size on screen"><input type="checkbox" data-bind="video.traveler.perspective"><span>Marker size follows perspective (tilted views)</span></label></div>
           <div class="field field-wide" id="marker-style-field">
@@ -172,6 +174,13 @@
                       <option value="band">White with a colour band</option>
                       <option value="white">White (no team colour)</option>
                       <option value="classic">Classic</option>
+                    </select>
+                  </label>
+                  <label class="field field-row" id="marker-steady-field" hidden title="How calmly an arrow turns where the route bends"><span class="field-label">Arrow turns</span>
+                    <select id="marker-steady" data-bind="video.traveler.steady" data-type="number" aria-label="How closely an arrow turns with the route's bends">
+                      <option value="0">With every bend</option>
+                      <option value="0.5">Steady</option>
+                      <option value="1.2">Very steady</option>
                     </select>
                   </label>
                   <label class="field field-row range-row"><span class="field-label">Outline</span><input type="range" min="0.5" max="2" step="0.1" data-bind="video.traveler.border" data-readout="times" aria-label="Outline width"><output class="range-value" aria-hidden="true"></output></label>
@@ -201,19 +210,20 @@
           <p class="hint" id="camera-preset-hint"></p>
           <div id="pace-section">
             <h2>Pace</h2>
-            <div class="segmented" role="radiogroup" aria-label="Pace">
+            <div class="segmented segmented-fit" role="radiogroup" aria-label="Pace">
               <label><input type="radio" name="pace" value="distance" data-bind="timing.pace"><span>Longer legs take longer</span></label>
               <label><input type="radio" name="pace" value="even" data-bind="timing.pace"><span>Same for every leg</span></label>
             </div>
             <label class="field field-row pace-factor"><span class="field-label">Leg length</span>
               <span class="stepper">
                 <button class="stepper-button" type="button" data-step="-0.25" aria-label="Shorter legs" data-icon="remove" data-icon-size="20"></button>
-                <span class="sfield"><input class="stepper-input" type="number" inputmode="decimal" min="0.25" max="4" step="0.25" data-bind="timing.paceFactor" aria-label="Leg length factor"><span class="stepper-unit">×</span></span>
+                <span class="sfield"><input class="stepper-input" type="number" inputmode="decimal" min="0.25" max="4" step="0.25" data-bind="timing.paceFactor" data-decimals="2" aria-label="Leg length factor"><span class="stepper-unit">×</span></span>
                 <button class="stepper-button" type="button" data-step="0.25" aria-label="Longer legs" data-icon="add" data-icon-size="20"></button>
               </span>
             </label>
             <p class="hint">Scales automatic legs only; legs you timed yourself (✎) keep their seconds.</p>
           </div>
+          <div id="video-length"></div>
           <h2>Fine-tuning</h2>
           <details class="more more-section video-more" id="camera-section">
             <summary><span class="summary-title">Camera</span><span class="summary-value" data-summary="camera"></span></summary>
@@ -287,8 +297,10 @@
             <label class="mini-field">Ending
               <span class="stepper">
                 <button class="stepper-button" type="button" data-step="-0.5" aria-label="Shorter ending" data-icon="remove" data-icon-size="20"></button>
-                <span class="sfield"><input class="stepper-input" type="number" inputmode="decimal" min="0" max="10" step="0.5" data-bind="video.outro" aria-label="Seconds of the ending"><span class="stepper-unit">s</span></span>
+                <span class="sfield"><input class="stepper-input" type="number" inputmode="decimal" min="0" max="10" step="0.5" data-bind="video.outro" data-empty="auto" aria-label="Seconds of the ending (empty: automatic)"><span class="stepper-unit">s</span></span>
                 <button class="stepper-button" type="button" data-step="0.5" aria-label="Longer ending" data-icon="add" data-icon-size="20"></button>
+                <span class="stepper-words" id="ending-auto-word">auto</span>
+                <button class="stepper-button inherit-back" id="ending-auto" type="button" title="Back to automatic seconds" aria-label="Use automatic seconds" hidden>↺</button>
               </span>
             </label>
           </div>
@@ -299,7 +311,12 @@
               <button class="icon-button" id="start-view-clear" type="button" aria-label="Start on the whole trip" data-icon="close" hidden></button></span>
           </div>
           <p class="hint" id="start-view-note" hidden>Needs an opening: set its seconds above.</p>
-          <p class="hint">The opening flies from the whole trip to the first leg, the ending back out. 0 s turns either off.</p>
+          <div class="field field-row" id="end-shows-row"><span class="field-label">Ending shows</span>
+            <span class="inline-actions"><select id="end-shows" aria-label="Ending shows"></select>
+              <button class="button button-light" id="end-view-set" type="button" title="End the video on what the map shows inside the video frame now" hidden>Use the map's view</button></span>
+          </div>
+          <p class="hint" id="ending-hint" hidden></p>
+          <p class="hint">0 s turns the opening or ending off.</p>
           <details class="more" id="ending-timing">
             <summary>Camera timing <span class="more-value" data-summary="endingTiming"></span></summary>
             <label class="field field-row"><span class="field-label">Opening</span>
@@ -331,7 +348,7 @@
           <details class="more more-section video-more" id="route-section">
             <summary><span class="summary-title">Route &amp; photos</span><span class="summary-value" data-summary="route"></span></summary>
             <span class="field-label">Route ahead of the marker</span>
-          <div class="segmented" role="radiogroup" aria-label="Route ahead of the marker">
+          <div class="segmented segmented-fit" role="radiogroup" aria-label="Route ahead of the marker">
             <label><input type="radio" name="ahead" value="show" data-bind="video.routeAhead"><span>Show</span></label>
             <label><input type="radio" name="ahead" value="faint" data-bind="video.routeAhead"><span>Faint</span></label>
             <label><input type="radio" name="ahead" value="hide" data-bind="video.routeAhead"><span>Draw as it goes</span></label>
@@ -375,7 +392,7 @@
               <label class="field field-row"><span class="field-label">Video speed</span>
                 <span class="stepper">
                   <button class="stepper-button" type="button" data-step="-1" aria-label="Slower" data-icon="remove" data-icon-size="20"></button>
-                  <span class="sfield"><input class="stepper-input" type="number" inputmode="decimal" min="1" max="120" step="1" data-bind="timing.scale" aria-label="Seconds of video per hour of trip"><span class="stepper-unit">s</span></span>
+                  <span class="sfield"><input class="stepper-input" type="number" inputmode="decimal" min="1" max="120" step="1" data-bind="timing.scale" data-decimals="2" aria-label="Seconds of video per hour of trip"><span class="stepper-unit">s</span></span>
                   <button class="stepper-button" type="button" data-step="1" aria-label="Faster" data-icon="add" data-icon-size="20"></button>
                 </span>
                 <span class="stepper-words">per trip hour</span>
@@ -436,56 +453,89 @@
         </section>
       </aside>
 
-      <main class="map-area" aria-label="Map">
-        <div class="map-stage">
-          <div id="editor-map" class="editor-map"></div>
-          <p class="map-busy" id="map-busy" role="status" aria-live="polite" hidden><span class="spinner" aria-hidden="true"></span><span id="map-busy-text"></span><button type="button" class="map-busy-cancel" id="map-busy-cancel" hidden>Cancel</button></p>
-          <div class="frame-guide" id="frame-guide" hidden aria-hidden="true"><div class="frame-box" id="frame-box"><span class="frame-label" id="frame-label"></span><span class="frame-marker" id="frame-marker" hidden><span class="frame-ahead" id="frame-ahead"></span><span class="frame-marker-label" id="frame-marker-label">marker</span></span></div></div>
-          <div class="map-tools">
-            <button class="button button-light trip-check" id="trip-check" type="button" title="Trip check" hidden></button>
-            <button class="button button-light" id="edit-button" type="button" aria-pressed="false" title="Click the map to add stops, drag pins (E)"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19.5h4l10-10-4-4-10 10z"/><path d="M13 7l4 4"/></svg><span class="tool-label">Edit on map</span></button>
-            <button class="button button-light" id="fit-button" type="button" title="Fit the trip on the map (F)"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 9.5v-5h5M19.5 9.5v-5h-5M4.5 14.5v5h5M19.5 14.5v5h-5"/></svg><span class="tool-label">Fit</span></button>
-            <button class="button button-light desktop-only" id="mini-button" type="button" aria-pressed="false" title="A small video that plays while you edit"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6.5" width="17" height="11" rx="1.5"/><path class="filled" d="M10.5 9.5v5l4-2.5z"/></svg><span class="tool-label">Mini</span></button>
-            <button class="button button-primary preview-button" id="preview-button" type="button" disabled title="Preview & export (P)"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path class="filled" d="M8.6 5.2v13.6L19.6 12z"/></svg><span class="tool-label">Preview &amp; export</span></button>
+      <main class="map-area" aria-label="Map and video" data-view="map">
+        <!-- The picture: the map, and over it the video (Map | Video in the dock). -->
+        <div class="picture-area">
+          <div class="map-stage">
+            <div id="editor-map" class="editor-map"></div>
+            <p class="map-busy" id="map-busy" role="status" aria-live="polite" hidden><span class="spinner" aria-hidden="true"></span><span id="map-busy-text"></span><button type="button" class="map-busy-cancel" id="map-busy-cancel" hidden>Cancel</button></p>
+            <div class="frame-guide" id="frame-guide" hidden aria-hidden="true"><div class="frame-box" id="frame-box"><span class="frame-label" id="frame-label"></span><span class="frame-marker" id="frame-marker" hidden><span class="frame-ahead" id="frame-ahead"></span><span class="frame-marker-label" id="frame-marker-label">marker</span></span></div></div>
+            <div class="map-tools">
+              <button class="button button-light trip-check" id="trip-check" type="button" title="Trip check" hidden></button>
+              <button class="button button-light" id="edit-button" type="button" aria-pressed="false" title="Click the map to add stops, drag pins (E)"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19.5h4l10-10-4-4-10 10z"/><path d="M13 7l4 4"/></svg><span class="tool-label">Edit on map</span></button>
+              <button class="button button-light" id="fit-button" type="button" title="Fit the trip on the map (F)"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 9.5v-5h5M19.5 9.5v-5h-5M4.5 14.5v5h5M19.5 14.5v5h-5"/></svg><span class="tool-label">Fit</span></button>
+              <button class="button button-light" id="items-button" type="button" aria-pressed="false" data-icon="videocam" data-icon-size="18"><span class="tool-label">Items</span></button>
+              <button class="button button-primary preview-button" id="preview-button" type="button" disabled title="Preview & export (P)"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path class="filled" d="M8.6 5.2v13.6L19.6 12z"/></svg><span class="tool-label">Preview &amp; export</span></button>
+            </div>
+            <p class="zoom-readout" id="zoom-readout" aria-live="off">Zoom 2.5</p>
+            <p class="sr-only" id="items-said" role="status"></p>
+            <p class="map-hint" id="map-hint" hidden>Edit mode: tap the map to add a stop, tap the route to bend it through that point, drag pins and pictures to move them, tap another team's dot to send this team there too.</p>
           </div>
-          <div class="mini-preview" id="mini-preview" hidden title="Open the preview"><div class="stage" id="mini-stage"></div><button class="icon-button mini-close" id="mini-close" type="button" aria-label="Close the small video" data-icon="close"></button></div>
-          <p class="zoom-readout" id="zoom-readout" aria-live="off">Zoom 2.5</p>
-          <p class="map-hint" id="map-hint" hidden>Edit mode: tap the map to add a stop, tap the route to bend it through that point, drag pins and pictures to move them, tap another team's dot to send this team there too.</p>
+          <div class="player" id="player" role="region" aria-label="Video" hidden>
+            <div class="player-screen" id="player-screen"><div class="stage" id="stage"></div></div>
+          </div>
         </div>
-        <div class="timeline" id="timeline" aria-label="Timeline: drag the end of a leg to change its seconds" hidden></div>
 
-        <div class="player" id="player" hidden role="dialog" aria-modal="true" aria-label="Preview and export">
-          <div class="player-screen" id="player-screen"><div class="stage" id="stage"></div></div>
+        <!-- The dock: play, time and view, the timeline with the play head, and the video's tools. On phones it is only the timeline under the map, and all of it in the preview. -->
+        <div class="dock" id="dock">
           <div class="player-bar">
-            <button class="button button-round" id="play-button" type="button" aria-label="Play" data-icon="play_arrow" data-icon-size="24"></button>
-            <input class="scrubber" id="scrubber" type="range" min="0" max="1000" value="0" aria-label="Position" title="Position. Keys: , and . step one frame, with Shift one second">
-            <span class="time" id="time">0:00 / 0:00</span>
-            <span class="time camera-zoom" id="camera-zoom" title="Camera zoom at this moment"></span>
-            <select class="player-follow" id="player-follow" aria-label="Camera follows" hidden></select>
-            <select class="player-follow" id="part-select" aria-label="Which part to preview and export" hidden></select>
-            <div class="player-tools">
-              <button class="button button-light" id="parts-button" type="button" title="Cut the video into short parts" aria-haspopup="dialog" data-icon="content_cut">Parts</button>
+            <button class="button button-round" id="play-button" type="button" aria-label="Play" title="Play the video (Space)" data-icon="play_arrow" data-icon-size="24" disabled></button>
+            <span class="time" id="time"><span id="time-now">0:00</span> / <button class="time-total" id="time-total" type="button" title="Video length: click to change it" aria-haspopup="dialog" disabled>0:00</button></span>
+            <div class="segmented segmented-small view-switch" role="radiogroup" aria-label="What the picture shows">
+              <label title="Show the map, to edit on it (Esc)"><input type="radio" name="picture" id="view-map" value="map" checked><span>Map</span></label>
+              <label title="Show the video in place of the map"><input type="radio" name="picture" id="view-video" value="video" disabled><span>Video</span></label>
+            </div>
+            <!-- What can go at the play head (controller/addMenu.ts); on computers also the picked leg close up. -->
+            <button class="button button-light add-here" id="add-button" type="button" title="Add a camera move, wait, detour, camera switch or points at the play head (M)" aria-haspopup="menu" data-icon="add" disabled><span id="add-label">Add here</span></button>
+            <button class="button button-light" id="closeup-button" type="button" title="Close-up: everything on one leg, with its seconds" aria-label="Close-up" aria-expanded="false" aria-controls="leg-closeup" data-icon="view_timeline" disabled><span class="wide-only"> Close-up</span></button>
+            <select class="player-follow video-only" id="player-follow" aria-label="Camera follows" hidden></select>
+            <select class="player-follow video-only" id="part-select" aria-label="Which part to preview and export" hidden></select>
+            <div class="player-tools video-only">
+              <button class="button button-light" id="parts-button" type="button" title="Cut the video into short parts" aria-label="Parts" aria-haspopup="dialog" data-icon="content_cut"><span class="mid-only">Parts</span></button>
               <button class="button button-light" id="range-button" type="button" title="Export only a stretch: set where it starts and ends (I and O)" aria-expanded="false" aria-controls="range-bar">In/out</button>
-              <button class="button button-light" id="move-button" type="button" title="This moment: add or change a camera move, detour, wait, follow switch or points here (M)" aria-expanded="false" aria-controls="move-bar" aria-label="This moment" data-icon="more_time"><span class="wide-only"> Moment</span></button>
               <button class="button button-light" id="still-button" type="button" title="Save the frame on screen as a picture" aria-label="Save image" data-icon="image"><span class="wide-only"> Save image</span></button>
               <button class="button button-light" id="more-exports" type="button" title="More exports: perspectives, markers and chapters, pictures at every arrival" aria-haspopup="dialog" aria-label="More exports" data-icon="more_horiz" data-icon-size="24"><span class="wide-only"> More</span></button>
               <button class="button button-primary" id="export-button" type="button">Export MP4</button>
-              <button class="button button-round button-close" id="close-player" type="button" aria-label="Close preview" data-icon="close" data-icon-size="22"></button>
+            </div>
+            <button class="button button-round button-close" id="close-player" type="button" aria-label="Close preview" data-icon="close" data-icon-size="22"></button>
+          </div>
+          <!-- Drawn by view/timelineBar.ts, around the tracks; the play head over them (view/playhead.ts) stays in place. -->
+          <div class="timeline" id="timeline" role="group" aria-label="Timeline" hidden>
+            <div class="timeline-tracks" id="timeline-tracks">
+              <div class="timeline-ruler" aria-hidden="true"></div>
+              <div class="timeline-rows"></div>
+              <div class="timeline-plane" id="timeline-plane">
+                <span class="plane-out plane-before" hidden></span><span class="plane-out plane-after" hidden></span><span class="plane-range" hidden></span>
+                <input class="scrubber" id="scrubber" type="range" min="0" max="1000" value="0" aria-label="Play head" title="Play head. Keys: , and . step one frame, with Shift one second" disabled>
+                <span class="playhead" aria-hidden="true"><span class="playhead-line"></span><span class="playhead-bubble"></span></span>
+              </div>
             </div>
           </div>
-          <div class="range-bar" id="range-bar" hidden>
+          <div class="range-bar video-only" id="range-bar" hidden>
             <button class="button button-light button-small" id="mark-in" type="button" title="The clip starts here (I)">⇤ Set in</button>
-            <span class="range-text" id="range-text" role="status" aria-live="polite"></span>
             <button class="button button-light button-small" id="mark-out" type="button" title="The clip ends here (O)">Set out ⇥</button>
+            <span class="range-text" id="range-text" role="status" aria-live="polite"></span>
             <button class="link-button" id="clear-range" type="button" hidden>Whole video again</button>
           </div>
-          <div class="range-bar move-bar" id="move-bar" hidden></div>
-          <!-- Under the bar: the camera readout (here when the bar has room for one line, see styles.css) and the export estimate. -->
-          <div class="player-info"><span class="time camera-zoom camera-zoom-info" aria-hidden="true"></span><p class="export-status" id="export-status" role="status" aria-live="polite"></p></div>
-          <button class="button button-primary share-video" id="share-video" type="button" hidden>Share video…</button>
+          <!-- The close-up of one leg: drawn by view/legLanes.ts, except the play head over its lanes. -->
+          <section class="leg-closeup" id="leg-closeup" aria-label="Close-up of a leg" hidden>
+            <div class="closeup-head"></div>
+            <p class="sr-only" id="closeup-said" role="status"></p>
+            <div class="closeup-tracks" id="closeup-tracks">
+              <div class="timeline-ruler" aria-hidden="true"></div>
+              <div class="closeup-lanes"></div>
+              <div class="closeup-plane" aria-hidden="true"><span class="playhead"><span class="playhead-line"></span></span></div>
+            </div>
+          </section>
+          <!-- Under the bar: the camera readout and the export estimate. -->
+          <div class="player-info video-only"><span class="time camera-zoom" id="camera-zoom" title="Camera zoom at this moment"></span><p class="export-status" id="export-status" role="status" aria-live="polite"></p></div>
+          <p class="hint bar-hint video-only">Drag along the bar to move the play head. Tap a leg or a mark to change it.</p>
+          <button class="button button-primary share-video video-only" id="share-video" type="button" hidden>Share video…</button>
           <dialog class="shortcuts parts-panel" id="parts-panel" aria-labelledby="parts-title"></dialog>
           <dialog class="shortcuts parts-panel exports-panel" id="exports-panel" aria-labelledby="exports-title"></dialog>
         </div>
+        <!-- Where the preview covers the editor (phones): the item picked on the bar, changed with − and + (controller/phoneCard.ts). -->
+        <section class="phone-card video-only" id="phone-card" aria-label="Picked item" hidden></section>
       </main>
     </div>
 
@@ -496,7 +546,7 @@
     <dialog class="shortcuts" id="shortcuts" aria-labelledby="shortcuts-title">
       <div class="dialog-head"><h2 id="shortcuts-title">Keyboard shortcuts</h2><button class="icon-button" type="button" data-close aria-label="Close" data-icon="close"></button></div>
       <ul class="shortcut-list"></ul>
-      <p class="hint">They work when you're not typing in a field. In the preview: Space plays and pauses, <kbd>,</kbd> and <kbd>.</kbd> step one frame back or forward (with Shift a second; ← and → on the position slider too), I and O mark where an export starts and ends, M adds a camera move, Esc closes.</p>
+      <p class="hint">They work when you're not typing in a field. <kbd>Space</kbd> plays the video and pauses it; <kbd>,</kbd> and <kbd>.</kbd> step one frame back or forward (with Shift a second; ← and → on the play head too). M adds a camera move, a wait and more at the play head. While the video shows: I and O mark where an export starts and ends, Esc goes back to the map.</p>
     </dialog>
   </body>
 </html>

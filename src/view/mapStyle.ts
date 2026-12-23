@@ -1,6 +1,7 @@
 import type * as maplibregl from "maplibre-gl";
 import type { ExpressionSpecification, FilterSpecification, LayerSpecification, StyleSpecification, SymbolLayerSpecification } from "maplibre-gl";
 import type { Camera } from "../model/camera";
+import { acrossDateLine, normalizeLongitude, wrappedLongitudeDelta } from "../model/geo";
 import { legKey, stopById } from "../model/project";
 import type { Route } from "../model/Route";
 import { LAYERS, type LayerId } from "../model/themes";
@@ -412,7 +413,7 @@ function blend(a: string, b: string, share: number) {
 const line = (coordinates: LatLng[], properties: object): GeoJSON.Feature => ({
   type: "Feature",
   properties,
-  geometry: { type: "LineString", coordinates: coordinates.map(([lat, lng]) => [lng, lat]) },
+  geometry: { type: "LineString", coordinates: acrossDateLine(coordinates).map(([lat, lng]) => [lng, lat]) },
 });
 
 const point = ([lat, lng]: LatLng, properties: object): GeoJSON.Feature => ({
@@ -498,8 +499,8 @@ export interface TravelerMark {
   style?: string;
   /** A shadow on the ground in tilted views: how dark it is (0 or missing: none). */
   shadow?: number;
-  /** A Dot's pulse: where its ring is (0..1), drawn in the marker's colour. */
-  pulse?: number;
+  /** A Dot's pulse: where its ring is (0..1), its colour, and how strongly it shows while the marker turns into a Dot or out of one. */
+  pulse?: { phase: number; color: string; strength: number };
   /** Its size follows perspective in tilted views. */
   perspective?: boolean;
   /** The look of the leg before, fading out (share of the new look: `fade`). */
@@ -529,13 +530,16 @@ const smoothstep = (x: number) => {
 export function travelerData(marks: TravelerMark[], size: number, camera: Camera | null, overlap: Overlap = "side"): GeoJSON.FeatureCollection {
   const spacing = 44 * size;
   const scale = camera ? 512 * 2 ** camera.zoom : 0;
-  const toPixel = ([lat, lng]: LatLng): [number, number] => {
+  // Longitudes around the camera, so markers on both sides of the date line are neighbours.
+  const middleLng = camera?.center[1] ?? 0;
+  const toPixel = ([lat, place]: LatLng): [number, number] => {
+    const lng = middleLng + wrappedLongitudeDelta(middleLng, place);
     const sin = Math.sin((lat * Math.PI) / 180);
     return [((lng + 180) / 360) * scale, (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * scale];
   };
   const toLatLng = ([x, y]: [number, number]): LatLng => {
     const n = Math.PI - (2 * Math.PI * y) / scale;
-    return [(180 / Math.PI) * Math.atan(Math.sinh(n)), (x / scale) * 360 - 180];
+    return [(180 / Math.PI) * Math.atan(Math.sinh(n)), normalizeLongitude((x / scale) * 360 - 180)];
   };
   const count = marks.length;
   const pixels = marks.map((mark) => toPixel(mark.point));
@@ -613,7 +617,7 @@ export function travelerData(marks: TravelerMark[], size: number, camera: Camera
     image: travelerIcon(mark.icon, mark.color, mark.image, mark.mode, mark.style),
     ...(mark.from && (mark.fade ?? 1) < 1 ? { imageFrom: travelerIcon(mark.from.icon, mark.from.color, mark.from.image, mark.from.mode, mark.from.style), fade: mark.fade } : {}),
     ...(mark.shadow ? { shadow: mark.shadow } : {}),
-    ...(mark.pulse !== undefined ? { pulse: mark.pulse, pulseColor: mark.color } : {}),
+    ...(mark.pulse !== undefined ? { pulse: mark.pulse.phase, pulseColor: mark.pulse.color, pulseStrength: mark.pulse.strength } : {}),
     ...(mark.perspective ? { perspective: 1 } : {}),
     size,
     opacity: opacity[i],

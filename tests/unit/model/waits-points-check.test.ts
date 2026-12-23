@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildTimeline } from "../../../src/model/clock";
 import { checkTrip } from "../../../src/model/check";
 import { scoresAt, signed, timedAwards } from "../../../src/model/points";
-import { MAX_WAITS, carryMoves, editWaits, timedWaits, waitSpans, waitedProgress } from "../../../src/model/waits";
+import { MAX_WAITS, carryMoves, editWaits, freeWaitAt, timedWaits, waitSpans, waitedProgress, waitWords } from "../../../src/model/waits";
 import { itemMoments } from "../../../src/model/itemMoment";
 import { easedProgress } from "../../../src/model/geo";
 import type { Leg, LegWait } from "../../../src/model/types";
@@ -46,13 +46,31 @@ describe("waits along a leg", () => {
     expect(spans[0].end - spans[0].start).toBeCloseTo(spans[1].end - spans[1].start, 9);
   });
 
-  it("editing tidies waits: whole percents within 5-95 %, 5 % apart, seconds 0.5-30, at most four", () => {
+  it("editing tidies waits: tenths of a percent within 5-95 %, 5 % apart, seconds 0.5-30, at most four", () => {
     const leg = { waits: [] as LegWait[], keys: [] as { at: number }[], easing: "ease" } as unknown as Leg;
     editWaits(leg, (w) => w.push(wait(0.123, 100), wait(0.99, 0.1), wait(0.125, 2), wait(0.5, 1), wait(0.6, 1), wait(0.7, 1)), 10);
     expect(leg.waits.length).toBeLessThanOrEqual(MAX_WAITS);
     expect(leg.waits.every((w) => w.at >= 0.05 && w.at <= 0.95 && w.seconds >= 0.5 && w.seconds <= 30)).toBe(true);
-    expect(leg.waits.every((w) => Math.abs(w.at * 100 - Math.round(w.at * 100)) < 1e-9)).toBe(true);
+    expect(leg.waits.every((w) => Math.abs(w.at * 1000 - Math.round(w.at * 1000)) < 1e-9)).toBe(true);
     for (let i = 1; i < leg.waits.length; i += 1) expect(leg.waits[i].at - leg.waits[i - 1].at).toBeGreaterThanOrEqual(0.049);
+  });
+
+  it("changing a wait's place never drops a wait: past its neighbour, or closer together at the end", () => {
+    // As the card steps it, with neighbours where a hand left them.
+    const waits = [wait(0.3, 1), wait(0.348, 2), wait(0.9, 3), wait(0.95, 4)];
+    const leg = { waits, keys: [], easing: "ease" } as unknown as Leg;
+    const step = (own: LegWait, by: number) => editWaits(leg, (w) => { own.at = freeWaitAt(w, Math.round((own.at + by) * 20) / 20, by, own) ?? own.at; }, 10);
+    const [first, , third] = waits;
+    waits[1].at = 0.396;
+    step(first, 0.05);
+    expect(first.at).toBe(0.45);
+    step(first, -0.05);
+    expect(first.at).toBe(0.3);
+    step(third, 0.05);
+    expect(leg.waits.map(({ seconds }) => seconds)).toEqual([1, 2, 3, 4]);
+    // Even when a caller asks for a place that is taken.
+    editWaits(leg, () => { third.at = 0.949; first.at = 0.94; }, 10);
+    expect(leg.waits.map(({ at }) => at)).toEqual([0.396, 0.85, 0.9, 0.95]);
   });
 
   it("the first wait carries camera moves along so they stay where the marker is, and the last wait undoes it", () => {
@@ -63,6 +81,14 @@ describe("waits along a leg", () => {
     expect(waitedProgress(keys[0].at, "linear", waits, 10)).toBeCloseTo(0.6, 1);
     carryMoves(keys, "linear", waits, [], 10);
     expect(keys[0].at).toBeCloseTo(0.6, 1);
+  });
+
+  it("the card says what a wait does to the way, and why it gets no longer", () => {
+    const words = (waits: LegWait[], index = 0) => waitWords(waits, index, 7.5).replaceAll("\u00a0", " ");
+    expect(words([wait(0.5, 3.5)])).toBe("Comes out of the leg's 7.5 s: the marker does the way in 4 s, 1.9 × as fast as without waits.");
+    expect(words([wait(0.3, 1), wait(0.6, 2)])).toBe("The leg's 2 waits take 3 s of its 7.5 s: the marker does the way in 4.5 s, 1.7 × as fast as without waits.");
+    expect(words([wait(0.5, 6)])).toBe("Comes out of the leg's 7.5 s: the marker does the way in 1.5 s, 5 × as fast as without waits. Waits take at most 80 % of a leg.");
+    expect(words([wait(0.3, 5), wait(0.6, 10)], 1)).toContain("so this one is 4 s long.");
   });
 
   it("puts waits with a caption in video time", () => {
@@ -133,7 +159,7 @@ describe("trip check", () => {
     const { project, team } = straightTrip([5, 5]);
     team.legs[0].mode = "gpx";
     project.video.credits = false;
-    const issues = checkTrip(project, none, [[{ depart: 0, arrive: 1, departEstimated: false, arriveEstimated: false, conflict: false }, { depart: 1, arrive: 2, departEstimated: false, arriveEstimated: false, conflict: true }]], 10);
+    const issues = checkTrip(project, none, [[{ depart: 0, arrive: 1, departEstimated: false, arriveEstimated: false, conflict: false, departAsked: 0, arriveAsked: 0 }, { depart: 1, arrive: 2, departEstimated: false, arriveEstimated: false, conflict: true, departAsked: 0, arriveAsked: 0 }]], 10);
     expect(issues.map((i) => i.level + ":" + i.text.replace(/Stop \d → Stop \d /, "")).sort()).toEqual([
       "info:Map credits are off: only for strictly private videos.",
       "warn:has no GPX track loaded.",

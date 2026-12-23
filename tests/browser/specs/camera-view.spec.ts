@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "../fixtures";
 import { fixedLegs, zoomAt } from "../camera";
-import { exportTimeout, exportTo, ffprobe, loadProject, MAGENTA_MARKER, openPreview, routeReady, saveProject, setBound, settle } from "../helpers";
+import { closePreview, exportTimeout, exportTo, ffprobe, loadProject, MAGENTA_MARKER, openPreview, routeReady, saveProject, setBound, settle } from "../helpers";
 
 const glyphs = readFileSync(fileURLToPath(new URL("../../fixtures/fonts/noto-sans-bold-0-255.pbf", import.meta.url)));
 
@@ -55,6 +55,14 @@ test("camera view: readouts, start view, still end, stop names, layer order", as
   expect(Math.abs(got.zoom - (shown + Math.log2(540 / boxSide))), `${JSON.stringify(got)} readout ${shown} box ${boxSide}`).toBeLessThan(0.15);
   await page.locator("#start-view-clear").click();
   await expect(page.locator("#start-view-name")).toHaveText("Whole trip");
+  // What the ending shows: the map's view is taken as it is now; the seconds are automatic again with one click.
+  await page.locator("#end-shows").selectOption({ label: "The map's view" });
+  await expect(page.locator("#ending-section .summary-value")).toContainText("ending off");
+  await page.locator("#ending-auto").click();
+  await expect(page.locator("#ending-section .summary-value")).toContainText("ending 3 s (auto) on your view");
+  const ends = (await saveProject(page)).video;
+  expect([ends.outro, ends.endShows, ends.endView]).toEqual([null, "view", got]);
+  await page.locator("#end-shows").selectOption({ label: "Automatic" });
 
   // The last frame stays as long as chosen.
   const short = { ...data, teams: [{ ...data.teams[0], stopIds: data.teams[0].stopIds.slice(0, 2), legs: data.teams[0].legs.slice(0, 1) }] };
@@ -63,7 +71,7 @@ test("camera view: readouts, start view, still end, stop names, layer order", as
   await loadProject(page, short); await settle(page);
   await openPreview(page);
   const holdPath = await exportTo(page, info.outputPath("end-hold.mp4"), exportTimeout(3));
-  await page.click("#close-player");
+  await closePreview(page);
   expect(Math.abs(ffprobe(holdPath).duration - 3), "1 s of trip and 2 s of still end").toBeLessThan(0.1);
 
   // Stop names keep clear of the marker when it arrives (it covered the start of the name).
@@ -81,7 +89,7 @@ test("camera view: readouts, start view, still end, stop names, layer order", as
     await page.click("#still-button");
     const path = info.outputPath(`names-${on}.png`);
     await (await dl).saveAs(path);
-    await page.click("#close-player");
+    await closePreview(page);
     return readFileSync(path).toString("base64");
   };
   const withNames = await still(true), without = await still(false);

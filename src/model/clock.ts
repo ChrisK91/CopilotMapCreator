@@ -1,17 +1,19 @@
-import { pathKm } from "./geo";
+import { endingSeconds } from "./ending";
+import { legKm } from "./geo";
 import { waitedProgress } from "./waits";
-import type { Route } from "./Route";
+import { Route } from "./Route";
 import { blendCurve, momentAt, totalDuration, type Moment } from "./timeline";
-import { legRuns } from "./runs";
+import { legRuns, singleRuns, type Run } from "./runs";
 import type { LatLng, Leg, LegMode, Project, Team } from "./types";
 
 // Trip clock: legs leave and arrive at times of day, like a timetable. Teams then wait,
 // start late, take detours and meet again simply because of their times. Trip time is
 // turned into video time by a scale, and quiet stretches (nobody moving) can be skipped.
-// All times are minutes after midnight of the first day; a time earlier than the one
-// before it counts as the next day.
+// All times are minutes after midnight of the first day. A time under 24 h says no day: earlier
+// than the one before it, it counts as the next day (model/legTimes.ts writes the day along once there is one).
 
-const DAY = 24 * 60;
+export const DAY = 24 * 60;
+export const dayOf = (minutes: number) => Math.floor(minutes / DAY);
 /** Teams start at 9:00 unless their first leg says otherwise. */
 export const DEFAULT_START = 9 * 60;
 /** A quiet stretch never takes longer than this in the video when skipping is on (seconds). */
@@ -32,6 +34,9 @@ export interface LegTimes {
   arriveEstimated: boolean;
   /** An entered time was too early (e.g. leaving before arriving) and was moved later. */
   conflict: boolean;
+  /** The entered times on their days, before they were moved later (without an entered one: the estimate). */
+  departAsked: number;
+  arriveAsked: number;
 }
 
 /** Rough travel time for a distance as the crow flies (roads and tracks wind: +30 %). */
@@ -40,13 +45,7 @@ export function travelMinutes(mode: LegMode, straightKm: number): number {
   return Math.max(1, Math.round((km / SPEED[mode]) * 60 + (EXTRA_MINUTES[mode] ?? 0)));
 }
 
-const kmCache = new WeakMap<LatLng[], number>();
-const lengthOf = (path: LatLng[] | undefined) => {
-  if (!path) return 0;
-  let km = kmCache.get(path);
-  if (km === undefined) kmCache.set(path, (km = pathKm(path)));
-  return km;
-};
+const lengthOf = (path: LatLng[] | undefined) => (path ? legKm(path) : 0);
 
 export const estimateMinutes = (leg: Leg, path: LatLng[] | undefined) =>
   Math.max(1, Math.round((lengthOf(path) / SPEED[leg.mode]) * 60 + (EXTRA_MINUTES[leg.mode] ?? 0)));
@@ -54,32 +53,108 @@ export const estimateMinutes = (leg: Leg, path: LatLng[] | undefined) =>
 /** Longest trip the clock can hold (times beyond the first day carry their day). */
 export const MAX_DAYS = 31;
 
+/** An entered time this much too early (minutes) counts as the same day, one earlier than that as the next day. */
+const TOO_EARLY = 6 * 60;
 /**
- * A time of day placed on the trip clock at or after `after`. Up to 6 hours earlier counts as the
- * same day (a typo or a too-early entry is pulled forward to `after`); earlier than that is the next day.
- * A time of 24 h or more already says its day (e.g. from photos), so only the "not before" rule applies.
+ * The day an entered time means when it can't be before `after`. Up to 6 hours earlier is the same day (a typo or a
+ * plan that no longer fits: the schedule pulls it forward to `after`); earlier than that is the next day.
+ * A time of 24 h or more already says its day (a trip of several days, photos).
  */
-function placeAfter(timeOfDay: number, after: number): number {
-  if (timeOfDay >= DAY) return Math.max(timeOfDay, after);
-  let value = timeOfDay + DAY * Math.floor(after / DAY);
-  if (value < after - 6 * 60) value += DAY;
-  return Math.max(value, after);
+export function askedTime(entered: number, after: number): number {
+  if (entered >= DAY) return entered;
+  const value = entered + DAY * Math.floor(after / DAY);
+  return value < after - TOO_EARLY ? value + DAY : value;
 }
 
-/** Departure and arrival of every leg of a team; missing times are estimated from distance and mode. */
-export function teamSchedule(team: Team, paths: LatLng[][] = []): LegTimes[] {
-  const times: LegTimes[] = [];
-  let clock = team.legs[0]?.depart ?? DEFAULT_START;
-  team.legs.forEach((leg, i) => {
-    const depart = leg.depart === null ? clock : placeAfter(leg.depart, clock);
-    const arrive = leg.arrive === null ? depart + estimateMinutes(leg, paths[i]) : placeAfter(leg.arrive, depart + 1);
-    const moved = (entered: number | null, placed: number) => entered !== null && (entered >= DAY ? placed !== entered : placed % DAY !== entered);
-    times.push({
-      depart, arrive, departEstimated: leg.depart === null, arriveEstimated: leg.arrive === null,
-      conflict: moved(leg.depart, depart) || moved(leg.arrive, arrive),
-    });
-    clock = arrive;
+/** Shares the minutes from `from` to `to` over the parts of a leg by their estimates: whole minutes when there are enough. Where each part ends. */
+function shareOut(from: number, to: number, estimates: number[]): number[] {
+  const all = estimates.reduce((sum, minutes) => sum + minutes, 0);
+  const least = Math.min(1, (to - from) / estimates.length);
+  let [sum, at] = [0, from];
+  return estimates.map((minutes, k) => {
+    sum += minutes;
+    const end = from + ((to - from) * sum) / all;
+    at = k === estimates.length - 1 ? to : Math.min(to - (estimates.length - 1 - k) * least, Math.max(at + least, least === 1 ? Math.round(end) : end));
+    return at;
   });
+}
+
+/**
+ * The times typed on parts of a run (from before a stop was hidden, or a leg was bent) that lie between its departure
+ * and its arrival, in order: `[2k]` is part k's departure, `[2k + 1]` its arrival. The others don't count.
+ */
+function timesWithin(legs: Leg[], { first, last }: Run, depart: number, until: number): Map<number, number> {
+  const kept = new Map<number, number>();
+  let clock = depart;
+  for (let k = first; k <= last; k += 1) {
+    for (const end of ["depart", "arrive"] as const) {
+      const entered = legs[k][end];
+      if (entered === null || (end === "depart" ? k === first : k === last)) continue;
+      // Right after the part's own arrival it can leave at once; else there is a way before it.
+      const from = end === "depart" && kept.has(2 * k - 1) ? clock : clock + 1;
+      const minutes = askedTime(entered, from);
+      if (minutes < from || minutes >= until) continue;
+      kept.set(2 * k + (end === "arrive" ? 1 : 0), minutes);
+      clock = minutes;
+    }
+  }
+  return kept;
+}
+
+/**
+ * Departure and arrival of every leg of a team; missing times are estimated from distance and mode. Legs joined at bend
+ * points (`runs`) are one leg: it arrives when its last part says so, however long the parts are estimated to take.
+ */
+export function teamSchedule(team: Team, paths: LatLng[][] = [], runs: Run[] = singleRuns(team.legs)): LegTimes[] {
+  const times: LegTimes[] = [];
+  const { legs } = team;
+  let clock = legs[0]?.depart ?? DEFAULT_START;
+  while (times.length < legs.length) {
+    const run = runs[times.length];
+    const { first, last } = run;
+    const entered = legs[first].depart, arrival = legs[last].arrive;
+    const departAsked = entered === null ? clock : askedTime(entered, clock);
+    const depart = Math.max(departAsked, clock);
+
+    let arriveAsked = arrival === null ? null : askedTime(arrival, depart + 1);
+    let within = timesWithin(legs, run, depart, arriveAsked === null ? Infinity : Math.max(arriveAsked, depart + 1));
+    if (arrival !== null && arrival < DAY && first < last) {
+      // A night at a bend point: the parts' own times go on to the next day, and the arrival comes after them.
+      const all = timesWithin(legs, run, depart, Infinity);
+      const [start, end] = [[...all.values()][0], [...all.values()].at(-1)];
+      if (start !== undefined && end !== undefined && dayOf(start) === dayOf(depart) && dayOf(end) > dayOf(arriveAsked!)) {
+        const after = arrival + DAY * dayOf(end);
+        if (after > end) [arriveAsked, within] = [after, all];
+      }
+    }
+    const arrive = arriveAsked === null ? null : Math.max(arriveAsked, depart + 1);
+
+    // Between two times that are known the parts share the way by their estimates; before a departure they wait.
+    const departs = [depart], arrives: number[] = [];
+    for (let k = first; k <= last;) {
+      const from = departs[k - first];
+      let to = k;
+      while (to < last && !within.has(2 * to + 1) && !within.has(2 * to + 2)) to += 1;
+      const estimates = legs.slice(k, to + 1).map((leg, i) => estimateMinutes(leg, paths[k + i]));
+      const free = from + estimates.reduce((sum, minutes) => sum + minutes, 0);
+      const known = to === last ? arrive : within.get(2 * to + 1);
+      shareOut(from, known ?? Math.min(free, within.get(2 * to + 2) ?? Infinity), estimates).forEach((end, i) => {
+        arrives.push(end);
+        departs.push(k + i === to ? within.get(2 * to + 2) ?? end : end);
+      });
+      k = to + 1;
+    }
+    clock = arrives[last - first];
+    for (let k = first; k <= last; k += 1) {
+      const [leaves, reaches] = [departs[k - first], arrives[k - first]];
+      const asked = { depart: k === first ? departAsked : leaves, arrive: k === last ? arriveAsked ?? reaches : reaches };
+      times.push({
+        depart: leaves, arrive: reaches,
+        departEstimated: k === first ? entered === null : !within.has(2 * k), arriveEstimated: k === last ? arrival === null : !within.has(2 * k + 1),
+        conflict: asked.depart !== leaves || asked.arrive !== reaches, departAsked: asked.depart, arriveAsked: asked.arrive,
+      });
+    }
+  }
   return times;
 }
 
@@ -98,6 +173,8 @@ export const formatWait = (minutes: number) =>
 class TimeMap {
   /** Pairs of [trip minute, video second], increasing. */
   private readonly points: [number, number][];
+  /** Quiet stretches that take less video than the scale says: [trip from, trip to]. */
+  readonly skipped: [number, number][] = [];
 
   constructor(schedules: LegTimes[][], secondsPerHour: number, skipQuiet: boolean) {
     const legs = schedules.flat();
@@ -119,7 +196,9 @@ class TimeMap {
     merged.forEach(([start, end], i) => {
       if (i > 0) {
         const quiet = start - merged[i - 1][1];
-        video += skipQuiet ? Math.min(quiet * perMinute, QUIET_MAX) : quiet * perMinute;
+        const skip = skipQuiet && quiet * perMinute > QUIET_MAX;
+        if (skip) this.skipped.push([merged[i - 1][1], start]);
+        video += skip ? QUIET_MAX : quiet * perMinute;
         this.points.push([start, video]);
       }
       video += (end - start) * perMinute;
@@ -168,9 +247,12 @@ export interface Timeline {
   duration: number;
   /** Trip clock (minutes) at a video time, or null in seconds mode. */
   clockAt(time: number): number | null;
+  /** The way back: the video time of a trip minute, or null in seconds mode. */
+  videoAt(minutes: number): number | null;
+  /** Quiet stretches the video hurries through, in video seconds and trip minutes (clock mode). */
+  skipped: { at: number; until: number; from: number; to: number }[];
   team(index: number, time: number): TeamFrame;
   meetUps: MeetUp[];
-  /** Video second at which each team arrives at each stop after its first (for arrival photos). */
   /** When each team reaches the end of each of its legs (`leg`), and how long it stays. */
   arrivals: { at: number; team: number; leg: number; stopId: string; hold: number }[];
   /** Per team, the leg times (clock mode only). */
@@ -187,11 +269,13 @@ export function buildTimeline(project: Project, routes: Route[], paths: LatLng[]
   const main = buildMainTimeline(project, routes, paths);
   const hasTrip = project.teams.some((team) => team.legs.length);
   const intro = hasTrip ? project.video.intro : 0;
-  const outro = hasTrip ? project.video.outro : 0;
+  const outro = hasTrip ? endingSeconds(project) : 0;
   const inner = (time: number) => Math.max(0, Math.min(main.duration, time - intro));
   return {
     duration: intro + main.duration + outro,
     clockAt: (time) => main.clockAt(inner(time)),
+    videoAt: (minutes) => { const at = main.videoAt(minutes); return at === null ? null : intro + at; },
+    skipped: main.skipped.map((quiet) => ({ ...quiet, at: quiet.at + intro, until: quiet.until + intro })),
     team: (index, time) => main.team(index, inner(time)),
     meetUps: main.meetUps.map((meetUp) => ({ ...meetUp, at: meetUp.at + intro })),
     arrivals: main.arrivals.map((arrival) => ({ ...arrival, at: arrival.at + intro })),
@@ -209,6 +293,7 @@ const smooth = (t: number) => {
 };
 
 type MainTimeline = Omit<Timeline, "phase">;
+const NO_ROUTE = new Route([]);
 
 /** The trip itself, in seconds mode or clock mode. */
 function buildMainTimeline(project: Project, routes: Route[], paths: LatLng[][][]): MainTimeline {
@@ -227,14 +312,17 @@ function buildMainTimeline(project: Project, routes: Route[], paths: LatLng[][][
     return {
       duration: Math.max(0, ...teams.map((team) => totalDuration(team.legs))),
       clockAt: () => null,
-      team: (index, time) => ({ moment: momentAt(time, teams[index].legs, routes[index], runs[index], project.video.camera), waiting: null }),
+      videoAt: () => null,
+      skipped: [],
+      // Without its route (not worked out yet) a team still has its times, only no place on the way.
+      team: (index, time) => ({ moment: momentAt(time, teams[index].legs, routes[index] ?? NO_ROUTE, runs[index], project.video.camera), waiting: null }),
       meetUps: [],
       arrivals,
       schedules: null,
     };
   }
 
-  const schedules = teams.map((team, t) => teamSchedule(team, paths[t]));
+  const schedules = teams.map((team, t) => teamSchedule(team, paths[t], runs[t]));
   const map = new TimeMap(schedules, timing.scale, timing.skipQuiet);
 
   function team(index: number, time: number): TeamFrame {
@@ -291,6 +379,8 @@ function buildMainTimeline(project: Project, routes: Route[], paths: LatLng[][][
   return {
     duration: map.duration,
     clockAt: (time) => map.toTrip(time),
+    videoAt: (minutes) => map.toVideo(minutes),
+    skipped: map.skipped.map(([from, to]) => ({ at: map.toVideo(from), until: map.toVideo(to), from, to })),
     team,
     meetUps: findMeetUps(teams, schedules).map(({ trip, stopId, teams: pair }) => ({ at: map.toVideo(trip), stopId, teams: pair })),
     arrivals: teams.flatMap((team, t) => schedules[t].map((times, i) => {
@@ -330,11 +420,12 @@ function findMeetUps(teams: Team[], schedules: LegTimes[][]) {
   return meetUps.sort((p, q) => p.trip - q.trip);
 }
 
-/** Departure of another team from the same stop, for "leave together with …". */
+/** Departures of other teams from the same stop once this team is there, for "leave together with …". */
 export function departuresFrom(project: Project, schedules: LegTimes[][], team: Team, stopIndex: number) {
   const stopId = team.stopIds[stopIndex];
+  const there = schedules[project.teams.indexOf(team)]?.[stopIndex - 1]?.arrive ?? -Infinity;
   return project.teams.flatMap((other, t) => {
     if (other === team) return [];
-    return other.stopIds.flatMap((id, i) => (id === stopId && schedules[t][i] ? [{ team: other, minutes: schedules[t][i].depart }] : []));
+    return other.stopIds.flatMap((id, i) => (id === stopId && schedules[t][i]?.depart >= there ? [{ team: other, minutes: schedules[t][i].depart }] : []));
   });
 }

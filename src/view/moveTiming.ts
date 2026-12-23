@@ -1,8 +1,6 @@
 import { MAX_MOVE_SECONDS } from "../model/project";
 import type { CameraKey } from "../model/types";
-import { h, stepper } from "./dom";
-
-let counter = 0;
+import { segmented, stepper } from "./dom";
 
 /**
  * "Takes" and "Timing" of a camera move: how long the move lasts (auto: the whole stretch since
@@ -10,18 +8,17 @@ let counter = 0;
  * starts there. Returns the two controls; the anchor shows only while the move has a length.
  */
 export function moveTiming(key: CameraKey, name: string, changed: () => void) {
-  const group = `move-anchor-${(counter += 1)}`;
-  const anchors = h("div", { class: "segmented segmented-small", role: "radiogroup", "aria-label": `When ${name} happens around its point`, hidden: !key.seconds },
-    ...([["end", "Ends here"], ["centre", "Centred"], ["start", "Starts here"]] as const).map(([value, text]) => {
-      const radio = h("input", { type: "radio", name: group, checked: (key.anchor ?? "end") === value, on: { change: () => { key.anchor = value; changed(); } } });
-      return h("label", {}, radio, h("span", {}, text));
-    }));
+  const anchors = segmented<"end" | "centre" | "start">({ value: key.anchor ?? "end", label: `When ${name} happens around its point`,
+    choices: [{ value: "end", text: "Ends here" }, { value: "centre", text: "Centred" }, { value: "start", text: "Starts here" }],
+    onChange: (value) => { key.anchor = value; changed(); } });
+  anchors.hidden = !key.seconds;
   const takes = stepper({
     value: key.seconds ?? 0, min: 0, max: MAX_MOVE_SECONDS, step: 0.5, unit: "s", label: `How long ${name} takes`,
     zeroLabel: "auto",
     onChange: (value) => {
       if (value > 0) { key.seconds = value; key.anchor ??= "end"; } else { delete key.seconds; delete key.anchor; }
       anchors.hidden = !key.seconds;
+      anchors.setValue(key.anchor ?? "end");
       changed();
     },
   });

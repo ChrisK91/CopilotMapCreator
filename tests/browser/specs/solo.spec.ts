@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { exportTimeout, ffprobe, GPX, legAuto, legMode, legSeconds, openPreview, openStop, routeReady, seconds, setBound, settle, solidPng, stageIdle } from "../helpers";
+import { closePreview, exportTimeout, ffprobe, GPX, legAuto, legMode, legSeconds, openPreview, openStop, routeReady, seconds, setBound, settle, solidPng, stageIdle } from "../helpers";
 
 // Solo demo: opening, ending, arrival photo, export in parts, pace, credits, GPX, old and invalid files, globe.
 test("demo, arrival photo, opening and ending, parts export, even pace, GPX, old and invalid files, globe", async ({ app: page }, info) => {
@@ -65,7 +65,7 @@ test("demo, arrival photo, opening and ending, parts export, even pace, GPX, old
   await page.keyboard.press("Escape");
   await expect(page.locator("#part-select")).toBeHidden();
   await expect(page.locator("#export-button")).toHaveText("Export MP4");
-  await page.click("#close-player");
+  await closePreview(page);
   await setBound(page, "timing.paceFactor", 1);
   await page.click("#tab-video");
   await page.locator('input[name="pace"][value="even"]').check({ force: true });
@@ -104,5 +104,5 @@ test("demo, arrival photo, opening and ending, parts export, even pace, GPX, old
   await settle(page);
   await openPreview(page);
   await stageIdle(page, () => page.locator("#scrubber").fill("300"));
-  await page.click("#close-player");
+  await closePreview(page);
 });

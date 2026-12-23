@@ -1,4 +1,7 @@
+import { ARROW_STEADY, usesShape } from "../model/project";
 import type { Project } from "../model/types";
+import { endingSeconds } from "../model/ending";
+import { endingWords } from "./endingField";
 import { isStandardFine } from "./markerShape";
 
 // The collapsed video sections say what they are set to, so nothing hides behind a closed section.
@@ -28,8 +31,9 @@ const OVERLAP_HINTS: Record<string, string> = {
 
 export function renderVideoSummaries(project: Project, photos: boolean) {
   const { video, timing } = project;
+  const outro = endingSeconds(project);
   const values: Record<string, string> = {
-    ending: `Opening ${seconds(video.intro)}${video.intro > 0 && video.startView ? " on your view" : ""} · ending ${seconds(video.outro)}${video.stats && video.outro > 0 ? " · distance card" : ""}${video.endHold !== 1 ? ` · last frame ${video.endHold} s` : ""}`,
+    ending: `Opening ${seconds(video.intro)}${video.intro > 0 && video.startView ? " on your view" : ""} · ending ${seconds(outro)}${outro > 0 ? `${video.outro === null ? " (auto)" : ""}${endingWords(project)}` : ""}${video.stats && outro > 0 ? " · distance card" : ""}${video.endHold !== 1 ? ` · last frame ${video.endHold} s` : ""}`,
     route: [
       { show: "Route shown", faint: "Route faint", hide: "Drawn as it goes" }[video.routeAhead],
       video.traveler.smooth > 0 ? (video.traveler.smooth > 50 ? "marker very smooth" : video.traveler.smooth > 20 ? "marker smooth" : "marker rounded") : "marker exact",
@@ -39,6 +43,7 @@ export function renderVideoSummaries(project: Project, photos: boolean) {
     marker: [
       isStandardFine(video.traveler) && video.traveler.shadowOpacity === 0.26 ? "Standard" : "Custom",
       { classic: "", edge: "", team: "team-colour ring", band: "colour band", white: "white ring" }[video.traveler.ring],
+      usesShape(project, "arrow") && video.traveler.steady !== ARROW_STEADY ? (video.traveler.steady > ARROW_STEADY ? "very steady arrow" : video.traveler.steady > 0 ? "" : "arrow follows every bend") : "",
       video.traveler.perspective ? "size by perspective" : "",
     ].filter(Boolean).join(" · "),
     timing: timing.mode === "clock" ? "Trip clock" : "Seconds per leg",

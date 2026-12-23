@@ -314,11 +314,11 @@ export function iconCanvas(name: string): HTMLCanvasElement | null {
 }
 
 /** Where an icon stands on its canvas (the map point, as shares) and how it casts a ground shadow. */
-export function iconGeometry(name: string) {
+export function iconGeometry(name: string): { anchor: [number, number]; ground: { dy: number; w: number } } {
   const [kind, ...parts] = name.split("|");
   const style = styleOf(kind, parts);
   const geometry = GEOMETRY[style?.shape ?? "round"];
-  return { anchor: geometry.anchor, shadow: geometry.shadow };
+  return { anchor: geometry.anchor, ground: geometry.shadow };
 }
 
 /**

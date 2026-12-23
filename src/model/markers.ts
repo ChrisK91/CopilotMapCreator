@@ -1,3 +1,4 @@
+import { endingSeconds } from "./ending";
 import { legRuns } from "./runs";
 import type { Timeline } from "./clock";
 import { cutDepartures, partTitle, type Part } from "./parts";
@@ -43,7 +44,8 @@ export function videoMarkers(project: Project, timeline: Timeline, clip: Clip): 
   const hasTrip = teams.some((team) => team.legs.length);
   if (hasTrip && !clip.part) {
     add(0, video.headline.trim() || "Opening", "opening");
-    if (video.outro) add(timeline.duration - video.outro, "Ending", "ending");
+    const outro = endingSeconds(project);
+    if (outro) add(timeline.duration - outro, "Ending", "ending");
   }
   // A named section is a chapter of the whole video (a part has its own opening marker).
   if (hasTrip && !clip.part) {

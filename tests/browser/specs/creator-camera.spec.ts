@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "../fixtures";
 import { creatorTrip, scrubSeconds } from "../creator";
-import { MAGENTA_MARKER, countPixels, loadProject, openLeg, openPreview, routeReady, saveProject, setBound, settle, stageIdle, stopMenu, openLegPanel, openItemCard, pickSegment } from "../helpers";
+import { closePreview, COMPUTER, COVERED, MAGENTA_MARKER, countPixels, loadProject, openLeg, openPreview, routeReady, saveProject, setBound, settle, stageIdle, stopMenu, openLegPanel, openItemCard, pickSegment } from "../helpers";
 
 const cameraZoom = async (page: any) => Number((await page.innerText("#camera-zoom")).split("Zoom ")[1].split(" ")[0]);
 
@@ -171,30 +171,26 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
   creatorTrip(data);
   const first = data.teams[0].legs[0];
   const total = 4 * data.teams[0].legs.length;
-  // A camera move added in the preview, at the moment on screen, with its zoom changed live.
+  // A camera move added in the preview, at the moment on screen, with its zoom changed live: "Add" and the card
+  // under the bar, where the preview covers the editor (on a computer: closeup.spec.ts).
   first.keys = [];
   await loadProject(page, data);
+  await page.setViewportSize(COVERED);
   await openPreview(page); await page.click("#play-button");
   await scrubSeconds(page, 2.0, total);
   await page.locator("#player").press("m");
-  const bar = page.locator("#move-bar");
-  const addHere = bar.getByRole("button", { name: "Camera move", exact: true });
-  await expect(bar).toBeVisible();
-  await expect(addHere).toBeVisible();
-  expect((await bar.locator(".moment-head").innerText()).toLowerCase()).toContain("leg 1 ·");
-  // The tool is "Moment" (it does more than camera moves), outlined while its bar is open.
-  const mb = page.locator("#move-button");
-  await expect(mb).toHaveAttribute("aria-label", "This moment");
-  expect((await mb.getAttribute("title")) ?? "").toMatch(/^This moment:/);
-  await expect(mb).toHaveAttribute("aria-expanded", "true");
-  expect(await mb.evaluate((b) => getComputedStyle(b).outlineStyle)).toBe("solid");
+  const bar = page.locator("#phone-card");
+  const menu = page.locator(".popover-add");
+  await expect(menu).toBeVisible();
+  expect((await menu.innerText()).toLowerCase()).toContain("leg 1 ·");
   const zoomBefore = await cameraZoom(page);
-  await addHere.click();
+  await menu.getByRole("menuitem", { name: /^Camera move/ }).click();
   await expect(bar).toContainText("Move 1");
   const zoomAdded = await cameraZoom(page);
   expect(Math.abs(zoomAdded - zoomBefore), `${zoomBefore} → ${zoomAdded}`).toBeLessThan(0.3);
   for (let i = 0; i < 4; i++) await bar.locator('button[aria-label="Less Zoom of move 1"]').click();
   await expect.poll(() => cameraZoom(page), { message: "changing its zoom shows at once" }).toBeLessThan(zoomAdded - 1);
+  await bar.locator(".phone-more > summary").click();
   // "Looks here" takes the view on screen as the place to look at; "Follows marker" gives it back.
   await bar.getByText("Looks here", { exact: true }).click();
   await expect(bar).toContainText("looks at this view");
@@ -202,8 +198,7 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
   await expect(bar).not.toContainText("looks at");
   await bar.getByRole("button", { name: "Use this view" }).click();
   await expect(bar.getByRole("button", { name: "Use this view" })).toBeVisible();
-  // Takes: the move's own length, and where it sits around its point.
-  await bar.locator("details.stop-more > summary").click();
+  // Takes: the move's own length, and where it sits around its point (three choices on one line, over the card's width).
   const takes = bar.locator('input[aria-label="How long move 1 takes"]');
   await expect(bar.getByText("Ends here", { exact: true })).toBeHidden();
   // "auto" is shown whole: the box was sized before the word was set and showed "a".
@@ -216,11 +211,11 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
   await motion.click();
   await page.getByRole("menuitemradio", { name: /Gentle/ }).click();
   await expect(motion).toContainText("Gentle");
-  await bar.getByRole("button", { name: "Play this move" }).click();
+  await bar.getByRole("button", { name: "Play this" }).click();
   await expect(page.locator("#play-button")).toHaveAttribute("aria-label", "Pause");
   await expect(page.locator("#play-button")).toHaveAttribute("aria-label", "Play", { timeout: 8000 });
-  if (!(await bar.isVisible())) await page.click("#move-button");
-  await page.click("#close-player");
+  await expect(bar, "the card stays while it plays").toBeVisible();
+  await closePreview(page);
   keys = (await saveProject(page)).teams[0].legs[0].keys;
   expect(keys).toHaveLength(1);
   expect(keys[0].at).toBeGreaterThan(0.2); expect(keys[0].at).toBeLessThan(0.8);
@@ -230,10 +225,11 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
   await expect(page.locator("#timeline .move-tick")).toHaveCount(1);
   await openPreview(page); await page.click("#play-button");
   await scrubSeconds(page, 2.0, total);
-  if (!(await bar.isVisible())) await page.click("#move-button");
+  await page.locator("#timeline .move-tick").click();
   await bar.getByRole("button", { name: "Remove move 1" }).click();
-  await expect(addHere).toBeVisible();
-  await page.click("#close-player");
+  await expect(bar).toBeHidden();
+  await closePreview(page);
+  await page.setViewportSize(COMPUTER);
 
   // Looking at a place far away lets the marker leave the frame.
   data.teams[0].image = await page.evaluate(MAGENTA_MARKER);
@@ -247,7 +243,7 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
     await page.click("#still-button");
     const path = info.outputPath(`creator-look-${seconds}.png`);
     await (await dl).saveAs(path);
-    await page.click("#close-player");
+    await closePreview(page);
     return countPixels(page, readFileSync(path), "r === 255 && g === 0 && b === 255");
   };
   const before = await pinkAt(0.4), looking = await pinkAt(3.5);

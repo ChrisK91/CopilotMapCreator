@@ -1,4 +1,4 @@
-import { pathKm } from "./geo";
+import { normalizeLongitude, pathKm, wrappedLongitudeDelta } from "./geo";
 import type { LegMode } from "./types";
 
 // A trip from photos: photos taken close together (in place and order) become one stop,
@@ -43,7 +43,8 @@ export function groupPhotos(photos: PhotoPoint[]): PhotoStop[] {
     if (current && km(current, photo) <= STOP_RADIUS_KM) {
       const n = current.photos.length;
       current.lat = (current.lat * n + photo.lat) / (n + 1);
-      current.lng = (current.lng * n + photo.lng) / (n + 1);
+      // The short way round, also for photos on both sides of the date line.
+      current.lng = normalizeLongitude(current.lng + wrappedLongitudeDelta(current.lng, photo.lng) / (n + 1));
       current.photos.push(index);
       current.lastLocal = photo.local;
       return;

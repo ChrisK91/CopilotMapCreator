@@ -13,6 +13,8 @@ export const test = base.extend<{ fakes: Fakes; app: Page; errors: string[] }>({
   /** The app, open on an empty project, with the fake servers behind it. */
   app: async ({ context, page, baseURL, fakes, errors }, use) => {
     await installFakes(context, fakes, baseURL!);
+    // The page's visitor counter (index.html) never leaves the test.
+    await context.route("https://analytics.chrisk91.me/**", (route) => route.fulfill({ contentType: "text/javascript", body: "" }));
     // The demo's shipped routes are real ones: tests route the demo in the fake world instead.
     await context.route(DEMO_PATHS, (route) => route.fulfill({ contentType: "text/javascript", body: "export default {};" }));
     // The chip over the map: what it said while the page waited for a server (window.__busySeen).

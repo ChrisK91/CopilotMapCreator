@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { differingPixels, loadProject, MAGENTA_MARKER, openPreview, routeReady, saveProject, settle, stageIdle } from "../helpers";
+import { closePreview, differingPixels, loadProject, MAGENTA_MARKER, openPreview, routeReady, saveProject, settle, stageIdle } from "../helpers";
 
 test.use({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
 
@@ -37,7 +37,8 @@ test("at zoom 15 the marker stays in view and steady in the preview", async ({ a
   const data = await saveProject(page);
   data.teams[0].image = await page.evaluate(MAGENTA_MARKER);
   for (const leg of data.teams[0].legs) Object.assign(leg, { camera: "follow", zoom: 15, duration: 10, autoDuration: false });
-  Object.assign(data.video, { headline: "", subtitle: "" });
+  // The caption shows the picture too, which would count as the marker.
+  Object.assign(data.video, { headline: "", subtitle: "", legCaption: false });
   await loadProject(page, data);
   await openPreview(page);
   await page.click("#play-button");
@@ -82,7 +83,7 @@ test("reopening the preview leaves no frozen marker and draws the travelled rout
     await stageIdle(page, () => page.locator("#scrubber").fill(at));
     await page.addStyleTag({ content: "#stage canvas.stage-overlay { opacity: 0 }" });
     const shot = await page.locator("#stage").screenshot();
-    await page.click("#close-player");
+    await closePreview(page);
     return shot;
   };
   await mapOnly("500");
@@ -101,13 +102,14 @@ test("the opening flight and a new leg keep the marker on screen and steady", as
   await routeReady(page);
   const data = await saveProject(page);
   data.teams[0].image = await page.evaluate(MAGENTA_MARKER);
-  Object.assign(data.video, { headline: "", subtitle: "", intro: 2 });
+  // The caption shows the picture too, which would count as the marker.
+  Object.assign(data.video, { headline: "", subtitle: "", legCaption: false, intro: 2 });
   Object.assign(data.video.camera, { mode: "follow", zoom: 11, lookAhead: 0.25, offsetY: 0.15 });
   data.teams[0].legs.forEach((leg: any, i: number) => Object.assign(leg, { camera: "auto", zoom: i === 0 ? 11 : i % 2 ? 8 : 6, duration: 4, hold: 0, autoDuration: false }));
   await loadProject(page, data);
   await openPreview(page);
   await page.click("#play-button");
-  const total = 2 + 4 * data.teams[0].legs.length + data.video.outro;
+  const total = 2 + 4 * data.teams[0].legs.length + (data.video.outro ?? 3);
   const step = (seconds: number) => Math.round((seconds / total) * 1000);
   const opening = steadiness(await markerPath(page, step(0.5), step(1.95)));
   expect(opening.seen, "frames with the marker").toBe(opening.count);
@@ -115,4 +117,15 @@ test("the opening flight and a new leg keep the marker on screen and steady", as
   const leg = steadiness(await markerPath(page, step(8.5), step(11.5)));
   expect(leg.seen).toBe(leg.count);
   expect(leg.most, "new leg: largest move (px)").toBeLessThan(40);
+
+  // Flying over the date line on the flat map, the camera is on the other side of it first.
+  await closePreview(page);
+  data.video.view = "flat";
+  [[34.4, 135.2], [37.8, -122.4]].forEach(([lat, lng], i) => Object.assign(data.stops.find((stop: any) => stop.id === data.teams[0].stopIds[i]), { lat, lng }));
+  Object.assign(data.teams[0].legs[0], { mode: "flight", zoom: 3, via: [] });
+  await loadProject(page, data);
+  await openPreview(page);
+  await page.click("#play-button");
+  const crossing = steadiness(await markerPath(page, step(2.5), step(5.5)));
+  expect(crossing.seen, "over the date line: frames with the marker").toBe(crossing.count);
 });

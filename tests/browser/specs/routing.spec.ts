@@ -1,5 +1,5 @@
 import { DEMO_PATHS, expect, test } from "../fixtures";
-import { legMode, setMode, settle, statusSays, stopMenu, threeStops } from "../helpers";
+import { closePreview, legMode, setMode, settle, statusSays, stopMenu, threeStops } from "../helpers";
 
 // Modes, rail snapping and splitting, request reuse, failures and retries.
 test("modes, rail snapping, reuse, reload, splitting a long rail leg, failures and retries", async ({ app: page, fakes }) => {
@@ -71,7 +71,7 @@ test("modes, rail snapping, reuse, reload, splitting a long rail leg, failures a
   await expect(page.locator("#export-status")).toContainText("Waiting for the route");
   await page.click("#export-button");
   await expect(page.locator("#export-button")).toHaveText("Export MP4");
-  await page.click("#close-player");
+  await closePreview(page);
   await expect(page.locator("#trip-check.is-warn")).toBeVisible();
   await expect(flag.locator("svg.icon")).toHaveCount(1);
   expect(await flag.innerText()).not.toContain("⚠");

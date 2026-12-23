@@ -1,5 +1,5 @@
 import { test } from "../fixtures";
-import { openLeg, routeReady, scrubTo, settle, stageIdle, teamsOn, newProject, openLegPanel } from "../helpers";
+import { closePreview, openLeg, routeReady, scrubTo, settle, stageIdle, teamsOn, newProject, openLegPanel } from "../helpers";
 
 // Screenshots for UX reviews (desktop and phone, light and dark): empty start, demo, open leg, tabs, preview, team race.
 // On demand: it asserts almost nothing. Run it with E2E_SCREENS=1 (`E2E_SCREENS=1 npm run test:browser -- screens`); the
@@ -30,10 +30,14 @@ for (const [label, options] of [
         await page.locator("#preview-button").click(); await settle(page);
         await stageIdle(page, () => scrubTo(page, 400));
         await shot("6-preview");
-        // The Moment bar open at that moment (heading, buttons, reason line).
-        await page.evaluate("document.querySelector('#move-button').click()");
+        // What can go at that moment: "Add at …", with the close-up on a computer.
+        const phone = !(await page.locator("#closeup-button").isVisible());
+        if (!phone) await page.locator("#closeup-button").click();
+        await page.locator("#add-button").click();
         await shot("6b-moment");
-        await page.locator("#close-player").click();
+        await page.keyboard.press("Escape");
+        if (!phone) { await page.locator("#closeup-button").click(); }
+        await closePreview(page);
         await page.locator("#tab-route").click();
         await teamsOn(page);
         await newProject(page);

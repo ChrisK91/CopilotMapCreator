@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { openLeg, openPreview, routeReady, seconds, settle, openLegPanel, pickSegment } from "../helpers";
+import { closePreview, openLeg, openPreview, routeReady, seconds, settle, openLegPanel, pickSegment } from "../helpers";
 
 test("pace marks, label language, camera steps along a leg, parts without overviews", async ({ app: page }) => {
   await page.locator("text=Start from the demo").click();
@@ -50,7 +50,7 @@ test("pace marks, label language, camera steps along a leg, parts without overvi
   await page.locator("#scrubber").fill(String(Math.floor((1000 * (2 + 8.5 + 1.5)) / total)));
   await settle(page);
   expect(await page.innerText("#camera-zoom")).toMatch(/Zoom [789]/);
-  await page.click("#close-player");
+  await closePreview(page);
 
   // Parts without their own opening and ending.
   await openPreview(page);
@@ -67,5 +67,5 @@ test("pace marks, label language, camera steps along a leg, parts without overvi
   expect(seconds(without[1])).toBe(seconds(withOverview[1]) - 5);
   await page.locator("#parts-panel button", { hasText: "One video again" }).click();
   await page.keyboard.press("Escape");
-  await page.click("#close-player");
+  await closePreview(page);
 });

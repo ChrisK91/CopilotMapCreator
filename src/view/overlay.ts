@@ -1,3 +1,4 @@
+import { CARD_HEIGHT, CARD_RAISE, FRAME_PAD } from "../model/ending";
 import { decodedImage, fillCentered, iconCanvas, iconFrame } from "./images";
 interface Chip {
   icon: string;
@@ -80,25 +81,56 @@ function roundedRect(context: CanvasRenderingContext2D, x: number, y: number, w:
  * Draws the overlay. All sizes are in CSS pixels of the frame (short side 540) and
  * multiplied by `scale`, so preview and export look the same at any resolution.
  */
-/** A moving marker on screen: where (CSS pixels), which icon, how big and how visible. */
-export interface ScreenMarker {
-  x: number;
-  y: number;
+/** A marker's look on screen. Every shape has a canvas and an anchor of its own. */
+export interface MarkerLookOnScreen {
   icon: HTMLCanvasElement;
-  /** The previous leg's look while it fades into `icon` (share of the new look: `fade`). */
-  from?: HTMLCanvasElement;
-  fade?: number;
-  /** Display size in CSS pixels. */
+  /** Display size of the canvas in CSS pixels. */
   size: number;
-  opacity: number;
-  badge: string;
   /** The map point on the icon, as shares of it (x from the left, y from the top); the middle for the classic round marker. */
   anchor: [number, number];
-  fromAnchor?: [number, number];
-  /** A shadow on the ground in tilted views: its centre below the point and its half width (shares of the size), and the camera's tilt in degrees. */
-  shadow?: { dy: number; w: number; tilt: number; opacity: number };
-  /** A Dot's pulse: a ring in `color` that grows and fades as `phase` goes from 0 to 1. */
-  pulse?: { phase: number; color: string };
+  /** The ground shadow in tilted views: its centre below the point and its half width (shares of the size). */
+  ground: { dy: number; w: number };
+}
+
+/** A moving marker on screen: where (CSS pixels), its look and how visible. */
+export interface ScreenMarker extends MarkerLookOnScreen {
+  x: number;
+  y: number;
+  /** The previous leg's look while it fades into this one (share of the new look: `fade`). */
+  from?: MarkerLookOnScreen;
+  fade?: number;
+  opacity: number;
+  badge: string;
+  /** Shows the ground shadow: the camera's tilt in degrees, and how dark. */
+  shadow?: { tilt: number; opacity: number };
+  /** A Dot's pulse: a ring in `color` that grows and fades as `phase` goes from 0 to 1, around a dot of this size. */
+  pulse?: { phase: number; color: string; size: number; strength: number };
+}
+
+let blendCanvas: HTMLCanvasElement | null = null;
+
+/**
+ * One look dissolving into the next, each at its own size, drawn as one picture: where both cover
+ * the map it doesn't show through, and what only one of them covers fades out or in.
+ */
+function drawBlend(context: CanvasRenderingContext2D, scale: number, marker: ScreenMarker, from: MarkerLookOnScreen, fade: number) {
+  const boxes = ([[from, 1 - fade], [marker, fade]] as const).map(([look, share]) => {
+    const size = look.size * scale;
+    return { icon: look.icon, share, size, x: marker.x * scale - look.anchor[0] * size, y: marker.y * scale - look.anchor[1] * size };
+  });
+  const left = Math.floor(Math.min(...boxes.map(({ x }) => x)));
+  const top = Math.floor(Math.min(...boxes.map(({ y }) => y)));
+  blendCanvas ??= document.createElement("canvas");
+  // Setting the size also clears it.
+  blendCanvas.width = Math.ceil(Math.max(...boxes.map(({ x, size }) => x + size))) - left;
+  blendCanvas.height = Math.ceil(Math.max(...boxes.map(({ y, size }) => y + size))) - top;
+  const blend = blendCanvas.getContext("2d")!;
+  blend.globalCompositeOperation = "lighter";
+  for (const { icon, share, size, x, y } of boxes) {
+    blend.globalAlpha = share;
+    blend.drawImage(icon, x - left, y - top, size, size);
+  }
+  context.drawImage(blendCanvas, left, top);
 }
 
 /**
@@ -110,37 +142,32 @@ function drawMarkers(context: CanvasRenderingContext2D, scale: number, markers: 
   for (const marker of markers) {
     if (marker.opacity <= 0.01) continue;
     const size = marker.size * scale;
-    const draw = (icon: HTMLCanvasElement, alpha: number, anchor: [number, number]) => {
-      context.globalAlpha = Math.min(1, marker.opacity) * alpha;
-      context.drawImage(icon, marker.x * scale - anchor[0] * size, marker.y * scale - anchor[1] * size, size, size);
-    };
+    const { from, fade = 1 } = marker;
+    /** A length that changes with the look. */
+    const between = (of: (look: MarkerLookOnScreen) => number) => (from ? of(from) + (of(marker) - of(from)) * fade : of(marker)) * scale;
     if (marker.shadow && marker.shadow.tilt > 1) {
       // The ground shadow, flatter the more the view looks along the ground.
-      const rx = marker.shadow.w * size;
+      const rx = between((look) => look.ground.w * look.size);
       context.globalAlpha = Math.min(1, marker.opacity) * marker.shadow.opacity;
       context.fillStyle = "#000000";
       context.beginPath();
-      context.ellipse(marker.x * scale, marker.y * scale + marker.shadow.dy * size, rx, rx * (0.15 + 0.5 * Math.sin((marker.shadow.tilt * Math.PI) / 180)), 0, 0, Math.PI * 2);
+      context.ellipse(marker.x * scale, marker.y * scale + between((look) => look.ground.dy * look.size), rx, rx * (0.15 + 0.5 * Math.sin((marker.shadow.tilt * Math.PI) / 180)), 0, 0, Math.PI * 2);
       context.fill();
     }
     if (marker.pulse) {
-      // A ring leaves the dot, grows and fades (the dot's middle is the icon's middle).
-      const { phase, color } = marker.pulse;
-      const cx = marker.x * scale + (0.5 - marker.anchor[0]) * size;
-      const cy = marker.y * scale + (0.5 - marker.anchor[1]) * size;
-      context.globalAlpha = Math.min(1, marker.opacity) * 0.75 * (1 - phase);
+      // A ring leaves the dot, grows and fades (the dot's middle is the place).
+      const { phase, color, strength } = marker.pulse;
+      const dot = marker.pulse.size * scale;
+      context.globalAlpha = Math.min(1, marker.opacity) * 0.75 * (1 - phase) * strength;
       context.strokeStyle = color;
-      context.lineWidth = Math.max(1, size * 0.035);
+      context.lineWidth = Math.max(1, dot * 0.035);
       context.beginPath();
-      context.arc(cx, cy, size * (0.13 + 0.52 * phase), 0, Math.PI * 2);
+      context.arc(marker.x * scale, marker.y * scale, dot * (0.13 + 0.52 * phase), 0, Math.PI * 2);
       context.stroke();
     }
-    if (marker.from && marker.fade !== undefined) {
-      // The old look stays solid underneath, so the map doesn't show through halfway.
-      draw(marker.from, 1, marker.fromAnchor ?? marker.anchor);
-      draw(marker.icon, marker.fade, marker.anchor);
-    } else draw(marker.icon, 1, marker.anchor);
     context.globalAlpha = Math.min(1, marker.opacity);
+    if (from) drawBlend(context, scale, marker, from, fade);
+    else context.drawImage(marker.icon, marker.x * scale - marker.anchor[0] * size, marker.y * scale - marker.anchor[1] * size, size, size);
     if (marker.badge) {
       context.font = `700 ${12 * scale}px ${FONT}`;
       context.textAlign = "center";
@@ -212,7 +239,7 @@ function drawLines(context: CanvasRenderingContext2D, scale: number, lines: Scre
 
 export function drawOverlay(context: CanvasRenderingContext2D, width: number, height: number, scale: number, info: OverlayInfo, markers: ScreenMarker[] = [], lines: ScreenLine[] = []) {
   const u = (value: number) => value * scale;
-  const pad = u(22);
+  const pad = u(FRAME_PAD);
   context.save();
   drawLines(context, scale, lines);
   drawMarkers(context, scale, markers);
@@ -480,9 +507,9 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
     context.font = `900 ${u(44)}px ${FONT}`;
     const bigWidth = context.measureText(info.stats.big).width;
     const cardWidth = Math.max(bigWidth, smallWidth) + u(48);
-    const cardHeight = u(110);
+    const cardHeight = u(CARD_HEIGHT);
     const x = (width - cardWidth) / 2;
-    const y = height - pad - cardHeight - u(30);
+    const y = height - pad - cardHeight - u(CARD_RAISE);
     context.fillStyle = "rgba(17, 17, 17, 0.9)";
     roundedRect(context, x, y, cardWidth, cardHeight, u(14));
     context.fillStyle = "#ffffff";

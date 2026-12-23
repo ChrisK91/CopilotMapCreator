@@ -1,7 +1,7 @@
 import { MAX_DAYS } from "./clock";
 import { MAX_SWITCHES, tidySwitches } from "./follow";
 import { MAX_AWARDS } from "./points";
-import { MAX_WAITS, WAIT_NOTE } from "./waits";
+import { MAX_WAITS, onGrid, WAIT_NOTE } from "./waits";
 
 /** Grounds that key out cleanly: keying green, keying blue, magenta and black. */
 export const KEY_COLORS = ["#00b140", "#0047bb", "#ff00ff", "#000000"] as const;
@@ -57,6 +57,10 @@ export function createTeam(index: number): Team {
 /** Seconds a leg can take and the marker can pause at its end. Parts of a leg with bend points can be shorter than a second. */
 export const LEG_SECONDS = { min: 0.2, max: 60 };
 export const MAX_PAUSE = 30;
+/** How much longer or shorter automatic legs may be: the control goes from 0.25 to 4, a fitted video length can need more. */
+export const PACE_FACTOR = { min: 0.05, max: 25 };
+/** Trip clock: seconds of video per hour of trip. */
+export const CLOCK_SCALE = { min: 1, max: 120 };
 
 /** Most parts a video can be cut into. */
 export const MAX_PARTS = 32;
@@ -79,14 +83,16 @@ export function defaultVideo(): VideoSettings {
     stopNamePlace: "right",
     credits: true,
     routeAhead: "faint",
-    traveler: { show: true, size: 1, smooth: 12, shape: "round", ring: "edge", shadow: true, pulse: true, perspective: false, shadowOpacity: 0.26, ...MARKER_FINE },
+    traveler: { show: true, size: 1, smooth: 12, steady: ARROW_STEADY, shape: "round", ring: "edge", shadow: true, pulse: true, perspective: false, shadowOpacity: 0.26, ...MARKER_FINE },
     follow: "all",
     switches: [],
     news: "visit",
     overlap: "side",
     intro: 2,
-    outro: 3,
+    outro: null,
     startView: null,
+    endShows: "auto",
+    endView: null,
     introHold: 0.35,
     outroMove: 0.6,
     endHold: 1,
@@ -134,6 +140,11 @@ class InvalidProject extends Error {
 export const MARKER_SHAPES: readonly MarkerShape[] = ["round", "pin", "tile", "flag", "arrow", "dot", "float"];
 /** The marker's fine-tuning as standard: paints it exactly as without it. */
 export const MARKER_FINE: Readonly<MarkerFine> = { border: 1, icon: 1, iconX: 0, iconY: 0, badge: "auto", badgeSize: 1 };
+/** Seconds around a moment over which an arrow's direction is averaged, as standard. */
+export const ARROW_STEADY = 0.5;
+/** Whether any marker of the trip has this shape: the video's, a team's or a leg's. */
+export const usesShape = ({ video, teams }: Pick<Project, "video" | "teams">, shape: MarkerShape) =>
+  video.traveler.shape === shape || teams.some((team) => team.markerShape === shape || team.legs.some((leg) => leg.markerShape === shape));
 
 const isColor = (value: unknown): value is string => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
 const text = (value: unknown, max: number, fallback = "") => typeof value === "string" ? value.slice(0, max) : fallback;
@@ -213,6 +224,10 @@ function readLeg(raw: any): Leg {
 
 /** Most camera stops on one leg (or run of legs joined at bend points). */
 export const MAX_CAMERA_STOPS = 4;
+/** Camera detours are at least this share apart. */
+export const STOP_APART = 0.005;
+/** Whether two detours would be too near each other. Exactly `STOP_APART` is not, whatever the rounding makes of it. */
+export const stopsClash = (a: number, b: number) => Math.abs(a - b) < STOP_APART - 1e-9;
 
 /** Most camera moves along one leg. */
 export const MAX_CAMERA_KEYS = 8;
@@ -233,7 +248,7 @@ function readKeys(raw: unknown): CameraKey[] {
     }))
     .sort((a, b) => a.at - b.at)
     // Two moves at the same point would be a hard cut: the later one moves on a little.
-    .map((key, i, keys) => (i > 0 && key.at - keys[i - 1].at < 0.01 ? Object.assign(key, { at: Math.min(0.99, keys[i - 1].at + 0.01) }) : key));
+    .map((key, i, keys) => (i > 0 && key.at - keys[i - 1].at < 0.01 - 1e-9 ? Object.assign(key, { at: Math.min(0.99, keys[i - 1].at + 0.01) }) : key));
 }
 
 /**
@@ -263,7 +278,7 @@ function readCameraStops(raw: unknown): CameraStop[] {
       if (look === "stop" && read.turnBy === undefined) read.turnBy = 90;
       if (look === "place" && read.zoom === undefined) read.zoom = 10;
       return {
-        at: Math.round(number(stop.at, 0.01, 1, 0.5) * 1000) / 1000,
+        at: onGrid(number(stop.at, 0.01, 1, 0.5)),
         hold: number(stop.hold, 0, 30, 3),
         flyIn: number(stop.flyIn, 0.5, 5, 1.5),
         flyOut: number(stop.flyOut, 0.5, 5, 1.5),
@@ -272,7 +287,7 @@ function readCameraStops(raw: unknown): CameraStop[] {
     })
     .filter((stop): stop is CameraStop => stop !== null)
     .sort((a, b) => a.at - b.at);
-  return stops.filter((stop, i) => i === 0 || stop.at - stops[i - 1].at >= 0.005).slice(0, MAX_CAMERA_STOPS);
+  return stops.filter((stop, i) => i === 0 || !stopsClash(stop.at, stops[i - 1].at)).slice(0, MAX_CAMERA_STOPS);
 }
 
 /** Waits along a leg: valid ones only, at most `MAX_WAITS`, sorted, at least 5 % apart. */
@@ -280,7 +295,7 @@ function readWaits(raw: unknown): LegWait[] {
   if (!Array.isArray(raw)) return [];
   const waits = raw.filter((wait) => wait && typeof wait === "object" && typeof wait.at === "number" && Number.isFinite(wait.at) && typeof wait.seconds === "number" && Number.isFinite(wait.seconds))
     .slice(0, MAX_WAITS)
-    .map((wait): LegWait => ({ at: Math.round(number(wait.at, 0.05, 0.95, 0.5) * 100) / 100, seconds: number(wait.seconds, 0.5, 30, 2), note: text(wait.note, 1000).trim().slice(0, WAIT_NOTE).trim() }))
+    .map((wait): LegWait => ({ at: onGrid(number(wait.at, 0.05, 0.95, 0.5)), seconds: number(wait.seconds, 0.5, 30, 2), note: text(wait.note, 1000).trim().slice(0, WAIT_NOTE).trim() }))
     .sort((a, b) => a.at - b.at);
   return waits.filter((wait, i) => i === 0 || wait.at - waits[i - 1].at >= 0.049);
 }
@@ -318,8 +333,8 @@ function readTiming(raw: any): TimingSettings {
   return {
     mode: oneOf(raw?.mode, ["seconds", "clock"] as const, timing.mode),
     pace: oneOf(raw?.pace, ["distance", "even"] as const, timing.pace),
-    paceFactor: number(raw?.paceFactor, 0.25, 4, timing.paceFactor),
-    scale: number(raw?.scale, 1, 120, timing.scale),
+    paceFactor: number(raw?.paceFactor, PACE_FACTOR.min, PACE_FACTOR.max, timing.paceFactor),
+    scale: number(raw?.scale, CLOCK_SCALE.min, CLOCK_SCALE.max, timing.scale),
     skipQuiet: bool(raw?.skipQuiet, timing.skipQuiet),
     showClock: bool(raw?.showClock, timing.showClock),
     showWaiting: bool(raw?.showWaiting, timing.showWaiting),
@@ -406,6 +421,8 @@ function readVideo(v: any = {}): VideoSettings {
     credits: bool(v.credits, video.credits),
     routeAhead: oneOf(v.routeAhead, ["show", "faint", "hide"] as const, video.routeAhead),
     traveler: { show: bool(v.traveler?.show, true), size: number(v.traveler?.size, 0.5, 2, 1), smooth: number(v.traveler?.smooth, 0, 120, 0),
+      // Files from before: the arrow follows every bend, as it did.
+      steady: number(v.traveler?.steady, 0, 3, 0),
       // Files from before the marker shapes keep today's round marker and its classic ring, without a shadow.
       shape: oneOf(v.traveler?.shape, MARKER_SHAPES, "round"),
       ring: oneOf(v.traveler?.ring, ["classic", "edge", "team", "band", "white"] as const, "classic"),
@@ -430,8 +447,11 @@ function readVideo(v: any = {}): VideoSettings {
     overlap: oneOf(v.overlap === "merge" ? "group" : v.overlap, ["group", "side", "combine"] as const, video.overlap),
     // Older files had no opening or ending; keep them that way.
     intro: number(v.intro, 0, 10, 0),
-    outro: number(v.outro, 0, 10, 0),
+    outro: v.outro === null ? null : number(v.outro, 0, 10, 0),
     startView: readStartView(v.startView),
+    // "The map's view" without a clear view is the automatic ending.
+    endShows: v.endShows === "view" && !readStartView(v.endView) ? "auto" : oneOf(v.endShows, ["auto", "turn", "view", "stop"] as const, "auto"),
+    endView: readStartView(v.endView),
     introHold: number(v.introHold, 0, 0.8, video.introHold),
     outroMove: number(v.outroMove, 0.2, 1, video.outroMove),
     endHold: number(v.endHold, 0, 5, video.endHold),
@@ -724,6 +744,20 @@ export function readStyle(data: any): { name: string; theme: MapTheme } {
   return { name: text(data.name, 30, "Shared style").trim() || "Shared style", theme: readTheme(data.theme) };
 }
 
+// --- Teams --------------------------------------------------------------------
+
+/** Takes a team out of the trip, with its stops and what pointed at it. A camera switch to it shows everyone, as when the file is opened again. */
+export function removeTeam(project: Project, index: number): Team {
+  const [removed] = project.teams.splice(index, 1);
+  const { video } = project;
+  if (video.follow === removed.id) video.follow = "all";
+  for (const item of video.switches) if (item.follow === removed.id) item.follow = "all";
+  tidySwitches(video);
+  if (video.sectionTeam === removed.id) video.sectionTeam = null;
+  pruneStops(project);
+  return removed;
+}
+
 // --- Moving and removing stops ------------------------------------------------
 // A stop keeps the leg that leads to it: moved, it takes that leg along, so a flight stays the
 // flight to the same airport. A leg whose start changed can't keep a GPX track (it no longer
@@ -768,7 +802,7 @@ export function removeStopFromTeam(team: Team, index: number): number {
   return next && index < team.stopIds.length && newStart(next) ? 1 : 0;
 }
 
-/** A start view from a file; anything that isn't a clear view means "the whole trip". */
+/** A start or end view from a file; anything that isn't a clear view means "the whole trip". */
 function readStartView(raw: any): StartView | null {
   if (!raw || typeof raw !== "object" || !Array.isArray(raw.center)) return null;
   const [lat, lng] = raw.center;

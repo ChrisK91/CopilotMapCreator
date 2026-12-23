@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { loadProject, openLeg, openPreview, saveProject, settle, stopMenu } from "../helpers";
+import { closePreview, loadProject, openLeg, openPreview, saveProject, settle, stopMenu } from "../helpers";
 
 // Sections: named parts of the trip, the export cuts the person made in the list.
 const PLACES: [string, number, number][] = [["Berlin", 52.52, 13.4], ["Dresden", 51.05, 13.74], ["Prague", 50.08, 14.43], ["Vienna", 48.21, 16.37], ["Salzburg", 47.8, 13.04], ["Munich", 48.14, 11.58]];
@@ -79,7 +79,7 @@ test("sections: made in the list, named, folded, joined with Undo, kept in files
   await page.locator(".popover-item", { hasText: "Watch from here" }).click();
   await expect(page.locator("#player")).toBeVisible();
   expect(Number((await page.locator("#scrubber").getAttribute("data-time")) ?? "0")).toBeGreaterThan(5);
-  await page.click("#close-player");
+  await closePreview(page);
 
   // Files keep the sections, with their names, and the parts are named after them.
   const saved = await saveProject(page);
@@ -100,7 +100,7 @@ test("sections: made in the list, named, folded, joined with Undo, kept in files
   await page.locator("#parts-panel .stepper-input").blur();
   await page.locator("#parts-panel button", { hasText: "Split automatically" }).click();
   await page.keyboard.press("Escape");
-  await page.click("#close-player");
+  await closePreview(page);
   const split = await saveProject(page);
   expect(Object.values(split.video.sections).map((s: any) => s.name).sort()).toEqual(["Alps", "Coast and cities", "Mountains"]);
   await expect(heads).toHaveCount(3);
@@ -165,7 +165,7 @@ test("section titles: a card as the team leaves, off by default, named bands on 
   await scrubAfter(1);
   await settle(page);
   expect((await cardPixels()).dark).toBe(false);
-  await page.click("#close-player");
+  await closePreview(page);
 
   await heads.nth(1).locator('button[title="More actions"]').click();
   await page.locator(".popover-item", { hasText: "Show as title in the video" }).click();
@@ -180,7 +180,7 @@ test("section titles: a card as the team leaves, off by default, named bands on 
   await scrubAfter(4);
   await settle(page);
   expect(await cardPixels(), "and gone after 2.5 s").toEqual({ dark: false, headline: true });
-  await page.click("#close-player");
+  await closePreview(page);
 
   // The card is a setting of the section: Undo takes it back, Redo and the file keep it.
   await page.locator("#undo-button").click();
@@ -213,7 +213,7 @@ test("sections of two teams: made in the list of the team they follow, which can
   await page.locator(".section-note button").click();
   await expect(page.locator("#parts-panel .parts-team")).toBeFocused();
   await page.keyboard.press("Escape");
-  await page.click("#close-player");
+  await closePreview(page);
   expect(await offered(1), "Blue's list shows no headers").toBe(0);
   // Its trip can't be edited as text while another team shares its stops: the dialog says why.
   await page.click("#menu summary");
@@ -224,7 +224,7 @@ test("sections of two teams: made in the list of the team they follow, which can
   await page.click("#parts-button");
   await page.locator("#parts-panel select").selectOption({ label: "Blue" });
   await page.keyboard.press("Escape");
-  await page.click("#close-player");
+  await closePreview(page);
   await expect(page.locator(".section-note")).toHaveCount(0);
   await expect(heads).toHaveCount(2);
   // On a phone its buttons are as big as a thumb needs.

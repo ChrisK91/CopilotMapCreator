@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closestWithin, easedProgress, greatCirclePath, normalizeLongitude, pathKm, sampleCoordinates, splitAtWaypoints, uneasedProgress, validPoint, wrappedLongitudeDelta } from "../../../src/model/geo";
+import { boxToReveal, closestWithin, crossesSeam, easedProgress, greatCirclePath, normalizeLongitude, pathKm, sampleCoordinates, splitAtWaypoints, uneasedProgress, validPoint, wrappedLongitudeDelta } from "../../../src/model/geo";
 import type { LatLng } from "../../../src/model/types";
 
 describe("geo", () => {
@@ -13,6 +13,13 @@ describe("geo", () => {
     expect(wrappedLongitudeDelta(-170, 170)).toBe(-20);
     expect(normalizeLongitude(190)).toBe(-170);
     expect(normalizeLongitude(-190)).toBe(170);
+  });
+
+  it("a flight's arc has its gap only where it comes back in on the other side of the view", () => {
+    expect(crossesSeam(13, -168, -166)).toBe(true);
+    expect(crossesSeam(-166, 13, 15)).toBe(true);
+    expect(crossesSeam(180, 179, -179)).toBe(false);
+    expect(crossesSeam(13, 179, -179)).toBe(false);
   });
 
   it("pathKm measures Berlin to Prague at about 280 km", () => {
@@ -63,5 +70,15 @@ describe("geo", () => {
     const points: LatLng[] = [[50, 8], [50.5, 8], [51, 8]];
     expect(closestWithin(points, [50.49, 8], 5)).toBe(1);
     expect(closestWithin(points, [60, 8], 5)).toBe(-1);
+  });
+
+  it("boxToReveal is the short way round over the date line, and null for points in view", () => {
+    const europe = { west: 0, south: 40, east: 20, north: 55 };
+    expect(boxToReveal([[48, 2], [52, 13]], europe)).toBeNull();
+    expect(boxToReveal([[48, 2], [41, 29]], europe)).toEqual({ west: 2, south: 41, east: 29, north: 48 });
+    const box = boxToReveal([[34, 135], [38, -122]], europe)!;
+    expect([box.west, box.east]).toEqual([135, 238]);
+    // A map over the date line counts on past 180, or starts below it.
+    for (const pacific of [{ west: 130, south: 0, east: 240, north: 60 }, { west: -230, south: 0, east: -120, north: 60 }]) expect(boxToReveal([[34, 135], [38, -122]], pacific)).toBeNull();
   });
 });

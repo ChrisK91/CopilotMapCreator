@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { exportTimeout, loadProject, openLeg, openPreview, routeReady, saveProject, scrubTo, setBound, settle, stageIdle, openLegPanel } from "../helpers";
+import { closePreview, exportTimeout, loadProject, openLeg, openPreview, routeReady, saveProject, scrubTo, setBound, settle, stageIdle, openLegPanel } from "../helpers";
 
 // 3D: tilted and free views, angles in the video, turning with the route, per-leg angles, heights on terrain, flight arcs.
 test("3D views, angles, turning, per-leg angle, smoothed heights, flight arcs", async ({ app: page }, info) => {
@@ -39,14 +39,14 @@ test("3D views, angles, turning, per-leg angle, smoothed heights, flight arcs", 
   await page.click("#still-button");
   await (await still).saveAs(info.outputPath("3d-still.png"));
   await expect(page.locator("#export-status")).toContainText("Image saved");
-  await page.click("#close-player");
+  await closePreview(page);
 
   // Turn with the route: the camera faces the way the marker travels (Amsterdam → Berlin: east).
   await page.locator('input[name="view3d-turn"][value="route"]').check({ force: true });
   await openPreview(page);
   await stageIdle(page, () => scrubTo(page, 150));
   const east = await page.locator("#camera-zoom").innerText();
-  await page.click("#close-player");
+  await closePreview(page);
   const turned = east.includes("turn ") ? Number(east.split("turn ")[1].replace("°", "")) : 0;
   expect(turned, east).toBeGreaterThanOrEqual(60);
   expect(turned, east).toBeLessThanOrEqual(120);
@@ -64,7 +64,7 @@ test("3D views, angles, turning, per-leg angle, smoothed heights, flight arcs", 
     }
     return out;
   });
-  await page.click("#close-player");
+  await closePreview(page);
   const steps = turns.slice(1).map((b, i) => ((b - turns[i] + 540) % 360) - 180);
   const swings = steps.slice(1).filter((b, i) => steps[i] * b < 0 && Math.abs(steps[i]) >= 1 && Math.abs(b) >= 1).length;
   expect(Math.max(...steps.map(Math.abs)), "degrees per step").toBeLessThanOrEqual(3);
@@ -90,7 +90,7 @@ test("3D views, angles, turning, per-leg angle, smoothed heights, flight arcs", 
   await openPreview(page);
   await stageIdle(page, () => scrubTo(page, 400));
   await expect(page.locator("#camera-zoom")).toContainText("tilt 20°");
-  await page.click("#close-player");
+  await closePreview(page);
 
   // Heights on terrain: the camera glides over ridges instead of jumping with the ground under it.
   const heights = async (choice: string) => {
@@ -103,7 +103,7 @@ test("3D views, angles, turning, per-leg angle, smoothed heights, flight arcs", 
       const st = page.locator("#stage");
       rows.push([Number((await st.getAttribute("data-elevation")) ?? 0), Number((await st.getAttribute("data-clearance")) ?? 0), await st.getAttribute("data-moved")]);
     }
-    await page.click("#close-player");
+    await closePreview(page);
     return rows;
   };
   await page.click("#tab-style");
@@ -120,20 +120,67 @@ test("3D views, angles, turning, per-leg angle, smoothed heights, flight arcs", 
   const trip = await saveProject(page);
   Object.assign(trip.teams[0].legs[0], { mode: "flight", track: null });
   Object.assign(trip.video.view3d, { mode: "tilt", terrain: false, arc: 0.15 });
-  const planeLift = async (data: any) => {
+  const planeLift = async (data: any, share = 0.5) => {
     await loadProject(page, data);
     await openPreview(page);
     const total = await page.evaluate(() => { const [a, b] = document.querySelector("#time")!.textContent!.split(" / ")[1].split(":"); return Number(a) * 60 + Number(b); });
-    const mid = data.video.intro + data.teams[0].legs[0].duration / 2;
+    const mid = data.video.intro + data.teams[0].legs[0].duration * share;
     await stageIdle(page, () => scrubTo(page, Math.round((mid / total) * 1000)), 20000);
     const lift = Number((await page.locator("#stage").getAttribute("data-marker-lift")) ?? 0);
     const marker = (await page.locator("#stage").getAttribute("data-marker")) ?? "";
-    await page.click("#close-player");
+    await closePreview(page);
     return { lift, marker };
   };
   const high = await planeLift(trip);
   trip.video.view3d.arc = 0;
   const flat = await planeLift(trip);
+  // On the globe the plane flies over the curved surface, and the app's own sums for it agree with where
+  // the map draws the ground: as it takes off, away from the frame's middle (the whole leg in view).
+  trip.video.view3d.arc = 0.15;
+  trip.video.view = "globe";
+  const globe = await planeLift(trip);
+  trip.teams[0].legs[0].camera = "overview";
+  const start = await planeLift(trip, 0.0005);
+  const [gx, gy] = globe.marker.split(",").map(Number);
+  expect(globe.lift, "px above its place on the globe").toBeGreaterThan(40);
+  expect(Math.hypot(gx - 480, gy - 270), globe.marker).toBeLessThan(60);
+  expect(Math.abs(start.lift), "px off the ground at take-off").toBeLessThan(1);
+  expect(Math.hypot(Number(start.marker.split(",")[0]) - 480, Number(start.marker.split(",")[1]) - 270), start.marker).toBeGreaterThan(100);
+
+  // The ending of a trip around the globe, frame by frame: out, then once around at one size, above the distance card.
+  const world = structuredClone(trip);
+  const places = [[52.5, 13.4], [35.7, 139.8], [37.8, -122.4], [52.5, 13.4]];
+  world.stops = places.map(([lat, lng], i) => ({ ...trip.stops[0], id: `w${i}`, name: `W${i}`, lat, lng }));
+  Object.assign(world.teams[0], { stopIds: world.stops.map((stop: any) => stop.id), legs: places.slice(1).map(() => ({ ...trip.teams[0].legs[0], camera: "auto", duration: 1, hold: 0, autoDuration: false })) });
+  Object.assign(world.video, { intro: 1, outro: null, endHold: 0 });
+  await loadProject(page, world);
+  await openPreview(page);
+  const ending = await page.evaluate(() => {
+    const scrubber = document.querySelector("#scrubber") as HTMLInputElement, { dataset } = document.querySelector("#stage") as HTMLElement;
+    return Array.from({ length: 201 }, (_, i) => {
+      scrubber.value = String(400 + i * 3); scrubber.dispatchEvent(new Event("input"));
+      return [...dataset.center!.split(","), dataset.zoom].map(Number);
+    });
+  });
+  const spins = ending.slice(1).map(([, lng], i) => ((lng - ending[i][1] + 540) % 360) - 180);
+  expect(Math.min(...spins), "never back").toBeGreaterThan(-0.01);
+  expect(Math.max(...spins), "no jump over the date line").toBeLessThan(5);
+  expect(spins.reduce((sum, step) => sum + step, 0)).toBeCloseTo(360, 0);
+  expect(new Set(ending.slice(70).map(([lat, , zoom]) => `${lat} ${zoom}`)).size, "one height and size while it turns").toBe(1);
+  await stageIdle(page, () => scrubTo(page, 1000), 20000);
+  await expect(page.locator("#stage")).toHaveAttribute("data-moved", "false");
+  const picture = (await page.locator("#stage").screenshot()).toString("base64");
+  // Space at the left edge, in the globe's middle, and just above and beside the card, where the globe used to go on.
+  const [space, globeMiddle, above] = await page.evaluate(async (data) => {
+    const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+    const g = new OffscreenCanvas(bmp.width, bmp.height).getContext("2d")!;
+    g.drawImage(bmp, 0, 0);
+    return [[20, 300], [480, 200], [480, 373]].map(([x, y]) => Array.from(g.getImageData((x / 960) * bmp.width, (y / 540) * bmp.height, 1, 1).data.slice(0, 3)));
+  }, picture);
+  const apart = (a: number[], b: number[]) => Math.max(...a.map((value, i) => Math.abs(value - b[i])));
+  expect(apart(globeMiddle, space), `${globeMiddle} on ${space}`).toBeGreaterThan(40);
+  expect(apart(above, space), `${above} on ${space}`).toBeLessThan(25);
+  await closePreview(page);
   const [x, y] = high.marker.split(",").map(Number);
   expect(high.lift, "px above its place with an arc").toBeGreaterThan(40);
   expect(Math.abs(flat.lift)).toBeLessThan(2);

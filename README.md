@@ -6,7 +6,7 @@
 </p>
 
 <p align="center"><b>Turn your trip into an animated map video.</b><br>
-Add your stops, pick a look, press export. You get an MP4 for YouTube, Instagram, TikTok or the family chat.</p>
+Add your stops, press export, get an MP4.</p>
 
 <p align="center"><a href="https://chrisk91.me/CopilotMapCreator/"><b>Open the app</b></a> · free · nothing to install · no account</p>
 
@@ -19,67 +19,70 @@ https://supporting.openstreetmap.org/donate/
 
 ---
 
-## A heads-up: this app is vibe coded
+I really like maps with an animated route in my holiday videos. I used to draw them by hand in DaVinci Resolve, which took forever and broke all the time. So I asked an AI if there is an easier way, and then the feature creep came… If you want to know how that went, [I wrote about it](https://chrisk91.me/post/2026-12-19-Maps-and-vibes/).
 
-Almost all of the code was written by AI coding assistants (first GitHub Copilot, later Claude), with a human steering, testing on real phones and saying "no, not like that". There are tests and the app is used for real videos, but expect rough edges. If something breaks, please [open an issue](https://github.com/ChrisK91/CopilotMapCreator/issues).
+**A heads-up:** this app is vibe coded. Almost all of the code comes from Copilot and Claude. I steer, test it on real phones and say "no, not like that". There are tests (a lot of them, Claude loves tests) and I use it for my own videos, but expect rough edges. If something breaks, please [open an issue](https://github.com/ChrisK91/CopilotMapCreator/issues).
 
-## Two examples
+## Three videos
 
-**A road trip in five minutes.** Five stops, a title and a few photos. No camera settings touched.
+Click one to open it in better quality.
+
+**The road trip.** Five stops, a title and three photos. I told it to be 30 seconds long and it was. No camera settings touched, this is what you get in about five minutes.
 
 [![Road trip through Portugal](docs/readme/road-trip.webp)](docs/readme/road-trip.mp4)
 
-**Everything turned up.** *The Alpine Race, episode 1*: three teams race from Munich to Venice by car, bike and plane. A gate changes, a tyre goes flat, the water taxis strike, and Fox, who arrives last, still wins on points. 3D terrain, a camera that glides over the mountains, rides along on the flight with the plane, leaves it for a close look at the peaks, circles San Marco at the end and flies over to whoever has news. There are also camera moves, a coffee stop with a caption, points and arrival photos.
+**Round the world.** One traveller, three continents, 51 seconds. Trains, planes that fly in an arc over the globe and a rental car, with chapter titles, photos, a bento break near Mount Fuji, a circle around Kyoto and a short detour of the camera to look at Big Sur. At the end the globe turns once, because a trip like this doesn't fit on one side. The [script](docs/readme/round-the-world.md) says what happens when, and the [project file](docs/readme/round-the-world.project.json) opens in the app if you want to take it apart.
+
+[![Round the world](docs/readme/round-the-world.webp)](docs/readme/round-the-world.mp4)
+
+**The game show.** *The Alpine Race*: three teams go from Munich to Venice by car, bike and plane, in 3D. There are points, penalties, a flat tyre and a camera that switches to whoever has news. The fox arrives last and still wins. [Project file](docs/readme/alpine-race.project.json).
 
 [![The Alpine Race](docs/readme/alpine-race.webp)](docs/readme/alpine-race.mp4)
 
-The Alpine Race preview above plays at 5× speed. Watch the [full 75-second version](docs/readme/alpine-race.mp4) (MP4), or click any preview to open its video.
+## Your first video
 
-## Make your first video
+1. **Add places.** Type a city, an address, a flight number like `LH400`, or a whole list. You can also right-click the map (long-press on a phone) or let your holiday photos build the route.
+2. **Pick how you travelled.** Road, bike, walk, train, flight, boat or your own GPX track. Roads and rails follow the real network.
+3. **Pick a look.** There are ten map styles.
+4. **Export.** 16:9, 9:16, 1:1 or 4:5. The preview is exactly what you get.
 
-1. **Add places.** Type a city, an address or a flight number like `LH400`. Or right-click the map (long-press on a phone). Or let the app build the trip from where and when your photos were taken.
-2. **Pick how you travelled.** Each leg is road, bike, walk, train, flight, boat or your own GPX track. Roads and rails follow the real network.
-3. **Pick a look.** Ten map styles, from clean and simple to night and blueprint.
-4. **Export.** Choose 16:9, 9:16, 1:1 or 4:5 and press export. The preview is exactly what you get.
-
-That's it. Everything else is optional and stays out of the way until you need it.
-
-![The editor with a three-team race](docs/readme/editor.jpg)
+That's it. Apart from that you can ignore everything below.
 
 ## When you want more
 
-The simple path stays simple. The extras sit in folded sections, menus and the preview.
+![The editor: the route on the left, the map with its items, the timeline below](docs/readme/editor.jpg)
 
-| | |
-|---|---|
-| **Camera** | Presets (Calm overview, Close follow, Chase cam, Cinematic), or set zoom, marker position, look-ahead and how steady it stays on winding roads yourself. Each leg can follow the marker, show the whole leg or look at a fixed place. Add camera moves at any moment from the preview. |
-| **3D** | Tilt the map, turn it with the route, add terrain and 3D buildings. The camera glides smoothly over ridges and valleys, and planes fly in an arc. |
-| **Teams** | Several markers race at once. Routes split and join, a leaderboard keeps score (by progress, or by points you give for challenges and penalties), and events like "Penalty: flat tyre" show as banners. The camera can switch from one team to another at any moment, and fly over to a team that has news. |
-| **Trip clock** | Give legs real times of day. Teams can wait, start late and meet up. |
-| **Photos** | Up to six photos per stop play when the marker arrives. Your photos never leave your browser. |
-| **Export** | 720p, 1080p or 4K at 25, 30 or 60 fps. Export a marked stretch or split the trip into parts. |
-| **For your own edit** | One video per camera (each team, everyone in view) to cut between, a timecode track, a marker list and YouTube chapters, a picture at every arrival, and the route or the text alone on a key colour. |
-| **Map style** | Fine-tune 20 map layers: colour, strength and from which zoom they show. Save and share your styles. |
+- **Timeline.** The whole video sits under the map. Click a moment to see it, drag legs and pauses longer or shorter, or just say how long the video should be.
+- **Camera.** Presets, or your own zoom, tilt and speed. *Add at …* puts a camera move, a detour to a nice view or a wait with a caption at any moment. You can drag them on the timeline or directly on the map.
+- **3D and globe.** Tilted maps, terrain, buildings, planes that fly in an arc (also over the globe).
+- **Teams.** Several markers race at once, with a leaderboard, points, real departure times and a camera that switches between them.
+- **Chapters and photos.** Title cards for sections, and up to six photos when the marker arrives.
+- **For your own edit.** Up to 4K and 60 fps, parts, one video per team, a timecode track, YouTube chapters, or the route alone on a key colour.
+- **Map style.** 20 map layers to fiddle with, if you are into that.
+
+The close-up shows one leg in detail, here the train to Kyoto with its wait, camera moves and circle:
+
+![The close-up of a leg on the timeline](docs/readme/closeup.jpg)
 
 <p>
   <img src="docs/readme/video-tab.jpg" alt="The Video tab" width="49%">
   <img src="docs/readme/style-tab.jpg" alt="The Map style tab" width="49%">
 </p>
 
-## Works on your phone
-
-The editor turns into a sheet under the map, and the preview goes full screen. After exporting, share the video straight to WhatsApp or Instagram. 4K exports may fail on phones; 720p always works.
+It also works on your phone. The preview goes full screen, and you tap things on the timeline to change them. 720p always works there, 4K might not.
 
 <p>
   <img src="docs/readme/phone.jpg" alt="The editor on a phone" width="32%">
-  <img src="docs/readme/phone-preview.jpg" alt="The preview on a phone" width="32%">
+  <img src="docs/readme/phone-preview.jpg" alt="The preview on a phone, with the card of a picked item" width="32%">
 </p>
 
 ## Your data
 
-There is no server and no account. Your trip lives in your browser; save it as a file to keep it or move it to another device.
+There is no server and no account. Your trip lives in your browser, so save it as a file if you want to keep it. Your photos never leave your browser.
 
-The app only talks to the internet when you ask it to, and only to free community services:
+The site counts visits with my own self-hosted [Umami](https://umami.is), unless your browser says Do Not Track. It doesn't get your trip: the part of a share link that holds it (after the `#`) is left out.
+
+Apart from that, the app only talks to the internet when you ask it to, and only to free community services:
 
 | For | Service |
 |---|---|
@@ -90,7 +93,7 @@ The app only talks to the internet when you ask it to, and only to free communit
 | Train routes | BRouter, with Overpass to find stations |
 | Flight numbers | adsbdb |
 
-These services are run by volunteers and have limits. The app remembers routes it has already found, so the same leg isn't asked for twice. If a route can't be found, the leg is drawn as a straight line and the app tells you.
+They have limits, so the app remembers the routes it already found. If it can't find one, it draws a straight line and tells you.
 
 Videos show the map credits, as the OpenStreetMap licence asks. You can switch them off, but only for videos you keep to yourself.
 
@@ -103,12 +106,12 @@ npm install
 npm run dev
 ```
 
-`npm run build` checks the types and builds the static site into `dist/`. Pushes to `main` publish it to GitHub Pages (set **Settings → Pages → Source** to **GitHub Actions**).
+`npm run build` checks the types and builds the static site into `dist/`. Pushes to `main` publish it to GitHub Pages (**Settings → Pages → Source**: **GitHub Actions**).
 
-Want to dig into the code? Start with [ARCHITECTURE.md](ARCHITECTURE.md). The design rules are in [DESIGN.md](DESIGN.md), and how the app is tested is in [tests/README.md](tests/README.md).
+If you want to dig into the code: [ARCHITECTURE.md](ARCHITECTURE.md), [DESIGN.md](DESIGN.md) and [tests/README.md](tests/README.md).
 
 ## Credits
 
 - Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), tiles by [OpenFreeMap](https://openfreemap.org) and [OpenMapTiles](https://openmaptiles.org)
 - Rendering by [MapLibre GL JS](https://maplibre.org), video encoding by [Mediabunny](https://mediabunny.dev), photo locations by [exifr](https://github.com/MikeKovarik/exifr), flags by [country-flag-icons](https://www.npmjs.com/package/country-flag-icons), timeline icons from [Material Icons](https://fonts.google.com/icons) (Apache License 2.0)
-- The photos in the example videos are from [Unsplash](https://unsplash.com) and used under the [Unsplash License](https://unsplash.com/license)
+- The photos in the videos are from [Unsplash](https://unsplash.com), used under the [Unsplash License](https://unsplash.com/license). Round the world: [Istanbul](https://unsplash.com/de/fotos/moschee-am-wasser-bei-sonnenuntergang-mit-brucke-O1n-f15L668) by Spenser Sembrat, [Tokyo](https://unsplash.com/de/fotos/menschenmenge-auf-der-neonstrasse-in-shibuya-R9BVC94cdQ0) by Jezael Melgoza, [Kyoto](https://unsplash.com/de/fotos/eine-reihe-von-orangefarbenen-tori-tori-tori-tori-tori-3ZkbmSSXNQo) by Matt Chris Pua, [San Francisco](https://unsplash.com/de/fotos/die-golden-gate-brucke-bei-einbruch-der-dammerung-mit-meereswellen-k-KE-gyuj4I) by leo_visions, [Big Sur](https://unsplash.com/de/fotos/brown-mountain-in-der-nahe-von-gewassern-tagsuber-CVWy2KHc1og) by Nick Cheng, [Los Angeles](https://unsplash.com/de/fotos/palmen-die-bei-sonnenuntergang-die-strasse-saumen-8LlJNFLTEm0) by Jake Blucker

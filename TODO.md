@@ -6,12 +6,10 @@ Feature ideas and open work, roughly by area. Nothing here is promised; the owne
 
 - **Tilting while circling a stop.** A circle (🔄) turns at the tilt the camera has; changing the tilt during it is still open (a place stop in Free 3D can have its own tilt).
 - **Pick a place by name for the start.** The opening can start on the map's view (Opening & ending → Opening starts on); searching a place for it, with a name, is still open.
-- **Numbered camera-detour frames on the editor map** (desktop, expert). Camera detours are edited in a leg's Camera group ("Camera detours" fold, "Use the map's view", a hint when the marker leaves the picture) and in the preview's Move bar. Still open: a numbered rectangle on the editor map per place stop while the leg is open, to drag its centre and zoom, and a place search for a stop's view.
-- **Camera handles on the timeline** (desktop only, expert). Drag camera moves, camera detours and follow switches in the timeline's camera lane instead of editing numbers. The lane already shows them, and a tap opens Edit and Watch; dragging is still open.
+- **Place search for a camera detour's view** (desktop, expert). A detour's view is set with "Use this view" or by dragging its frame on the map (*Items*); searching for a place to look at, as a leg's *Area* does, is still open.
 
 ## Editor and timeline
 
-- **A play head on the timeline.** Show the current moment on the timeline under the map and let it play there, so changes (camera, timing, events) can be watched in real time without opening the preview. The Mini preview is a start.
 - **Unclutter the desktop UI and improve density.** Fewer nested folds, more on screen at once on large displays, while keeping the simple first view.
 
 ## Teams and race videos

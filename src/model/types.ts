@@ -326,7 +326,10 @@ export interface VideoSettings {
   routeAhead: "show" | "faint" | "hide";
   /** The moving marker: shown, its size, and how far (frame pixels) it rounds off the route's corners. */
   traveler: {
-    show: boolean; size: number; smooth: number; shape: MarkerShape; ring: MarkerRing; shadow: boolean;
+    show: boolean; size: number; smooth: number;
+    /** Seconds before and after over which an arrow's direction is averaged, so it doesn't swing with every bend (0 = every bend). */
+    steady: number;
+    shape: MarkerShape; ring: MarkerRing; shadow: boolean;
     /** A Dot marker sends out a slow ring in its colour. */
     pulse: boolean;
     /** The marker's size follows perspective in tilted views: smaller far away, larger close up. Off: the same size on screen. */
@@ -348,10 +351,17 @@ export interface VideoSettings {
   overlap: Overlap;
   /** Seconds of overview at the start, before the camera flies to the first leg (0 = none). */
   intro: number;
-  /** Seconds of overview at the end (0 = none). */
-  outro: number;
+  /** Seconds of overview at the end (0 = none, null = automatic: 3, or 6 when the globe turns; read it with `endingSeconds`). */
+  outro: number | null;
   /** Where the opening starts instead of on the whole trip (null = the whole trip); needs an opening. */
   startView: StartView | null;
+  /**
+   * What the ending shows: the whole trip, where the globe turns once if the trip goes around it ("auto"), the
+   * turning globe for any trip ("turn", globe only), a view of the map (`endView`) or the last stop.
+   */
+  endShows: "auto" | "turn" | "view" | "stop";
+  /** The view of the map for `endShows: "view"` (kept while something else is chosen). */
+  endView: StartView | null;
   /** Share of the opening the camera stays on the overview before it flies to the first leg (0..0.8). */
   introHold: number;
   /** Share of the ending the camera takes to fly out to the overview, then it holds (0.2..1). */

@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
-import { addStop, loadProject, openLeg, openPreview, routeReady, saveProject, scrubTo, setBound, settle, openLegPanel, openItemCard } from "../helpers";
+import { addHere, addStop, closePreview, COMPUTER, COVERED, loadProject, openLeg, openPreview, routeReady, saveProject, scrubTo, setBound, settle, openLegPanel, openItemCard } from "../helpers";
 
 test.use({ permissions: ["clipboard-read", "clipboard-write"] });
 
@@ -36,21 +36,30 @@ test("editing: follow switches, perspectives, timecode, markers, points, news", 
   Object.assign(trip.video, { intro: 1, outro: 1, stats: false, follow: a.id, endHold: 0, leaderboard: true });
   await loadProject(page, trip); await routeReady(page);
 
-  // Follow switches: from the preview's camera bar, at the moment on screen.
+  // Follow switches: at the play head, with "Add at …".
   await play(page);
   await scrub(page, 4.5); const followingA = await centerLng(page);
   await scrub(page, 1.5);
-  await page.click("#move-button");
-  const bar = page.locator("#move-bar");
-  await expect(bar).toContainText("From here");
-  await bar.locator('select[aria-label="The camera follows from here"]').selectOption({ label: "Team B" });
-  await expect(bar).toContainText("Switch at");
+  await addHere(page, /^Camera follows/);
+  await page.getByRole("menuitemradio", { name: "Team B" }).click();
+  await addHere(page, /^Camera switch at/);
+  await expect(page.getByRole("menuitemradio", { name: "Team B" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("menuitem", { name: "Remove this switch" })).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  // Where the preview covers the editor, a tap on the switch opens its card.
+  await page.setViewportSize(COVERED);
+  const bar = page.locator("#phone-card");
+  if (!(await page.locator("#close-player").isVisible())) await play(page);
+  await page.locator('#timeline .tl-mark[data-kind="follow"]').click();
+  await expect(bar).toContainText("Camera switch");
+  await expect(bar.locator(".phone-time")).toHaveText("0:01.5");
+  await expect(bar.locator('select[aria-label="The camera follows from here"] option:checked')).toHaveText("Team B");
   await expect(bar.getByRole("button", { name: "Remove switch" })).toHaveCount(1);
+  await page.setViewportSize(COMPUTER);
   await scrub(page, 4.5); const followingB = await centerLng(page);
   expect(followingA, "lng following A").toBeGreaterThan(13.8);
   expect(followingB, "lng after the switch").toBeLessThan(12.5);
-  await page.click("#move-button");
-  await page.click("#close-player");
+  await closePreview(page);
   expect(await page.locator(".switch-mark").count()).toBeGreaterThanOrEqual(1);
   await page.click("#tab-video");
   await expect(page.locator("#switch-list .switch-row")).toHaveCount(1);
@@ -121,7 +130,7 @@ test("editing: follow switches, perspectives, timecode, markers, points, news", 
   expect(listing).toHaveLength(3);
   expect(listing.every((l) => l.endsWith("|89504e470d0a1a0a"))).toBe(true);
   expect(listing[0]).toContain("arrives");
-  await page.keyboard.press("Escape"); await page.click("#close-player");
+  await page.keyboard.press("Escape"); await closePreview(page);
 
   // Camera stops play with the team the camera follows; the markers CSV lists the ones that play.
   const stopped = clone(data);
@@ -144,7 +153,7 @@ test("editing: follow switches, perspectives, timecode, markers, points, news", 
   expect(stopRows).toHaveLength(1);
   expect(stopRows[0].Name).toContain("Camera detour: Somewhere");
   expect(Math.abs(Number(stopRows[0].Seconds) - 2.5)).toBeLessThan(0.05);
-  await page.keyboard.press("Escape"); await page.click("#close-player");
+  await page.keyboard.press("Escape"); await closePreview(page);
 
   // Chapters on a longer trip: the first at 0:00, then the followed team's arrivals.
   const long = clone(data);
@@ -161,7 +170,7 @@ test("editing: follow switches, perspectives, timecode, markers, points, news", 
   expect(chapters, chapters.join(" | ")).toHaveLength(3);
   expect(chapters[0].startsWith("0:00 ")).toBe(true);
   expect(chapters[1].startsWith("0:16 ")).toBe(true);
-  await page.keyboard.press("Escape"); await page.click("#close-player");
+  await page.keyboard.press("Escape"); await closePreview(page);
 
   // Text only, on a key colour: the cards without the map.
   const short = clone(data);
@@ -186,7 +195,7 @@ test("editing: follow switches, perspectives, timecode, markers, points, news", 
   }, readFileSync(stillPath).toString("base64"));
   for (const [r, g, bl] of pix.corners) { expect(Math.abs(r)).toBeLessThan(20); expect(Math.abs(g - 71)).toBeLessThan(20); expect(Math.abs(bl - 187)).toBeLessThan(20); }
   expect(pix.dark, "dark pixels").toBeGreaterThan(50);
-  await page.click("#close-player");
+  await closePreview(page);
 
   // Points scoring: switched on in the Video tab, given in a leg's settings and in the preview.
   const pts = clone(data);
@@ -236,25 +245,41 @@ test("editing: follow switches, perspectives, timecode, markers, points, news", 
   expect(board).toContain("Team A:0");
   expect(await attr(page, "data-banner")).toContain("Team B +5 · Challenge won");
   await scrub(page, 2.5);
-  await page.click("#move-button");
-  // The Points button opens the points row only when it is wanted.
-  const closed = await bar.locator('select[aria-label="Team that gets the points"]').count();
-  await bar.locator(".points-add").click();
-  expect(closed).toBe(0);
-  await expect(bar.locator(".points-add")).toHaveAttribute("aria-expanded", "true");
-  await expect(bar.getByRole("button", { name: "Give points", exact: true })).toHaveCount(1);
-  await bar.locator('select[aria-label="Team that gets the points"]').selectOption({ label: "Team A" });
-  const step = bar.locator('input[aria-label="Points to give"]');
-  await bar.locator('button[aria-label="Less Points to give"]').click();
-  await expect(step).toHaveValue("-1");
+  // On a computer: the points panel of "Add at …".
+  await addHere(page, /^Points/);
+  const panelRow = page.getByRole("dialog", { name: /^Points at/ });
+  await panelRow.locator('select[aria-label="Team that gets the points"]').selectOption({ label: "Team A" });
+  await panelRow.locator('input[aria-label="Points to give"]').fill("3"); await panelRow.locator('input[aria-label="Points to give"]').press("Tab");
+  await panelRow.getByRole("button", { name: "Give points", exact: true }).click();
+  await panelRow.getByRole("button", { name: "Remove +3" }).click();
+  await expect(panelRow.getByRole("button", { name: "Remove +3" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.setViewportSize(COVERED);
+  if (!(await page.locator("#close-player").isVisible())) await play(page);
+  await scrub(page, 2.5);
+  await addHere(page, /^Points/);
+  await panelRow.locator('select[aria-label="Team that gets the points"]').selectOption({ label: "Team A" });
+  const step = panelRow.locator('input[aria-label="Points to give"]');
+  await panelRow.locator('button[aria-label="Less Points to give"]').click();
+  await expect(step).toHaveValue(/^\d$/);
   await step.fill("7"); await step.dispatchEvent("change");
-  await bar.getByRole("button", { name: "Give points", exact: true }).click();
-  await expect(bar.getByRole("button", { name: "Remove +7" })).toHaveCount(1);
+  await panelRow.getByRole("button", { name: "Give points", exact: true }).click();
+  await expect(panelRow.getByRole("button", { name: "Remove +7" })).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  // On the bar (its team's) the points have a card.
+  await page.locator('#timeline .timeline-strip .tl-mark[data-kind="points"][aria-label*="+5"]').click();
+  const award = page.locator('#phone-card input[aria-label="Points given here"]');
+  await expect(award).toHaveValue("5");
+  await page.locator('#phone-card button[aria-label="Less Points given here"]').click();
+  await expect(award).toHaveValue("4");
+  await page.locator('#phone-card button[aria-label="More Points given here"]').click();
+  await expect(award).toHaveValue("5");
   await scrub(page, 6.5);
   const board2 = await attr(page, "data-board");
   expect(board2.startsWith("Team A:"), board2).toBe(true);
   expect(board2.split("|")[0]).toContain(":7");
-  await page.click("#move-button"); await page.click("#close-player");
+  await closePreview(page);
+  await page.setViewportSize(COMPUTER);
   const withPoints = await saveProject(page);
   const given = withPoints.teams.flatMap((t: any) => t.legs.flatMap((l: any) => l.points));
   expect(given.map((p: any) => p.value).sort()).toEqual([5, 7]);
@@ -262,7 +287,7 @@ test("editing: follow switches, perspectives, timecode, markers, points, news", 
   await page.click("#tab-video"); await page.locator("#points-switch").uncheck({ force: true });
   await play(page); await scrub(page, 2.5);
   expect(await attr(page, "data-board")).toContain("%");
-  await page.click("#close-player");
+  await closePreview(page);
 
   // Who the camera follows decides whether an open leg's camera stops play.
   const fl = clone(pts);
@@ -302,13 +327,13 @@ test("editing: follow switches, perspectives, timecode, markers, points, news", 
   expect(banner).toBe("Lost the tickets");
   await scrub(page, 9.5);
   expect(await centerLng(page), "back").toBeGreaterThan(12);
-  await page.click("#close-player");
+  await closePreview(page);
   await page.locator('input[name="news"][value="note"]').check({ force: true });
   await play(page);
   await scrub(page, 4.6);
   expect(await centerLng(page)).toBeGreaterThan(12);
   expect(await attr(page, "data-banner")).toBe("Meanwhile · Team B: Lost the tickets");
-  await page.click("#close-player");
+  await closePreview(page);
   // A long wait doesn't keep the banner on screen: at most 6 s.
   news.teams[1].legs[0].hold = 10;
   news.video.news = "note";
@@ -318,7 +343,7 @@ test("editing: follow switches, perspectives, timecode, markers, points, news", 
   await scrub(page, 10.6); const late = await attr(page, "data-banner");
   expect(early).toContain("Lost the tickets");
   expect(late).toBe("");
-  await page.click("#close-player");
+  await closePreview(page);
   // A captioned wait along another team's leg is news too: visited, or a short note.
   const paused = clone(news);
   Object.assign(paused.teams[1].legs[0], { event: "", hold: 0, duration: 8, easing: "ease", waits: [{ at: 0.6, seconds: 2, note: "Coffee stop" }] });
@@ -328,14 +353,14 @@ test("editing: follow switches, perspectives, timecode, markers, points, news", 
   await scrub(page, 4.9);
   expect(await centerLng(page)).toBeLessThan(10);
   expect(await attr(page, "data-banner")).toBe("Coffee stop");
-  await page.click("#close-player");
+  await closePreview(page);
   paused.video.news = "note";
   await loadProject(page, paused); await routeReady(page);
   await play(page);
   await scrub(page, 4.9);
   expect(await centerLng(page)).toBeGreaterThan(12);
   expect(await attr(page, "data-banner")).toBe("Meanwhile · Team B: Coffee stop");
-  await page.click("#close-player");
+  await closePreview(page);
   // A switch made while the camera is still flying over starts from where the camera is: no jump.
   const quick = clone(trip);
   Object.assign(quick.video, { follow: a.id, switches: [{ at: 2.0, follow: "tb" }, { at: 2.5, follow: a.id }], news: "note" });

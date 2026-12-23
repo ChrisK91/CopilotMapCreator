@@ -20,6 +20,8 @@ export interface Camera {
    * looks at. Without it the map puts that point on the ground under the frame's middle.
    */
   elevation?: number;
+  /** The whole picture is this many pixels further up (the globe above the distance card), as the map's padding does it. */
+  shift?: number;
 }
 
 /**
@@ -100,14 +102,14 @@ export const legZoom = (leg: Leg, frame: Pick<FrameSize, "camera">, route: Route
 /** Overviews tilt less, so a whole leg or trip stays readable. */
 export const overviewFrame = (frame: FrameSize): FrameSize => ({ ...frame, pitch: Math.min(frame.pitch, OVERVIEW_PITCH) });
 
-const TILE = 512;
+export const TILE = 512;
 
 // Web Mercator in units of the world size (0..1).
-const toWorld = ([lat, lng]: LatLng): [number, number] => {
+export const toWorld = ([lat, lng]: LatLng): [number, number] => {
   const sin = Math.sin((Math.max(-85, Math.min(85, lat)) * Math.PI) / 180);
   return [(lng + 180) / 360, 0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)];
 };
-const fromWorld = ([x, y]: [number, number]): LatLng => {
+export const fromWorld = ([x, y]: [number, number]): LatLng => {
   const lat = (Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180) / Math.PI;
   return [lat, normalizeLongitude(x * 360 - 180)];
 };
@@ -118,15 +120,15 @@ const fromWorld = ([x, y]: [number, number]): LatLng => {
 // screen offsets from the frame's middle (y down), so framing works for tilted maps too.
 
 /** MapLibre's vertical field of view. */
-const FOV = 0.6435011087932844;
+export const FOV = 0.6435011087932844;
 const rad = (degrees: number) => (degrees * Math.PI) / 180;
 
 /** Map offset in pixels (x east, y south) → turned so the camera's "up" is up. */
-const turn = (dx: number, dy: number, bearing: number): [number, number] => {
+export const turn = (dx: number, dy: number, bearing: number): [number, number] => {
   const b = rad(bearing);
   return [dx * Math.cos(b) + dy * Math.sin(b), -dx * Math.sin(b) + dy * Math.cos(b)];
 };
-const unturn = (sx: number, sy: number, bearing: number): [number, number] => {
+export const unturn = (sx: number, sy: number, bearing: number): [number, number] => {
   const b = rad(bearing);
   return [sx * Math.cos(b) - sy * Math.sin(b), sx * Math.sin(b) + sy * Math.cos(b)];
 };
@@ -165,7 +167,7 @@ export function perspectiveScale(camera: Camera, point: LatLng, frame: FrameSize
 }
 
 /** Earth's radius as MapLibre uses it, for metres ↔ pixels. */
-const EARTH_RADIUS = 6371008.8;
+export const EARTH_RADIUS = 6371008.8;
 
 /** Screen pixels per metre of height at the camera's center and zoom (MapLibre's `pixelsPerMeter`). */
 export const pixelsPerMeter = (camera: Pick<Camera, "center" | "zoom">) =>
@@ -176,16 +178,21 @@ export const pixelsPerMeter = (camera: Pick<Camera, "center" | "zoom">) =>
  * Used for things that float above the map, such as a plane's arc.
  */
 export function projectRaised(camera: Camera, point: LatLng, frame: FrameSize, height: number): [number, number] | null {
+  const distance = frame.height / 2 / Math.tan(FOV / 2);
+  const [x, y, depth] = raisedClip(camera, point, frame, height);
+  if (depth < distance * 0.05) return null;
+  return [(x * distance) / depth, (y * distance) / depth];
+}
+
+/** `projectRaised` before the division by depth: right, down and away from the camera, in pixels. */
+export function raisedClip(camera: Camera, point: LatLng, frame: FrameSize, height: number): [number, number, number] {
   const [cx, cy] = toWorld(camera.center);
   const [x, y] = toWorld([point[0], camera.center[1] + wrappedLongitudeDelta(camera.center[1], point[1])]);
   const scale = TILE * 2 ** camera.zoom;
   const [sx, sy] = turn((x - cx) * scale, (y - cy) * scale, camera.bearing);
   const lift = height * pixelsPerMeter(camera);
-  const distance = frame.height / 2 / Math.tan(FOV / 2);
   const p = rad(camera.pitch);
-  const depth = distance - sy * Math.sin(p) - lift * Math.cos(p);
-  if (depth < distance * 0.05) return null;
-  return [(sx * distance) / depth, ((sy * Math.cos(p) - lift * Math.sin(p)) * distance) / depth];
+  return [sx, sy * Math.cos(p) - lift * Math.sin(p), frame.height / 2 / Math.tan(FOV / 2) - sy * Math.sin(p) - lift * Math.cos(p)];
 }
 
 /**
@@ -531,12 +538,15 @@ export function turnBetween(a: number, b: number) {
  * zooms out on the way like a short flight, and while zooming in it pans at the speed the
  * new zoom allows, so the target comes into view steadily. (Mixing center and zoom
  * separately swung the marker far off screen during the opening and whipped it back in.)
+ * `east`: the degrees it goes east as it began, so that views half a world apart keep their way too.
  */
-export function mix(a: Camera, b: Camera, t: number, frame: FrameSize, turn?: number): Camera {
+export function mix(a: Camera, b: Camera, t: number, frame: FrameSize, turn?: number, east?: number): Camera {
   if (t <= 0) return a;
   if (t >= 1) return b;
   const [ax, ay] = toWorld(a.center);
-  const [bx, by] = toWorld([b.center[0], a.center[1] + wrappedLongitudeDelta(a.center[1], b.center[1])]);
+  let way = wrappedLongitudeDelta(a.center[1], b.center[1]);
+  if (east !== undefined) way += 360 * Math.round((east - way) / 360);
+  const [bx, by] = toWorld([b.center[0], a.center[1] + way]);
   // Distance and visible widths in world units (the whole world is 1 wide).
   const u1 = Math.hypot(bx - ax, by - ay);
   const side = Math.max(frame.width, frame.height);
@@ -567,6 +577,7 @@ export function mix(a: Camera, b: Camera, t: number, frame: FrameSize, turn?: nu
     zoom: Math.log2(side / (TILE * width)),
     pitch: a.pitch + (b.pitch - a.pitch) * t,
     bearing: a.bearing + turnBy * t,
+    ...(a.shift || b.shift ? { shift: (a.shift ?? 0) + ((b.shift ?? 0) - (a.shift ?? 0)) * t } : {}),
   };
 }
 

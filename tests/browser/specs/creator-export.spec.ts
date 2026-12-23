@@ -1,6 +1,6 @@
 import { expect, test } from "../fixtures";
 import { creatorDetourTrip, creatorStart, pixelsAt, scrubSeconds, videoInfo } from "../creator";
-import { exportTimeout, exportTo, loadProject, openPreview, setBound } from "../helpers";
+import { closePreview, exportTimeout, exportTo, loadProject, openPreview, setBound } from "../helpers";
 
 // Creators: folded summaries, 25 fps, high quality, green-screen video without text, in and out points, frame steps.
 test("summaries, 25 fps export of a stretch on key green, frame steps", async ({ app: page }, info) => {
@@ -58,6 +58,14 @@ test("summaries, 25 fps export of a stretch on key green, frame steps", async ({
   await expect(page.locator("#export-status")).toContainText("0:01.0–0:02.5");
   const download = page.waitForEvent("download", { timeout: exportTimeout(1.5, 25) });
   await page.click("#export-button");
+  // While it renders nothing can be edited or undone, and a change that comes anyway doesn't reach the video.
+  await expect(page.locator("#export-status")).toContainText("Rendering");
+  const locked = () => page.evaluate(() => ["#timeline", ".panel", ".topbar"].map((s) => (document.querySelector(s) as HTMLElement).inert).concat((document.querySelector("#view-map") as HTMLInputElement).disabled));
+  expect(await locked()).toEqual([true, true, true, true]);
+  await page.keyboard.press("Control+z");
+  await page.keyboard.press("Escape");
+  expect(await page.locator('[data-bind="video.layers"]').first().inputValue(), "Ctrl+Z waits for the export").toBe("key");
+  await setBound(page, "video.layers", "all");
   const dl = await download;
   const file = info.outputPath("creator-key.mp4");
   await dl.saveAs(file);
@@ -65,12 +73,14 @@ test("summaries, 25 fps export of a stretch on key green, frame steps", async ({
   expect(Math.abs(fps - 25), `${fps} fps`).toBeLessThan(0.01);
   expect(Math.abs(seconds - 1.5)).toBeLessThan(0.1);
   expect(dl.suggestedFilename()).toContain("1.0s-2.5s");
-  const corners = await pixelsAt(page, file, 0.5, [[30, 30], [-30, 30], [30, -30], "mid-top"]);
+  // The second point is inside the title card, which the change made while rendering would show.
+  const corners = await pixelsAt(page, file, 1.4, [[30, 30], [60, 60], [-30, 30], [30, -30], "mid-top"]);
   for (const [r, g, b] of corners) {
     expect(Math.abs(r - 0), `route and markers on keying green, without the title or other cards: ${JSON.stringify(corners)}`).toBeLessThan(25);
     expect(Math.abs(g - 177)).toBeLessThan(25);
     expect(Math.abs(b - 64)).toBeLessThan(25);
   }
+  await expect.poll(locked, { message: "the editor is back" }).toEqual([false, false, false, false]);
   await page.click("#clear-range");
   await expect(page.locator("#export-button")).toHaveText("Export MP4");
 
@@ -108,5 +118,5 @@ test("summaries, 25 fps export of a stretch on key green, frame steps", async ({
   expect(end).toBeLessThanOrEqual(4.0);
   for (let i = 0; i < 300; i += 1) await page.keyboard.press("ArrowLeft");
   expect(await at()).toBe(0);
-  await page.click("#close-player");
+  await closePreview(page);
 });

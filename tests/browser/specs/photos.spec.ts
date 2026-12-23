@@ -2,7 +2,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "../fixtures";
-import { legMode, openPreview, openStop, settle } from "../helpers";
+import { closePreview, legMode, loadProject, openPreview, openStop, saveProject, settle } from "../helpers";
 
 const dir = (name: string) => { const root = join(fileURLToPath(new URL("../../fixtures/", import.meta.url)), name); return readdirSync(root).sort().map((f) => join(root, f)); };
 
@@ -47,7 +47,29 @@ test.describe("a trip from photos, in another time zone", () => {
     await openPreview(page);
     const total = (await page.innerText("#time")).split("/")[1].trim();
     expect(total < "1:40", `the video stays short (${total})`).toBe(true);
-    await page.click("#close-player");
+    await closePreview(page);
+
+    // More photos are an edit, not another trip: a map picture that shows up in the ending still does.
+    const data = await saveProject(page);
+    const length = async () => Number(await page.locator(".video-length input").first().inputValue());
+    data.video.outro = 3;
+    data.pictures = [{ id: "p", lat: 50, lng: 14, image: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", label: "", size: 1, appearAt: 0 }];
+    await loadProject(page, data);
+    await settle(page);
+    const whole = await length();
+    data.pictures[0].appearAt = Math.round((whole - 1) * 10) / 10;
+    await loadProject(page, data);
+    await settle(page);
+    const more = page.waitForEvent("filechooser");
+    await page.click("#menu summary");
+    await page.click("#photos-item");
+    await (await more).setFiles(dir("photos").filter((f) => f.endsWith(".jpg")));
+    await page.locator("#photos-panel[open]").waitFor({ timeout: 15000 });
+    await page.locator("#photos-panel button", { hasText: "Add 3 stops" }).click();
+    await settle(page);
+    const longer = await length();
+    expect(longer).toBeGreaterThan(whole + 3);
+    expect(Math.abs((await saveProject(page)).pictures[0].appearAt - (longer - 1))).toBeLessThan(0.2);
   });
 });
 

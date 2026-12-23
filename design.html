@@ -37,7 +37,6 @@
       .ds-box { display: grid; place-items: center; height: 64px; background: var(--card); border: var(--border) solid var(--ink); font: 500 var(--text-sm) var(--mono); }
       .ds-map { position: relative; display: flex; align-items: center; gap: 14px; min-height: 90px; padding: 16px; border-radius: var(--radius-md); background: var(--map-bg); }
       .ds .ds-static { position: static; }
-      .ds .ds-player { padding: 0; overflow: hidden; border-radius: var(--radius-md); }
       .ds .ds-popover { position: static; width: 100%; max-width: none; }
       .ds .ds-wide { grid-column: span 2; }
       @media (max-width: 560px) { .ds .ds-wide { grid-column: auto; } }
@@ -265,7 +264,7 @@
           </div>
           <div class="ds-card">
             <h3>One-line card</h3>
-            <div class="item-card"><details><summary class="card-line"><span class="card-says"><b>Move 1 · 30 %</b><span class="card-detail">zoom 9 (Region) · takes 2 s</span></span><span class="card-chevron" aria-hidden="true">▾</span></summary><div class="card-body"><p class="hint">Its editor.</p></div></details></div>
+            <div class="item-card"><details><summary class="card-line"><span class="card-says"><b>Move 1 · 30 %</b><span class="card-detail">zoom 9 (Region) · takes 2 s</span></span><span class="card-chevron" aria-hidden="true">▾</span></summary><div class="card-body"><div class="card-row"><span class="card-label">Looks at</span><div class="card-control"><div class="segmented" role="radiogroup" aria-label="Looks at"><label><input type="radio" name="ds-card" checked><span>The marker</span></label><label><input type="radio" name="ds-card"><span>A place…</span></label></div></div></div><div class="card-row"><label class="card-label switch"><input type="checkbox" checked><span>Zoom</span></label><div class="card-control"><span class="hint">Its value</span></div></div></div></details></div>
             <p class="hint">A camera move, detour or wait of a leg: one open at a time.</p>
           </div>
           <div class="ds-card">
@@ -324,7 +323,6 @@
                   <div class="segment is-selected" style="--leg-color: #f59e0b; width: 36%"><span class="segment-travel" style="flex: 6"><span class="segment-label"><span class="segment-icon">✈️</span><span class="segment-name">Prague</span><span class="segment-value">6s ✎</span></span></span><span class="segment-hold" style="flex: 2"></span></div>
                   <div class="segment" style="--leg-color: #2a9d4b; width: 12%"><span class="segment-travel" style="flex: 1"><span class="segment-label"><span class="segment-icon">🚲</span><span class="segment-num">4</span><span class="segment-name">Vienna</span><span class="segment-value">2s</span></span></span></div>
                 </div>
-                <span class="timeline-total">0:16</span>
               </div>
             </div>
             <p class="hint">Bars take the leg colour; stripes are the pause. Labels shrink to the stop number when narrow. ✎ marks seconds set by hand.</p>
@@ -334,7 +332,7 @@
 
       <section class="ds-section" id="map">
         <h2>Map &amp; player</h2>
-        <p class="hint">Things over the map stay light with a soft shadow, in both appearances. The player is always dark.</p>
+        <p class="hint">Things over the map stay light with a soft shadow, in both appearances. Around the video it is always dark; the dock under it is paper, like the rest of the editor.</p>
         <div class="ds-grid">
           <div class="ds-card">
             <h3>Pins and chips over the map</h3>
@@ -343,21 +341,46 @@
               <span class="pin is-selected" style="--pin-color: #e4572e">2</span>
               <span class="pin pin-hidden"></span>
               <span class="pin pin-preview"></span>
+              <span style="position: relative; width: 230px; height: 28px"><button class="map-item is-dot is-picked" type="button" style="top: 3px; left: 0" aria-label="Item on the map, picked"><span class="map-item-chip" data-side="right" style="--gap: 13px; --row: 0px">zoom 7 · 2 s</span></button><button class="map-item map-item-chip is-count" type="button" data-side="centre" style="top: 14px; left: 190px" aria-label="Several items on the map">2</button></span>
               <p class="zoom-readout ds-static">Zoom 5.4</p>
             </div>
             <div class="ds-map"><p class="map-busy ds-static"><span class="spinner"></span>Routing…</p></div>
           </div>
           <div class="ds-card ds-wide">
-            <h3>Player bar</h3>
-            <div class="player ds-static ds-player">
+            <h3>Dock: play, time, view and the play head</h3>
+            <div class="dock">
               <div class="player-bar">
-                <button class="button button-round" type="button" aria-label="Play">▶︎</button>
-                <input class="scrubber" type="range" value="40" aria-label="Time">
+                <button class="button button-round" id="play-button" type="button" aria-label="Play" data-icon="play_arrow" data-icon-size="24"></button>
                 <span class="time">0:12 / 0:31</span>
-                <button class="button button-light" type="button">Export</button>
+                <div class="segmented segmented-small view-switch" role="radiogroup" aria-label="What the picture shows">
+                  <label><input type="radio" name="ds-view" checked><span>Map</span></label>
+                  <label><input type="radio" name="ds-view"><span>Video</span></label>
+                </div>
+                <button class="button button-light" type="button" data-icon="add">Add at 0:12.0</button>
+                <button class="button button-light" type="button" aria-expanded="true" data-icon="view_timeline">Close-up</button>
+                <div class="player-tools"><button class="button button-light" type="button">Parts</button><button class="button button-primary" type="button">Export MP4</button></div>
               </div>
-              <p class="export-status">Done in 41 s · 2.0 MB MP4.</p>
+              <div class="timeline"><div class="timeline-tracks">
+                <div class="timeline-ruler"><span class="timeline-tick is-start" style="left: 0%"><span>0:00</span></span><span class="timeline-tick" style="left: 32%"><span>0:10</span></span><span class="timeline-tick" style="left: 65%"><span>0:20</span></span></div>
+                <div class="timeline-rows"><div class="timeline-row is-active"><div class="timeline-track">
+                  <div class="segment-end is-opening" style="width: 12%"><span>Opening</span></div>
+                  <div class="segment" style="--leg-color: #2a7f9e; width: 40%"><span class="segment-travel" style="flex: 1"></span></div>
+                  <div class="segment" style="--leg-color: #e4572e; width: 36%"><span class="segment-travel" style="flex: 1"></span></div>
+                  <div class="segment-end is-ending" style="width: 12%"><span>Ending</span></div>
+                </div></div></div>
+                <div class="timeline-plane" style="--at: 0.39"><span class="playhead"><span class="playhead-line"></span><span class="playhead-bubble">0:12.0</span></span></div>
+              </div></div>
             </div>
+            <p class="hint">The close-up shows one leg (computers): a lane per kind of thing. Dashed: no length of its own. Stripes: the marker stands still. Dark: its card is open.</p>
+            <section class="leg-closeup" style="--leg-color: #2a7f9e; --lanes: 3; margin: 8px 0" aria-label="Close-up of a leg">
+              <div class="closeup-head"><strong class="closeup-title">Berlin → Prague</strong><span class="closeup-says">0:10.5–0:22.0 · travels 7.5 s, pause 4 s</span><span class="closeup-pager">leg 2 of 4</span></div>
+              <div class="closeup-tracks"><div class="closeup-lanes">
+                <div class="closeup-lane"><span class="closeup-label">Marker</span><div class="closeup-rows"><div class="closeup-row"><span class="lane-travel" style="left: 0; width: 65%"><span class="lane-text">travels</span></span><button class="lane-item is-pause" type="button" style="left: 65%; width: 35%"><span class="lane-says"><span class="lane-text">pause 4 s</span></span></button></div></div></div>
+                <div class="closeup-lane"><span class="closeup-label">Moves</span><div class="closeup-rows"><div class="closeup-row"><button class="lane-item is-move is-auto" type="button" style="left: 0; width: 24%"><span class="lane-says"><span class="lane-text">zoom 9 · auto</span></span></button><button class="lane-item is-move is-picked" type="button" style="left: 40%; width: 24%"><span class="lane-says"><span class="lane-text">zoom 7 · 2 s</span></span></button></div></div></div>
+                <div class="closeup-lane"><span class="closeup-label">Detours</span><div class="closeup-rows"><div class="closeup-row"><button class="lane-item is-circle" type="button" style="left: 65%; width: 32%; --in: 15%; --out: 40%"><span class="lane-says"><span class="lane-text">circles 60°</span></span></button></div></div></div>
+              </div></div>
+            </section>
+            <p class="hint">The bar is the whole video. The play head is the one accent line over it; its bubble says the moment.</p>
           </div>
         </div>
       </section>

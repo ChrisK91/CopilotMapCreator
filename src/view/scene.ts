@@ -1,13 +1,15 @@
-import { fitPoints, mix, overviewFrame, pixelsPerMeter, project as project2d, sceneCamera, SHOT_MOVE, sightLine, teamsZoomLimit, turnAbout, turnBetween, wholeZoom, zoomAbout, type Camera, type FrameSize, type TeamState } from "../model/camera";
+import { fitPoints, legMode, mix, overviewFrame, pixelsPerMeter, project as project2d, sceneCamera, SHOT_MOVE, sightLine, teamsZoomLimit, turnAbout, turnBetween, wholeZoom, zoomAbout, type Camera, type FrameSize, type TeamState } from "../model/camera";
 import { cameraAngle, isFree, MAX_PITCH, terrainOn } from "../model/view3d";
-import { pathKm } from "../model/geo";
+import { globeView, raisedOnGlobe } from "../model/globe";
+import { normalizeLongitude, pathKm, wrappedLongitudeDelta } from "../model/geo";
+import { endingSeconds, endingTurns, facing, globeFrame, roomOf, tripOnGlobe, turned, turnTimes, wholeGlobe } from "../model/ending";
 import { MODES } from "../model/modes";
 import { legKey } from "../model/project";
 import { Route } from "../model/Route";
 import { buildTimeline, formatClock, formatWait, type Timeline } from "../model/clock";
 import { stopById } from "../model/project";
 import type { Aspect, LatLng, Project } from "../model/types";
-import type { Moment } from "../model/timeline";
+import { eventLength, photosLength, type Moment } from "../model/timeline";
 import { FADE_LEVELS, attributionFor, groundOnly, legEnds, videoTheme, pictureData, routeData, stopData, travelerData, type TripData } from "./mapStyle";
 import type { OverlayInfo } from "./overlay";
 import { hasOwnMarker, markerLook, markerName, markerSettings } from "./marker";
@@ -20,7 +22,7 @@ import { AWARD_SECONDS, scoresAt, signed, timedAwards } from "../model/points";
 import { timedWaits } from "../model/waits";
 import { cameraCurve, ease as easeCurve } from "../model/easing";
 import { orbitBearing, orbitEase, orbitMotion, orbitTurnBack, playingStops, stopPlaceCamera, type TimedStop } from "../model/cameraStops";
-import type { StopView } from "../model/types";
+import type { StartView, StopView } from "../model/types";
 
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 
@@ -124,7 +126,10 @@ export function levelFades(zoom: number, zoomAt: (step: number) => number, at: n
  * Grid zooms for the fades, kept while nothing that moves the camera changes (preview and export
  * render frame after frame, so each frame adds about one new zoom instead of a dozen).
  */
-const zoomMemo = { key: "", routes: null as Route[] | null, zooms: new Map<number, number>(), cameras: new Map<number, Camera>(), heights: new Map<number, number | null>(), starts: new Map<string, { start: number; end: number } | null>(), turns: new Map<string, number | undefined>(), orbits: new Map<string, { camera: Camera; point: LatLng } | undefined>() };
+const zoomMemo = { key: "", routes: null as Route[] | null, zooms: new Map<number, number>(), cameras: new Map<number, Camera>(), heights: new Map<number, number | null>(), starts: new Map<string, { start: number; end: number } | null>(), turns: new Map<string, number | undefined>(), orbits: new Map<string, { camera: Camera; point: LatLng } | undefined>(), courses: new Map<string, Course | null>(), views: new Map<string, unknown>() };
+
+/** Which way a marker faces: a compass bearing, and its climb (height over the ground covered). */
+interface Course { bearing: number; climb: number }
 
 /** Ground heights for a smoothed camera are taken on this grid of video time (seconds). */
 const HEIGHT_GRID = 0.1;
@@ -196,6 +201,9 @@ const SWEEP_SECONDS = 1.5;
 /** The speed limit also looks at the pace this many seconds around (the fastest counts). */
 const SPEED_HOLD = [-2, -1, 1, 2];
 
+/** The ending on the last stop comes at least this near. */
+const LAST_STOP_ZOOM = 10;
+
 /** Points along a flight's arc. */
 const ARC_POINTS = 64;
 
@@ -207,15 +215,11 @@ const MARKER_FADE = 0.5;
 
 /** How far (frame pixels each way along the route) an arrow looks to find its heading, at least. */
 const HEADING_PX = 16;
+/** Seconds between the moments over which a steady arrow averages its heading. */
+const COURSE_STEP = 1 / 30;
 
 /** Seconds between two rings of a pulsing Dot. */
 const PULSE_SECONDS = 2;
-
-/** Shortest time an event caption stays on screen (longer if the marker waits longer). */
-const EVENT_SECONDS = 3;
-/** Longest an event caption stays, even during a long wait (a banner that stays on clutters the picture). */
-const EVENT_LONGEST = 6;
-const eventLength = (hold: number) => Math.max(EVENT_SECONDS, Math.min(EVENT_LONGEST, hold));
 
 /** How long the "Part 2/4 · Berlin → Prague" label stays at the start of a part. */
 const PART_LABEL_SECONDS = 3;
@@ -241,7 +245,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   const { video, theme, teams, timing } = project;
   const frame = frameSize(project);
   const key = cameraKey(project, part);
-  if (zoomMemo.key !== key || zoomMemo.routes !== routes) Object.assign(zoomMemo, { key, routes, zooms: new Map(), cameras: new Map(), heights: new Map(), starts: new Map(), turns: new Map(), orbits: new Map() });
+  if (zoomMemo.key !== key || zoomMemo.routes !== routes) Object.assign(zoomMemo, { key, routes, zooms: new Map(), cameras: new Map(), heights: new Map(), starts: new Map(), turns: new Map(), orbits: new Map(), courses: new Map(), views: new Map() });
   const timeline = buildTimeline(project, routes, paths);
   // News of other teams: with "visit", the camera flies over for it (extra follow switches).
   const awards = timedAwards(project, timeline);
@@ -360,17 +364,68 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   // With every team in view, the zoom limit is averaged over the surrounding two seconds,
   // so a team starting a leg with a different zoom doesn't make the whole view lurch.
   const followsAll = (follow: string) => teams.length > 1 && !teams.some((team) => team.id === follow);
-  const overview = (insetBottom = 0) => fitPoints(part?.focus.length ? part.focus : routes.flatMap((route) => route.points), overviewFrame(frame), 14, insetBottom);
-  /** Where the opening starts: the view chosen for the video (also the first part), else the whole trip or the part. */
-  const openingView = (): Camera => {
-    const start = video.startView;
-    if (!start || (part && part.index > 0)) return overview();
-    // The tilt and turn go through the video's 3D mode (flat stays flat, Tilted is 45°).
-    const angle = video.view3d.mode === "free" ? { pitch: Math.min(MAX_PITCH, start.pitch), bearing: start.bearing } : cameraAngle(video);
-    return { center: [start.center[0], start.center[1]], zoom: start.zoom, ...angle };
+  /** Views that stand still are worked out once. */
+  const once = <T>(key: string, make: () => T): T => {
+    if (!zoomMemo.views.has(key)) zoomMemo.views.set(key, make());
+    return zoomMemo.views.get(key) as T;
   };
+  const ways = () => (part?.focus.length ? part.ways : routes.map((route) => route.points));
+  /** The trip (or the part) on the globe: which side it is on, and whether it goes around. */
+  const onSphere = () => once("trip", () => (video.view === "globe" ? tripOnGlobe(ways()) : null));
+  const overview = (insetBottom = 0) => fitPoints(ways().flat(), overviewFrame(frame), 14, insetBottom);
+  /** A view chosen on the map. Its tilt and turn go through the video's 3D mode (flat stays flat, Tilted is 45°). */
+  const chosenView = ({ center, zoom, pitch, bearing }: StartView): Camera =>
+    ({ center: [center[0], center[1]], zoom, ...(video.view3d.mode === "free" ? { pitch: Math.min(MAX_PITCH, pitch), bearing } : cameraAngle(video)) });
+  /** Where the opening starts: the view chosen for the video (also the first part), else the whole trip or the part. */
+  const openingView = (): Camera => once("opening", () => {
+    if (video.startView && !(part && part.index > 0)) return chosenView(video.startView);
+    const trip = onSphere();
+    if (!trip) return overview();
+    const room = roomOf(video, frame, false);
+    return trip.around ? facing(trip.all[0], frame, room) : globeFrame(trip, frame, room, 0);
+  });
   // The distance card closes the whole video, or the last part.
-  const showStats = video.stats && (!part || part.index === part.count - 1);
+  const lastPart = !part || part.index === part.count - 1;
+  const showStats = video.stats && lastPart;
+  /** The last stop from close by, with the tilt and turn the video ends with. */
+  const lastStopView = (): Camera | null => {
+    const end = part ? part.end : duration;
+    const { states, target, route } = routeAt(end);
+    const followed = part ? part.team : states.findIndex((state) => state.team.id === target.to);
+    const latest = timeline.arrivals.reduce((last, arrival) => (arrival.at > last.at ? arrival : last), { at: -1, team: 0 }).team;
+    const point = states[followed < 0 ? latest : followed]?.point;
+    return point ? { center: [point[0], point[1]], zoom: Math.max(route.zoom, LAST_STOP_ZOOM), pitch: route.pitch, bearing: route.bearing } : null;
+  };
+  /**
+   * What the ending flies out to, and whether the globe turns there (1: to the east, −1: to the west, 0: it stands still).
+   * A chosen view closes the whole video, so only the last part ends on it; each part ends on its own last stop.
+   */
+  const endingView = (): { view: Camera; spin: 1 | -1 | 0 } => once("ending", () => {
+    if (video.endShows === "view" && video.endView && lastPart) return { view: chosenView(video.endView), spin: 0 };
+    const stop = video.endShows === "stop" ? lastStopView() : null;
+    if (stop) return { view: stop, spin: 0 };
+    // The lower part of the frame stays free for the distance card.
+    const inset = showStats ? 0.24 : 0;
+    const trip = onSphere();
+    if (!trip) return { view: overview(inset), spin: 0 };
+    const room = roomOf(video, frame, showStats);
+    const turns = endingTurns(project, part?.ways);
+    return turns || trip.around ? { view: wholeGlobe(trip.whole, frame, room), spin: turns ? trip.direction : 0 } : { view: globeFrame(trip, frame, room, inset), spin: 0 };
+  });
+  /** Share of the ending in which the camera flies out (less of it when the globe turns after that). */
+  const flyOut = () => (endingView().spin ? turnTimes(video.outroMove).out : Math.max(0.2, video.outroMove));
+  /** The camera `share` into the ending, which begins at `trip`. */
+  const endingAt = (trip: Camera, share: number, at: number): Camera => {
+    // (`outroWay` asks for the camera where the ending begins: there, rounding aside, nothing has moved.)
+    if (!(share > 1e-9)) return trip;
+    const { spin } = endingView();
+    const { turn, east, out, round } = outroWay(at, share);
+    const camera = mix(trip, out, easeCurve(video.camera.curve, share / flyOut()), frame, turn, east);
+    if (!spin) return camera;
+    // The globe turns on its own axis: only the longitude goes on, so its size and its height in the frame stay.
+    const { from, to } = turnTimes(video.outroMove);
+    return { ...camera, center: [camera.center[0], normalizeLongitude(camera.center[1] + spin * round * turned((share - from) / (to - from)))] };
+  };
   /** The route camera at `time` (whole video): who it follows and where every team is then, before camera stops. */
   const routeAt = (time: number) => {
     const states = teams.map((_, t) => stateAt(t, time));
@@ -491,8 +546,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     // flies out in its first share (`outroMove`), then holds.
     const hold = Math.min(0.8, video.introHold);
     const camera = phase.intro !== null ? mix(openingView(), tripCamera, easeCurve(video.camera.curve, (phase.intro - hold) / (1 - hold)), frame, introTurn(at))
-      // The ending keeps the lower part free for the distance card.
-      : phase.outro !== null ? mix(tripCamera, overview(showStats ? 0.24 : 0), easeCurve(video.camera.curve, phase.outro / Math.max(0.2, video.outroMove)), frame, outroTurn(at, phase.outro))
+      : phase.outro !== null ? endingAt(tripCamera, phase.outro, at)
       : tripCamera;
     return { time, phase, states, target, route, trip: tripCamera, away, following, camera: { ...camera, zoom: wholeZoom(camera.zoom) } };
   };
@@ -521,60 +575,33 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     }
     return turns.get("intro");
   };
-  const outroTurn = (at: number, share: number) => {
-    const length = part ? part.outro : video.outro;
-    if (!(share > 0) || !(length > 0)) return undefined;
-    if (!turns.has("outro")) {
-      turns.set("outro", undefined);
-      turns.set("outro", turnBetween(cameraFor(at - share * length).trip.bearing, overview(showStats ? 0.24 : 0).bearing));
-    }
-    return turns.get("outro");
-  };
-  const { time, phase, states, target, camera, away } = cameraFor(at);
-  const follow = target.blend < 0.5 ? target.from : target.to;
-  const waitingByTeam = new Map(states.map((state) => [state.team, state.waiting]));
-  const travelled = new Map<string, number>();
-  states.forEach(({ team, moment }) => team.legs.forEach((_, i) => {
-    const share = i < moment.legIndex ? 1 : i > moment.legIndex ? 0 : moment.legT;
-    const key = legKey(team, i);
-    travelled.set(key, Math.max(travelled.get(key) ?? 0, share));
-  }));
-  const length = part ? partDuration(project, part) : duration;
-  const cameraAtStep = (time: number) => {
-    const step = Math.round(time * 100);
-    let camera = zoomMemo.cameras.get(step);
-    if (!camera) {
-      camera = cameraFor(Math.max(0, Math.min(length, time))).camera;
-      zoomMemo.cameras.set(step, camera);
-    }
-    return camera;
-  };
-  const levels = levelFades(camera.zoom, (step) => {
-    let zoom = zoomMemo.zooms.get(step);
-    if (zoom === undefined) {
-      zoom = cameraAtStep(step * LEVEL_GRID).zoom;
-      zoomMemo.zooms.set(step, zoom);
-    }
-    return zoom;
-  }, at);
-  // On terrain the camera's height is smoothed over time (Map style → 3D view), instead of
-  // jumping with the ground under the frame's middle.
-  const smoothing = terrainOn(video) && !groundOnly(video.layers) ? video.view3d.smoothing : 0;
+  /**
+   * The ending's turn of the camera, how far east it flies out and to where, and how far the globe turns after that.
+   * The camera never goes back and forth: when the side the ending stops on lies behind (after a trip that ends
+   * elsewhere), it flies straight up and the turn itself ends there, so it is that much shorter than a full one.
+   */
+  const outroWay = (at: number, share: number) => once("outro", () => {
+    const { view, spin } = endingView();
+    const { trip } = cameraFor(at - share * (part ? part.outro : endingSeconds(project)));
+    const east = wrappedLongitudeDelta(trip.center[1], view.center[1]);
+    const behind = Math.max(0, -east * spin);
+    return {
+      turn: turnBetween(trip.bearing, view.bearing), east: behind ? 0 : east, round: 360 - behind,
+      out: behind ? { ...view, center: [view.center[0], trip.center[1]] as LatLng } : view,
+    };
+  });
   let heightsMissing = false;
-  if (smoothing > 0) {
-    const result = smoothHeight(camera, frame, video.view3d.exaggeration, smoothing, at, (step) => {
-      if (zoomMemo.heights.has(step)) return zoomMemo.heights.get(step);
-      const height = groundAt(cameraAtStep(step * HEIGHT_GRID).center);
-      if (height !== undefined) zoomMemo.heights.set(step, height);
-      return height;
-    }, groundAt);
-    heightsMissing = result.missing;
-    if (result.elevation !== undefined) camera.elevation = result.elevation;
-  }
   // 3D: planes fly in an arc as high as a share of the flight's length (Map style → 3D view).
   const arcShare = video.view3d.mode !== "2d" && video.layers !== "overlay" ? video.view3d.arc : 0;
   const drawnHeight = terrainOn(video) && !groundOnly(video.layers) ? video.view3d.exaggeration : 0;
+  const onGlobe = video.view === "globe";
+  const flights = new Map<string, ReturnType<typeof flightOf>>();
   const flightArc = (t: number, legIndex: number) => {
+    const key = `${t}|${legIndex}`;
+    if (!flights.has(key)) flights.set(key, flightOf(t, legIndex));
+    return flights.get(key)!;
+  };
+  const flightOf = (t: number, legIndex: number) => {
     const route = routes[t];
     const from = route?.legStarts[legIndex];
     const to = route?.legStarts[legIndex + 1];
@@ -589,7 +616,8 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     };
     const [start, end] = [ground(points[0]), ground(points[points.length - 1])];
     const top = arcShare * pathKm(points) * 1000;
-    return { from, to, points, lift: (share: number) => top * Math.sin(Math.PI * Math.max(0, Math.min(1, share))), height: (share: number) => start + (end - start) * share + top * Math.sin(Math.PI * Math.max(0, Math.min(1, share))) };
+    const up = (share: number) => top * Math.sin(Math.PI * Math.max(0, Math.min(1, share)));
+    return { from, to, points, lift: up, height: (share: number) => start + (end - start) * share + up(share) };
   };
   /** How high a team's marker flies above the line between its airports (metres as drawn), and its height. */
   const flying = (state: TeamState) => {
@@ -599,19 +627,68 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     const share = (state.moment.progress - arc.from) / (arc.to - arc.from);
     return { lift: arc.lift(share), height: arc.height(share) };
   };
-  if (arcShare) {
-    // The camera rises with the plane it follows, so the marker stays where the camera keeps it.
+  /** The camera rises with the plane it follows (metres as drawn), so the marker stays where the camera keeps it. */
+  const liftAt = ({ time, phase, states, away }: ReturnType<typeof cameraFor>) => {
+    if (!arcShare || phase.intro !== null || phase.outro !== null) return 0;
     const liftOf = (follow: string) => {
       const state = states.find((candidate) => candidate.team.id === follow) ?? (teams.length === 1 ? states[0] : undefined);
-      return state ? flying(forCamera(state, teams.indexOf(state.team)))?.lift ?? 0 : 0;
+      if (!state) return 0;
+      const seen = forCamera(state, teams.indexOf(state.team));
+      // A view of the whole leg or a fixed one stands still on the globe, where rising makes the planet smaller.
+      const leg = state.team.legs[seen.moment.legIndex];
+      if (onGlobe && leg && legMode(leg, frame) !== "follow") return 0;
+      return flying(seen)?.lift ?? 0;
     };
     const blends = followBlends(followPlan, time, video.camera.curve);
-    const lift = blends.steps.reduce((from, step) => (1 - step.blend) * from + step.blend * liftOf(step.to), liftOf(blends.base))
-      * (phase.intro !== null || phase.outro !== null ? 0 : 1)
-      // At a camera stop that looks at a place, the camera comes down from the plane's height.
-      * (1 - away);
-    if (lift > 0) camera.elevation = (camera.elevation ?? 0) + lift / (drawnHeight || 1);
+    // At a camera stop that looks at a place, the camera comes down from the plane's height.
+    return blends.steps.reduce((from, step) => (1 - step.blend) * from + step.blend * liftOf(step.to), liftOf(blends.base)) * (1 - away);
+  };
+  const now = cameraFor(at);
+  const { time, phase, states, target, camera } = now;
+  const lift = liftAt(now);
+  /** The camera as the map gets it: on the globe a higher camera sees the ground from another zoom. */
+  const seen = onGlobe ? raisedOnGlobe(camera, frame, lift) : camera;
+  const follow = target.blend < 0.5 ? target.from : target.to;
+  const waitingByTeam = new Map(states.map((state) => [state.team, state.waiting]));
+  const travelled = new Map<string, number>();
+  states.forEach(({ team, moment }) => team.legs.forEach((_, i) => {
+    const share = i < moment.legIndex ? 1 : i > moment.legIndex ? 0 : moment.legT;
+    const key = legKey(team, i);
+    travelled.set(key, Math.max(travelled.get(key) ?? 0, share));
+  }));
+  const length = part ? partDuration(project, part) : duration;
+  const cameraAtStep = (time: number) => {
+    const step = Math.round(time * 100);
+    let camera = zoomMemo.cameras.get(step);
+    if (!camera) {
+      const then = cameraFor(Math.max(0, Math.min(length, time)));
+      camera = onGlobe ? raisedOnGlobe(then.camera, frame, liftAt(then)) : then.camera;
+      zoomMemo.cameras.set(step, camera);
+    }
+    return camera;
+  };
+  const levels = levelFades(seen.zoom, (step) => {
+    let zoom = zoomMemo.zooms.get(step);
+    if (zoom === undefined) {
+      zoom = cameraAtStep(step * LEVEL_GRID).zoom;
+      zoomMemo.zooms.set(step, zoom);
+    }
+    return zoom;
+  }, at);
+  // On terrain the camera's height is smoothed over time (Map style → 3D view), instead of
+  // jumping with the ground under the frame's middle.
+  const smoothing = terrainOn(video) && !groundOnly(video.layers) ? video.view3d.smoothing : 0;
+  if (smoothing > 0) {
+    const result = smoothHeight(camera, frame, video.view3d.exaggeration, smoothing, at, (step) => {
+      if (zoomMemo.heights.has(step)) return zoomMemo.heights.get(step);
+      const height = groundAt(cameraAtStep(step * HEIGHT_GRID).center);
+      if (height !== undefined) zoomMemo.heights.set(step, height);
+      return height;
+    }, groundAt);
+    if (result.missing) heightsMissing = true;
+    if (result.elevation !== undefined) camera.elevation = result.elevation;
   }
+  if (lift > 0) camera.elevation = (camera.elevation ?? 0) + lift / (drawnHeight || 1);
   const arcs: FlightArc[] = [];
   if (arcShare && video.layers !== "overlay") {
     const drawn = new Set<string>();
@@ -628,23 +705,98 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     }));
   }
   /**
-   * Which way a marker at `progress` travels on screen, in degrees clockwise from up: the chord
-   * across a few screen pixels of its route (within its run), turned by the camera. It depends
-   * only on where the marker is, so it holds still while the marker waits.
+   * Which way team `t`'s marker faces at `when`: a compass bearing, and how steeply it climbs (its
+   * height over the ground covered; a plane in its arc on the globe). It is the chord of its route
+   * across `HEADING_PX` screen pixels each way, or as far as it usually gets in `seconds`, within
+   * its run. It depends only on where the marker is, so it holds still while the marker waits.
+   * Null if the route goes nowhere.
    */
-  const screenHeading = (route: Route, progress: number, from: number, to: number, here: LatLng) => {
-    const reach = Math.max(HEADING_PX, video.traveler.smooth) * route.progressPerPixel(progress, camera.zoom);
-    const a = route.pointAt(Math.max(from, progress - reach));
-    const b = route.pointAt(Math.min(to, progress + reach));
-    if (a[0] === b[0] && a[1] === b[1]) return 0;
-    const ahead: LatLng = [here[0] + (b[0] - a[0]) * 0.05, here[1] + (b[1] - a[1]) * 0.05];
-    const p = project2d(camera, here, frame);
-    const q = project2d(camera, ahead, frame);
+  const courseAt = (t: number, when: number, seconds?: number): Course | null => {
+    const route = routes[t];
+    const { legs } = teams[t];
+    let { legIndex, progress } = timeline.team(t, when).moment;
+    // In a part, the marker stays as it arrived: the next leg belongs to the next part.
+    if (part && part.lastLeg !== null && t === part.team && legIndex > part.lastLeg) {
+      legIndex = part.lastLeg;
+      progress = route.legStarts[legIndex + 1];
+    }
+    const { first, last } = legRuns(project, teams[t]).find((run) => run.first <= legIndex && legIndex <= run.last) ?? { first: legIndex, last: legIndex };
+    const from = route.legStarts[first] ?? 0;
+    const to = route.legStarts[last + 1] ?? 1;
+    let reach = Math.max(HEADING_PX, video.traveler.smooth) * route.progressPerPixel(progress, camera.zoom);
+    if (seconds !== undefined) {
+      const times = timeline.schedules?.[t];
+      const taken = times
+        ? (timeline.videoAt(times[last].arrive) ?? 0) - (timeline.videoAt(times[first].depart) ?? 0)
+        : legs.slice(first, last + 1).reduce((sum, leg) => sum + leg.duration, 0);
+      // On a leg to the same place, a few hundred metres.
+      reach = (to - from) * Math.min(1, seconds / Math.max(taken, 1e-6)) || HEADING_PX * route.progressPerPixel(progress, 12);
+    }
+    /** A plane's height at a place on its route. */
+    const heightAt = (place: number) => {
+      const arc = onGlobe && arcShare ? flightArc(t, legIndex) : null;
+      return arc ? arc.height((place - arc.from) / (arc.to - arc.from)) : 0;
+    };
+    const bearing = (start: number, end: number): Course | null => {
+      const a = route.pointAt(Math.max(0, start));
+      const b = route.pointAt(Math.min(1, end));
+      // The short way round: across the date line the plain difference points back round the world.
+      const east = wrappedLongitudeDelta(a[1], b[1]) * Math.cos((route.pointAt(progress)[0] * Math.PI) / 180);
+      const north = b[0] - a[0];
+      if (!east && !north) return null;
+      return { bearing: (Math.atan2(east, north) * 180) / Math.PI, climb: (heightAt(end) - heightAt(start)) / (pathKm([a, b]) * 1000) || 0 };
+    };
+    // On a leg to the same place it faces as it came, or as it will go.
+    return bearing(Math.max(from, progress - reach), Math.min(to, progress + reach)) ?? bearing(progress - reach, progress) ?? bearing(progress, progress + reach);
+  };
+  /**
+   * Which way team `t`'s marker points, on the frame's moment: the average of where it faces
+   * over `traveler.steady` seconds before and after, so an arrow follows the turns of the way but
+   * doesn't swing with every bend, and turns at a stop instead of jumping. The samples lie on
+   * fixed times and don't depend on the camera, so every frame adds up the same turns, also
+   * right round (a U-turn, a loop).
+   */
+  const steadyCourse = (t: number): Course | null => {
+    const span = video.traveler.steady;
+    if (!(span > 0)) return courseAt(t, time);
+    const [first, last] = part ? [part.start, part.end] : [0, duration];
+    let course: number | null = null;
+    let sum = 0;
+    let climb = 0;
+    let weights = 0;
+    for (let k = Math.ceil((time - span) / COURSE_STEP); k * COURSE_STEP <= time + span; k += 1) {
+      const memo = `${t}|${k}`;
+      if (!zoomMemo.courses.has(memo)) zoomMemo.courses.set(memo, courseAt(t, Math.max(first, Math.min(last, k * COURSE_STEP)), span));
+      const next = zoomMemo.courses.get(memo) ?? null;
+      if (next === null) return null;
+      course = course === null ? next.bearing : course + turnBetween(course, next.bearing);
+      const weight = 0.5 + 0.5 * Math.cos((Math.PI * (k * COURSE_STEP - time)) / span);
+      sum += course * weight;
+      climb += next.climb * weight;
+      weights += weight;
+    }
+    return { bearing: sum / weights, climb: climb / weights };
+  };
+  /** Where a place appears, `height` metres up on the globe (a plane there flies over a curved surface). */
+  const globe = onGlobe ? globeView(seen, frame) : null;
+  const onFrame = (point: LatLng, height: number): [number, number] | null => {
+    if (!globe) return project2d(camera, point, frame);
+    const place = globe(point, height);
+    return place && [place.x, place.y];
+  };
+  /** The direction on screen (degrees clockwise from up) in which team `t`'s marker at `here` travels. */
+  const screenHeading = (t: number, here: LatLng, height = 0) => {
+    const course = steadyCourse(t);
+    if (course === null) return 0;
+    // About a pixel on.
+    const step = 360 / (512 * 2 ** camera.zoom);
+    const radians = (course.bearing * Math.PI) / 180;
+    const ahead: LatLng = [here[0] + Math.cos(radians) * step * Math.cos((here[0] * Math.PI) / 180), here[1] + Math.sin(radians) * step];
+    const p = onFrame(here, height);
+    const q = onFrame(ahead, height + course.climb * pathKm([here, ahead]) * 1000);
     if (p && q && (p[0] !== q[0] || p[1] !== q[1])) return (Math.atan2(q[0] - p[0], p[1] - q[1]) * 180) / Math.PI;
     // Behind the camera: the compass direction, turned by the camera.
-    const north = b[0] - a[0];
-    const east = (b[1] - a[1]) * Math.cos((here[0] * Math.PI) / 180);
-    return (Math.atan2(east, north) * 180) / Math.PI - camera.bearing;
+    return course.bearing - camera.bearing;
   };
   const quiet = phase.intro !== null || phase.outro !== null;
   const moving = states.filter((state) => state.point);
@@ -673,7 +825,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       // An arrow points the way the marker travels on screen (part of its icon, so the same
       // heading for the look before keeps a turn from fading as a new look).
       const heading = shapeOf(leg).shape === "arrow" || (previous && shapeOf(previous).shape === "arrow")
-        ? screenHeading(routes[t], moment.progress, runFrom ?? 0, runTo ?? 1, path) : 0;
+        ? screenHeading(t, path, air?.height) : 0;
       const look = (l: typeof leg) => markerLook(team, l, teams.length > 1, { ...shapeOf(l), heading });
       const now = look(leg);
       // A new leg's look (e.g. 🚆 → ✈️) fades in over the first half second instead of switching.
@@ -686,6 +838,8 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
         const near = timeline.team(t, Math.max(0, Math.min(duration, time + offset))).moment.progress;
         return routes[t].pointAt(near);
       }) : undefined;
+      // A Dot sends out a ring every two seconds (from the video's time, so every frame agrees).
+      const dots = [{ look: now, dot: shapeOf(leg).shape === "dot", share: fade }, ...(fade < 1 ? [{ look: before!, dot: shapeOf(previous!).shape === "dot", share: 1 - fade }] : [])].filter(({ dot }) => dot);
       return {
         point: path, ...now,
         ...(air ? { altitude: air.height } : {}),
@@ -695,8 +849,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
         overlap: leg.overlap,
         shadow: video.traveler.shadow ? video.traveler.shadowOpacity : 0,
         perspective: video.traveler.perspective,
-        // A Dot sends out a ring every two seconds (from the video's time, so every frame agrees).
-        ...(video.traveler.pulse && shapeOf(leg).shape === "dot" ? { pulse: (((at % PULSE_SECONDS) + PULSE_SECONDS) % PULSE_SECONDS) / PULSE_SECONDS } : {}),
+        ...(video.traveler.pulse && dots.length ? { pulse: { phase: (((at % PULSE_SECONDS) + PULSE_SECONDS) % PULSE_SECONDS) / PULSE_SECONDS, color: dots[0].look.color, strength: dots.reduce((sum, { share }) => sum + share, 0) } } : {}),
       };
     })
     : [];
@@ -760,6 +913,9 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       byMode.set(leg.mode, (byMode.get(leg.mode) ?? 0) + pathKm(paths[t]?.[i] ?? []));
     }));
     const total = [...byMode.values()].reduce((sum, km) => sum + km, 0);
+    const flown = endingView().spin ? flyOut() : video.outroMove;
+    // Fades in during the second half of the flight out; later where it stands below the globe, which shrinks above it.
+    const from = endingView().view.shift === undefined ? 0.5 : 0.75;
     const km = (value: number) => `${Math.round(value).toLocaleString("en")} km`;
     const stops = project.stops.filter((stop) => stop.showMarker).length;
     const modes = [...byMode.entries()].filter(([, value]) => value >= 1).sort((a, b) => b[1] - a[1]);
@@ -772,8 +928,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
           ? modes.slice(0, 4).map(([mode, value]) => `${MODES[mode as keyof typeof MODES].icon} ${km(value)}`)
           : modes.map(([mode]) => `by ${MODES[mode as keyof typeof MODES].label.toLowerCase()} ${MODES[mode as keyof typeof MODES].icon}`)),
       ].join("  ·  "),
-      // Fades in during the second half of the flight out.
-      opacity: ease((phase.outro - video.outroMove / 2) / (video.outroMove / 2)),
+      opacity: ease((phase.outro - flown * from) / (flown * (1 - from))),
     };
   }
 
@@ -795,7 +950,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     if (!stop?.photos.length || !stop.showMarker || !onScreen(arrival.team)) continue;
     const count = stop.photos.length;
     const age = time - arrival.at;
-    const length = Math.max(video.photoSeconds * count, arrival.hold);
+    const length = photosLength(video.photoSeconds, count, arrival.hold);
     if (age < 0 || age > length) continue;
     const slot = length / count;
     const k = Math.min(count - 1, Math.floor(age / slot));

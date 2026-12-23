@@ -1,8 +1,10 @@
 import { $, h } from "../view/dom";
 import { closeMenu, menuIsOpen } from "../view/popover";
+import { editorBlocked, playhead } from "../model/playhead";
 
-// Keyboard shortcuts for the editor. They are ignored while typing in a field and while the
-// preview is open (it has its own keys). "?" shows the list.
+// Keyboard shortcuts for the editor. They are ignored while typing in a field, while a phone's preview
+// covers the editor and while the video renders. The dock has its own keys (controller/player.ts).
+// "?" shows the list.
 
 export interface ShortcutHooks {
   /** Moves the selection to the next (+1) or previous (−1) stop or leg in the list. */
@@ -46,13 +48,17 @@ export function setupShortcuts(hooks: ShortcutHooks) {
 
   document.addEventListener("keydown", (event) => {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (typing(event.target) || !$("#player").hidden || document.querySelector("dialog[open]")) return;
+    if (typing(event.target) || editorBlocked() || document.querySelector("dialog[open]")) return;
+    // Escape outside the panel goes from the video back to the map; the open leg stays open.
+    if (event.key === "Escape" && !menuIsOpen() && playhead.view === "video" && !(event.target as HTMLElement).closest(".panel, .topbar")) return;
     // Keys pressed on buttons and handles keep their own meaning (Space, arrows).
     const onControl = (event.target as HTMLElement).closest?.("button, summary, [role=slider]");
     const click = (selector: string) => {
       const button = document.querySelector<HTMLButtonElement>(selector);
       if (button && !button.disabled) button.click();
     };
+    /** What happens on the map is shown there. */
+    const toMap = () => { if (playhead.view === "video") $("#view-map").click(); };
     const run: Record<string, () => void> = {
       "?": showHelp,
       "/": hooks.focusSearch,
@@ -60,8 +66,8 @@ export function setupShortcuts(hooks: ShortcutHooks) {
       k: () => hooks.step(-1),
       "[": () => hooks.section(-1),
       "]": () => hooks.section(1),
-      e: () => click("#edit-button"),
-      f: () => click("#fit-button"),
+      e: () => { toMap(); click("#edit-button"); },
+      f: () => { toMap(); click("#fit-button"); },
       p: () => click("#preview-button"),
       "1": () => hooks.showTab(0),
       "2": () => hooks.showTab(1),

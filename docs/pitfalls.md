@@ -36,13 +36,20 @@ CLAUDE.md (section 3) keeps only the general lessons; these are the area-specifi
 
 - **Don't draw the moving marker as a GeoJSON layer.** MapLibre processes source data in a worker, so the marker trails the camera by a frame or more. It jumped by 33 px per frame at zoom 9 and was mostly off screen at zoom 15. It is now drawn on the overlay canvas (`Stage.placeMarkers`, `map.project` right after `jumpTo`). Syncing the camera to data events made it worse, so that approach was dropped.
 - **The map can't avoid the moving marker** (it is on the overlay): keep stop names clear of it by offset, sized by the marker.
-- **Never hand the moving marker's data to a map style.** `Stage.setLook` used to pass the last frame's `traveler` data into `buildStyle`, which left a frozen copy of the marker on the map (preview, export, mini preview), most visible with a team's own emoji marker.
+- **Never hand the moving marker's data to a map style.** `Stage.setLook` used to pass the last frame's `traveler` data into `buildStyle`, which left a frozen copy of the marker on the map (preview, export), most visible with a team's own emoji marker.
+- **Every marker shape has a canvas size of its own** (an arrow's is 208 px, a round one's 96): the look before was drawn at the new look's size while it faded, so a round marker grew to 2.2 times its size before a leg with an arrow, and stayed solid until it vanished. Keep icon, size, anchor and shadow together (`MarkerLookOnScreen`), and dissolve both looks.
+- **A line over the date line needs longitudes that go on past ±180** (`acrossDateLine`): a jump from 179 to −179 is drawn all the way back round the world, in flat and globe views. On the overlay, an arc gets a gap at the flat view's seam (`crossesSeam`).
+- **Never subtract two longitudes directly: use `wrappedLongitudeDelta`.** A plain difference across the date line is about 360° too much: the arrow marker pointed backwards for a few frames there, and two teams on either side of it counted as a world apart. `map.project` doesn't wrap either: on the flat map the marker left the screen while the camera was on the other side, so the overlay moves it to the camera's copy of the world first.
 
 ## 3D and terrain
 
 - MapLibre can't raise lines, so lines are draped on the terrain. Symbols get `symbol-height-offset` (about 14 px). Terrain is off on the globe.
 - **Never trust the map's own camera height on terrain.** MapLibre clamps the camera's target to the loaded terrain at the current tile zoom: it jumped up to 997 m between frames over the Alps. The scene now gives a smoothed `camera.elevation` from its own height tiles.
 - **Without terrain, `map.project` ignores heights:** it projects every place at the camera's height. While the camera is raised (following a plane), ground markers are projected by the app (`onGround`).
+- **On the globe, `elevation` does nothing and `map.project` knows neither heights nor what is behind the planet.** Flat sums put flight arcs beside the globe. Use `model/globe.ts` for anything in the air there, and hide what the planet covers (`clear`).
+- **Flat sums can't frame a large trip on the globe.** `fitPoints` put half a world trip behind the planet. From about 12° on use `model/ending.ts` (`tripOnGlobe`, `globeFrame`).
+- **A tilt pushes the globe down in the frame**, under the distance card. To move it, use `Camera.shift`. It is MapLibre's padding, which stays set: give it with every `jumpTo`, also 0. It moves the map by half the frame at most; the overlay must stop there too.
+- **Turn the globe by longitude alone**, at one latitude and zoom, and not through `mix`: a blend takes the short way round and changes the globe's size. A flight out against the turn makes the camera swing back and forth (`outroWay`).
 
 ## UI
 
@@ -53,12 +60,18 @@ CLAUDE.md (section 3) keeps only the general lessons; these are the area-specifi
 - Two places used to decide the marker (leg emoji vs team marker), which confused users. Keep one source of truth and explain the relationship where both appear.
 - The preview's bar didn't wrap on desktop, so a long camera readout (tilt and turn) pushed Export MP4 and Close off the right edge (even at 1440 px). Bars that hold a growing number of controls must wrap or shrink; check them at 1100 px too (`PLAYER_BAR_FITS` in the tests). On the other side, a bar that always wraps wastes a line of video at 1440 px: it is one line when that fits (the readout moves under it), checked by "Preview bar: one line at 1440 px".
 - A select's text is clipped silently on a phone (about 130 px of text in the detour rows): keep option names short and check every option, not just the selected one (`SELECT_FITS`).
+- **Anything clickable on the editor map must keep its events from MapLibre** (`mousedown`, `touchstart`, `click`, `dblclick`, arrow keys): the map listens on the element around the markers and would pan, zoom, turn or open a leg as well (`view/mapItems.ts`). Things only the editor map draws are added in `EditorMap.setLook`, never in `buildStyle`, which the video shares.
+- **After a drag that began on something over the map, the browser sends a click to what is around both ends**, often the map's own container: MapLibre then takes it as a click on empty map and the leg closes. Drop it (`dropNextClick`).
+- **Out and back on the same road, the nearest point of the route is ambiguous**: look only near where the thing is and stay on its pass (`Route.nearest`).
 - The video-frame guide dims its surroundings with a huge box-shadow. The map stage must clip it, or it greys the sidebar on desktop.
 
 ## Data and services
 
+- **`video.outro` is null while the ending is automatic.** Sums with it give a video without an ending: ask `endingSeconds`.
+- **A time of day needs its day.** `leg.depart` / `leg.arrive` below 1440 have no day (the schedule places them), from 1440 on they do. Never write `minutes % 1440` or a typed "10:15" straight into a leg: on day 3 it would go to the day of the leg before and take the later legs along. Use `typedTime` and `writeTime` (`model/legTimes.ts`).
 - When loading a project, cuts (part boundaries) must be remapped through the new ids, or the parts are lost.
-- **Undo restores through `readProject`, which gives stops new ids.** The current snapshot must be taken from the restored project, not the stored text, or every next Undo sees a "change" and gets stuck. Never keep stop objects or ids across an undo: Undo is off while a dialog is open (`history.ts`), and the trip text dialog compares the trip before it applies. Automatic changes after an edit (pace after routing) go into the current step (`absorb`), never a new one.
+- **Undo restores through `readProject`, which gives stops new ids.** The current snapshot must be taken from the restored project, not the stored text, or every next Undo sees a "change" and gets stuck. Never keep stop objects or ids across an undo: Undo is off while a dialog is open (`history.ts`), and the trip text dialog compares the trip before it applies. Automatic changes after an edit (pace after routing) go into the current step (`absorb`), never a new one. Only when they come on their own ("geometry", "team"): calling `absorb` while handling the person's own edit swallows that edit, because history hears of it after the editor. A drag must not write to the project before it ends (the undo timer or a route would record half of it): try values on a copy (`model/draft.ts`), and draw timing from `shownProject()`.
+- **Places on a leg are shares of three different things** (the way, the eased way, the leg's time). Never turn them into seconds, or back, by hand: `timeOfPlace` / `placeAtTime` in `model/timelineEdit.ts` do, and round to the nearest place in *time*. Compare distances between places with `waitsClash` / `stopsClash`: 0.688 − 0.683 is less than 0.005, and a file would lose the detour.
 - Routing's "Route ready." is added after a note that is showing instead of replacing it (the note may carry an Undo button).
 - The Android system photo picker removes the location from photos (a privacy rule). On iPhone, the user must switch on *Options → Location* in the picker. Without a location, the app says why.
 - adsbdb's route data may not be copied into other databases: only look up what the user asks for.

@@ -13,6 +13,29 @@ export function normalizeLongitude(longitude: number): number {
   return ((longitude + 540) % 360) - 180;
 }
 
+/** A line's points with longitudes that go on past ±180 instead of jumping, so a map draws it across the date line, not back round the world. */
+export function acrossDateLine(points: LatLng[]): LatLng[] {
+  let last = points[0]?.[1] ?? 0;
+  return points.map(([lat, lng]): LatLng => { last += wrappedLongitudeDelta(last, lng); return [lat, last]; });
+}
+
+/** A box on the map in degrees; `east` goes on past 180 across the date line. */
+export interface GeoBox { west: number; south: number; east: number; north: number }
+
+/** The box to show so that all points are in view, or null if `view` shows them already. The short way round, also across the date line. */
+export function boxToReveal(points: LatLng[], view: GeoBox): GeoBox | null {
+  const middle = (view.west + (view.east < view.west ? view.east + 360 : view.east)) / 2;
+  const half = Math.abs(middle - view.west);
+  if (points.every(([lat, lng]) => lat >= view.south && lat <= view.north && Math.abs(wrappedLongitudeDelta(middle, lng)) <= half)) return null;
+  const lats = points.map(([lat]) => lat);
+  const lngs = acrossDateLine(points).map(([, lng]) => lng);
+  return { west: Math.min(...lngs), south: Math.min(...lats), east: Math.max(...lngs), north: Math.max(...lats) };
+}
+
+/** Whether the way between two neighbouring points passes behind the camera's far side of the world, where a flat view has its seam. */
+export const crossesSeam = (center: number, from: number, to: number) =>
+  Math.abs(wrappedLongitudeDelta(center, to) - wrappedLongitudeDelta(center, from)) > 180;
+
 export function greatCirclePath(points: LatLng[]): LatLng[] {
   if (points.length < 2) return points.slice();
   const path: LatLng[] = [points[0]];
@@ -118,5 +141,13 @@ export function pathKm(path: LatLng[]): number {
     const a = Math.sin(dLat / 2) ** 2 + Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
     km += 12742 * Math.asin(Math.min(1, Math.sqrt(a)));
   }
+  return km;
+}
+
+const kmOf = new WeakMap<LatLng[], number>();
+/** `pathKm` of a leg's routed path, worked out once: a new route is a new array. */
+export function legKm(path: LatLng[]): number {
+  let km = kmOf.get(path);
+  if (km === undefined) kmOf.set(path, (km = pathKm(path)));
   return km;
 }

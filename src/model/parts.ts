@@ -1,3 +1,4 @@
+import { endingSeconds } from "./ending";
 import { buildTimeline, type Timeline } from "./clock";
 import { teamStops } from "./project";
 import type { Route } from "./Route";
@@ -22,6 +23,8 @@ export interface Part {
   name: string;
   /** Points of every team's route travelled within the part, for the opening and ending view. */
   focus: LatLng[];
+  /** The same, each team's on its own. */
+  ways: LatLng[][];
   /**
    * The cut team and its last leg in this part (null for the last part). The camera doesn't
    * move on towards the next leg, which belongs to the next part.
@@ -40,6 +43,17 @@ export function partTeam(project: Project): Team {
 
 /** "Berlin → Prague": where a part goes. */
 export const partRoute = (part: Pick<Part, "from" | "to">) => `${part.from} → ${part.to}`;
+
+/**
+ * The same part after a change, or null when it is gone: the one that begins at the same stop. An undo gives stops
+ * new ids, so with as many parts as before the one in its place counts too, when it leaves from the same stop's name.
+ */
+export function samePart(part: Part, parts: Part[]): Part | null {
+  const byStop = parts.find((candidate) => candidate.key === part.key);
+  if (byStop) return byStop;
+  const inPlace = parts[part.index];
+  return inPlace && inPlace.count === part.count && inPlace.from === part.from ? inPlace : null;
+}
 
 /** What a part is called: its section's name, else where it goes. */
 export const partTitle = (part: Pick<Part, "from" | "to" | "name">) => part.name || partRoute(part);
@@ -60,7 +74,7 @@ export function cutCandidates(project: Project) {
 export function cutDepartures(project: Project, timeline: Timeline): Map<string, number> {
   const hasTrip = project.teams.some((team) => team.legs.length);
   const tripStart = hasTrip ? project.video.intro : 0;
-  const tripEnd = timeline.duration - (hasTrip ? project.video.outro : 0);
+  const tripEnd = timeline.duration - (hasTrip ? endingSeconds(project) : 0);
   const teamIndex = project.teams.indexOf(partTeam(project));
   const times = new Map<string, number>([["start", 0]]);
   for (const { stop, legIndex } of cutCandidates(project)) {
@@ -94,7 +108,7 @@ function departure(timeline: Timeline, teamIndex: number, legIndex: number, from
 export function videoParts(project: Project, routes: Route[], paths: LatLng[][][]): Part[] {
   const timeline = buildTimeline(project, routes, paths);
   const intro = project.teams.some((team) => team.legs.length) ? project.video.intro : 0;
-  const outro = project.teams.some((team) => team.legs.length) ? project.video.outro : 0;
+  const outro = project.teams.some((team) => team.legs.length) ? endingSeconds(project) : 0;
   const tripStart = intro;
   const tripEnd = timeline.duration - outro;
   const team = partTeam(project);
@@ -113,13 +127,14 @@ export function videoParts(project: Project, routes: Route[], paths: LatLng[][][
     const start = bounds[i];
     const end = bounds[i + 1];
     if (end - start < 0.5) continue;
+    const ways = travelled(project, routes, timeline, start, end);
     parts.push({
       index: parts.length, count: 0, start, end, from: names[i], to: names[i + 1],
       key: keys[i], name: project.video.sections[keys[i]]?.name ?? "",
-      focus: focusPoints(project, routes, timeline, start, end),
+      focus: ways.flat(), ways,
       team: teamIndex, lastLeg: i < cutLegs.length ? cutLegs[i] - 1 : null,
       intro: project.video.partIntro ? project.video.intro : 0,
-      outro: project.video.partOutro ? project.video.outro : 0,
+      outro: project.video.partOutro ? endingSeconds(project, ways) : 0,
     });
   }
   parts.forEach((part) => { part.count = parts.length; });
@@ -127,8 +142,8 @@ export function videoParts(project: Project, routes: Route[], paths: LatLng[][][
 }
 
 /** Where every team travels within a window: the stretch of each route between its positions. */
-function focusPoints(project: Project, routes: Route[], timeline: Timeline, start: number, end: number): LatLng[] {
-  return project.teams.flatMap((_, t) => {
+function travelled(project: Project, routes: Route[], timeline: Timeline, start: number, end: number): LatLng[][] {
+  return project.teams.map((_, t) => {
     const route = routes[t];
     if (!route || route.isEmpty) return [];
     const from = timeline.team(t, start).moment.progress;
@@ -150,7 +165,9 @@ export function autoCuts(project: Project, routes: Route[], paths: LatLng[][][],
   const timeline = buildTimeline(project, routes, paths);
   const team = partTeam(project);
   const teamIndex = project.teams.indexOf(team);
-  const { intro, outro } = project.video;
+  const { intro } = project.video;
+  // A part's own automatic ending is never longer than the whole trip's.
+  const outro = endingSeconds(project);
   const tripStart = project.teams.some((other) => other.legs.length) ? intro : 0;
   const tripEnd = timeline.duration - (tripStart ? outro : 0);
   // The part's own opening and ending count towards its length (when they are on).
