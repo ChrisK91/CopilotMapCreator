@@ -5,12 +5,12 @@ import { legRuns } from "./runs";
 import type { Project } from "./types";
 import { runSeconds, waitTimes } from "./waits";
 
-/** Seconds of the whole video, or null when the preview's Moment bar can't show that item. */
+/** Seconds of the whole video, or null when the item doesn't play. */
 export interface ItemMoments { moves: (number | null)[]; detours: (number | null)[]; waits: (number | null)[] }
 
 /**
- * Where in the video the preview's Moment bar edits each camera move, detour and wait of a leg (of its run).
- * Every time is checked with what the bar itself asks (`moveSpot`, `stopSpot`, `waitSpot`), so an item
+ * Where the video shows each camera move, detour and wait of a leg (of its run).
+ * Every time is checked with what adding at a moment asks (`moveSpot`, `stopSpot`, `waitSpot`), so an item
  * that doesn't play (another team is followed, the leg shows its whole length) has none.
  */
 export function itemMoments(project: Project, timeline: Timeline, t: number, index: number): ItemMoments {

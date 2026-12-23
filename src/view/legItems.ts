@@ -1,0 +1,210 @@
+import { formatClock, type Timeline } from "../model/clock";
+import { legMode, legZoom, zoomAlong } from "../model/camera";
+import { moveSpan } from "../model/cameraKeys";
+import { pace } from "../model/cameraTracks";
+import { zoomName } from "../model/cameraPresets";
+import { itemMoments } from "../model/itemMoment";
+import { stopById } from "../model/project";
+import type { Route } from "../model/Route";
+import { legRuns } from "../model/runs";
+import { eventLength, photosLength } from "../model/timeline";
+import { legSpans } from "../model/timelineEdit";
+import type { CameraKey, Project } from "../model/types";
+import { runSeconds, waitTimes } from "../model/waits";
+import { ORBIT_TURN, orbitMotion } from "../model/cameraStops";
+import type { ItemKind } from "./itemCard";
+import { DETOUR_KINDS, secs, timelineMarks, videoClock, type MarkKind } from "./timelineMarks";
+
+// What happens on one leg, as plain data for the close-up: every item of the marker, the camera and the screen
+// with its seconds in the video, in lanes. No DOM and no pixels here, so a drag can ask the same functions where
+// an item is and what a second on the bar means (`timeAt`).
+
+export type LaneName = "marker" | "moves" | "detours" | "screen";
+/** `travel`: the marker on its way between waits (not an item to pick). */
+export type LegItemKind = "travel" | "caption" | "photos" | Extract<MarkKind, "wait" | "pause" | "clockwait" | "move" | "hold" | "zoom" | "circle" | "event">;
+
+export interface LegItem {
+  /** Stable while the leg keeps its items: "move:0". */
+  id: string;
+  kind: LegItemKind;
+  /** The card (or field) of the panel it belongs to: a wait's caption is the wait's. None for travelling. */
+  pick: { kind: ItemKind; index: number } | null;
+  /** Seconds of the whole video; the end can lie after the close-up's. */
+  start: number;
+  end: number;
+  /** A click moves the play head here: where the item can be seen (a detour: once it is there). */
+  show: number;
+  /** A detour's flights, in seconds. */
+  flyIn?: number;
+  flyOut?: number;
+  /** A move without a length of its own: it takes the stretch since the move before. */
+  auto?: boolean;
+  /** It doesn't play in this video (e.g. the camera is with another team then). */
+  idle?: boolean;
+  /** On the item ("zoom 7 · 2 s") and in full (tooltip, screen readers). */
+  text: string;
+  title: string;
+}
+
+export interface Lane { name: LaneName; label: string; /** Items that overlap go into rows of their own. */ rows: LegItem[][] }
+
+export interface LegView {
+  team: number;
+  /** The leg as the viewer sees it: a run of legs joined at bend points is one. */
+  first: number;
+  last: number;
+  icon: string;
+  title: string;
+  /** "0:21.0–0:32.5 · travels 7.5 s, pause 4 s". */
+  says: string;
+  /** Its place among the team's legs, runs counted once. */
+  number: number;
+  count: number;
+  /** When it starts, arrives and is over (its pause included), and where the close-up ends: later when an item goes on. */
+  start: number;
+  arrive: number;
+  until: number;
+  end: number;
+  lanes: Lane[];
+  /** The zoom the leg's camera asks for over its time (shares of the close-up), when it has moves. */
+  zoom: { at: number; zoom: number }[];
+}
+
+/** The part of the close-up (0..1) a second of the video is at, and the way back. */
+export const shareOf = (view: Pick<LegView, "start" | "end">, time: number) => (time - view.start) / (view.end - view.start);
+export const timeAt = (view: Pick<LegView, "start" | "end">, share: number) => view.start + share * (view.end - view.start);
+
+const LANES: Record<LaneName, string> = { marker: "Marker", moves: "Moves", detours: "Detours", screen: "On screen" };
+/** An item that goes on after the leg may show this much of the time after it (seconds, and share of the leg). */
+const AFTER = { seconds: 3, share: 0.5 };
+/** Points of the zoom line. */
+const ZOOM_STEPS = 60;
+
+/** First row in which an item starts after the one before it ended. */
+export function stack(items: LegItem[]): LegItem[][] {
+  const rows: LegItem[][] = [];
+  for (const item of [...items].sort((a, b) => a.start - b.start || a.end - b.end)) {
+    const row = rows.find((candidate) => candidate[candidate.length - 1].end <= item.start + 1e-6);
+    if (row) row.push(item);
+    else rows.push([item]);
+  }
+  return rows;
+}
+
+const place = (project: Project, stopId: string | undefined) => (stopId ? stopById(project, stopId)?.name.split(",")[0].trim() ?? "" : "");
+
+function moveWords(key: CameraKey) {
+  const does = key.zoom !== null ? `zoom ${key.zoom}` : key.look ? `looks at ${key.look.name}` : key.angle ? `tilt ${key.angle.pitch}°` : "follows the marker";
+  return `${does} · ${key.seconds ? secs(key.seconds) : "auto"}`;
+}
+
+/** How many lanes the team's legs need at most: the close-up keeps room for them, so the picture above keeps its size from leg to leg. */
+export function laneCount(project: Project, t: number): number {
+  const team = project.teams[t];
+  if (!team) return 0;
+  const { legs } = team;
+  const screen = legs.some((leg) => leg.event || leg.waits.some((wait) => wait.note))
+    || team.stopIds.slice(1).some((id) => { const stop = stopById(project, id); return Boolean(stop?.showMarker && stop.photos.length); });
+  return 1 + [legs.some((leg) => leg.keys.length && legMode(leg, { camera: project.video.camera }) === "follow"), legs.some((leg) => leg.cameraStops.length), screen].filter(Boolean).length;
+}
+
+/** Everything on leg `index` of team `t` (on the whole run it is part of), or null without such a leg. */
+export function legView(project: Project, timeline: Timeline, routes: Route[], t: number, index: number): LegView | null {
+  const team = project.teams[t];
+  const run = team ? legRuns(project, team)[index] : null;
+  if (!run || !timeline.duration) return null;
+  const lead = team.legs[run.first];
+  const spans = legSpans(project, timeline, t);
+  const [start, arrive, until] = [spans[run.first].start, spans[run.last].arrive, spans[run.last].until];
+  const clock = timeline.schedules?.[t] ?? null;
+  const seconds = runSeconds(project, team, clock, run.first);
+  const moments = itemMoments(project, timeline, t, run.first);
+  const marks = timelineMarks(project, t, timeline).filter((mark) => mark.leg >= run.first && mark.leg <= run.last);
+  const to = place(project, team.stopIds[run.last + 1]);
+
+  const marker: LegItem[] = [];
+  const waits = waitTimes(project, timeline, t, run.first);
+  let from = start;
+  [...waits, null].forEach((wait, k) => {
+    const end = wait?.start ?? arrive;
+    if (end > from + 1e-6) marker.push({ id: `travel:${k}`, kind: "travel", pick: null, start: from, end, show: from, text: "travels", title: `Travels ${secs(end - from)}` });
+    if (!wait) return;
+    const { note, seconds: length } = lead.waits[k];
+    marker.push({ id: `wait:${k}`, kind: "wait", pick: { kind: "wait", index: k }, start: wait.start, end: wait.end, show: wait.start + 0.02,
+      text: `wait ${secs(length)}`, title: `Waits ${secs(length)} on the way${note ? `: “${note}”` : ""}` });
+    from = wait.end;
+  });
+  for (const mark of marks.filter(({ kind }) => kind === "pause" || kind === "clockwait")) {
+    marker.push({ id: `${mark.kind}:0`, kind: mark.kind as LegItemKind, pick: { kind: "pause", index: 0 }, start: arrive, end: until, show: arrive,
+      text: mark.kind === "pause" ? `pause ${secs(until - arrive)}` : "waits", title: mark.title });
+  }
+
+  const moves: LegItem[] = legMode(lead, { camera: project.video.camera }) !== "follow" ? [] : lead.keys.map((key, k) => {
+    const span = moveSpan(lead, key, seconds);
+    return { id: `move:${k}`, kind: "move" as const, pick: { kind: "move" as const, index: k }, start: start + span.from * seconds, end: start + span.to * seconds,
+      show: moments.moves[k] ?? start + span.at * seconds, auto: !key.seconds, idle: moments.moves[k] == null,
+      text: moveWords(key), title: marks.find((mark) => mark.kind === "move" && mark.index === k)?.label ?? `Camera move ${k + 1}` };
+  });
+
+  const detours: LegItem[] = marks.filter(({ kind }) => DETOUR_KINDS.includes(kind)).map((mark) => {
+    const k = mark.index!;
+    const { view, hold, flyIn } = lead.cameraStops[k];
+    const window = mark.length;
+    const motion = orbitMotion(project.video.view3d.mode, view, hold);
+    const text = mark.kind === "zoom" ? `zooms ${(view.zoomBy ?? 0) < 0 ? "out" : "in"}` : mark.kind === "hold" ? view.name || "a view"
+      : motion.flat ? "pushes in" : `circles ${Math.abs(Math.round(motion.turn || ORBIT_TURN))}°`;
+    return { id: `detour:${k}`, kind: mark.kind as LegItemKind, pick: { kind: "detour" as const, index: k }, start: mark.time, end: mark.time + window,
+      show: moments.detours[k] ?? mark.time, flyIn, flyOut: window - flyIn - hold, idle: moments.detours[k] == null, text, title: mark.label };
+  });
+
+  // On the screen: the event and the photos on arrival, and the captions of waits.
+  const screen: LegItem[] = [];
+  const hold = until - arrive;
+  const { event } = team.legs[run.last];
+  if (event) screen.push({ id: "event:0", kind: "event", pick: { kind: "event", index: 0 }, start: arrive, end: arrive + eventLength(hold), show: arrive + 0.5, text: `“${event}”`, title: `Event on arrival: “${event}”` });
+  waits.forEach((wait, k) => {
+    const { note } = lead.waits[k];
+    if (note) screen.push({ id: `caption:${k}`, kind: "caption", pick: { kind: "wait", index: k }, start: wait.start, end: wait.start + eventLength(wait.end - wait.start), show: wait.start + 0.5, text: `“${note}”`, title: `Caption while the marker waits: “${note}”` });
+  });
+  const stop = stopById(project, team.stopIds[run.last + 1]);
+  if (stop?.showMarker && stop.photos.length) {
+    const count = stop.photos.length;
+    const words = count === 1 ? "1 photo" : `${count} photos`;
+    screen.push({ id: "photos:0", kind: "photos", pick: { kind: "photos", index: 0 }, start: arrive, end: arrive + photosLength(project.video.photoSeconds, count, hold), show: arrive + 0.5, text: words, title: `${words} on arrival${to ? ` in ${to}` : ""}` });
+  }
+
+  const latest = Math.max(until, ...[...moves, ...detours, ...screen].map((item) => item.end));
+  const end = Math.min(latest, until + Math.max(AFTER.seconds, (until - start) * AFTER.share), Math.max(until, timeline.duration));
+  const lanes = ([["marker", marker], ["moves", moves], ["detours", detours], ["screen", screen]] as const)
+    .filter(([, items]) => items.length)
+    .map(([name, items]) => ({ name, label: LANES[name], rows: stack(items) }));
+
+  const leads = [...new Set(legRuns(project, team).map((other) => other.first))];
+  const lengths = `travels ${secs(arrive - start)}${hold > 0.05 ? `, ${clock ? "then waits" : "pause"} ${secs(hold)}` : ""}`;
+  return {
+    team: t, first: run.first, last: run.last, icon: lead.icon, title: `${place(project, team.stopIds[run.first]) || "Start"} → ${to || "End"}`,
+    says: `${clock ? `${formatClock(clock[run.first].depart)}–${formatClock(clock[run.last].arrive)}` : `${videoClock(start, true)}–${videoClock(until, true)}`} · ${lengths}`,
+    number: leads.indexOf(run.first) + 1, count: leads.length, start, arrive, until, end, lanes,
+    zoom: moves.length ? zoomLine() : [],
+  };
+
+  /** What the moves (and a zoom at the leg's end) make of the leg's zoom, as the camera works it out. */
+  function zoomLine() {
+    const base = routes[t] && !routes[t].isEmpty ? legZoom(lead, { camera: project.video.camera }, routes[t], run!) : lead.zoom ?? project.video.camera.zoom ?? 6;
+    const share = (time: number) => (time - start) / (end - start);
+    const line = Array.from({ length: ZOOM_STEPS + 1 }, (_, k) => {
+      // Just before the arrival: at it the next leg's camera can be on already.
+      const time = start + (k / ZOOM_STEPS) * (arrive - start) * 0.9999;
+      const now = timeline.team(t, time).moment.run;
+      const how = pace(lead, project.video.camera, now?.raw !== undefined && now.seconds ? { raw: now.raw, seconds: now.seconds } : undefined);
+      return { at: share(start + (k / ZOOM_STEPS) * (arrive - start)), zoom: zoomAlong(lead, now?.t ?? 0, base, how) };
+    });
+    return until > arrive ? [...line, { at: share(until), zoom: line[line.length - 1].zoom }] : line;
+  }
+}
+
+/** "zoom 9 → 7" for the line's tooltip. */
+export const zoomWords = (view: LegView) => {
+  const ends = [view.zoom[0], view.zoom[view.zoom.length - 1]].map(({ zoom }) => Math.round(zoom * 2) / 2);
+  return ends[0] === ends[1] ? `Zoom ${ends[0]} (${zoomName(ends[0])})` : `Zoom ${ends[0]} (${zoomName(ends[0])}) to ${ends[1]} (${zoomName(ends[1])})`;
+};

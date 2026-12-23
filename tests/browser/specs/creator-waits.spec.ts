@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "../fixtures";
 import { creatorDetourTrip, creatorStart, scrubSeconds } from "../creator";
-import { closePreview, loadProject, openPreview, saveProject, settle, stageIdle } from "../helpers";
+import { addHere, closePreview, COMPUTER, COVERED, loadProject, openPreview, saveProject, settle, stageIdle } from "../helpers";
 
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 const attr = async (page: any, name: string) => (await page.locator("#stage").getAttribute(name)) ?? "";
@@ -102,22 +102,17 @@ test("creator waits: still marker, captions, trip clock, waits from the preview"
   expect([early, inWait]).toEqual(["", "Ferry"]);
   first.waits = [];
 
-  // Adding a wait at the moment on screen, from the preview's 🎥 bar (the leg has two camera moves).
+  // Adding a wait at the moment on screen, with "Add at …" (the leg has two camera moves).
   await loadProject(page, data);
   await play(page);
   await scrubSeconds(page, 0.05, total);
-  await page.click("#move-button");
-  await expect(bar).toContainText("only just set off");
-  await expect(bar.locator(".wait-add")).toHaveCount(0);
+  await expect(await addHere(page)).toContainText("only just set off");
+  await expect(page.locator(".popover-add").getByRole("menuitem", { name: /^Wait/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await scrubSeconds(page, 1.0, total);
-  if (!(await bar.isVisible())) await page.click("#move-button");
-  const adder = bar.locator(".wait-add");
-  await expect(adder).toBeVisible();
-  expect((await adder.innerText()).trim()).toBe("Wait 2 s");
-  await adder.click();
-  await expect(bar).toContainText("Wait 1 · leg 1 at");
-  await expect(bar.getByRole("button", { name: "Remove wait 1" })).toHaveCount(1);
-  await expect(bar).toContainText("stayed where the marker is");
+  await addHere(page, /^Wait 2 s/);
+  await expect(page.locator(".leg.is-open .leg-waits .item-card > details")).toHaveAttribute("open", "");
+  await expect(page.locator("#status")).toContainText("stayed where the marker is");
   const centerAt = async (s: number) => { await stageIdle(page, () => scrubSeconds(page, s, total)); return (await attr(page, "data-center")).split(",").map(Number); };
   const a = await centerAt(1.1), b = await centerAt(1.9);
   await closePreview(page); await settle(page);
@@ -132,10 +127,16 @@ test("creator waits: still marker, captions, trip clock, waits from the preview"
   const undone = (await saveProject(page)).teams[0].legs[0];
   expect(undone.waits).toEqual([]);
   expect(undone.keys.map((k: any) => k.at)).toEqual([0.3, 0.6]);
+  // The Moment bar, where the preview covers the editor.
+  await page.setViewportSize(COVERED);
   await play(page);
   await scrubSeconds(page, 1.0, total);
   if (!(await bar.isVisible())) await page.click("#move-button");
-  await bar.locator(".wait-add").click();
+  const adder = bar.locator(".wait-add");
+  expect((await adder.innerText()).trim()).toBe("Wait 2 s");
+  await adder.click();
+  await expect(bar).toContainText("Wait 1 · leg 1 at");
+  await expect(bar).toContainText("stayed where the marker is");
   // In the wait, its length and caption change in place.
   await bar.locator('button[aria-label="More How long wait 1 is"]').click();
   const note = bar.locator('input[aria-label="Caption of wait 1"]');

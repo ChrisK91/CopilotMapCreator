@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "../fixtures";
 import { creatorTrip, scrubSeconds } from "../creator";
-import { closePreview, MAGENTA_MARKER, countPixels, loadProject, openLeg, openPreview, routeReady, saveProject, setBound, settle, stageIdle, stopMenu, openLegPanel, openItemCard, pickSegment } from "../helpers";
+import { closePreview, COMPUTER, COVERED, MAGENTA_MARKER, countPixels, loadProject, openLeg, openPreview, routeReady, saveProject, setBound, settle, stageIdle, stopMenu, openLegPanel, openItemCard, pickSegment } from "../helpers";
 
 const cameraZoom = async (page: any) => Number((await page.innerText("#camera-zoom")).split("Zoom ")[1].split(" ")[0]);
 
@@ -171,9 +171,11 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
   creatorTrip(data);
   const first = data.teams[0].legs[0];
   const total = 4 * data.teams[0].legs.length;
-  // A camera move added in the preview, at the moment on screen, with its zoom changed live.
+  // A camera move added in the preview, at the moment on screen, with its zoom changed live: the Moment bar, where
+  // the preview covers the editor (on a computer "Add at …" and the cards do it: closeup.spec.ts).
   first.keys = [];
   await loadProject(page, data);
+  await page.setViewportSize(COVERED);
   await openPreview(page); await page.click("#play-button");
   await scrubSeconds(page, 2.0, total);
   await page.locator("#player").press("m");
@@ -234,6 +236,7 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
   await bar.getByRole("button", { name: "Remove move 1" }).click();
   await expect(addHere).toBeVisible();
   await closePreview(page);
+  await page.setViewportSize(COMPUTER);
 
   // Looking at a place far away lets the marker leave the frame.
   data.teams[0].image = await page.evaluate(MAGENTA_MARKER);

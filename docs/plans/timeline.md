@@ -1,6 +1,6 @@
 # Plan: an editing timeline
 
-Status: stages 1 (play head) and 2 (lengths) are built, the rest is planned. The owner decided the open questions on 2026-12-23 (Decisions, below). Mocks are in `docs/plans/timeline/` (HTML and PNG).
+Status: stages 1 (play head), 2 (lengths) and 3 (close-up) are built, the rest is planned. The owner decided the open questions on 2026-12-23 (Decisions, below). Mocks are in `docs/plans/timeline/` (HTML and PNG).
 
 ## In short
 
@@ -230,7 +230,7 @@ Each is one PR, in this order. Sizes: S up to 300 changed lines, M up to 800, L 
 |---|---|---|---|---|
 | **1. Play head** (built) | Bar in video time with opening and ending; the dock with play, click to seek and *Map \| Video*; ring on the map; Mini goes. Phones: the bar replaces the slider in the preview. No new editing | `timelineBar.ts`, `timelineMarks.ts` (one time scale), `player.ts` (time in a shared store, no longer modal on computers), `miniPreview.ts` goes, `index.html`, `styles.css` | Unit: scale and marks in both modes. Browser: `timeline`, `editor`, `phone` | M–L, medium |
 | **2. Lengths** (built) | Live picture while dragging; handles for legs (one per run), pause, opening, ending; Escape; switches and pictures move along; Video length | New `model/timelineEdit.ts`, `pace.ts`, `editor.ts`, `history.ts` | Unit: every write and its inverse, moving along, fitting a length, undo. Browser: one drag, one undo step | M, medium |
-| **3. Close-up** | Button and lanes, one selection with the list, "Add at …" with everything the Moment bar offers (also switches and points), one "Use this view"; the Moment bar goes on computers | New `view/legLanes.ts`, `itinerary.ts`, `itemCard.ts`, `player.ts` | Browser: selection both ways; move the Moment bar checks (check `guards.json` first) | L, medium |
+| **3. Close-up** (built) | Button and lanes, one selection with the list, "Add at …" with everything the Moment bar offers (also switches and points), one "Use this view"; the Moment bar goes on computers | New `view/legLanes.ts`, `itinerary.ts`, `itemCard.ts`, `player.ts` | Browser: selection both ways; move the Moment bar checks (check `guards.json` first) | L, medium |
 | **4. Dragging in the close-up** | Moves, waits, detours; what a wait does, while dragging and in the card; finer grid | `timelineEdit.ts`, `waits.ts`, `cameraKeys.ts`, `project.ts` (reads 0.1 %) | Unit: time → share → time for all six curves, with and without waits; the wait's sentence. Browser: one drag per kind | M–L, high |
 | **5. Items on the map** | The switch, pins, selecting, sliding along the leg, map menu, keyboard | New `view/mapItems.ts`, `EditorMap.ts`, `Route.ts` (nearest place near a share), `timelineEdit.ts` | Unit: place → share → place, on an out-and-back route and a run. Browser: `map-controls` | M, medium |
 | **5b. View frames** | A holding detour's view as a frame on the map: drag to move, pull to zoom, keyboard too | `mapItems.ts`, `cameraStops.ts` | Unit: frame ↔ view. Browser: one drag | M, medium |
@@ -256,6 +256,18 @@ Each is one PR, in this order. Sizes: S up to 300 changed lines, M up to 800, L 
 - The field leaves out the export's still last frame, like the total time, and says so.
 - Phones keep only the leg's handle under the map until stage 6; *Video length* works there too.
 - Fixed on the way: an edit that changed automatic seconds (Leg length, hiding a stop) got no undo step.
+
+**Stage 3 as built** (`docs/areas/timeline.md` → Close-up, Add at …). Decided on the way:
+
+- With the video or the close-up showing, the leg's drawer lies over the list, not beside it: beside it would cover the picture.
+- The video is about 610 px wide at 1366 × 768 with the close-up open (640 planned); in low windows the picture keeps 34–40 % of the height and the close-up scrolls; the close-up keeps room for the team's fullest leg, so the picture doesn't change size between legs.
+- The close-up is a little longer than the leg when an item goes on after it (a circle on arrival, a banner).
+- ‹ › count legs as the viewer sees them ("leg 2 of 4", a run is one). Points stay on the bar's strip: they aren't in *On screen*.
+- A picked item is the panel's open card, so there is no second selection. The pause, the event and the photos can be picked too.
+- A click leaves the keyboard on the timeline, so Space plays; Enter goes on in the card.
+- A new camera move takes the video's zoom at that moment, also over the map; *Hold this view* and *Use this view* take what the picture shows.
+- *Use the map's angle*, *Use map zoom* (a leg's own camera) and the opening's *Use the map's view* stay: they are not cards and say what they take.
+- The rules of the Moment bar moved to `controller/moment.ts`, shared by the menu and the phones' bar.
 
 **Why the play head is stage 1:** everything else needs it, it helps everyone at once, and it changes no project data. It also settles the hardest question, whether video and timeline live well side by side, before any drag code exists.
 

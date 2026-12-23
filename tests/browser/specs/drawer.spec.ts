@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { closePreview, loadProject, openItemCard, openLeg, openLegPanel, pickSegment, saveProject, segmentValue, settle } from "../helpers";
+import { closePreview, COVERED, loadProject, openItemCard, openLeg, openLegPanel, pickSegment, saveProject, segmentValue, settle } from "../helpers";
 
 // The open leg: a short glance card (mode, duration, pause, event) and a drawer with every other setting.
 const PLACES: [string, number, number][] = [["Berlin", 52.52, 13.4], ["Dresden", 51.05, 13.74], ["Prague", 50.08, 14.43], ["Vienna", 48.21, 16.37]];
@@ -103,19 +103,22 @@ test("leg drawer: glance card, tabs, J/K from leg to leg, Back, beside the list 
   await page.locator(".leg-drawer:visible .drawer-back").click();
   await expect(page.locator(".leg-drawer:visible")).toHaveCount(0);
 
-  // The timeline's Edit for an event goes to the card, so a drawer that covers it closes.
+  // An event on the timeline goes to the glance card, so a drawer that covers it closes. A click leaves the keyboard
+  // on the timeline (Space plays); Enter takes it into the card.
   const event = page.locator(".leg").nth(1).locator(".leg-info input[aria-label^='Event']");
   await event.fill("Pretzel");
   await event.press("Tab");
   await settle(page);
   await openLegPanel(page.locator(".leg").nth(1), "Camera");
-  await page.locator("#timeline .tl-mark[data-kind=event]").click();
-  await page.locator(".popover, .tl-pop").locator("button", { hasText: "Edit" }).click();
-  await expect(event).toBeFocused();
+  const mark = page.locator("#timeline .tl-mark[data-kind=event]");
+  await mark.click();
   await expect(page.locator(".leg-drawer:visible")).toHaveCount(0);
+  await expect(mark).toBeFocused();
+  await mark.press("Enter");
+  await expect(event).toBeFocused();
 });
 
-// Camera moves, detours and waits are one-line cards: one open at a time, and each goes to the preview's Moment bar.
+// Camera moves, detours and waits are one-line cards: one open at a time; play shows each in the video, on a phone with the Moment bar on it.
 test("leg cards: one open at a time, kept when the list is drawn again, edited in Preview → Moment", async ({ app: page }) => {
   test.setTimeout(90_000);
   const project: any = trip();
@@ -140,8 +143,17 @@ test("leg cards: one open at a time, kept when the list is drawn again, edited i
   await expect(moves.locator(".card-title").nth(0)).toHaveText("Move 1 · 10 % of the time");
   await expect(moves.locator(".card-detail").nth(0)).toContainText("zoom 7 ");
 
-  // The preview opens paused at the move with its card in the Moment bar; its change shows on return, the card still open.
+  // On a computer the video shows the move, paused, beside its open card; Map | Video keeps the card.
   const watch = (group: typeof moves, k = 0) => group.locator(".card-preview").nth(k).click();
+  await watch(moves);
+  await expect(page.locator("#view-video")).toBeChecked();
+  await expect(page.locator("#play-button")).toHaveAttribute("aria-label", "Play");
+  await expect(moves.locator(".item-card > details").nth(0)).toHaveAttribute("open", "");
+  await closePreview(page);
+  await expect(moves.locator(".item-card > details").nth(0)).toHaveAttribute("open", "");
+
+  // Where the preview covers the editor it opens paused at the move with its card in the Moment bar; its change shows on return, the card still open.
+  await page.setViewportSize(COVERED);
   const bar = page.locator("#move-bar");
   await watch(moves);
   await expect(bar.locator(".stop-title")).toContainText("Move 1 ·");

@@ -11,6 +11,9 @@ import type { Leg, LegWait, Project, Team } from "./types";
 /** Most waits along one leg (or run of legs joined at bend points). */
 export const MAX_WAITS = 4;
 
+/** The next new wait is as long as the last one set (while the app is open). */
+export const nextWait = { seconds: 2 };
+
 /** Longest caption of a wait (characters). */
 export const WAIT_NOTE = 60;
 

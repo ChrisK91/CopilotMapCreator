@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { creatorDetourTrip, creatorStart, scrubSeconds } from "../creator";
 import { FITS, SAME_LINE } from "../layout";
-import { closePreview, loadProject, openLeg, openPreview, saveProject, settle, openLegPanel, openItemCard, pickSegment, segmentValue } from "../helpers";
+import { addHere, closePreview, COMPUTER, COVERED, loadProject, openLeg, openPreview, saveProject, settle, openLegPanel, openItemCard, pickSegment, segmentValue } from "../helpers";
 
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 const play = async (page: any) => { await openPreview(page); await page.click("#play-button"); };
@@ -14,7 +14,7 @@ async function setup(page: Page) {
   const data = await creatorStart(page);
   const { cs, total: ctotal } = creatorDetourTrip(data);
   const bar = page.locator("#move-bar");
-  const first = async (project: any) => { await loadProject(page, project); };
+  const first = async (project: any) => { await page.setViewportSize(COMPUTER); await loadProject(page, project); };
   const stopsOf = async () => (await saveProject(page)).teams[0].legs[0].cameraStops;
   const openFold = async (i = 0) => {
     const leg = await openLeg(page, i);
@@ -25,6 +25,8 @@ async function setup(page: Page) {
   };
   const atWait = async (project: any, seconds: number, total: number) => {
     await first(project);
+    // The Moment bar is where the preview covers the editor.
+    await page.setViewportSize(COVERED);
     await play(page);
     await scrubSeconds(page, seconds, total);
     if (!(await bar.isVisible())) await page.click("#move-button");
@@ -52,10 +54,7 @@ test("creator circle: circling a stop from the preview and the leg row, the way 
   const { cs, bar, first, stopsOf, openFold, atWait, co, ototal, zs, zf } = await setup(page);
 
   // Circling the stop from the preview: only while the marker waits at a stop.
-  await first(co);
-  await play(page);
-  await scrubSeconds(page, 3.0, ototal);
-  if (!(await bar.isVisible())) await page.click("#move-button");
+  await atWait(co, 3.0, ototal);
   const travelling = await bar.locator(".stop-orbit").count();
   await scrubSeconds(page, 7.0, ototal);
   expect(travelling, "no circle button while travelling").toBe(0);
@@ -74,6 +73,14 @@ test("creator circle: circling a stop from the preview and the leg row, the way 
   await expect(omark).toHaveAttribute("data-kind", "circle");
   await page.click("#undo-button"); await settle(page);
   expect(await stopsOf()).toEqual([]);
+  // On a computer "Add at …" has it, under the same rule.
+  await first(co);
+  await scrubSeconds(page, 3.0, ototal);
+  await expect((await addHere(page)).getByRole("menuitem", { name: /Circle the stop/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await scrubSeconds(page, 7.0, ototal);
+  await addHere(page, /Circle the stop/); await settle(page);
+  expect(await stopsOf()).toEqual(circle);
 
   // A camera step in the same pause is replaced (with Undo in the status), and the turn is set in the bar.
   co.teams[0].legs[0].shot = { kind: "area", name: "Area", bounds: [47.0, 12.0, 48.0, 14.0] };

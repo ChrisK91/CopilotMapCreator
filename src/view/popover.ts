@@ -21,9 +21,16 @@ export interface MenuItem {
   action?: () => void;
 }
 
-let open: { element: HTMLElement; close: () => void } | null = null;
+let open: { element: HTMLElement; close: () => void; anchor: unknown } | null = null;
 
 export const closeMenu = () => open?.close();
+/** Closes the menu or panel that hangs on `anchor`, if it is the open one; the focus goes back to the anchor. */
+export function closeMenuOf(anchor: HTMLElement) {
+  if (open?.anchor !== anchor) return;
+  const focused = open.element.contains(document.activeElement);
+  open.close();
+  if (focused) anchor.focus();
+}
 export const menuIsOpen = () => Boolean(open);
 
 /** Below the anchor if there is room, otherwise above; always inside the window. On its right edge, or its left one (`start`). */
@@ -71,16 +78,16 @@ export function showPanel(anchor: HTMLElement, title: string, ...content: Node[]
   document.addEventListener("keydown", onKey, true);
   setTimeout(() => { if (open?.element === element) document.addEventListener("pointerdown", onPointer, true); });
   window.addEventListener("resize", settle);
-  open = { element, close };
+  open = { element, close, anchor };
   // On a touch screen the keyboard would cover the video at once.
   (matchMedia("(pointer: coarse)").matches ? element : element.querySelector<HTMLElement>("input") ?? element).focus();
 }
 
 /**
  * Opens a menu next to `anchor` (an element, or a point on the screen, e.g. a right-click).
- * `title` is a short heading above the items.
+ * `title` is a short heading above the items; `start`: it starts at the anchor's left edge.
  */
-export function showMenu(anchor: HTMLElement | { x: number; y: number }, items: MenuItem[], title?: string, options: { className?: string } = {}) {
+export function showMenu(anchor: HTMLElement | { x: number; y: number }, items: MenuItem[], title?: string, options: { className?: string; start?: boolean } = {}) {
   closeMenu();
   const returnFocus = anchor instanceof HTMLElement ? anchor : (document.activeElement as HTMLElement | null);
   const buttons: HTMLButtonElement[] = [];
@@ -102,7 +109,7 @@ export function showMenu(anchor: HTMLElement | { x: number; y: number }, items: 
   const element = h("div", { class: `popover${options.className ? ` ${options.className}` : ""}`, role: "menu", "aria-label": title ?? "Menu" },
     title ? h("p", { class: "popover-title" }, title) : null, ...children);
   document.body.append(element);
-  place(element, anchor);
+  place(element, anchor, options.start);
 
   const onKey = (event: KeyboardEvent) => {
     if (event.key === "Escape") { event.preventDefault(); close(); returnFocus?.focus(); return; }
@@ -124,6 +131,6 @@ export function showMenu(anchor: HTMLElement | { x: number; y: number }, items: 
   // A tick later, so the click that opened the menu doesn't close it.
   setTimeout(() => document.addEventListener("pointerdown", onPointer, true));
   window.addEventListener("resize", close);
-  open = { element, close };
+  open = { element, close, anchor };
   buttons[0]?.focus();
 }

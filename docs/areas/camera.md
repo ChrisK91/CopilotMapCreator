@@ -14,7 +14,7 @@ The route camera: the video-wide camera that legs inherit, leg cameras (follow, 
 - Opening hold, ending flight and the still end of an export are adjustable (Opening & ending → Camera timing).
 - **Camera presets** (Calm overview, Close follow, Chase cam, Cinematic) set the camera and the 3D angle at once; any other values read "Your own camera". Every zoom shows a name (World … Street).
 - **Steadiness** (Normal, Steady, Very steady): serpentines don't sway a following camera.
-- **Follow switches:** from a moment of the video the camera follows another team (or everyone), flying over in 1.5 s; added in the preview's Moment bar ("From here"), edited under Camera follows in the Video tab, marked 📹 on the timeline. It keeps its place in the trip when legs get longer or shorter (timeline.md → Lengths).
+- **Follow switches:** from a moment of the video the camera follows another team (or everyone), flying over in 1.5 s; added at the play head with *Add at …* ("Camera follows …"; phones: the Moment bar, "From here"), edited under Camera follows in the Video tab, marked 📹 on the timeline. It keeps its place in the trip when legs get longer or shorter (timeline.md → Lengths).
 - While the Camera section is open, the frame guide on the editor map shows where the marker sits and how far the camera looks ahead, and warns (orange, naming the edge) when the marker can run out of the frame.
 
 ## Design

@@ -1,7 +1,7 @@
 import { expect, test } from "../fixtures";
 import { closePreview, loadProject, openLeg, routeReady, saveProject, seconds, settle } from "../helpers";
 
-// The timeline's marks: camera lane, strip, key, detail with Edit and Watch, keyboard, phone layout and clusters.
+// The timeline's marks: camera lane, strip, key, a click that opens the card and shows the moment, keyboard, phone layout and clusters.
 async function trip(page: import("@playwright/test").Page) {
   await page.locator("text=Start from the demo").click();
   await routeReady(page);
@@ -21,7 +21,7 @@ const withMarks = (data: any) => {
   return data;
 };
 
-test("marks, key, hover, popover with Edit and Watch, keyboard", async ({ app: page }) => {
+test("marks, key, hover, a mark opens its card and shows its moment, keyboard", async ({ app: page }) => {
   const data = await trip(page);
   await loadProject(page, data);
   await settle(page);
@@ -56,30 +56,20 @@ test("marks, key, hover, popover with Edit and Watch, keyboard", async ({ app: p
   for (const w of ["zoom in for a moment", "circle the stop", "Travelling together", "Waiting at the stop", "Seconds set by you"]) expect(key).not.toContain(w);
   await page.keyboard.press("Escape");
 
-  // Hover names a mark at once; a click shows it with Edit and Watch.
+  // Hover names a mark at once; a click opens its card and moves the play head to where it can be seen, with no step between.
   const hold = page.locator("#timeline .tl-mark[data-kind=hold]");
   await hold.locator(".tl-chip").hover();
   await expect(page.locator("#timeline .timeline-hover")).toContainText("Camera detour");
   await hold.locator(".tl-chip").click();
-  const pop = page.locator(".popover-mark");
-  await expect(pop).toHaveCount(1);
-  await expect(pop).toContainText("Camera detour · Prague Castle");
-  await expect(pop.locator("button", { hasText: "Edit" })).toHaveCount(1);
-  await expect(pop.locator("button", { hasText: "Watch" })).toHaveCount(1);
-  await pop.locator("button", { hasText: "Edit" }).click();
   await settle(page);
+  await expect(page.locator(".popover")).toHaveCount(0);
   expect(await page.$$eval(".leg", (els) => els.findIndex((e) => e.classList.contains("is-open")))).toBe(data.teams[0].legs.length - 1);
   await expect(page.locator(".leg.is-open .camera-stops details[open]")).toHaveCount(1);
-
-  // Watch opens the preview at that moment.
+  await expect(hold).toHaveClass(/is-picked/);
   const when = Number(await hold.getAttribute("data-time"));
-  await hold.locator(".tl-chip").click();
-  await page.locator(".popover-mark button", { hasText: "Watch" }).click();
-  await expect(page.locator("#player")).toBeVisible();
   const shown = Number((await page.getAttribute("#scrubber", "data-time")) ?? -1);
-  expect(shown).toBeGreaterThanOrEqual(when - 0.1);
+  expect(shown).toBeGreaterThanOrEqual(when + 1.4);
   expect(shown).toBeLessThanOrEqual(when + 2.5);
-  await closePreview(page);
 
   // Keyboard: the lane is one tab stop, arrows move between marks, Enter opens.
   const first = page.locator("#timeline .timeline-lane .tl-mark[tabindex='0']");
@@ -90,8 +80,8 @@ test("marks, key, hover, popover with Edit and Watch, keyboard", async ({ app: p
   await page.keyboard.press("End");
   await page.keyboard.press("Enter");
   expect(moved).toBe(true);
-  await expect(page.locator(".popover-mark")).toHaveCount(1);
-  await page.keyboard.press("Escape");
+  // Enter takes the keyboard into the card.
+  await expect(page.locator(".leg.is-open .camera-stops .item-card .card-line")).toBeFocused();
 });
 
 // The play head: one scale for legs, marks and time; seeking on the map and in the video; Map | Video.

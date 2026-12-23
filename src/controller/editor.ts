@@ -12,7 +12,7 @@ import { rememberPaths } from "../services/routing";
 import { parseGpx, MAX_GPX_BYTES } from "../model/gpx";
 import { changeMode, defaultLeg } from "../model/modes";
 import { createStop, createTeam, joinOptions, joinTeam, legKey, moveStopInTeam, removeStopFromTeam, MARKER_FINE, MAX_PICTURES, MAX_STOP_PHOTOS, MAX_STOPS, newId, pruneStops, stopById, syncSharedLeg, teamStops } from "../model/project";
-import { onPlayhead, playhead } from "../model/playhead";
+import { onPlayhead, pictures, pictureView, playhead } from "../model/playhead";
 import { activeTeam, allRoutePoints, notify, onChange, photosEnabled, store, teamsEnabled, type Change } from "../model/store";
 import type { Leg, LegMode, Project, Stop, Team, LatLng } from "../model/types";
 import { lookupPlace, placeNameAt } from "../services/geocoding";
@@ -37,13 +37,15 @@ import { setupPhotos, type PhotoPlan } from "./photos";
 import { ensureSheet, setupSheet } from "./sheet";
 import { setupShortcuts } from "./shortcuts";
 import { setupStyle } from "./style";
-import { $, bindForms, h, isPhone, removeButton, setStatus, stepper } from "../view/dom";
+import { $, bindForms, h, isPhone, previewCovers, removeButton, setStatus, stepper } from "../view/dom";
 import { icon } from "../view/icons";
 import { EditorMap, type MapTarget } from "../view/EditorMap";
 import { pickImage, pickImages } from "../view/images";
-import { MOMENT_EVENT, MOVES_EVENT, SECTION_TEAM_EVENT, WATCH_EVENT } from "./player";
+import { MOMENT_EVENT, PICK_EVENT, PLAY_EVENT, SECTION_TEAM_EVENT, SEEK_EVENT, SHOW_EVENT, WATCH_EVENT } from "./player";
+import { setupCloseup } from "./closeup";
+import { MOVES_EVENT, type Item } from "./moment";
 import { itemMoments } from "../model/itemMoment";
-import { openCard, type CardKind } from "../view/itemCard";
+import { itemId, keepPicks, onPick, openCard, pickedItem, samePick, type ItemKind } from "../view/itemCard";
 import { tidySwitches } from "../model/follow";
 import { autoZoom, markerLeaves } from "../model/camera";
 import { hasPicture, markerLook, markerPreview, markerSettings } from "../view/marker";
@@ -52,7 +54,9 @@ import { closeLegSettings, openLegSettings, openTeamSettings, refreshOpenLegs, r
 import { showMenu, showPanel, type MenuItem } from "../view/popover";
 import { markTip, renderTip } from "../view/tips";
 import { routeData } from "../view/mapStyle";
-import { renderTimeline } from "../view/timelineBar";
+import { markItem, markPicked, renderTimeline } from "../view/timelineBar";
+import { DETOUR_KINDS, type TimelineMark } from "../view/timelineMarks";
+import { legView } from "../view/legItems";
 import { videoLengthField } from "../view/videoLength";
 import { knownPaths, legStates, retryRouting, routeState, scheduleRouting } from "./routing";
 import { absorb, settle } from "./history";
@@ -340,8 +344,21 @@ function renderSwitches() {
         removeButton(`Remove switch ${i + 1}`, () => { video.switches.splice(i, 1); changed(); })))),
     h("p", { class: "hint" }, video.switches.length
       ? "The camera flies over to the new team in 1.5 s. Times are seconds into the video, opening included."
-      : "To switch teams during the video, pause the preview where it should happen and press Move."));
+      : previewCovers() ? "To switch teams during the video, pause the preview where it should happen and press Moment."
+      : "To switch teams during the video, move the play head there and press “Add at …” under the map."));
 }
+
+/** Where the panel has what the timeline shows: the drawer's tab (none: the leg's or stop's own card), the field, and the item it is. */
+const PLACES: Record<string, { tab?: string; field: string; item?: ItemKind }> = {
+  move: { tab: "Camera", field: ".camera-moves", item: "move" },
+  detour: { tab: "Camera", field: ".camera-stops", item: "detour" },
+  wait: { tab: "Timing", field: ".leg-waits", item: "wait" },
+  points: { tab: "Teams", field: "[data-edit='points']" },
+  pause: { field: "[data-edit='pause']", item: "pause" },
+  event: { field: "[data-edit='event']", item: "event" },
+  photos: { field: ".stop-photos", item: "photos" },
+};
+for (const kind of DETOUR_KINDS) PLACES[kind] = PLACES.detour;
 
 /** "Camera follows" in the video tab; only useful with several teams. */
 function renderFollow() {
@@ -496,6 +513,7 @@ export function setupEditor() {
       bearing: normalizeBearing(map.getBearing()),
     };
   }
+  pictures.map = mapFrameView;
   /** The zoom the video shows where the frame guide is (the map's, raised by the frame's size), to 0.5 like the zoom steppers. */
   function frameZoom() {
     const view = mapFrameView();
@@ -913,10 +931,11 @@ export function setupEditor() {
     mapZoom: frameZoom,
     freeView: () => isFree(project().video),
     mapAngle: () => editorMap.angle,
-    mapView: mapFrameView,
+    pictureView,
     cardKey: (index) => cardKey(activeTeam(), index),
     moments: (index) => (store.routes.length ? itemMoments(project(), buildTimeline(project(), store.routes, store.paths), store.activeTeam, index) : { moves: [], detours: [], waits: [] }),
     editInPreview: (time) => document.dispatchEvent(new CustomEvent(MOMENT_EVENT, { detail: time })),
+    playStretch: (span) => document.dispatchEvent(new CustomEvent(PLAY_EVENT, { detail: span })),
     runStart: (index) => legRuns(project(), activeTeam())[index]?.first ?? index,
     legPlace(index) {
       const stop = stopById(project(), activeTeam().stopIds[index + 1]);
@@ -1080,15 +1099,66 @@ export function setupEditor() {
       select: (teamIndex, legIndex) => openInList(teamIndex, { kind: "leg", index: legIndex }),
       hold: lengths.start,
       step: lengths.step,
-      edit: editFromTimeline,
+      pick: pickMark,
+      edit: (teamIndex, legIndex, kind, index) => editFromTimeline(teamIndex, legIndex, kind, index),
       watch: (time) => document.dispatchEvent(new CustomEvent(WATCH_EVENT, { detail: time })),
     }, held && draft() ? { ...held, scale: draft()!.scale, shift: draft()!.shift } : null);
     markSegment();
   }
-  /** The open leg is marked in the timeline too. */
+  const seek = (time: number) => document.dispatchEvent(new CustomEvent(SEEK_EVENT, { detail: time }));
+  /** Shows the moment of something picked: also outside the previewed part, which ends then. */
+  const showAt = (time: number) => document.dispatchEvent(new CustomEvent(SHOW_EVENT, { detail: time }));
+  /** The item of leg `leg` whose card is open (or whose field was picked), while that leg or its stop is what is open. */
+  function pickedOn(leg: number): string | null {
+    const run = legRuns(project(), activeTeam())[leg];
+    const item = pickedItem(cardKey(activeTeam(), leg));
+    if (!run || !item || !selected) return null;
+    // The photos belong to the stop at the leg's end.
+    if (item === itemId("photos", 0)) return selected.kind === "stop" && selected.index === run.last + 1 ? item : null;
+    return selected.kind === "leg" && selected.index >= run.first && selected.index <= run.last ? item : null;
+  }
+  const closeup = setupCloseup({
+    selected() {
+      if (selected?.kind === "leg") return selected.index;
+      // Photos picked: their stop is open, and the close-up stays on the leg that arrives there.
+      const into = selected?.kind === "stop" ? selected.index - 1 : -1;
+      return into >= 0 && pickedOn(into) === itemId("photos", 0) ? into : null;
+    },
+    picked: pickedOn,
+    pick(leg, item, keyboard) {
+      if (!item.pick) return;
+      // The pause and the event are on the leg into the stop, the last part of a leg joined at bend points.
+      const at = item.pick.kind === "pause" || item.pick.kind === "event" ? legRuns(project(), activeTeam())[leg]?.last ?? leg : leg;
+      editFromTimeline(store.activeTeam, at, item.pick.kind, item.pick.index, keyboard);
+      showAt(item.show);
+    },
+    open: (leg) => openInList(store.activeTeam, { kind: "leg", index: legRuns(project(), activeTeam())[leg]?.first ?? leg }),
+    show: showAt,
+    seek,
+  });
+  /** A mark on the bar: its card, and the moment the video shows it. */
+  function pickMark(mark: TimelineMark, keyboard: boolean) {
+    editFromTimeline(mark.team, mark.leg, mark.kind, mark.index ?? 0, keyboard);
+    const items = legView(project(), buildTimeline(project(), store.routes, store.paths), store.routes, mark.team, mark.leg)?.lanes.flatMap((lane) => lane.rows.flat()) ?? [];
+    showAt(items.find((item) => item.pick && itemId(item.pick.kind, item.pick.index) === markItem(mark))?.show ?? mark.time);
+  }
+  // Something added at the play head shows its card.
+  document.addEventListener(PICK_EVENT, (event) => {
+    const { team, leg, kind, index, focus } = (event as CustomEvent<Item & { focus: boolean }>).detail;
+    editFromTimeline(team, leg, kind, index, focus);
+  });
+  onPick(() => { drawPicked(); closeup.draw(); });
+  /** The open card's item is marked on the bar. */
+  function drawPicked() {
+    const run = selected?.kind === "leg" ? legRuns(project(), activeTeam())[selected.index] : null;
+    markPicked($("#timeline"), run?.first ?? 0, run?.last ?? 0, run ? pickedOn(run.first) : null);
+  }
+  /** The open leg is marked in the timeline too, and shown in the close-up. */
   function markSegment() {
     document.querySelectorAll("#timeline .timeline-row.is-active .segment").forEach((segment, i) =>
       segment.classList.toggle("is-selected", selected?.kind === "leg" && selected.index === i));
+    drawPicked();
+    closeup.draw();
   }
 
   // --- Lengths and timing ---
@@ -1109,6 +1179,14 @@ export function setupEditor() {
     if (change === "geometry") routed = !routeState().waiting;
     else if (change === "load" || change === "history" || change === "route") routed = false;
     if (project() !== opened) {
+      // The picked items: number for number, but not on something the undone step had added.
+      const before = change === "history" ? opened : null;
+      const legAt = (trip: Project | null, team: string, index: number) => trip?.teams.find((item) => item.id === team)?.legs[index];
+      keepPicks((key, id) => {
+        const cut = key.lastIndexOf(":");
+        const [team, index] = [key.slice(0, cut), Number(key.slice(cut + 1))];
+        return samePick(legAt(before, team, index), before ? legAt(project(), team, index) : undefined, id);
+      });
       opened = project();
       // A drag on the trip that was open ends here.
       lengths.changed(change);
@@ -1186,35 +1264,36 @@ export function setupEditor() {
   }
   onPlayhead(drawPlayhead);
   const smooth = (): ScrollBehavior => (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
-  /** Edit from a timeline mark: the leg with the right card open and in view (a follow switch: the Video tab). */
-  function editFromTimeline(teamIndex: number, legIndex: number, kind: string | null, index?: number) {
+  /**
+   * Opens what the timeline shows in the panel: the leg with the right card open and in view (a follow switch: the
+   * Video tab; photos: the stop). `focus`: the keyboard goes on there; a click leaves it on the timeline.
+   */
+  function editFromTimeline(teamIndex: number, legIndex: number, kind: string | null, index?: number, focus = true) {
     if (kind === "follow") {
       showTab(2);
       const field = $("#follow-field");
       field.scrollIntoView({ behavior: smooth(), block: "center" });
-      field.querySelector("select")?.focus({ preventScroll: true });
+      if (focus) field.querySelector("select")?.focus({ preventScroll: true });
       return;
     }
     const team = project().teams[teamIndex];
     if (!team) return;
-    const fold = { move: ".camera-moves", hold: ".camera-stops", zoom: ".camera-stops", circle: ".camera-stops", wait: ".leg-waits", pause: "[data-edit='pause']", event: "[data-edit='event']", points: "[data-edit='points']" }[kind ?? ""];
+    const place = kind ? PLACES[kind] : undefined;
     if (teamIndex !== store.activeTeam) teamActions.select(teamIndex);
     // The pause and the event sit on the glance card: no drawer over them. The rest opens its tab.
-    if (kind === "pause" || kind === "event") closeLegSettings();
-    else if (fold) {
-      openLegSettings(team.id, legIndex, { move: "Camera", hold: "Camera", zoom: "Camera", circle: "Camera", wait: "Timing", points: "Teams" }[kind ?? ""]);
-    }
-    // A move, a detour or a wait: its own card opens.
-    const card = ({ move: "move", hold: "detour", zoom: "detour", circle: "detour", wait: "wait" } as Record<string, CardKind>)[kind ?? ""];
-    if (card && index !== undefined) openCard(cardKey(team, legIndex), card, index);
-    openInList(teamIndex, { kind: "leg", index: legIndex });
-    const group = fold ? list.querySelector<HTMLElement>(`.is-open ${fold}`) : null;
+    if (place?.tab) openLegSettings(team.id, legIndex, place.tab);
+    else if (place) closeLegSettings();
+    // A move, a detour or a wait: its own card opens. The other fields are only marked on the timeline.
+    if (place?.item && index !== undefined) openCard(cardKey(team, legIndex), place.item, index);
+    const run = legRuns(project(), team)[legIndex];
+    openInList(teamIndex, kind === "photos" ? { kind: "stop", index: (run?.last ?? legIndex) + 1 } : { kind: "leg", index: legIndex });
+    const group = place ? list.querySelector<HTMLElement>(`.is-open ${place.field}`) : null;
     const target = group?.querySelector<HTMLElement>("details[open]") ?? group;
     if (!target) return;
     for (let node: HTMLElement | null = target; node && node !== list; node = node.parentElement) if (node instanceof HTMLDetailsElement) node.open = true;
     requestAnimationFrame(() => {
       target.scrollIntoView({ behavior: smooth(), block: "center" });
-      (target.matches("details") ? target.querySelector("summary") : target.querySelector<HTMLElement>("input, select, button"))?.focus({ preventScroll: true });
+      if (focus) (target.matches("details") ? target.querySelector("summary") : target.querySelector<HTMLElement>("input, select, button"))?.focus({ preventScroll: true });
     });
   }
   const drawRoute = () => editorMap.setData({

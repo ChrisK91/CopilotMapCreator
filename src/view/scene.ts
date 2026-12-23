@@ -7,7 +7,7 @@ import { Route } from "../model/Route";
 import { buildTimeline, formatClock, formatWait, type Timeline } from "../model/clock";
 import { stopById } from "../model/project";
 import type { Aspect, LatLng, Project } from "../model/types";
-import type { Moment } from "../model/timeline";
+import { eventLength, photosLength, type Moment } from "../model/timeline";
 import { FADE_LEVELS, attributionFor, groundOnly, legEnds, videoTheme, pictureData, routeData, stopData, travelerData, type TripData } from "./mapStyle";
 import type { OverlayInfo } from "./overlay";
 import { hasOwnMarker, markerLook, markerName, markerSettings } from "./marker";
@@ -210,12 +210,6 @@ const HEADING_PX = 16;
 
 /** Seconds between two rings of a pulsing Dot. */
 const PULSE_SECONDS = 2;
-
-/** Shortest time an event caption stays on screen (longer if the marker waits longer). */
-const EVENT_SECONDS = 3;
-/** Longest an event caption stays, even during a long wait (a banner that stays on clutters the picture). */
-const EVENT_LONGEST = 6;
-const eventLength = (hold: number) => Math.max(EVENT_SECONDS, Math.min(EVENT_LONGEST, hold));
 
 /** How long the "Part 2/4 · Berlin → Prague" label stays at the start of a part. */
 const PART_LABEL_SECONDS = 3;
@@ -795,7 +789,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     if (!stop?.photos.length || !stop.showMarker || !onScreen(arrival.team)) continue;
     const count = stop.photos.length;
     const age = time - arrival.at;
-    const length = Math.max(video.photoSeconds * count, arrival.hold);
+    const length = photosLength(video.photoSeconds, count, arrival.hold);
     if (age < 0 || age > length) continue;
     const slot = length / count;
     const k = Math.min(count - 1, Math.floor(age / slot));

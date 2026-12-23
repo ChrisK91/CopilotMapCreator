@@ -5,6 +5,15 @@ import type { Easing, Leg, Project, VideoCamera } from "./types";
 import { singleRuns, type Run } from "./runs";
 import { waitedProgress } from "./waits";
 
+/** Shortest time an event caption stays on screen (longer if the marker waits longer). */
+const EVENT_SECONDS = 3;
+/** Longest an event caption stays, even during a long wait (a banner that stays on clutters the picture). */
+const EVENT_LONGEST = 6;
+/** How long the banner of an event or of a wait's caption shows, for a stay of `hold` seconds. */
+export const eventLength = (hold: number) => Math.max(EVENT_SECONDS, Math.min(EVENT_LONGEST, hold));
+/** How long a stop's arrival photos show together: `each` seconds apiece, or the whole pause if that is longer. */
+export const photosLength = (each: number, count: number, hold: number) => Math.max(each * count, hold);
+
 /** Where the animation stands at a given time. */
 export interface Moment {
   time: number;

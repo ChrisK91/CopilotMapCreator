@@ -12,7 +12,7 @@ Several travellers or teams at once: shared stops and stretches, overlap of mark
   - The chips, settings, timeline and video legend all show the real marker.
   - Tapping the active team's chip opens its settings, and a new team opens its settings straight away.
   - A leaderboard in the video (two or more teams), events at the end of a leg (a banner, at least 3 s), and perspectives in the preview's **More** dialog (one video per team or everyone in view, without the follow switches).
-  - **Points scoring** (advanced, a switch next to the leaderboard): awards and penalties on legs, with an optional note. The leaderboard then ranks by points. Given in a leg's Teams group (works on phones) or at the moment on screen in the preview's Moment bar (Points).
+  - **Points scoring** (advanced, a switch next to the leaderboard): awards and penalties on legs, with an optional note. The leaderboard then ranks by points. Given in a leg's Teams group (works on phones) or at the play head with *Add at …* → *Points …* (phones: the Moment bar).
   - Hiding a shared stop, or putting a stop into a shared stretch, says what it does to the other teams.
   - **News from other teams** (`video.news`, Video tab, shown when the camera follows a team): *Fly there* (new projects) visits a team for its event or noted points and flies back (`withVisits`); *Short note* keeps the camera ("Meanwhile · …"); *Show all* is how files from before behave. Photos show only for the team on screen. A banner shows 3–6 s, the newest wins.
 - **Trip clock** (advanced timing): legs leave and arrive at times of day. It handles waits, late starts and meet-ups (a ring and a note), with a clock overlay in the video. Up to 31 days.
@@ -41,7 +41,7 @@ Sections and parts are cut at the moment one team leaves a stop: `video.sectionT
 
 ### Points
 
-- **Points** (`video.points`, `leg.points`: a share of the leg, ±points, a note; `model/points.ts`): an award sits at a share of its leg's travel (1 = on arrival), so it moves with pace and trip-clock changes; `timedAwards` finds its video time by searching the timeline once per change (memoised). The leaderboard then ranks by points (ties: finish order, then progress) and shows a "+n" for 3 s; a note becomes a banner like an event. The Moment bar's Points button opens a row (team, − n +, Why, Give points) that stays open across redraws. A points stepper steps over 0 (±1 → ∓1; an award of 0 would do nothing), so a penalty is −1, and an award is removed with ×.
+- **Points** (`video.points`, `leg.points`: a share of the leg, ±points, a note; `model/points.ts`): an award sits at a share of its leg's travel (1 = on arrival), so it moves with pace and trip-clock changes; `timedAwards` finds its video time by searching the timeline once per change (memoised). The leaderboard then ranks by points (ties: finish order, then progress) and shows a "+n" for 3 s; a note becomes a banner like an event. *Points …* in *Add at …* opens a panel, the Moment bar's Points button a row (team, − n +, Why, Give points; `pointsRow` in `controller/addMenu.ts`) that stays open across redraws. A points stepper steps over 0 (±1 → ∓1; an award of 0 would do nothing), so a penalty is −1, and an award is removed with ×.
 
 ### News for the team on screen
 

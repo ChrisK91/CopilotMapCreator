@@ -1,15 +1,16 @@
 import { MODES, MODE_ORDER } from "../model/modes";
-import { freeKeyAt, insertKey } from "../model/cameraKeys";
+import { freeKeyAt, insertKey, movePlay, takeView } from "../model/cameraKeys";
 import { zoomName } from "../model/cameraPresets";
 import { MAX_AWARDS } from "../model/points";
-import { editWaits, MAX_WAITS, WAIT_NOTE } from "../model/waits";
+import { editWaits, MAX_WAITS, nextWait, WAIT_NOTE } from "../model/waits";
+import { onPlayhead, playhead, type PictureView } from "../model/playhead";
 import { cleanMark, MAX_CAMERA_KEYS, MAX_STOP_PHOTOS, MAX_TEAMS, sharedWith, teamStops, type JoinOption } from "../model/project";
 import { formatClock, type LegTimes } from "../model/clock";
 import { projectDuration, totalDuration } from "../model/timeline";
 import { cutCandidates, partTeam } from "../model/parts";
 import { sectionsOf, type Section } from "../model/sections";
 import type { CameraKey, Leg, LegMode, MapPicture, Project, Stop, Team, VideoCamera, VideoSettings } from "../model/types";
-import { h, removeButton, segmented, stepper } from "./dom";
+import { h, previewCovers, removeButton, segmented, stepper } from "./dom";
 import { cardGroup, forgetCard, itemCard, openCard } from "./itemCard";
 import type { ItemMoments } from "../model/itemMoment";
 import { icon, type IconName } from "./icons";
@@ -73,16 +74,18 @@ export interface ItineraryActions {
   freeView(): boolean;
   /** Tilt and turn of the editor map, for "use the map's angle". */
   mapAngle(): { pitch: number; bearing: number };
-  /** What the map shows inside the video frame (zoom as the video's), or null without a frame. */
-  mapView(): { center: [number, number]; zoom: number; pitch: number; bearing: number } | null;
+  /** What the picture shows, for "Use this view": the map inside the video's frame (zoom as the video's) or the video; null without one. */
+  pictureView(): PictureView | null;
   /** The first leg of the run (legs joined at bend points) that leg `index` is part of. */
   runStart(index: number): number;
   /** The key of a leg's cards (its camera moves, detours and waits belong to its whole run). */
   cardKey(index: number): string;
-  /** Where the preview's Moment bar can edit each of the leg's moves, detours and waits (video seconds, or null). */
+  /** Where the video shows each of the leg's moves, detours and waits (video seconds, or null: it doesn't play). */
   moments(index: number): ItemMoments;
-  /** Opens the preview at a time, paused, with the Moment bar on what is there. */
+  /** Shows the video at a time, paused (phones: the preview, with the Moment bar on what is there). */
   editInPreview(time: number): void;
+  /** Plays a stretch of the video (seconds of the whole video). */
+  playStretch(span: { from: number; to: number }): void;
   /** The leg's end stop, a starting place for a camera stop's view. */
   legPlace(index: number): { center: [number, number]; name: string };
   /** Per camera stop of the leg's run: video time, seconds a place view hides the marker, and why it doesn't play ("" = it does). */
@@ -546,7 +549,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
       // The tab's one hint. With every team in view, one leg can't steer the camera alone: say what still counts.
       h("p", { class: "hint field-wide" }, actions.followsAll()
         ? "The camera keeps every team in view: this leg's camera can widen the frame, its zoom is the closest it goes. Its tilt and turn apply when the camera follows this team (Video tab)."
-        : "Moves change how the camera follows; detours take it away and bring it back. Play on a card, or Moment in the preview, edits them as you watch."),
+        : `Moves change how the camera follows; detours take it away and bring it back. ${previewCovers() ? "Play on a card, or Moment in the preview, edits them as you watch." : "“Add at …” under the map puts one at the play head."}`),
       endsAtBend ? null : movesOn,
       endsAtBend ? null : (shot = shotField(leg, index, lead ?? leg, leadIndex, actions, () => stops.refresh())),
       actions.freeView() ? angleFields(leg, index, actions, inherits) : null),
@@ -583,7 +586,7 @@ export function refreshOpenLegs() {
 
 /**
  * Points this team wins or loses on this leg (points scoring): when, how many and why. A list
- * that works with a thumb; the preview's Moment bar places them at an exact moment.
+ * that works with a thumb; "Add at …" (phones: Moment in the preview) places them at an exact moment.
  */
 function pointsField(leg: Leg, index: number, actions: ItineraryActions) {
   const changed = () => actions.legChanged(index, false);
@@ -622,7 +625,7 @@ function pointsField(leg: Leg, index: number, actions: ItineraryActions) {
   });
   draw();
   return h("div", { class: "field field-wide", "data-edit": "points" }, h("span", { class: "field-label" }, "Points"), list, add,
-    h("p", { class: "hint" }, "Points this team wins or loses on this leg, shown in the leaderboard; a note shows as a banner. 100 % = on arrival. To place them at an exact moment, use Moment in the preview."));
+    h("p", { class: "hint" }, `Points this team wins or loses on this leg, shown in the leaderboard; a note shows as a banner. 100 % = on arrival. To place them at an exact moment, use ${previewCovers() ? "Moment in the preview" : "“Add at …” under the map"}.`));
 }
 
 /**
@@ -684,7 +687,7 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
   const add = h("button", { type: "button", class: "button button-small", "aria-label": "Add a camera move" }, "＋ Add a move");
   const cardLeg = actions.cardKey(index);
   let cards: ReturnType<typeof keyRow>[] = [];
-  /** The cards' lines, and whether the preview can show each: in place, so a stepper keeps its focus. */
+  /** The cards' lines, and whether the video shows each: in place, so a stepper keeps its focus. */
   const refreshNotes = () => {
     if (!cards.length) return;
     const { moves } = actions.moments(index);
@@ -722,7 +725,7 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
         if (value === "marker") { key.look = null; changed(); } else placeInput.focus();
       } });
     const placeInput = h("input", { type: "search", placeholder: "e.g. Neuschwanstein, Lake Bled", value: key.look?.name ?? "", maxLength: 100, "aria-label": `Move ${k + 1}: place to look at` });
-    const placeStatus = h("span", { class: "hint", role: "status" }, key.look ? "" : "Search a place: the camera turns to it and lets the marker go on.");
+    const placeStatus = h("span", { class: "hint", role: "status" }, key.look ? "" : "Search a place, or press Use this view to look at what you see: the camera turns to it and lets the marker go on.");
     const placeForm = h("form", {
       class: "inline-form", hidden: !key.look,
       on: { submit: async (event: Event) => {
@@ -740,24 +743,33 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
         }
       } },
     }, placeInput, h("button", { type: "submit", class: "button button-small" }, "Set"), placeStatus);
-    // Free 3D: tilt and turn to the map's angle at this move.
+    // Free 3D: the move can also tilt and turn, to what the picture shows.
     const angleRow = actions.freeView() ? (() => {
       const box = h("input", { type: "checkbox", checked: Boolean(key.angle), "aria-label": `Move ${k + 1}: change tilt and turn` });
-      const value = h("span", { class: "hint" }, key.angle ? `${key.angle.pitch}° tilt · ${key.angle.bearing}° turn` : "");
-      const use = h("button", { type: "button", class: "button button-small button-ghost", hidden: !key.angle, title: "Tilt and turn the map, then take its angle" }, icon("my_location", 16), "Use the map's angle");
-      const take = () => {
-        const { pitch, bearing } = actions.mapAngle();
-        key.angle = { pitch: Math.round(pitch), bearing: Math.round(bearing) };
-        value.textContent = `${key.angle.pitch}° tilt · ${key.angle.bearing}° turn`;
-        changed();
-      };
+      const value = h("span", { class: "hint" });
+      const drawAngle = () => { value.textContent = key.angle ? `${key.angle.pitch}° tilt · ${key.angle.bearing}° turn` : ""; };
+      drawAngle();
       box.addEventListener("change", () => {
-        if (box.checked) take(); else { key.angle = null; value.textContent = ""; changed(); }
-        use.hidden = !box.checked;
+        const { pitch, bearing } = actions.pictureView() ?? actions.mapAngle();
+        key.angle = box.checked ? { pitch: Math.round(pitch), bearing: Math.round(bearing) } : null;
+        drawAngle();
+        changed();
       });
-      use.addEventListener("click", take);
-      return h("div", { class: "key-line" }, h("label", { class: "switch" }, box, h("span", {}, "Tilt and turn")), value, use);
+      return h("div", { class: "key-line" }, h("label", { class: "switch" }, box, h("span", {}, "Tilt and turn")), value);
     })() : null;
+    // The one way to take a view: what the picture shows, the map or the video.
+    const useView = h("button", { type: "button", class: "button button-small button-light move-view", title: `Take what the picture shows: its zoom${actions.freeView() ? ", tilt and turn" : ""}, and with "A place…" its middle`, on: { click: () => {
+      const view = actions.pictureView();
+      if (!view) return;
+      takeView(key, view, { free: actions.freeView(), looks: target.get() === "place" });
+      changed();
+      draw();
+      list.querySelector<HTMLElement>(`[data-key="${k}"] .move-view`)?.focus({ preventScroll: true });
+    } } }, icon("my_location", 18), "Use this view");
+    const play = h("button", { type: "button", class: "button button-small button-light move-play", title: "Play this move: the time it takes, with a beat before and after", on: { click: () => {
+      const at = actions.moments(index).moves[k];
+      if (at != null) actions.playStretch(movePlay(leg, key, actions.runSeconds(index), at));
+    } } }, icon("play_arrow", 18), "Play this move");
     const atStepper = stepper({ value: Math.round(key.at * 100), min: 1, max: 99, step: 1, unit: "%", label: `Where move ${k + 1} is, in % of the leg${leg.waits.length ? "'s time" : ""}`,
       onChange: (value) => {
         // Moving past another move swaps their order; landing on one takes the next free step.
@@ -777,7 +789,8 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
       h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "Looks at"), target),
       h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "Takes"), timing.takes, timing.anchors),
       placeForm,
-      angleRow);
+      angleRow,
+      h("div", { class: "key-line move-tools" }, useView, play));
   };
   add.addEventListener("click", () => {
     // A new move goes halfway between the last one and the end of the leg, at a free step,
@@ -853,7 +866,7 @@ function waitsField(leg: Leg, index: number, actions: ItineraryActions, movesCha
             openCard(cardLeg, "wait", leg.waits.filter((other) => other.at < wait.at).length);
           }) }),
         h("span", { class: "hint" }, "for"),
-        stepper({ value: wait.seconds, min: 0.5, max: 30, step: 0.5, unit: "s", label: `How long wait ${k + 1} is`, onChange: (value) => change(() => { wait.seconds = value; }, false) }),
+        stepper({ value: wait.seconds, min: 0.5, max: 30, step: 0.5, unit: "s", label: `How long wait ${k + 1} is`, onChange: (value) => { nextWait.seconds = value; change(() => { wait.seconds = value; }, false); } }),
         removeButton(`Remove wait ${k + 1}`, () => { forgetCard(cardLeg); change(() => { leg.waits.splice(k, 1); }); }, "key-remove")),
       h("div", { class: "key-line" }, (() => {
         // A caption shows as a banner while the marker waits ("Lunch in Lyon").
@@ -870,7 +883,7 @@ function waitsField(leg: Leg, index: number, actions: ItineraryActions, movesCha
       .find((at) => at >= 0.05 && at <= 0.95 && !leg.waits.some((wait) => Math.abs(wait.at - at) < 0.04));
     if (free === undefined) return;
     openCard(cardLeg, "wait", leg.waits.filter((wait) => wait.at < free).length);
-    change(() => { leg.waits.push({ at: free, seconds: 2, note: "" }); });
+    change(() => { leg.waits.push({ at: free, seconds: nextWait.seconds, note: "" }); });
   });
   draw();
   return Object.assign(cardGroup("leg-waits", "Waits along the leg", add, list, note), { refreshNote: () => draw(false) });
@@ -1164,6 +1177,15 @@ function legBody(team: Team, leg: Leg, index: number, states: LegStates, actions
   );
 }
 
+/** The open drawer moves when the picture changes between the map and the video. */
+let placeDrawer = () => {};
+let drawerView = playhead.view;
+onPlayhead(() => {
+  if (playhead.view === drawerView) return;
+  drawerView = playhead.view;
+  placeDrawer();
+});
+
 /** The tab the settings drawer was left on (kept for the next leg). */
 let drawerTab = "Look";
 
@@ -1210,10 +1232,12 @@ function legDrawer(details: HTMLElement, title: string, closed: () => void) {
     // On phones the sheet's handle stays free, to make the sheet (and the drawer with it) taller.
     const handle = document.querySelector("#sheet-handle")?.getBoundingClientRect();
     if (!panel) return;
-    const wide = window.innerWidth >= 1280;
+    // The video and the close-up leave no room beside the list: then it lies over the list, as in a smaller window.
+    const wide = window.innerWidth >= 1280 && playhead.view === "map" && !document.querySelector("#leg-closeup:not([hidden])");
     const width = wide ? Math.min(384, window.innerWidth - panel.right - 24) : panel.width;
     // Beside the list it stops above the timeline, so Play and the timeline stay in reach.
-    const top = handle?.height ? handle.bottom : panel.top;
+    // Over the list on a computer the status line stays in sight: its messages come with Undo.
+    const top = handle?.height ? handle.bottom : wide ? panel.top : document.querySelector("#status")?.getBoundingClientRect().bottom ?? panel.top;
     const bottom = wide ? document.querySelector(".map-stage")?.getBoundingClientRect().bottom ?? panel.bottom : panel.bottom;
     root.style.cssText = `left:${wide ? panel.right : panel.left}px;top:${top}px;width:${width}px;height:${bottom - top}px`;
     root.classList.toggle("is-overlay", wide);
@@ -1227,7 +1251,8 @@ function legDrawer(details: HTMLElement, title: string, closed: () => void) {
       root.hidden = false;
       place();
       select(drawerTab);
-      for (const element of Array.from(document.querySelectorAll(".panel, .map-stage"))) sizes.observe(element);
+      for (const element of Array.from(document.querySelectorAll(".panel, .map-stage, #leg-closeup"))) sizes.observe(element);
+      placeDrawer = () => { if (root.isConnected && !root.hidden) place(); };
     },
     /** The person opened it: the keyboard goes on in it, at its tab. */
     focusTab() { tabs.querySelector<HTMLElement>("[aria-selected=true]")?.focus({ preventScroll: true }); },

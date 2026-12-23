@@ -30,9 +30,12 @@ for (const [label, options] of [
         await page.locator("#preview-button").click(); await settle(page);
         await stageIdle(page, () => scrubTo(page, 400));
         await shot("6-preview");
-        // The Moment bar open at that moment (heading, buttons, reason line).
-        await page.evaluate("document.querySelector('#move-button').click()");
+        // What can go at that moment: the Moment bar on a phone, "Add at …" and the close-up on a computer.
+        const phone = await page.locator("#move-button").isVisible();
+        if (!phone) await page.locator("#closeup-button").click();
+        await page.locator(phone ? "#move-button" : "#add-button").click();
         await shot("6b-moment");
+        if (!phone) { await page.keyboard.press("Escape"); await page.locator("#closeup-button").click(); }
         await closePreview(page);
         await page.locator("#tab-route").click();
         await teamsOn(page);

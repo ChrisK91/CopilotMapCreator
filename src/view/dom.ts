@@ -122,6 +122,29 @@ export function segmented<T extends string>(options: { value: T; label: string; 
 /** A phone or small tablet (touch, small screen): export defaults to 720p there. */
 export const isPhone = () => navigator.maxTouchPoints > 0 && Math.min(window.screen.width, window.screen.height) < 820;
 
+/** Where the preview covers the editor: phones, also on their side (styles.css has the same two). */
+export const COVERING = "(max-width: 760px), (max-height: 500px)";
+export const previewCovers = () => matchMedia(COVERING).matches;
+
+/**
+ * Items that are one tab stop together: ← → Home End go between them (`items`, in the order they are gone through),
+ * and the one gone to is where Tab comes back to.
+ */
+export function roving(root: HTMLElement, items: () => HTMLElement[]) {
+  root.addEventListener("keydown", (event) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1, Home: -Infinity, End: Infinity }[event.key];
+    if (step === undefined || event.altKey || event.shiftKey || event.ctrlKey || event.metaKey) return;
+    const all = items();
+    const at = all.indexOf(document.activeElement as HTMLElement);
+    if (at < 0) return;
+    event.preventDefault();
+    const next = all[Math.max(0, Math.min(all.length - 1, at + step))];
+    tabStop(all, next);
+    next.focus();
+  });
+}
+export const tabStop = (items: HTMLElement[], stop: HTMLElement | undefined) => items.forEach((item) => { item.tabIndex = item === stop ? 0 : -1; });
+
 let undoHandler: (() => void) | null = null;
 /** Set once by the history controller, so status messages can offer "Undo". */
 export const setUndoHandler = (handler: () => void) => { undoHandler = handler; };

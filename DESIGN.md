@@ -74,7 +74,7 @@ A 2 px rhythm with 4 px steps for most gaps: 4–8 px inside a control group, 10
 | A number | `stepper()`: − [value unit] +, the unit inside the number's box (`.sfield`), right after the digits (the number is as wide as what it shows; the box keeps its width, so − and + don't move); words about the value ("auto", "per trip hour") sit after it | A bare number field, a unit outside the box |
 | A travel mode | `.mode` buttons, coloured with the leg | A select |
 | What a closed row's item has (pause, detours, moves …) | Small `.leg-pill` chips with an icon and a number or a word, at most three (the last "+n"), `aria-hidden`, with one `.sr-only` sentence for screen readers | Buttons inside the row, glyphs without a number |
-| A thing in a leg's list with settings of its own (a camera move, a detour, a wait) | A one-line card (`itemCard`): icon, its name and place, what it does, a chevron; it opens its editor, one at a time, with *Edit in Preview → Moment* (play icon) beside it | A fold that holds every item's controls at once |
+| A thing in a leg's list with settings of its own (a camera move, a detour, a wait) | A one-line card (`itemCard`): icon, its name and place, what it does, a chevron; it opens its editor, one at a time, with a play icon beside it that shows it in the video | A fold that holds every item's controls at once |
 | Extras | `details.more-section` with `summary-value` (a value too long for the title's line goes whole to the line under it, broken only between its "·" parts, never cut with "…") | A new tab |
 
 Heights line up: small controls are 34 px (`.button-small`, steppers), normal controls 40 px, main actions 44 px. On phones every main tap target is at least 44 px.
@@ -98,7 +98,7 @@ One icon, one meaning, from Material Icons (outlined) in `view/icons.ts`, in the
 - A hint explains the control above it in one or two sentences and says what happens, not how it works inside.
 - At most one standing hint per tab of the leg drawer; what belongs to one control goes in its words or `title`.
 - A hint shows only when it applies: one line for the chosen option of a select or segmented control (not every option at once), a warning only while its condition is true (Map credits off, a phone above 720p), nothing when a pressed preset card already says it.
-- A number shows its unit ("2 s", "40 %", "1.5 ×", "45°"), with a space except for degrees. Refer to a control by its words ("Moment in the preview"), never by a glyph alone.
+- A number shows its unit ("2 s", "40 %", "1.5 ×", "45°"), with a space except for degrees. Refer to a control by its words ("Add at … under the map"), never by a glyph alone.
 - Buttons say what they do (*Add 3 stops*, *Export part 2*), not *OK* or *Submit*.
 - Free community services are named as such ("community server"); never promise availability.
 - A little cheek is welcome in the tagline and empty states, never in errors.

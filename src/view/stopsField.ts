@@ -3,7 +3,7 @@ import { zoomName } from "../model/cameraPresets";
 import { MAX_PITCH } from "../model/view3d";
 import type { CameraStop, Leg, VideoSettings } from "../model/types";
 import { CURVE_INFO, curveChip } from "./curvePicker";
-import { h, removeButton, segmented, stepper } from "./dom";
+import { h, previewCovers, removeButton, segmented, stepper } from "./dom";
 import { cardGroup, forgetCard, itemCard, openCard } from "./itemCard";
 import { icon } from "./icons";
 import type { ItineraryActions } from "./itinerary";
@@ -57,16 +57,16 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
 
   const drawSummary = () => {
     const full = stops.length >= MAX_CAMERA_STOPS;
-    const needsView = !full && actions.followsAll() && !actions.mapView();
+    const needsView = !full && actions.followsAll() && !actions.pictureView();
     add.disabled = full || needsView;
     addNote.hidden = !(full || needsView);
-    addNote.textContent = full ? `A leg can have up to ${MAX_CAMERA_STOPS} camera detours.` : "With every team in view a detour needs a view: show the map where the camera should look first.";
+    addNote.textContent = full ? `A leg can have up to ${MAX_CAMERA_STOPS} camera detours.` : "With every team in view a detour needs a view: show the place on the map first.";
   };
   /** Redraws every note and the add button in place (never the rows), so a stepper keeps its focus. */
   const refreshNotes = () => { info = actions.stopInfo(leadIndex); notes.forEach((note) => note()); drawWatch(); drawSummary(); };
 
   let cards: ReturnType<typeof itemCard>[] = [];
-  /** Which detours the preview's Moment bar can show. */
+  /** Which detours the video can show. */
   const drawWatch = () => {
     if (!cards.length) return;
     const { detours } = actions.moments(leadIndex);
@@ -129,7 +129,7 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
         Object.assign(stop, { hold: circle.hold, flyIn: circle.flyIn, flyOut: circle.flyOut });
         if (stop.at >= 1) actions.replaceShot(leadIndex);
       } else {
-        const view = actions.mapView();
+        const view = actions.pictureView();
         const place = actions.legPlace(leadIndex);
         stop.view = view ? { look: "place", name: "Your view", ...view } : { look: "place", name: place.name, center: place.center, zoom: 10, pitch: 0, bearing: 0 };
         round2(stop);
@@ -189,19 +189,19 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
       const drawView = () => { text.textContent = `${view.name || "Your view"} · zoom ${round(view.zoom ?? 10, 1)} (${zoomName(view.zoom ?? 10)})`; };
       drawView();
       // How to use it, as words under it (a tooltip alone never shows on a phone).
-      const how = h("span", { class: "hint stop-use-how" }, actions.mapView()
-        ? "Move the map there first (on a phone, above the sheet): what the video frame shows is taken."
+      const how = h("span", { class: "hint stop-use-how" }, actions.pictureView()
+        ? `Move the map there first${previewCovers() ? " (above the sheet)" : ", or the play head in the video"}: what the video's frame shows is taken.`
         : "Show the trip on the map first.");
-      const use = h("button", { type: "button", class: "link-button stop-use", disabled: !actions.mapView(),
-        title: actions.mapView() ? "Take what the map shows inside the video frame" : "Show the trip on the map first",
+      const use = h("button", { type: "button", class: "link-button stop-use", disabled: !actions.pictureView(),
+        title: actions.pictureView() ? "Take what the picture shows: the map inside the video's frame, or the video" : "Show the trip on the map first",
         on: { click: () => {
-          const taken = actions.mapView();
+          const taken = actions.pictureView();
           if (!taken) return;
           Object.assign(view, { name: "Your view", ...taken });
           round2(stop);
           changed();
           draw();
-        } } }, icon("my_location", 16), "Use the map's view");
+        } } }, icon("my_location", 16), "Use this view");
       extra.push(h("div", { class: "detour-field" }, h("span", {}), h("div", { class: "detour-control" }, use, text, how)));
     }
 
@@ -318,7 +318,7 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
     if (at === null) return;
     let stop: CameraStop;
     if (actions.followsAll()) {
-      const view = actions.mapView();
+      const view = actions.pictureView();
       if (!view) return;
       stop = { at, hold: STOP_HOLD, flyIn: STOP_FLY, flyOut: STOP_FLY, view: { look: "place", name: "Your view", ...view } };
     } else stop = { at, hold: ZOOM_STOP.hold, flyIn: STOP_FLY, flyOut: STOP_FLY, view: { look: "marker", zoomBy: ZOOM_STOP.by } };

@@ -43,6 +43,18 @@ export const closePreview = async (page: Page) => {
   else await page.locator("#view-map").check({ force: true });
 };
 
+/** A window in which the preview covers the editor, as on a phone: there the preview has the Moment bar ("Add at …" and the cards on a computer). */
+export const COVERED = { width: 760, height: 900 };
+export const COMPUTER = { width: 1440, height: 900 };
+
+/** Opens "Add at …" under the map or the video (computers) and returns its menu; with `name`, picks that entry. */
+export async function addHere(page: Page, name?: string | RegExp) {
+  const menu = page.locator(".popover-add");
+  if (!(await menu.count())) await page.click("#add-button");
+  if (name) await menu.getByRole("menuitem", { name }).click();
+  return menu;
+}
+
 /** Opens leg `i` in the list (a click on a leg that is open would close it) and returns it. */
 export async function openLeg(page: Page, i: number) {
   const leg = page.locator(".leg").nth(i);

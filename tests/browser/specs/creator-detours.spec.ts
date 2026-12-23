@@ -1,7 +1,7 @@
 import { expect, test } from "../fixtures";
 import { creatorDetourTrip, creatorStart, creatorTrip, scrubSeconds } from "../creator";
 import { FITS, PLAYER_BAR_FITS, SAME_LINE, UNIT_GAP, inkOffset } from "../layout";
-import { closePreview, loadProject, openLeg, openPreview, saveProject, settle, stageIdle, stopMenu, openLegPanel, openItemCard, pickSegment } from "../helpers";
+import { addHere, closePreview, COMPUTER, COVERED, loadProject, openLeg, openPreview, saveProject, settle, stageIdle, stopMenu, openLegPanel, openItemCard, pickSegment } from "../helpers";
 
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 const play = async (page: any) => { await openPreview(page); await page.click("#play-button"); };
@@ -41,6 +41,8 @@ test("creator detours: the preview's bar and the detours in the leg list", async
   await page.setViewportSize({ width: 1440, height: 900 });
   await closePreview(page);
   await loadProject(page, cs);
+  // The Moment bar is where the preview covers the editor.
+  await page.setViewportSize(COVERED);
   await play(page);
   await scrubSeconds(page, 0.5, ctotal);
   if (!(await bar.isVisible())) await page.click("#move-button");
@@ -99,30 +101,34 @@ test("creator detours: the preview's bar and the detours in the leg list", async
   await expect(mark).toHaveAttribute("data-kind", "hold");
   await page.click("#undo-button"); await settle(page);
   expect((await saveProject(page)).teams[0].legs[0].cameraStops).toEqual([]);
+  // On a computer "Add at …" offers the same and says the same about what can't be here; the new detour's card opens.
+  await page.setViewportSize(COMPUTER);
   await play(page);
+  await scrubSeconds(page, 0.5, ctotal);
+  await expect(await addHere(page)).toContainText("not during the opening or ending");
+  await expect(page.locator(".popover-add").getByRole("menuitem", { name: /Hold this view/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await scrubSeconds(page, 3.0, ctotal);
-  if (!(await bar.isVisible())) await page.click("#move-button");
-  await bar.locator(".stop-hold").click();
-  await bar.locator('button[aria-label="More How long camera detour 1 stays"]').click();
-  await bar.locator('button[aria-label="More How long camera detour 1 takes back to the route"]').click();
-  expect(await bar.innerText()).toContain("Camera detour 1 ·");
-  await closePreview(page); await settle(page);
+  await addHere(page, /Hold this view/);
+  const card = page.locator(".leg.is-open .camera-stops .item-card").first();
+  await card.locator('button[aria-label="More How long camera detour 1 stays"]').click();
+  await card.locator('button[aria-label="More How long camera detour 1 takes back to the route"]').click();
+  await settle(page);
   const edited = (await saveProject(page)).teams[0].legs[0].cameraStops;
   expect(edited).toHaveLength(1);
   expect(edited[0].hold).toBe(3.5);
   expect(edited[0].flyOut).toBe(2);
-  await play(page);
+  // On another leg: the video stays, the list goes to that leg.
   await scrubSeconds(page, 10.6, ctotal);
-  if (!(await bar.isVisible())) await page.click("#move-button");
-  await bar.locator(".stop-zoom").click();
-  const zoomText = await bar.innerText();
-  await bar.getByRole("button", { name: "Remove camera detour 1" }).click();
-  const goneText = await bar.innerText();
-  expect(await bar.locator(".stop-zoom").count()).toBe(1);
+  await addHere(page, /Zoom in/);
+  await expect(page.locator(".leg").nth(2)).toHaveClass(/is-open/);
+  await expect(card).toContainText("zooms in by 2");
+  await card.getByRole("button", { name: "Remove camera detour 1" }).click();
+  await expect(page.locator(".leg.is-open .camera-stops .item-card")).toHaveCount(0);
+  await expect((await addHere(page)).getByRole("menuitem", { name: /Zoom in/ })).toHaveCount(1);
+  await page.keyboard.press("Escape");
   await closePreview(page); await settle(page);
   const legsNow = (await saveProject(page)).teams[0].legs;
-  expect(zoomText).toContain("zooms in by 2");
-  expect(goneText).not.toContain("zooms in by 2");
   expect(legsNow[0].cameraStops).toHaveLength(1);
   expect(legsNow[2].cameraStops).toEqual([]);
   // The trip clock's timeline shows stops too.
@@ -230,7 +236,7 @@ test("creator detours: the preview's bar and the detours in the leg list", async
   expect(edit2.view.zoomBy).toBe(2.5);
   for (let i = 0; i < 5; i++) await fold.locator('button[aria-label="Less How much closer camera detour 1 zooms"]').click();
   expect((await stopsOf())[0].view.zoomBy, "zooming by nothing is skipped").toBe(-0.5);
-  // "Looks at: This view" and "Use the map's view": the zoom is the video frame's, as for the start view.
+  // "Looks at: This view" and "Use this view" over the map: the zoom is the video frame's, as for the start view.
   await pickSegment(fold, "Camera detour 1 looks at", "place");
   const placed = (await stopsOf())[0];
   expect(placed.view.look).toBe("place");
@@ -249,7 +255,7 @@ test("creator detours: the preview's bar and the detours in the leg list", async
   const boxSide = await page.evaluate(() => { const r = document.querySelector("#frame-box")!.getBoundingClientRect(); return Math.min(r.width, r.height); });
   await page.click("#tab-route");
   ({ leg, fold } = await stopsFold());
-  await fold.getByRole("button", { name: "Use the map's view" }).click();
+  await fold.getByRole("button", { name: "Use this view" }).click();
   const taken = (await stopsOf())[0].view;
   expect(Math.abs(taken.zoom - startZoom), `${taken.zoom} vs ${startZoom}, box ${boxSide}`).toBeLessThan(0.02);
   const shown = Number((await page.innerText("#zoom-readout")).split("Zoom ")[1].split(" ")[0]);

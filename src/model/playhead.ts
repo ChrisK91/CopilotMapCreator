@@ -1,6 +1,13 @@
 // Where the video stands and what the picture area shows: shared by the dock (which moves it), the editor
 // map (the ring at the play head) and the keys. Editing state, so it isn't saved with the trip.
 
+/** What a picture shows, as a view of the camera (the zoom of the video's frame). */
+export interface PictureView { center: [number, number]; zoom: number; pitch: number; bearing: number }
+/** The two pictures as the camera sees them: the editor sets how to ask the map, the dock what the video shows. */
+export const pictures = { map: (): PictureView | null => null, video: null as PictureView | null };
+/** What the picture area shows now ("Use this view", a detour that holds a view): the map inside the video's frame, or the video. */
+export const pictureView = () => (playhead.view === "video" ? pictures.video : pictures.map());
+
 export const playhead = {
   /** Seconds of the whole video (also while a part is previewed). */
   time: 0,

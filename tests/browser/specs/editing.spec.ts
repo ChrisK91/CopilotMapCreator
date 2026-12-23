@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
-import { closePreview, addStop, loadProject, openLeg, openPreview, routeReady, saveProject, scrubTo, setBound, settle, openLegPanel, openItemCard } from "../helpers";
+import { addHere, addStop, closePreview, COMPUTER, COVERED, loadProject, openLeg, openPreview, routeReady, saveProject, scrubTo, setBound, settle, openLegPanel, openItemCard } from "../helpers";
 
 test.use({ permissions: ["clipboard-read", "clipboard-write"] });
 
@@ -36,20 +36,29 @@ test("editing: follow switches, perspectives, timecode, markers, points, news", 
   Object.assign(trip.video, { intro: 1, outro: 1, stats: false, follow: a.id, endHold: 0, leaderboard: true });
   await loadProject(page, trip); await routeReady(page);
 
-  // Follow switches: from the preview's camera bar, at the moment on screen.
+  // Follow switches: at the play head, with "Add at …".
   await play(page);
   await scrub(page, 4.5); const followingA = await centerLng(page);
   await scrub(page, 1.5);
-  await page.click("#move-button");
+  await addHere(page, /^Camera follows/);
+  await page.getByRole("menuitemradio", { name: "Team B" }).click();
+  await addHere(page, /^Camera switch at/);
+  await expect(page.getByRole("menuitemradio", { name: "Team B" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("menuitem", { name: "Remove this switch" })).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  // The Moment bar, where the preview covers the editor, has the same switch.
+  await page.setViewportSize(COVERED);
   const bar = page.locator("#move-bar");
-  await expect(bar).toContainText("From here");
-  await bar.locator('select[aria-label="The camera follows from here"]').selectOption({ label: "Team B" });
+  if (!(await page.locator("#move-button").isVisible())) await play(page);
+  await scrub(page, 1.5);
+  await page.click("#move-button");
   await expect(bar).toContainText("Switch at");
+  await expect(bar.locator('select[aria-label="The camera follows from here"] option:checked')).toHaveText("Team B");
   await expect(bar.getByRole("button", { name: "Remove switch" })).toHaveCount(1);
+  await page.setViewportSize(COMPUTER);
   await scrub(page, 4.5); const followingB = await centerLng(page);
   expect(followingA, "lng following A").toBeGreaterThan(13.8);
   expect(followingB, "lng after the switch").toBeLessThan(12.5);
-  await page.click("#move-button");
   await closePreview(page);
   expect(await page.locator(".switch-mark").count()).toBeGreaterThanOrEqual(1);
   await page.click("#tab-video");
@@ -236,7 +245,19 @@ test("editing: follow switches, perspectives, timecode, markers, points, news", 
   expect(board).toContain("Team A:0");
   expect(await attr(page, "data-banner")).toContain("Team B +5 · Challenge won");
   await scrub(page, 2.5);
-  await page.click("#move-button");
+  // On a computer: the points panel of "Add at …".
+  await addHere(page, /^Points/);
+  const panelRow = page.getByRole("dialog", { name: /^Points at/ });
+  await panelRow.locator('select[aria-label="Team that gets the points"]').selectOption({ label: "Team A" });
+  await panelRow.locator('input[aria-label="Points to give"]').fill("3"); await panelRow.locator('input[aria-label="Points to give"]').press("Tab");
+  await panelRow.getByRole("button", { name: "Give points", exact: true }).click();
+  await panelRow.getByRole("button", { name: "Remove +3" }).click();
+  await expect(panelRow.getByRole("button", { name: "Remove +3" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.setViewportSize(COVERED);
+  if (!(await page.locator("#move-button").isVisible())) await play(page);
+  await scrub(page, 2.5);
+  if (!(await bar.isVisible())) await page.click("#move-button");
   // The Points button opens the points row only when it is wanted.
   const closed = await bar.locator('select[aria-label="Team that gets the points"]').count();
   await bar.locator(".points-add").click();
@@ -255,6 +276,7 @@ test("editing: follow switches, perspectives, timecode, markers, points, news", 
   expect(board2.startsWith("Team A:"), board2).toBe(true);
   expect(board2.split("|")[0]).toContain(":7");
   await page.click("#move-button"); await closePreview(page);
+  await page.setViewportSize(COMPUTER);
   const withPoints = await saveProject(page);
   const given = withPoints.teams.flatMap((t: any) => t.legs.flatMap((l: any) => l.points));
   expect(given.map((p: any) => p.value).sort()).toEqual([5, 7]);

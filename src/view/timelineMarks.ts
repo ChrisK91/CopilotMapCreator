@@ -28,8 +28,9 @@ export interface TimelineMark {
   team: number;
   /** The leg it happens in (Edit opens it). */
   leg: number;
-  /** Video second where it starts (Watch). */
+  /** Video second where it starts, and how many it lasts (0 for a moment). */
   time: number;
+  length: number;
   /** Short title ("Camera detour · Prague Castle"). */
   title: string;
   /** The second, quieter line ("Stays 3 s · back on the route in 2 s · starts 0:30"). */
@@ -73,25 +74,29 @@ const TICK_CHAR = 7;
 const TICK_GAP = 26;
 
 /**
- * The labels over a bar `width` pixels wide: seconds of the video, or times of day on the trip clock
- * (then only over the trip, and none that would touch the one before it, e.g. after a skipped stretch).
+ * The labels over a bar `width` pixels wide that shows the whole video, or `span` of it (seconds): seconds of the
+ * video, or times of day on the trip clock (then only over the trip, and none that would touch the one before it,
+ * e.g. after a skipped stretch).
  */
-export function barTicks(timeline: Timeline, width: number): Tick[] {
-  const { duration, schedules } = timeline;
-  if (!duration || width < 1) return [];
+export function barTicks(timeline: Timeline, width: number, span = { from: 0, to: timeline.duration }): Tick[] {
+  const { schedules } = timeline;
+  const duration = span.to - span.from;
+  if (!(duration > 0) || width < 1) return [];
   /** The label ends before the bar does. */
   const fits = ({ at, text }: Tick) => at * width + (text.length * TICK_CHAR) / 2 <= width;
   const legs = schedules?.flat() ?? [];
   if (!legs.length) {
     const step = SECOND_STEPS.find((seconds) => (seconds / duration) * width >= 4 * TICK_CHAR + TICK_GAP) ?? Math.ceil(duration / 600) * 600;
-    return Array.from({ length: Math.floor(duration / step + 1e-9) + 1 }, (_, k) => ({ at: (k * step) / duration, text: videoClock(k * step) }))
+    const first = Math.ceil(span.from / step - 1e-9);
+    return Array.from({ length: Math.max(0, Math.floor(span.to / step + 1e-9) - first + 1) }, (_, k) => (first + k) * step)
+      .map((second) => ({ at: (second - span.from) / duration, text: videoClock(second) }))
       .filter(fits);
   }
-  const from = Math.min(...legs.map((times) => times.depart));
-  const to = Math.max(...legs.map((times) => times.arrive));
-  const x = (minutes: number) => ((timeline.videoAt(minutes) ?? 0) / duration) * width;
+  const from = Math.max(Math.min(...legs.map((times) => times.depart)), timeline.clockAt(span.from) ?? -Infinity);
+  const to = Math.min(Math.max(...legs.map((times) => times.arrive)), timeline.clockAt(span.to) ?? Infinity);
+  const x = (minutes: number) => (((timeline.videoAt(minutes) ?? 0) - span.from) / duration) * width;
   // The densest stretch counts: skipped ones are shorter than the rest and lose labels below.
-  const quiet = timeline.skipped.reduce((sum, stretch) => sum + stretch.to - stretch.from, 0);
+  const quiet = timeline.skipped.reduce((sum, stretch) => sum + Math.max(0, Math.min(to, stretch.to) - Math.max(from, stretch.from)), 0);
   const perMinute = (x(to) - x(from)) / Math.max(1, to - from - quiet);
   const step = MINUTE_STEPS.find((minutes) => minutes * perMinute >= 5 * TICK_CHAR + TICK_GAP) ?? MINUTE_STEPS.at(-1)!;
   const ticks: Tick[] = [];
@@ -123,7 +128,7 @@ export function timelineMarks(project: Project, t: number, timeline: Timeline): 
   const add = (kind: MarkKind, time: number, length: number, leg: number, title: string, detail: string, label: string, extra: Partial<TimelineMark> = {}) => {
     const at = time / duration;
     if (!(at >= -1e-9 && at <= 1 + 1e-9)) return;
-    marks.push({ kind, band: BANDS[kind], at: Math.max(0, at), span: Math.max(0, Math.min(1 - at, length / duration)), team: t, leg, time, title, detail, label, ...extra });
+    marks.push({ kind, band: BANDS[kind], at: Math.max(0, at), span: Math.max(0, Math.min(1 - at, length / duration)), team: t, leg, time, length, title, detail, label, ...extra });
   };
   /** The leg and the video second at a share of a run's travel. */
   const inRun = (run: { first: number; last: number }, share: number) => {

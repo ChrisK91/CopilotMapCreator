@@ -6,7 +6,8 @@ import { legRuns } from "../model/runs";
 import { partTeam } from "../model/parts";
 import { sectionsOf } from "../model/sections";
 import type { Project } from "../model/types";
-import { $, h } from "./dom";
+import { $, h, roving } from "./dom";
+import { itemId } from "./itemCard";
 import { icon, type IconName } from "./icons";
 import { clearUnderBubble } from "./playhead";
 import { showMenu, type MenuItem } from "./popover";
@@ -20,7 +21,9 @@ export interface TimelineActions {
   hold(item: LengthItem, event: PointerEvent, width: number): void;
   /** An arrow key on such an edge: one step longer (+1) or shorter (−1), `fine` with Alt. */
   step(item: LengthItem, direction: 1 | -1, fine: boolean): void;
-  /** Edit what a mark shows: the leg and the right fold (or the Video tab for a follow switch). */
+  /** A click on a mark (computers): its card in the panel, and the play head on it; `keyboard`: the focus goes on in the card. */
+  pick(mark: TimelineMark, keyboard: boolean): void;
+  /** Phones: edit what a mark shows, in the leg and the right fold (or the Video tab for a follow switch). */
   edit(teamIndex: number, legIndex: number, kind: MarkKind | null, index?: number): void;
   /** Open the preview at this video second. */
   watch(time: number): void;
@@ -71,7 +74,8 @@ const markId = (marks: TimelineMark[], mark: TimelineMark) => `${mark.kind}:${ma
  * video's length, on the trip clock too. The edge of a leg, a pause, the opening or the ending can be dragged
  * (or moved with the arrow keys) to change its length (`controller/lengths.ts`; no legs on the trip clock).
  * The active team also gets a camera lane above its bar (moves, detours, follow switches) and a
- * strip under it (waits, points, events); every mark can be tapped for what it is, Edit and Watch.
+ * strip under it (waits, points, events). A click on a mark opens its card in the panel and moves the play head there;
+ * on phones a tap says what it is, with Edit and Watch.
  * The tracks and the play head over them stay in place (index.html): only their rows are drawn again, so a
  * drag or the keyboard focus on the play head outlives a change.
  */
@@ -142,32 +146,20 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
     picked = { team: active, id: `leg:${leg}` };
     redrawDetail();
   };
-  const openMark = (mark: TimelineMark, anchor: HTMLElement) => {
-    if (isPhone()) {
-      const id = markId(marks, mark);
-      picked = picked?.id === id && picked.team === active ? null : { team: active, id };
-      drawDetail();
-      return;
-    }
-    const items: MenuItem[] = [
-      { label: mark.title, detail: mark.detail, icon: icon(MARK_ICONS[mark.kind], 18) },
-      editItem(mark.leg, mark.kind, mark.index),
-    ];
-    items.push(watchItem(mark.time));
-    showMenu(anchor, items, undefined, { className: "popover-mark" });
+  const openMark = (mark: TimelineMark, keyboard: boolean) => {
+    if (!isPhone()) return actions.pick(mark, keyboard);
+    const id = markId(marks, mark);
+    picked = picked?.id === id && picked.team === active ? null : { team: active, id };
+    drawDetail();
   };
   const leadTo = (leg: number) => destination(project, project.teams[active].stopIds[(legRuns(project, project.teams[active])[leg]?.last ?? leg) + 1]);
-  const editItem = (leg: number, kind: MarkKind | null, index?: number): MenuItem => ({
-    label: "Edit", icon: icon("edit", 16), row: true,
-    aria: kind === "follow" ? "Edit who the camera follows (Video tab)" : `Edit in the leg${leadTo(leg) ? ` to ${leadTo(leg)}` : ""}`,
-    action: () => actions.edit(active, leg, kind, index),
-  });
-  const watchItem = (time: number): MenuItem => ({ label: "Watch", icon: icon("play_arrow", 16), row: true, aria: `Watch from ${videoClock(time)} in the video`, action: () => actions.watch(time) });
 
   /** Phones: one line under the bar says what is picked, with ‹ ›, Edit and Watch. */
   function drawDetail() {
+    // On computers the panel's open card is the pick (`markPicked`).
     root.querySelectorAll(".is-picked").forEach((element) => element.classList.remove("is-picked"));
     root.querySelectorAll(".timeline-guide").forEach((element) => element.remove());
+    if (!isPhone()) { detail.hidden = true; drawMarked(root); return; }
     const team = project.teams[active];
     if (!picked || picked.team !== active || !team || !row) {
       detail.hidden = true;
@@ -239,17 +231,7 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
     const elements: { mark: TimelineMark; element: HTMLElement }[] = list.map((mark, i) => ({ mark, element: markElement(mark, i === 0) }));
     element.append(...elements.map((entry) => entry.element));
     const result = { element, elements, clusters: [] as TimelineMark[][] };
-    element.addEventListener("keydown", (event) => {
-      const step = { ArrowRight: 1, ArrowLeft: -1, Home: -Infinity, End: Infinity }[event.key];
-      if (step === undefined) return;
-      const buttons = elements.map((entry) => entry.element);
-      const at = buttons.indexOf(document.activeElement as HTMLElement);
-      if (at < 0) return;
-      event.preventDefault();
-      const next = buttons[Math.max(0, Math.min(buttons.length - 1, Number.isFinite(step) ? at + step : step < 0 ? 0 : buttons.length - 1))];
-      buttons.forEach((button) => button.setAttribute("tabindex", button === next ? "0" : "-1"));
-      next.focus();
-    });
+    roving(element, () => elements.map((entry) => entry.element));
     // A tap near a mark picks it (marks are small); on the strip, elsewhere picks the leg there (phones).
     element.addEventListener("click", (event) => {
       if (event.target !== element) return;
@@ -260,7 +242,7 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
         const distance = Math.abs(entry.mark.at * box.width - x);
         if (distance <= REACH && (!best || distance < best.distance)) best = { ...entry, distance };
       }
-      if (best) openMark(best.mark, best.element);
+      if (best) openMark(best.mark, false);
       else if (kind === "strip" && isPhone() && row) {
         showLeg(legAtTime(row.spans, (x / box.width) * duration));
       }
@@ -276,9 +258,9 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
       : `left: ${(mark.at * 100).toFixed(2)}%; width: ${(mark.span * 100).toFixed(2)}%; --in: ${((mark.flyIn ?? 0) * 100).toFixed(1)}%; --out: ${((mark.flyOut ?? 0) * 100).toFixed(1)}%`;
     const element = h("button", {
       type: "button", class: `tl-mark ${classes}${point ? " is-point" : " is-band"}`, style, "data-kind": mark.kind, "data-leg": mark.leg, "data-key": markId(marks, mark),
-      "data-time": mark.time.toFixed(2), "aria-label": mark.label, tabindex: first ? "0" : "-1", "aria-haspopup": isPhone() ? undefined : "menu",
+      "data-time": mark.time.toFixed(2), "data-item": markItem(mark), "aria-label": mark.label, tabindex: first ? "0" : "-1",
       on: {
-        click: (event: Event) => { event.stopPropagation(); openMark(mark, element); },
+        click: (event: MouseEvent) => { event.stopPropagation(); openMark(mark, event.detail === 0); },
         pointerenter: (event: PointerEvent) => { if (event.pointerType === "mouse") showHover(mark, element); },
         pointerleave: () => { hover.hidden = true; },
         focus: () => showHover(mark, element),
@@ -320,8 +302,8 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
           on: {
             click: (event: Event) => {
               event.stopPropagation();
-              if (isPhone()) { openMark(group[0], pill); return; }
-              showMenu(pill, group.map((mark) => ({ label: mark.title, detail: mark.detail, icon: icon(MARK_ICONS[mark.kind], 18), action: () => openMark(mark, pill) })), `${group.length} marks here`);
+              if (isPhone()) { openMark(group[0], false); return; }
+              showMenu(pill, group.map((mark) => ({ label: mark.title, detail: mark.detail, icon: icon(MARK_ICONS[mark.kind], 18), action: () => openMark(mark, false) })), `${group.length} marks here`);
             },
           },
         }, String(group.length));
@@ -395,6 +377,21 @@ function lengthHandle(project: Project, item: LengthItem, name: string, track: H
       pointerdown: (event: PointerEvent) => actions.hold(item, event, track.clientWidth),
     },
   });
+}
+
+/** The panel's card (or field) a mark belongs to, if it has one. */
+export const markItem = (mark: TimelineMark) => (DETOUR_KINDS.includes(mark.kind) ? itemId("detour", mark.index ?? 0)
+  : mark.kind === "move" || mark.kind === "wait" ? itemId(mark.kind, mark.index ?? 0) : mark.kind === "event" ? itemId("event", 0) : undefined);
+/** Computers: the mark of the picked item on legs `first` to `last` (none: `null`), the same one as the open card and in the close-up. */
+export function markPicked(root: HTMLElement, first: number, last: number, item: string | null) {
+  marked = { first, last, item };
+  if (!isPhone()) drawMarked(root);
+}
+/** What `markPicked` was told last: a window made wider than a phone's shows it again. */
+let marked: { first: number; last: number; item: string | null } = { first: 0, last: 0, item: null };
+function drawMarked(root: HTMLElement) {
+  const { first, last, item } = marked;
+  root.querySelectorAll<HTMLElement>(".tl-mark").forEach((mark) => mark.classList.toggle("is-picked", item !== null && mark.dataset.item === item && Number(mark.dataset.leg) >= first && Number(mark.dataset.leg) <= last));
 }
 
 let observer: ResizeObserver | null = null;

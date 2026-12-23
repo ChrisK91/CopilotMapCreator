@@ -185,3 +185,9 @@ export function moveSpan(leg: Pick<Leg, "keys" | "waits" | "easing">, key: Camer
   return { from: time(own.from), to: time(own.to), at: time(own.at), points: points.slice(1).map((point) => time(point.at)) };
 }
 
+/** What "Play this move" plays (video seconds), for a move that happens at `time`: all of it, with a beat before and after. */
+export function movePlay(leg: Pick<Leg, "keys" | "waits" | "easing">, key: CameraKey, seconds: number, time: number) {
+  const span = moveSpan(leg, key, seconds);
+  const before = Math.min(10, Math.max(1, (span.at - span.from) * seconds));
+  return { from: Math.max(0, time - before - 0.5), to: time + (span.to - span.at) * seconds + 0.5 };
+}
