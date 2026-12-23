@@ -26,6 +26,10 @@ Status: planned, nothing built. The owner decided the main questions on 2026-12-
 | Close-up | Opens with a button, remembered |
 | Video length | A setting, built with the length handles |
 | Mini | Removed once the video plays in place of the map (stage 1) |
+| Detour that holds a view | A frame on the map to drag and zoom, as its own PR after stage 5 (5b) |
+| Typed trip times after a change | They stay; one tap moves later legs too |
+| Video length after adding a stop | Fitted once; the video grows, and can be fitted again. No file format change |
+| Play while the map shows | Switches to the video and plays |
 
 ## What can be timed today, and where
 
@@ -228,7 +232,8 @@ Each is one PR, in this order. Sizes: S up to 300 changed lines, M up to 800, L 
 | **2. Lengths** | Live picture while dragging; handles for legs (one per run), pause, opening, ending; Escape; switches and pictures move along; Video length | New `model/timelineEdit.ts`, `pace.ts`, `editor.ts`, `history.ts` | Unit: every write and its inverse, moving along, fitting a length, undo. Browser: one drag, one undo step | M, medium |
 | **3. Close-up** | Button and lanes, one selection with the list, "Add at …" with everything the Moment bar offers (also switches and points), one "Use this view"; the Moment bar goes on computers | New `view/legLanes.ts`, `itinerary.ts`, `itemCard.ts`, `player.ts` | Browser: selection both ways; move the Moment bar checks (check `guards.json` first) | L, medium |
 | **4. Dragging in the close-up** | Moves, waits, detours; what a wait does, while dragging and in the card; finer grid | `timelineEdit.ts`, `waits.ts`, `cameraKeys.ts`, `project.ts` (reads 0.1 %) | Unit: time → share → time for all six curves, with and without waits; the wait's sentence. Browser: one drag per kind | M–L, high |
-| **5. Items on the map** | The switch, pins, selecting, sliding along the leg, map menu, keyboard; perhaps view frames (question 1) | New `view/mapItems.ts`, `EditorMap.ts`, `Route.ts` (nearest place near a share), `timelineEdit.ts` | Unit: place → share → place, on an out-and-back route and a run. Browser: `map-controls` | M, medium (with frames: L) |
+| **5. Items on the map** | The switch, pins, selecting, sliding along the leg, map menu, keyboard | New `view/mapItems.ts`, `EditorMap.ts`, `Route.ts` (nearest place near a share), `timelineEdit.ts` | Unit: place → share → place, on an out-and-back route and a run. Browser: `map-controls` | M, medium |
+| **5b. View frames** | A holding detour's view as a frame on the map: drag to move, pull to zoom, keyboard too | `mapItems.ts`, `cameraStops.ts` | Unit: frame ↔ view. Browser: one drag | M, medium |
 | **6. Phones** | Item card with − and +, which replaces the Moment bar there; the hint | `timelineBar.ts`, `player.ts`, `tips.ts` | `phone`: 44 px, no sideways scrolling, the hint shows once | M, low |
 | **7. Teams and trip clock** | *Camera with* lane and "camera is with Team Blue"; typing times from the timeline on computers and phones, what changed, "Move later legs too", days | `clock.ts` (what changed, shifting, days), a shared time control out of `itinerary.ts`, `legLanes.ts`, `follow.ts` | Unit: the four rules, shifting, days, meetings. `teams`, `clock` | M–L, medium |
 
@@ -239,12 +244,3 @@ Each is one PR, in this order. Sizes: S up to 300 changed lines, M up to 800, L 
 **In between:** the trip-clock bar is in video time from stage 1. Until stage 7 a click on a leg opens its times in the panel, as today. Old versions of the app would round a wait's finer place (stage 4) to a whole percent: harmless.
 
 When stage 1 is built, *A play head on the timeline* leaves TODO.md; *Camera handles on the timeline* leaves with stages 3 and 4 (without the handles for follow switches, which come with 7).
-
-## Open questions
-
-New ones from these decisions, by how much they change the plan; recommendation first.
-
-1. **Should the view of a "holds a view" detour be a frame on the map you can drag and zoom?** (`map-items.png`, bottom right) Yes, but as a PR of its own after stage 5 · yes, within stage 5 · no, "Use this view" is enough
-2. **After a changed time on the trip clock, what happens to later times you typed?** (`clarity.png`, middle left) They stay, one tap moves them too · they always move along · ask every time
-3. **Is a video length kept when you add a stop later?** (`clarity.png`, bottom left) Fitted once · kept until you release it
-4. **What does Play do while the map is showing?** (`map-items.png`) Switches to the video · the ring travels over the map
