@@ -212,3 +212,92 @@ test("items on the map: hidden while editing, in the video and on phones; Wait h
   await expect(pins).toHaveCount(0);
   await expect(page.locator("#items-button")).toBeHidden();
 });
+
+// The sums (every shape of video, tilt, up north, the date line) are in tests/unit/model/view-frame.test.ts.
+test("a detour's view is a frame on the map: drag, pull a corner, cancel, a finger, keys", async ({ app: page }) => {
+  test.setTimeout(120_000);
+  await itemsTrip(page);
+  const cs = await saveProject(page);
+  // A view north of the middle of the second leg.
+  const [a, b] = cs.teams[0].stopIds.slice(1, 3).map((id: string) => cs.stops.find((stop: { id: string }) => stop.id === id));
+  cs.teams[0].legs[1].cameraStops = [{ at: 0.6, hold: 1, flyIn: 0.5, flyOut: 0.5, view: { look: "place", name: "Lunch", center: [(a.lat + b.lat) / 2 + 0.35, (a.lng + b.lng) / 2 + 0.6], zoom: 8, pitch: 0, bearing: 0 } }];
+  await loadProject(page, cs);
+  await settle(page);
+  await page.click("#items-button");
+  const label = page.locator(".view-frame-label"), line = page.locator(".view-frame-inside"), corner = page.locator(".view-frame-corner").nth(2);
+  const view = async () => (await saveProject(page)).teams[0].legs[1].cameraStops[0].view;
+  const box = async () => (await line.boundingBox())!;
+  await expect(label).toBeHidden();
+  await page.locator('.map-item[data-key="1:detour:0"]').click();
+  await expect(label).toHaveText("1 · 1\u00a0s");
+  await mapSettled(page);
+  const before = await view(), first = await box(), pin = await middle(page.locator(".pin").nth(1));
+  expect(first.width / first.height).toBeCloseTo(16 / 9, 1);
+
+  // Moved by its edge; Escape puts it back, letting go writes one undo step. The map stays.
+  const hold = { x: first.x + first.width * 0.4, y: first.y };
+  const drag = async (from: { x: number; y: number }, x: number, y: number) => { await page.mouse.move(from.x, from.y); await page.mouse.down(); await page.mouse.move(from.x + x, from.y + y, { steps: 5 }); await settle(page); };
+  await drag(hold, 60, 30);
+  await expect(label).toContainText("zoom 8 (Region)");
+  expect((await box()).x - first.x).toBeCloseTo(60, 0);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await settle(page);
+  expect(await view()).toEqual(before);
+  await drag(hold, 60, 30);
+  await page.mouse.up();
+  await settle(page);
+  const moved = await box();
+  expect([moved.x - first.x, moved.y - first.y].map(Math.round)).toEqual([60, 30]);
+  expect(await view()).toMatchObject({ zoom: 8, name: "Your view" });
+  await expect(page.locator(".camera-stop")).toContainText("Your view · zoom 8");
+
+  // A corner pulled to twice the size is a zoom less; the card says it.
+  await drag(await middle(corner), moved.width / 2, moved.height / 2);
+  await page.mouse.up();
+  await settle(page);
+  expect((await view()).zoom).toBe(7);
+  expect((await box()).width / moved.width).toBeCloseTo(2, 1);
+  await expect(page.locator(".camera-stop")).toContainText("Your view · zoom 7");
+  for (const [zoom, center] of [[8, (await view()).center], [8, before.center]]) {
+    await page.click("#undo-button");
+    await settle(page);
+    expect(await view()).toMatchObject({ zoom, center });
+  }
+
+  // A finger inside a small frame moves it too.
+  const touch = await page.context().newCDPSession(page);
+  const finger = (type: "touchStart" | "touchMove" | "touchEnd", ...touchPoints: { x: number; y: number }[]) => touch.send("Input.dispatchTouchEvent", { type, touchPoints });
+  const inside = { x: first.x + first.width * 0.25, y: first.y + first.height * 0.8 };
+  await finger("touchStart", inside);
+  for (const share of [0.25, 0.5, 0.75, 1]) await finger("touchMove", { x: inside.x - 40 * share, y: inside.y + 20 * share });
+  await finger("touchEnd");
+  await settle(page);
+  const now = await box();
+  expect([now.x - first.x, now.y - first.y].map(Math.round)).toEqual([-40, 20]);
+  await expect(page.locator("[role=menu]")).toHaveCount(0);
+
+  // Keys on its label; a row of them is one undo step.
+  await label.focus();
+  for (const key of ["ArrowRight", "ArrowDown", "+"]) await page.keyboard.press(key);
+  await settle(page);
+  await expect(label).toBeFocused();
+  await expect(page.locator("#items-said")).toHaveText("Zoom 8.5 (Region)");
+  const keyed = await box();
+  expect(Math.round(keyed.x + keyed.width / 2 - now.x - now.width / 2)).toBe(10);
+  expect(await middle(page.locator(".pin").nth(1))).toEqual(pin);
+
+  // Out of sight, its label waits at the edge of the map and leads there.
+  await page.getByRole("region", { name: "Map" }).first().focus();
+  for (let k = 0; k < 12; k += 1) { await page.keyboard.press("ArrowDown"); await mapSettled(page); }
+  await expect(label).toHaveText("1 · 1\u00a0s · show");
+  await label.click();
+  await mapSettled(page);
+  await expect(label).toHaveText("1 · 1\u00a0s");
+
+  // Once it takes much of the map its inside is the map's again, for panning; the wheel goes through it at any size.
+  const centre = await middle(line);
+  await page.mouse.move(centre.x, centre.y);
+  await expect(line).toHaveClass(/is-held/);
+  await expect(async () => { await page.mouse.wheel(0, -400); await mapSettled(page); expect(await line.getAttribute("class")).not.toContain("is-held"); }).toPass();
+});

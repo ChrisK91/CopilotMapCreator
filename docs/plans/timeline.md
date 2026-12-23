@@ -1,6 +1,6 @@
 # Plan: an editing timeline
 
-Status: stages 1 (play head), 2 (lengths), 3 (close-up), 4 (dragging in it) and 5 (items on the map) are built, the rest is planned. The owner decided the open questions on 2026-12-23 (Decisions, below). Mocks are in `docs/plans/timeline/` (HTML and PNG).
+Status: stages 1 (play head), 2 (lengths), 3 (close-up), 4 (dragging in it), 5 (items on the map) and 5b (view frames) are built, the rest is planned. The owner decided the open questions on 2026-12-23 (Decisions, below). Mocks are in `docs/plans/timeline/` (HTML and PNG).
 
 ## In short
 
@@ -233,7 +233,7 @@ Each is one PR, in this order. Sizes: S up to 300 changed lines, M up to 800, L 
 | **3. Close-up** (built) | Button and lanes, one selection with the list, "Add at …" with everything the Moment bar offers (also switches and points), one "Use this view"; the Moment bar goes on computers | New `view/legLanes.ts`, `itinerary.ts`, `itemCard.ts`, `player.ts` | Browser: selection both ways; move the Moment bar checks (check `guards.json` first) | L, medium |
 | **4. Dragging in the close-up** (built) | Moves, waits, detours; what a wait does, while dragging and in the card; finer grid | `timelineEdit.ts`, `waits.ts`, `cameraKeys.ts`, `project.ts` (reads 0.1 %) | Unit: time → share → time for all six curves, with and without waits; the wait's sentence. Browser: one drag per kind | M–L, high |
 | **5. Items on the map** (built) | The switch, pins, selecting, sliding along the leg, map menu, keyboard | New `view/mapItems.ts`, `EditorMap.ts`, `Route.ts` (nearest place near a share), `timelineEdit.ts` | Unit: place → share → place, on an out-and-back route and a run. Browser: `map-controls` | M, medium |
-| **5b. View frames** | A holding detour's view as a frame on the map: drag to move, pull to zoom, keyboard too | `mapItems.ts`, `cameraStops.ts` | Unit: frame ↔ view. Browser: one drag | M, medium |
+| **5b. View frames** (built) | A holding detour's view as a frame on the map: drag to move, pull to zoom, keyboard too | New `model/`, `view/` and `controller/viewFrame.ts`, `mapItems.ts`, `cameraStops.ts` | Unit: frame ↔ view. Browser: a drag, a corner, a finger, keys | M, medium |
 | **6. Phones** | Item card with − and +, which replaces the Moment bar there; the hint | `timelineBar.ts`, `player.ts`, `tips.ts` | `phone`: 44 px, no sideways scrolling, the hint shows once | M, low |
 | **7. Teams and trip clock** | *Camera with* lane and "camera is with Team Blue"; typing times from the timeline on computers and phones, what changed, "Move later legs too", days | `clock.ts` (what changed, shifting, days), a shared time control out of `itinerary.ts`, `legLanes.ts`, `follow.ts` | Unit: the four rules, shifting, days, meetings. `teams`, `clock` | M–L, medium |
 
@@ -291,6 +291,15 @@ Each is one PR, in this order. Sizes: S up to 300 changed lines, M up to 800, L 
 - *Wait here* and *Camera move here* belong to the team whose line was clicked (the open one on a shared stretch), also when the camera is with another team; a move that wouldn't show is refused with the reason. They are in the long-press menu of phones too, and use whole percents like *Add at …*.
 - More than three detours on one arrival (a stop passed several times) become a count.
 - The leg isn't dotted while dragging, as the mock had it: the open leg is drawn wider already.
+
+**Stage 5b as built** (`docs/areas/camera-detours.md` → The view as a frame). Decided on the way:
+
+- Only the **picked** detour has a frame, and only one that holds a view: all of them at once would cover the map.
+- The frame is the ground the video shows, not a fixed rectangle: with a tilt it is a trapezoid, and turned when the view faces another way than the map. Tilt and turn are changed in the card, not by the frame.
+- A corner zooms about the middle, in the card's half steps (Alt: tenths). There are four corners, the mock had one.
+- Its inside holds it only while it is small (a third of the map); a larger one is moved by its edge or its label, so the map can still be panned and its stops and routes clicked.
+- A frame out of the picture leaves its label at the edge of the map; a click goes there. The map doesn't move by itself when a detour is picked.
+- Found on the way: a drag that starts on something over the map can end with a click on empty map, which closed the leg. Dropped now, for the items too.
 
 **Why the play head is stage 1:** everything else needs it, it helps everyone at once, and it changes no project data. It also settles the hardest question, whether video and timeline live well side by side, before any drag code exists.
 

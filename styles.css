@@ -509,6 +509,26 @@ svg.icon { flex: none; }
 .map-item:focus-visible { outline: none; }
 .map-item.map-item-chip:focus-visible, .map-item:focus-visible > .map-item-chip { outline: 3px solid var(--focus); outline-offset: 2px; }
 .map-items.is-dragging, .map-items.is-dragging * { cursor: grabbing; }
+/* The view the picked camera detour holds (view/viewFrame.ts), under every pin. Only what can be held takes the pointer. */
+.view-frame { position: absolute; top: 0; left: 0; }
+.view-frame svg { position: absolute; top: 0; left: 0; overflow: hidden; pointer-events: none; }
+.view-frame path { fill: none; stroke-linejoin: round; }
+.view-frame-line { stroke: var(--accent); stroke-width: 7; }
+.view-frame-ink { stroke: var(--on-map-ink); stroke-width: 3; }
+.view-frame-lead { stroke: var(--on-map-ink); stroke-width: 2.5; stroke-dasharray: 6 5; }
+.view-frame .view-frame-up { fill: var(--on-map-ink); stroke: var(--accent); stroke-width: 2; }
+.view-frame-grip { stroke: transparent; stroke-width: 16; pointer-events: stroke; cursor: move; touch-action: none; }
+.view-frame .view-frame-inside.is-held { fill: transparent; pointer-events: fill; cursor: move; touch-action: none; }
+.view-frame-corner { position: absolute; top: -14px; left: -14px; width: 28px; height: 28px; touch-action: none; }
+.view-frame-corner::before { content: ""; position: absolute; inset: 7px; border: 2px solid var(--on-map-ink); border-radius: var(--radius-sm); background: var(--on-map); box-shadow: var(--shadow-map); }
+.view-frame-label { position: absolute; top: 0; left: 0; display: flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 2px solid var(--accent); border-radius: var(--radius-pill); background: var(--on-map-ink); color: var(--on-map); box-shadow: var(--shadow-map); font: 700 var(--text-sm)/1 var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: move; touch-action: none; }
+.view-frame-label:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.view-frame.is-away .view-frame-label { cursor: pointer; }
+@media (pointer: coarse) {
+  .view-frame-grip { stroke-width: 30; }
+  .view-frame-corner { top: -22px; left: -22px; width: 44px; height: 44px; }
+  .view-frame-corner::before { inset: 14px; }
+}
 .pin-hidden { width: 14px; height: 14px; border: 3px solid var(--pin-color, var(--ink)); background: var(--on-map); }
 .pin-image { width: 38px; height: 38px; background: var(--on-map) center / cover no-repeat; }
 .pin-other { width: 16px; height: 16px; border-width: 2.5px; opacity: 0.85; }

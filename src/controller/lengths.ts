@@ -7,7 +7,7 @@ import { dragLength, dragPlace, edgeTime, gripPull, hasLength, hasMark, isMark, 
   stepLength, stepPlace, timingCopy, type LengthItem, type MarkItem, type Snap, type TimedItem } from "../model/timelineEdit";
 import type { Project } from "../model/types";
 import { MOST_WAITING } from "../model/waits";
-import { $ } from "../view/dom";
+import { $, dropNextClick } from "../view/dom";
 import { settle } from "./history";
 import { SEEK_EVENT } from "./player";
 
@@ -186,6 +186,7 @@ export function setupLengths(hooks: LengthHooks) {
     const snaps = !isMark(item) ? lengthSnaps(store.project, timeline, item, before) : part === "place" ? placeSnaps(store.project, timeline, item, before) : markSnaps(store.project, timeline, item, before);
     drag = { ...held, project: store.project, value, what: "", pointer: event.pointerId, hand, start: value, scale: timeline.duration, window: shown, snaps, before };
     tracks = on;
+    if (held.where === "map") dropNextClick();
     // The handle is drawn again with every value: the tracks around it stay, so they hold the pointer.
     tracks.setPointerCapture(event.pointerId);
     tracks.closest(".timeline, .leg-closeup, .map-items")!.classList.add("is-dragging");

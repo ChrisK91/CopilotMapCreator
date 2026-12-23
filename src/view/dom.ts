@@ -101,6 +101,17 @@ export function stepper(options: { value: number; min: number | (() => number); 
   return Object.assign(words ? h("span", { class: "stepper-with-words" }, control, words) : control, { setValue });
 }
 
+/** After a drag on the map the browser still sends a click, to whatever is around both ends: the map would take it as one on empty map and close the leg. */
+export function dropNextClick() {
+  const drop = (event: Event) => { event.stopPropagation(); event.preventDefault(); };
+  window.addEventListener("click", drop, true);
+  const up = () => {
+    for (const type of ["pointerup", "pointercancel"]) window.removeEventListener(type, up, true);
+    setTimeout(() => window.removeEventListener("click", drop, true));
+  };
+  for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, up, true);
+}
+
 let segmentedGroups = 0;
 /**
  * A few short choices side by side (radio buttons drawn as one pill). `inherited`: the choice that takes the

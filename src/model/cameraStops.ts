@@ -2,7 +2,7 @@ import type { Timeline } from "./clock";
 import { followAt } from "./follow";
 import type { Part } from "./parts";
 import { MAX_CAMERA_STOPS, STOP_APART, stopsClash } from "./project";
-import { legRuns } from "./runs";
+import { legRuns, syncRun } from "./runs";
 import type { CameraStop, Leg, Project, StopView, VideoSettings } from "./types";
 import { runSeconds, waitedProgress } from "./waits";
 import { ease } from "./easing";
@@ -366,6 +366,18 @@ export function stopPlaceCamera(video: Pick<VideoSettings, "view3d">, view: Stop
     center: view.center ?? [0, 0], zoom: view.zoom ?? 10,
     ...(isFree(video) ? { pitch: Math.min(MAX_PITCH, view.pitch ?? 0), bearing: view.bearing ?? 0 } : cameraAngle(video)),
   };
+}
+
+/** Another middle or zoom for a place view, on every part of the run (`leg`: its first). False when nothing changes. */
+export function setPlaceView(project: Project, { team, leg, index }: { team: number; leg: number; index: number }, next: Pick<StopView, "center" | "zoom">): boolean {
+  const stop = project.teams[team].legs[leg].cameraStops[index];
+  const { center = stop.view.center, zoom = stop.view.zoom } = next;
+  const moved = String(center) !== String(stop.view.center);
+  if (!moved && zoom === stop.view.zoom) return false;
+  // A new object: a copy of the project (`timingCopy`) shares the views. Elsewhere it isn't the place it was named after.
+  stop.view = { ...stop.view, center, zoom, ...(moved ? { name: "Your view" } : {}) };
+  syncRun(project, project.teams[team], leg);
+  return true;
 }
 
 /** A marker this close to the frame's edge counts as out of the picture (it would be cut in half), in frame pixels. */

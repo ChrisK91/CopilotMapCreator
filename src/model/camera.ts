@@ -100,14 +100,14 @@ export const legZoom = (leg: Leg, frame: Pick<FrameSize, "camera">, route: Route
 /** Overviews tilt less, so a whole leg or trip stays readable. */
 export const overviewFrame = (frame: FrameSize): FrameSize => ({ ...frame, pitch: Math.min(frame.pitch, OVERVIEW_PITCH) });
 
-const TILE = 512;
+export const TILE = 512;
 
 // Web Mercator in units of the world size (0..1).
-const toWorld = ([lat, lng]: LatLng): [number, number] => {
+export const toWorld = ([lat, lng]: LatLng): [number, number] => {
   const sin = Math.sin((Math.max(-85, Math.min(85, lat)) * Math.PI) / 180);
   return [(lng + 180) / 360, 0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)];
 };
-const fromWorld = ([x, y]: [number, number]): LatLng => {
+export const fromWorld = ([x, y]: [number, number]): LatLng => {
   const lat = (Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180) / Math.PI;
   return [lat, normalizeLongitude(x * 360 - 180)];
 };
@@ -118,15 +118,15 @@ const fromWorld = ([x, y]: [number, number]): LatLng => {
 // screen offsets from the frame's middle (y down), so framing works for tilted maps too.
 
 /** MapLibre's vertical field of view. */
-const FOV = 0.6435011087932844;
+export const FOV = 0.6435011087932844;
 const rad = (degrees: number) => (degrees * Math.PI) / 180;
 
 /** Map offset in pixels (x east, y south) → turned so the camera's "up" is up. */
-const turn = (dx: number, dy: number, bearing: number): [number, number] => {
+export const turn = (dx: number, dy: number, bearing: number): [number, number] => {
   const b = rad(bearing);
   return [dx * Math.cos(b) + dy * Math.sin(b), -dx * Math.sin(b) + dy * Math.cos(b)];
 };
-const unturn = (sx: number, sy: number, bearing: number): [number, number] => {
+export const unturn = (sx: number, sy: number, bearing: number): [number, number] => {
   const b = rad(bearing);
   return [sx * Math.cos(b) - sy * Math.sin(b), sx * Math.sin(b) + sy * Math.cos(b)];
 };

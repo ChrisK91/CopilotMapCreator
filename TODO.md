@@ -6,7 +6,7 @@ Feature ideas and open work, roughly by area. Nothing here is promised; the owne
 
 - **Tilting while circling a stop.** A circle (🔄) turns at the tilt the camera has; changing the tilt during it is still open (a place stop in Free 3D can have its own tilt).
 - **Pick a place by name for the start.** The opening can start on the map's view (Opening & ending → Opening starts on); searching a place for it, with a name, is still open.
-- **Numbered camera-detour frames on the editor map** (desktop, expert). Camera detours are edited in a leg's Camera group ("Camera detours" fold, "Use this view", a hint when the marker leaves the picture). Still open: a numbered rectangle on the editor map per place stop while the leg is open, to drag its centre and zoom, and a place search for a stop's view.
+- **Place search for a camera detour's view** (desktop, expert). A detour's view is set with "Use this view" or by dragging its frame on the map (*Items*); searching for a place to look at, as a leg's *Area* does, is still open.
 - **Camera switches on the timeline** (desktop only, expert). Drag follow switches instead of editing their seconds, in a *Camera with* lane (stage 7 of `docs/plans/timeline.md`). Camera moves, detours and waits can be dragged in the close-up of a leg.
 
 ## Editor and timeline

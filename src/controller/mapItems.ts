@@ -2,7 +2,7 @@ import { buildTimeline } from "../model/clock";
 import { onDraft, shownProject } from "../model/draft";
 import { onPlayhead, playhead } from "../model/playhead";
 import { legRuns } from "../model/runs";
-import { store } from "../model/store";
+import { store, type Change } from "../model/store";
 import { isMark, placeAtSpot, placeOf, spotOf, wayOn, type MarkItem } from "../model/timelineEdit";
 import { stopById } from "../model/project";
 import type { LatLng } from "../model/types";
@@ -12,6 +12,7 @@ import { dragWords, legView, spokenWords, type LegItem } from "../view/legItems"
 import { MapItems } from "../view/mapItems";
 import { mapPins, moveStretch, type MapPin } from "../view/mapPins";
 import type { Hand, Held } from "./lengths";
+import { setupViewFrame } from "./viewFrame";
 
 // The items on the map (computers): the *Items* switch in the map's tools, which items show, and what picking, dragging
 // and the arrow keys do with them. The picked item is the panel's open card, as in the close-up; a drag is that of the
@@ -32,6 +33,10 @@ export interface MapItemsHooks {
   slide(item: MarkItem, box: HTMLElement, hand: Hand, event: PointerEvent): void;
   /** False when the item is at the end of its range. */
   nudge(item: MarkItem, direction: 1 | -1): boolean;
+  /** The project has a new view for a detour: show it everywhere and take it as an edit. */
+  written(): void;
+  /** Opens the card of an item, with the keyboard. */
+  open(item: MarkItem): void;
   /** A moment as the play head says it. */
   says(time: number): string;
 }
@@ -55,12 +60,17 @@ export function setupMapItems(editorMap: EditorMap, hooks: MapItemsHooks) {
     pick: (pin, keyboard) => hooks.pick(pin.leg, pin.item, keyboard),
     says: (pin) => hooks.says(pin.item.start),
     press(pin, event, place) {
-      hooks.slide(pin.drag, items.box, handOf(pin.drag, place), event);
+      if (!viewFrame.held) hooks.slide(pin.drag, items.box, handOf(pin.drag, place), event);
     },
     nudge(pin, direction) {
       const moved = hooks.nudge(pin.drag, direction);
       said.textContent = spokenWords(wordsOf(pin.drag), moved);
     },
+  });
+
+  /** The view the picked detour holds. */
+  const viewFrame = setupViewFrame(editorMap, {
+    written: hooks.written, open: hooks.open, busy: () => hooks.held() !== null, say: (words) => { said.textContent = words; },
   });
 
   /** The hand on the map, as seconds the item is moved by: the place nearest to it on the item's own leg. */
@@ -87,12 +97,13 @@ export function setupMapItems(editorMap: EditorMap, hooks: MapItemsHooks) {
   function drawNow() {
     button.setAttribute("aria-pressed", String(wanted));
     button.disabled = editing;
-    button.title = editing ? "Not while Edit on map is on" : "Show the camera moves, waits and detours on the map";
+    button.title = editing ? "Not while Edit on map is on" : "Show the camera moves, waits and detours on the map, and the view a picked detour holds";
     const project = shownProject();
     const route = store.routes[store.activeTeam];
     const team = project.teams[store.activeTeam];
     if (!shows() || !team || !route || route.isEmpty) {
       items.draw(null);
+      viewFrame.draw(null);
       editorMap.showStretch([]);
       return;
     }
@@ -111,6 +122,7 @@ export function setupMapItems(editorMap: EditorMap, hooks: MapItemsHooks) {
       stops: team.stopIds.map((id) => stopById(project, id)).filter((stop) => stop?.showMarker).map((stop): LatLng => [stop!.lat, stop!.lng]),
     });
     const shown: MapPin | undefined = pins.find((pin) => pin.key === (key ?? picked));
+    viewFrame.draw(shown?.drag.kind === "detour" ? { item: shown.drag, from: shown.at } : null);
     editorMap.showStretch(shown ? moveStretch(project, timeline, store.routes, shown) : []);
   }
 
@@ -133,6 +145,8 @@ export function setupMapItems(editorMap: EditorMap, hooks: MapItemsHooks) {
 
   return {
     draw,
+    /** The project changed: a drag of a view goes on with it, or ends. */
+    changed: (change: Change) => viewFrame.changed(change),
     setEditing(on: boolean) { editing = on; draw(); },
   };
 }

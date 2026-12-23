@@ -1160,6 +1160,8 @@ export function setupEditor() {
     held: () => lengths.held,
     slide: (item, box, hand, event) => lengths.slide(item, box, hand, event),
     nudge: (item, direction) => lengths.shift(item, direction),
+    written: () => lengths.written(),
+    open: (item) => editFromTimeline(item.team, item.leg, item.kind, item.index, true, false),
     says: saysTime,
   });
   /** A mark on the bar: its card, and the moment the video shows it. */
@@ -1217,6 +1219,7 @@ export function setupEditor() {
       opened = project();
       // A drag on the trip that was open ends here.
       lengths.changed(change);
+      mapItems.changed(change);
       if (clockMode()) {
         const before = openedTrip(opened);
         places.reset(() => {
@@ -1237,6 +1240,7 @@ export function setupEditor() {
       drawPictures();
     }
     lengths.changed(change);
+    mapItems.changed(change);
     return paced || moved;
   }
   const lengths = setupLengths({
