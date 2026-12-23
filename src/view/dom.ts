@@ -241,6 +241,8 @@ function readInput(input: HTMLInputElement | HTMLSelectElement): unknown {
   if (input instanceof HTMLInputElement && input.type === "checkbox") return input.checked;
   // A number box that may be left empty for "automatic".
   if (input.dataset.empty === "auto" && input.value === "") return null;
+  // A slider whose far end means "no limit".
+  if (input.dataset.end === "none" && input.value === (input as HTMLInputElement).max) return null;
   if (input.type === "range" || input.type === "number" || input.dataset.type === "number") {
     // Stored as it is shown (`refresh`).
     return input.dataset.decimals ? Number(Number(input.value).toFixed(Number(input.dataset.decimals))) : Number(input.value);
@@ -285,6 +287,7 @@ export function bindForms(root: ParentNode, getTarget: () => object, onChange: (
       const value = getPath(getTarget(), input.dataset.bind!.split("."));
       if (input instanceof HTMLInputElement && input.type === "checkbox") input.checked = Boolean(value);
       else if (input instanceof HTMLInputElement && input.type === "radio") input.checked = String(value) === input.value;
+      else if (value === null && input.dataset.end === "none") input.value = (input as HTMLInputElement).max;
       // A number worked out by the app (a fitted video length) is stored more exactly than it is shown.
       else input.value = typeof value === "number" && input.dataset.decimals ? String(Number(value.toFixed(Number(input.dataset.decimals)))) : String(value ?? "");
       showReadout(input);

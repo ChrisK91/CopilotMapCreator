@@ -4,18 +4,28 @@ import type { MapTheme } from "./types";
 // own switch, color, strength and the zoom level from which it appears.
 
 export type LayerId =
-  | "water" | "coastline" | "rivers" | "parks" | "urban" | "buildings" | "hillshade"
-  | "roadsMajor" | "roadsMinor" | "rail" | "borders" | "regions"
-  | "countryNames" | "cityNames" | "townNames" | "districtNames" | "streetNames" | "stationNames" | "airports" | "waterNames";
+  | "water" | "coastline" | "rivers" | "parks" | "ground" | "urban" | "buildings" | "hillshade"
+  | "roadsMajor" | "roadsMinor" | "paths" | "rail" | "ferries" | "borders" | "regions"
+  | "countryNames" | "cityNames" | "townNames" | "districtNames" | "streetNames" | "stationNames" | "airports" | "peaks" | "waterNames";
+
+/** What "Natural ground" shows besides rock, each with a color of its own. */
+export type GroundColor = "ice" | "sand" | "wetland";
 
 export interface LayerSetting {
   show: boolean;
   color: string;
   /** Zoom level from which the layer fades in (over one level). */
   minZoom: number;
+  /** Zoom level from which the layer fades out again (over one level); null: it stays. Read it with `untilOf`. */
+  until: number | null;
   /** 0..1 */
   opacity: number;
+  /** Natural ground only: the colors of its other classes (`color` is rock). */
+  colors?: Record<GroundColor, string>;
 }
+
+/** The end of the zoom scale in the Style tab. */
+export const MAX_ZOOM = 18;
 
 export type Detail = "minimal" | "balanced" | "detailed";
 
@@ -24,8 +34,10 @@ interface LayerInfo {
   group: "Land & water" | "Roads & railways" | "Borders" | "Names";
   /** Allowed range for "from zoom". */
   zoomRange: [number, number];
-  /** Zoom from which the layer disappears again, if any (country names give way to cities). */
+  /** Zoom from which the layer disappears again unless the look says otherwise (country names give way to cities). */
   until?: number;
+  /** What the layer's own color paints, when it has more colors than one. */
+  colorLabel?: string;
   hint?: string;
 }
 
@@ -35,12 +47,15 @@ export const LAYERS: Record<LayerId, LayerInfo> = {
   coastline: { label: "Coastlines", group: "Land & water", zoomRange: [0, 12], hint: "A thin line along every shore, like printed maps." },
   rivers: { label: "Rivers & canals", group: "Land & water", zoomRange: [4, 14] },
   parks: { label: "Parks & forests", group: "Land & water", zoomRange: [2, 14] },
+  ground: { label: "Natural ground", group: "Land & water", zoomRange: [0, 13], colorLabel: "Rock", hint: "Glaciers, rock, sand and wetland. The color above is rock." },
   urban: { label: "Built-up areas", group: "Land & water", zoomRange: [5, 14], hint: "Shows where towns and cities are." },
   buildings: { label: "Buildings", group: "Land & water", zoomRange: [13, 17], hint: "Only at street level." },
   hillshade: { label: "Hill shading", group: "Land & water", zoomRange: [0, 10], hint: "Elevation data from Mapzen / AWS Open Data." },
   roadsMajor: { label: "Main roads", group: "Roads & railways", zoomRange: [3, 12] },
   roadsMinor: { label: "Small roads", group: "Roads & railways", zoomRange: [9, 16] },
+  paths: { label: "Paths & trails", group: "Roads & railways", zoomRange: [12, 17], hint: "Footpaths and cycle paths. Only close up." },
   rail: { label: "Railways", group: "Roads & railways", zoomRange: [4, 14] },
+  ferries: { label: "Ferries", group: "Roads & railways", zoomRange: [4, 14] },
   borders: { label: "Country borders", group: "Borders", zoomRange: [0, 8] },
   regions: { label: "Regions & states", group: "Borders", zoomRange: [2, 10] },
   countryNames: { label: "Countries", group: "Names", zoomRange: [0, 5], until: 7 },
@@ -50,6 +65,7 @@ export const LAYERS: Record<LayerId, LayerInfo> = {
   streetNames: { label: "Streets", group: "Names", zoomRange: [10, 18] },
   stationNames: { label: "Train stations", group: "Names", zoomRange: [6, 16], hint: "A dot and the name of each station." },
   airports: { label: "Airports", group: "Names", zoomRange: [4, 14] },
+  peaks: { label: "Mountain peaks", group: "Names", zoomRange: [7, 16], hint: "Name and height in metres. The highest come first." },
   waterNames: { label: "Seas & lakes", group: "Names", zoomRange: [0, 12] },
 };
 
@@ -61,12 +77,16 @@ const DETAIL: Record<LayerId, [number | null, number | null, number | null]> = {
   coastline: [null, null, null],
   rivers: [null, 7, 6],
   parks: [null, 5, 4],
+  ground: [null, null, 0],
   urban: [null, null, 8],
   buildings: [null, null, 14],
   hillshade: [null, null, null],
   roadsMajor: [null, 6, 5],
   roadsMinor: [null, 12, 11],
+  // Only the Outdoor style shows paths: in towns they are a thicket.
+  paths: [null, null, null],
   rail: [null, null, 7],
+  ferries: [null, null, 7],
   borders: [0, 0, 0],
   regions: [null, 5, 4],
   countryNames: [0, 0, 0],
@@ -76,6 +96,7 @@ const DETAIL: Record<LayerId, [number | null, number | null, number | null]> = {
   streetNames: [null, null, 14],
   stationNames: [null, null, 11],
   airports: [null, 8, 7],
+  peaks: [null, null, 10],
   waterNames: [null, 2, 1],
 };
 const DETAILS: Detail[] = ["minimal", "balanced", "detailed"];
@@ -83,6 +104,7 @@ const DETAILS: Detail[] = ["minimal", "balanced", "detailed"];
 interface Palette {
   land: string; water: string; park: string; urban: string; building: string;
   road: string; minor: string; rail: string; border: string; label: string; space: string; shade: string;
+  ice: string; rock: string; sand: string; wetland: string;
 }
 
 interface Preset {
@@ -103,45 +125,53 @@ interface Preset {
 export const PRESETS: Record<string, Preset> = {
   atlas: {
     label: "Atlas", use: "Any trip", detail: "balanced",
-    palette: { land: "#f3ede2", water: "#a9cfe8", park: "#d5e6c5", urban: "#ebe2d3", building: "#ddd2c1", road: "#ffffff", minor: "#ffffff", rail: "#9a8f80", border: "#b39b86", label: "#4b4237", space: "#0d1620", shade: "#5c4b37" },
+    palette: { land: "#f3ede2", water: "#a9cfe8", park: "#d5e6c5", urban: "#ebe2d3", building: "#ddd2c1", road: "#ffffff", minor: "#ffffff", rail: "#9a8f80", border: "#b39b86", label: "#4b4237", space: "#0d1620", shade: "#5c4b37", ice: "#e9f3f8", rock: "#ddd5c8", sand: "#f6e5b6", wetland: "#c6ddcf" },
   },
   journal: {
     label: "Journal", use: "Travel blogs", detail: "balanced", extra: { coastline: 0 },
-    palette: { land: "#efe3c8", water: "#c9d6cf", park: "#d8dcb5", urban: "#e6d6b6", building: "#d9c7a4", road: "#f8f0dc", minor: "#f8f0dc", rail: "#8c7457", border: "#a0805b", label: "#4a3a28", space: "#2b2218", shade: "#6e5638" },
+    palette: { land: "#efe3c8", water: "#c9d6cf", park: "#d8dcb5", urban: "#e6d6b6", building: "#d9c7a4", road: "#f8f0dc", minor: "#f8f0dc", rail: "#8c7457", border: "#a0805b", label: "#4a3a28", space: "#2b2218", shade: "#6e5638", ice: "#eaeee4", rock: "#dccdae", sand: "#f3dfa6", wetland: "#cbd7bf" },
   },
   pop: {
     label: "Pop", use: "YouTube & show videos", detail: "balanced", labelSize: 1.1,
-    palette: { land: "#fff4c7", water: "#53c5ef", park: "#b8e68a", urban: "#ffe7a3", building: "#f5d98a", road: "#ffd166", minor: "#fff0b8", rail: "#ef476f", border: "#e07a5f", label: "#1d3557", space: "#102a43", shade: "#7a5c1e" },
+    palette: { land: "#fff4c7", water: "#53c5ef", park: "#b8e68a", urban: "#ffe7a3", building: "#f5d98a", road: "#ffd166", minor: "#fff0b8", rail: "#ef476f", border: "#e07a5f", label: "#1d3557", space: "#102a43", shade: "#7a5c1e", ice: "#f0fbff", rock: "#ead9ae", sand: "#ffe08a", wetland: "#a2dfb9" },
   },
   night: {
     label: "Night", use: "Reels & stories", detail: "balanced", glow: true,
-    palette: { land: "#1d2731", water: "#0f1820", park: "#223428", urban: "#253240", building: "#2e3c4a", road: "#34424f", minor: "#2b3743", rail: "#56606b", border: "#5b6b78", label: "#c8d3dc", space: "#05080c", shade: "#000000" },
+    palette: { land: "#1d2731", water: "#0f1820", park: "#223428", urban: "#253240", building: "#2e3c4a", road: "#34424f", minor: "#2b3743", rail: "#56606b", border: "#5b6b78", label: "#c8d3dc", space: "#05080c", shade: "#000000", ice: "#384959", rock: "#29313a", sand: "#36342f", wetland: "#1c3537" },
   },
   mono: {
     label: "Mono", use: "Presentations", detail: "minimal",
-    palette: { land: "#f2f2f0", water: "#d6dadd", park: "#e6e7e3", urban: "#e8e8e6", building: "#dcdcda", road: "#ffffff", minor: "#ffffff", rail: "#9b9b9b", border: "#a8a8a8", label: "#3a3a3a", space: "#1a1a1a", shade: "#444444" },
+    palette: { land: "#f2f2f0", water: "#d6dadd", park: "#e6e7e3", urban: "#e8e8e6", building: "#dcdcda", road: "#ffffff", minor: "#ffffff", rail: "#9b9b9b", border: "#a8a8a8", label: "#3a3a3a", space: "#1a1a1a", shade: "#444444", ice: "#fcfcfc", rock: "#e2e2e0", sand: "#ebebe6", wetland: "#dce1e0" },
   },
   pastel: {
     label: "Pastel", use: "Lifestyle & Instagram", detail: "minimal", extra: { parks: 5, rivers: 7 },
-    palette: { land: "#fbf1ec", water: "#bfe3ec", park: "#d9f0d3", urban: "#f6e4dc", building: "#efd6cc", road: "#ffffff", minor: "#ffffff", rail: "#d8a7b1", border: "#e3b5a4", label: "#6d5a72", space: "#2d2438", shade: "#8a6c7a" },
+    palette: { land: "#fbf1ec", water: "#bfe3ec", park: "#d9f0d3", urban: "#f6e4dc", building: "#efd6cc", road: "#ffffff", minor: "#ffffff", rail: "#d8a7b1", border: "#e3b5a4", label: "#6d5a72", space: "#2d2438", shade: "#8a6c7a", ice: "#eff7fb", rock: "#ecdfdc", sand: "#fbe7c6", wetland: "#cfe9e0" },
   },
   outdoor: {
-    label: "Outdoor", use: "Hiking & cycling", detail: "detailed", extra: { hillshade: 0, roadsMinor: 10 },
-    palette: { land: "#eef0e2", water: "#9ec9e2", park: "#c4dcae", urban: "#e3e0d2", building: "#d6d1bf", road: "#ffffff", minor: "#fbfaf4", rail: "#8a7f6f", border: "#a58e7a", label: "#3d4a32", space: "#14201a", shade: "#3c4a2c" },
+    label: "Outdoor", use: "Hiking & cycling", detail: "detailed", extra: { hillshade: 0, roadsMinor: 10, peaks: 8, paths: 12 },
+    palette: { land: "#eef0e2", water: "#9ec9e2", park: "#c4dcae", urban: "#e3e0d2", building: "#d6d1bf", road: "#ffffff", minor: "#fbfaf4", rail: "#8a7f6f", border: "#a58e7a", label: "#3d4a32", space: "#14201a", shade: "#3c4a2c", ice: "#e6f3fa", rock: "#dad6cb", sand: "#f1e2b4", wetland: "#b3d6ca" },
   },
   rail: {
     label: "Rail", use: "Train trips", detail: "minimal", extra: { rail: 4, stationNames: 9, rivers: 7, townNames: 9 },
-    palette: { land: "#f4f2ee", water: "#cfe0ea", park: "#e7ecdf", urban: "#ebe8e2", building: "#e0ddd6", road: "#ffffff", minor: "#ffffff", rail: "#3b3f46", border: "#b9aea1", label: "#2f3338", space: "#16191d", shade: "#55524c" },
+    palette: { land: "#f4f2ee", water: "#cfe0ea", park: "#e7ecdf", urban: "#ebe8e2", building: "#e0ddd6", road: "#ffffff", minor: "#ffffff", rail: "#3b3f46", border: "#b9aea1", label: "#2f3338", space: "#16191d", shade: "#55524c", ice: "#ebf4f9", rock: "#e1ddd6", sand: "#f1e8cf", wetland: "#d3e2dc" },
   },
   blueprint: {
     label: "Blueprint", use: "Nerdy & technical", detail: "balanced", extra: { rail: 5, coastline: 0 }, glow: true,
-    palette: { land: "#0f3a66", water: "#0b2d50", park: "#134270", urban: "#16487a", building: "#1d5288", road: "#4f7fb3", minor: "#3b6a9e", rail: "#d7e6f5", border: "#8fb4da", label: "#eaf3fc", space: "#06192e", shade: "#000814" },
+    palette: { land: "#0f3a66", water: "#0b2d50", park: "#134270", urban: "#16487a", building: "#1d5288", road: "#4f7fb3", minor: "#3b6a9e", rail: "#d7e6f5", border: "#8fb4da", label: "#eaf3fc", space: "#06192e", shade: "#000814", ice: "#2a5f93", rock: "#184a7a", sand: "#265a80", wetland: "#0f4a6c" },
   },
   ink: {
     label: "Ink", use: "Print & posters", detail: "minimal", extra: { coastline: 0, rivers: 6 },
-    palette: { land: "#ffffff", water: "#ffffff", park: "#ffffff", urban: "#f1f1f1", building: "#e4e4e4", road: "#d0d0d0", minor: "#e2e2e2", rail: "#111111", border: "#111111", label: "#111111", space: "#000000", shade: "#000000" },
+    palette: { land: "#ffffff", water: "#ffffff", park: "#ffffff", urban: "#f1f1f1", building: "#e4e4e4", road: "#d0d0d0", minor: "#e2e2e2", rail: "#111111", border: "#111111", label: "#111111", space: "#000000", shade: "#000000", ice: "#f7f7f7", rock: "#e9e9e9", sand: "#f2f2f2", wetland: "#eeeeee" },
   },
 };
+
+/** Mixes two #rrggbb colors (share of `b`). */
+export function blend(a: string, b: string, share: number) {
+  const parse = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const [x, y] = [parse(a), parse(b)];
+  if (x.some(Number.isNaN) || y.some(Number.isNaN)) return a;
+  return `#${x.map((value, i) => Math.round(value + (y[i] - value) * share).toString(16).padStart(2, "0")).join("")}`;
+}
 
 /** The color each layer takes from a style's palette. */
 function colorFor(id: LayerId, p: Palette): string {
@@ -149,19 +179,25 @@ function colorFor(id: LayerId, p: Palette): string {
     case "water": case "rivers": return p.water;
     case "coastline": return p.border;
     case "parks": return p.park;
+    case "ground": return p.rock;
     case "urban": return p.urban;
     case "buildings": return p.building;
     case "hillshade": return p.shade;
     case "roadsMajor": return p.road;
     case "roadsMinor": return p.minor;
+    case "paths": return blend(p.border, p.label, 0.3);
     case "rail": return p.rail;
+    case "ferries": return blend(p.water, p.label, 0.45);
     case "borders": case "regions": return p.border;
     case "districtNames": return p.border;
     default: return p.label;
   }
 }
 
-const OPACITY: Partial<Record<LayerId, number>> = { regions: 0.6, urban: 0.8, hillshade: 0.5, districtNames: 0.9, waterNames: 0.7 };
+const OPACITY: Partial<Record<LayerId, number>> = { regions: 0.6, urban: 0.8, hillshade: 0.5, districtNames: 0.9, waterNames: 0.7, ferries: 0.7 };
+
+/** Where a layer starts to fade out, or undefined if it stays: never before it has faded in. */
+export const untilOf = ({ minZoom, until }: LayerSetting) => (until === null ? undefined : Math.max(until, minZoom + 1));
 
 /** Shows and hides layers for a detail level; colors stay as they are. A style's own extras stay on. */
 export function applyDetail(theme: MapTheme, detail: Detail) {
@@ -172,6 +208,7 @@ export function applyDetail(theme: MapTheme, detail: Detail) {
     const from = extra[id] ?? DETAIL[id][level];
     theme.layers[id].show = from !== null;
     if (from !== null) theme.layers[id].minZoom = from;
+    theme.layers[id].until = LAYERS[id].until ?? null;
   }
 }
 
@@ -182,7 +219,9 @@ export function themeFromPreset(id: string, detail?: Detail): MapTheme {
     show: false,
     color: colorFor(layer, preset.palette),
     minZoom: LAYERS[layer].zoomRange[0],
+    until: LAYERS[layer].until ?? null,
     opacity: OPACITY[layer] ?? 1,
+    ...(layer === "ground" ? { colors: { ice: preset.palette.ice, sand: preset.palette.sand, wetland: preset.palette.wetland } } : {}),
   }])) as Record<LayerId, LayerSetting>;
   const theme: MapTheme = {
     preset: PRESETS[id] ? id : "atlas",

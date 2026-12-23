@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { defaultTheme } from "../../../src/model/themes";
+import { validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
+import { LAYER_IDS, PRESETS, defaultTheme, themeFromPreset } from "../../../src/model/themes";
 import { greatCirclePath } from "../../../src/model/geo";
 import { defaultLeg } from "../../../src/model/modes";
 import { createStop, emptyProject, legKey } from "../../../src/model/project";
@@ -26,6 +27,55 @@ describe("named stops and the map's own place names", () => {
       expect(layer.paint["text-opacity"]).toBe(0);
       expect(layer.filter).toEqual(["has", "title"]);
       expect(layer.layout["text-ignore-placement"]).toBeUndefined();
+    }
+  });
+});
+
+describe("the map's layers", () => {
+  /** A zoom curve's value: a number, or linear steps between its stops. */
+  const at = (curve: any, zoom: number): number => {
+    if (typeof curve === "number") return curve;
+    const stops = curve.slice(3);
+    for (let i = 0; i < stops.length; i += 2) {
+      if (zoom <= stops[i]) return i ? stops[i - 1] + ((stops[i + 1] - stops[i - 1]) * (zoom - stops[i - 2])) / (stops[i] - stops[i - 2]) : stops[1];
+    }
+    return stops.at(-1);
+  };
+
+  it("every layer of every style is valid, with and without an end zoom", () => {
+    for (const preset of Object.keys(PRESETS)) {
+      for (const span of [null, 0.5, 1, 1.5, 3, 5]) {
+        const theme = themeFromPreset(preset, "detailed");
+        for (const id of LAYER_IDS) Object.assign(theme.layers[id], { show: true, until: span === null ? null : theme.layers[id].minZoom + span });
+        expect(validateStyleMin(buildStyle(theme, "flat"))).toEqual([]);
+      }
+    }
+  });
+
+  it("a layer with an end zoom fades out over the level after it, also one that starts at full strength", () => {
+    const theme = defaultTheme();
+    for (const id of ["water", "hillshade", "rivers"] as const) Object.assign(theme.layers[id], { show: true, minZoom: 4, until: 6, opacity: 1 });
+    const layers = buildStyle(theme, "flat").layers as any[];
+    const find = (id: string) => layers.find((layer) => layer.id === id);
+    for (const id of ["water", "hillshade", "rivers"]) expect([find(id).minzoom, find(id).maxzoom]).toEqual([4, 7]);
+    expect([4, 6, 6.5, 7].map((zoom) => at(find("water").paint["fill-opacity"], zoom))).toEqual([1, 1, 0.5, 0]);
+    expect([4, 5, 6, 6.5, 7].map((zoom) => at(find("rivers").paint["line-opacity"], zoom))).toEqual([0, 1, 1, 0.5, 0]);
+    // Shading takes three levels to grow: it turns back where it is.
+    expect(at(find("hillshade").paint["hillshade-exaggeration"], 6)).toBeCloseTo((0.7 * 2) / 3);
+  });
+
+  it("peaks leave out cliffs and nameless points; ground that arrives with level 7 fades in, glaciers are there before", () => {
+    const layers = buildStyle(themeFromPreset("outdoor"), "flat").layers as any[];
+    const peaks = layers.filter((layer) => layer["source-layer"] === "mountain_peak");
+    expect(peaks).toHaveLength(1);
+    expect(JSON.stringify(peaks[0].filter)).toBe(JSON.stringify(["all", ["in", ["get", "class"], ["literal", ["peak", "volcano"]]], ["has", "name"]]));
+    const ground = layers.filter((layer) => layer.id.startsWith("ground"));
+    expect(ground.map((layer) => layer.id)).toEqual(["ground-wetland-l7", "ground-sand-l7", "ground-rock-l7", "ground-ice"]);
+    // Global state never meets feature data: that would reload the tiles.
+    for (const layer of [...ground, ...peaks]) {
+      const opacity = JSON.stringify(layer.paint["fill-opacity"] ?? layer.paint["text-opacity"]);
+      expect(opacity.includes("level7")).toBe(layer.id.endsWith("-l7"));
+      expect(opacity).not.toContain('"get"');
     }
   });
 });

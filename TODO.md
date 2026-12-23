@@ -29,9 +29,6 @@ Feature ideas and open work, roughly by area. Nothing here is promised; the owne
 
 Built in this order. Simple use needs no new settings; the fine control is tucked away for experts.
 
-2. **More layers from the tiles we already load:** mountain peaks with heights, ice, rock, sand and wetland (one switch), ferries, paths and trails (Outdoor).
-   - `readTheme` gives a missing layer the preset's setting: new layers need an explicit "off" for saved projects, saved styles and share links.
-   - Give layers an optional "until" zoom, next to "from zoom".
 3. **Contour lines:** `maplibre-contour` on the same height tiles. Metres, without height numbers at first.
    - Spacing 200 → 100 → 50 → 10 m, nested, so only new lines fade in (`byLevel`, `FADE_LEVELS`, never data-driven). Major lines by height, not by the library's level.
    - Set the library's cache and maximum zoom; add the source to `steadyTilt`. Set the style's transitions to 0, so no export frame is half faded.

@@ -58,7 +58,7 @@ That's it. Apart from that you can ignore everything below.
 - **Teams.** Several markers race at once, with a leaderboard, points, real departure times and a camera that switches between them.
 - **Chapters and photos.** Title cards for sections, and up to six photos when the marker arrives.
 - **For your own edit.** Up to 4K and 60 fps, parts, one video per team, a timecode track, YouTube chapters, or the route alone on a key colour.
-- **Map style.** 20 map layers to fiddle with, if you are into that.
+- **Map style.** 24 map layers to fiddle with, if you are into that.
 
 The close-up shows one leg in detail, here the train to Kyoto with its wait, camera moves and circle:
 

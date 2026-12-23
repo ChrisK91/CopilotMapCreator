@@ -9,7 +9,7 @@ import { defaultView3D, EXAGGERATION_RANGE, MAX_ARC, MAX_PITCH, normalizeBearing
 import { readCurve } from "./easing";
 import { validPoint } from "./geo";
 import { MODES, defaultLeg } from "./modes";
-import { LAYERS, LAYER_IDS, PRESETS, defaultTheme, themeFromPreset, type LayerId, LABEL_LANGUAGES } from "./themes";
+import { LAYERS, LAYER_IDS, MAX_ZOOM, PRESETS, defaultTheme, themeFromPreset, type LayerId, LABEL_LANGUAGES } from "./themes";
 import type { Aspect, Award, VideoCamera, CameraKey, CameraStop, StopView, CameraShot, Leg, LegAngle, LegWait, LatLng, LegMode, MapPicture, MapTheme, MarkerFine, MarkerShape, Project, StartView, Stop, Team, TimingSettings, VideoSettings } from "./types";
 
 export const FORMAT = "waypoint-slop-project";
@@ -353,13 +353,20 @@ export function readTheme(raw: any): MapTheme {
     if (isColor(raw.space)) theme.space = raw.space;
     for (const id of LAYER_IDS) {
       const layer = raw.layers[id];
-      if (!layer || typeof layer !== "object") continue;
+      // The file is older than this layer: the look never showed it, whatever its style does today.
+      if (!layer || typeof layer !== "object") {
+        theme.layers[id].show = false;
+        continue;
+      }
       const [min, max] = LAYERS[id].zoomRange;
+      const { until, colors } = theme.layers[id];
       theme.layers[id] = {
         show: bool(layer.show, theme.layers[id].show),
         color: isColor(layer.color) ? layer.color : theme.layers[id].color,
         minZoom: number(layer.minZoom, min, max, theme.layers[id].minZoom),
+        until: layer.until === null ? null : typeof layer.until === "number" ? number(layer.until, min + 1, MAX_ZOOM, until ?? MAX_ZOOM) : until,
         opacity: number(layer.opacity, 0, 1, theme.layers[id].opacity),
+        ...(colors ? { colors: Object.fromEntries(Object.entries(colors).map(([key, color]) => [key, isColor(layer.colors?.[key]) ? layer.colors[key] : color])) as typeof colors } : {}),
       };
     }
     theme.labels = {
@@ -373,6 +380,7 @@ export function readTheme(raw: any): MapTheme {
   // Older look: a preset name, eight colors, a few switches and two label zooms.
   const old: Record<string, string> = { paper: "mono" };
   const theme = themeFromPreset(old[raw.preset] ?? (PRESETS[raw.preset] ? raw.preset : "atlas"), "balanced");
+  for (const id of ["ground", "paths", "ferries", "peaks"] as const) theme.layers[id].show = false;
   const color = (key: string) => (isColor(raw.colors?.[key]) ? raw.colors[key] : null);
   const paint = (key: string, ...ids: LayerId[]) => {
     const value = color(key);

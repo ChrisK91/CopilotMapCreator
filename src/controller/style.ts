@@ -1,6 +1,6 @@
 import { readStyle, readTheme, serializeStyle } from "../model/project";
 import { notify, store } from "../model/store";
-import { LAYERS, PRESETS, applyDetail, languageName, themeFromPreset } from "../model/themes";
+import { LAYERS, PRESETS, applyDetail, languageName, themeFromPreset, untilOf } from "../model/themes";
 import type { MapTheme } from "../model/types";
 import { $, download, h, setStatus } from "../view/dom";
 import type { EditorMap } from "../view/EditorMap";
@@ -157,7 +157,7 @@ export function setupStyle(editorMap: EditorMap) {
       },
       showLayer(id) {
         const [min] = LAYERS[id].zoomRange;
-        const target = Math.max(min, theme().layers[id].minZoom) + 1.5;
+        const target = Math.min(Math.max(min, theme().layers[id].minZoom) + 1.5, untilOf(theme().layers[id]) ?? Infinity);
         if (!theme().layers[id].show) {
           theme().layers[id].show = true;
           draw();

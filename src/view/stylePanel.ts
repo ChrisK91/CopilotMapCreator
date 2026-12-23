@@ -1,4 +1,4 @@
-import { LABEL_LANGUAGES, LAYERS, LAYER_IDS, PRESETS, languageName, swatchOf, themeFromPreset, type Detail, type LayerId } from "../model/themes";
+import { LABEL_LANGUAGES, LAYERS, LAYER_IDS, MAX_ZOOM, PRESETS, languageName, swatchOf, themeFromPreset, untilOf, type Detail, type LayerId } from "../model/themes";
 import type { MapTheme, VideoSettings } from "../model/types";
 import { EXAGGERATION_RANGE, HEIGHT_SMOOTHING, MAX_ARC, MAX_PITCH, TILT_PITCH, type View3DMode } from "../model/view3d";
 import { h } from "./dom";
@@ -32,7 +32,6 @@ export interface SavedStyle {
   theme: MapTheme;
 }
 
-const MAX_ZOOM = 18;
 const pct = (zoom: number) => `${(zoom / MAX_ZOOM) * 100}%`;
 
 /** A tiny map drawn from a look's colors: land, sea, park, town, roads, rail, a border and a route. */
@@ -103,12 +102,20 @@ function layerRow(theme: MapTheme, id: LayerId, actions: StylePanelActions) {
   const wrap = h("div", { class: "ruler-wrap" }, h("span", { class: "ruler-band" }), ruler, h("span", { class: "zoom-now", "aria-hidden": "true" }));
   // The band shows where the layer is visible: from "from zoom" up, or until it gives way.
   const value = h("span", { class: "zoom-value" });
+  const until = h("input", {
+    type: "range", min: min + 1, max: MAX_ZOOM, step: 0.5, value: setting.until ?? MAX_ZOOM, "data-bind": bind("until"), "data-end": "none",
+    class: "until-zoom", "aria-label": `${info.label} until zoom`, title: "Drag to choose from which zoom it fades out again",
+  });
+  const untilValue = h("output", { class: "until-value" });
   const paintRuler = () => {
     wrap.style.setProperty("--from", pct(Number(ruler.value)));
-    wrap.style.setProperty("--until", pct(info.until ? info.until + 1 : MAX_ZOOM));
+    const end = untilOf({ ...setting, minZoom: Number(ruler.value), until: until.value === until.max ? null : Number(until.value) });
+    wrap.style.setProperty("--until", pct(Math.min(MAX_ZOOM, end === undefined ? MAX_ZOOM : end + 1)));
+    untilValue.textContent = end === undefined ? "always" : `z${end}`;
+    until.setAttribute("aria-valuetext", untilValue.textContent);
     value.textContent = `z${ruler.value}`;
   };
-  ruler.addEventListener("input", paintRuler);
+  for (const input of [ruler, until]) for (const type of ["input", "bindsync"]) input.addEventListener(type, paintRuler);
   paintRuler();
   const moreButton = h("button", {
     type: "button", class: "layer-more", "aria-expanded": String(openRows.has(id)), "aria-controls": `more-${id}`, "aria-label": `More for ${info.label}`,
@@ -123,12 +130,15 @@ function layerRow(theme: MapTheme, id: LayerId, actions: StylePanelActions) {
     h("label", { class: "layer-toggle" },
       h("input", { type: "checkbox", checked: setting.show, "data-bind": bind("show") }),
       h("span", {}, info.label)),
-    h("input", { type: "color", class: "layer-color", value: setting.color, "data-bind": bind("color"), "aria-label": `${info.label} color` }),
+    h("input", { type: "color", class: "layer-color", value: setting.color, "data-bind": bind("color"), "aria-label": `${info.label} color${info.colorLabel ? ` (${info.colorLabel})` : ""}` }),
     wrap,
     moreButton,
     h("div", { class: "layer-more-body", id: `more-${id}`, hidden: !openRows.has(id) },
         h("label", { class: "mini-field" }, "Strength",
           h("input", { type: "range", min: 0.1, max: 1, step: 0.05, value: setting.opacity, "data-bind": bind("opacity") })),
+        h("label", { class: "mini-field" }, h("span", {}, "Until zoom ", untilValue), until),
+        ...Object.entries(setting.colors ?? {}).map(([key, color]) => h("label", { class: "mini-field" }, key,
+          h("input", { type: "color", class: "layer-color", value: color, "data-bind": bind(`colors.${key}`) }))),
         h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => actions.showLayer(id) } }, icon("my_location", 16), "Zoom map here"),
         info.hint ? h("span", { class: "hint" }, info.hint) : null));
 }
@@ -184,7 +194,7 @@ export function renderStylePanel(root: HTMLElement, theme: MapTheme, video: Vide
     h("div", { class: "segmented", role: "radiogroup", "aria-label": "Detail" },
       detail("minimal", "Minimal", "Coastlines, borders and big names only. The route stands out most."),
       detail("balanced", "Balanced", "Rivers, parks, main roads and towns."),
-      detail("detailed", "Detailed", "Everything, including small roads, stations, districts and streets when zoomed in.")),
+      detail("detailed", "Detailed", "Everything, including glaciers, ferries, small roads, peaks, stations, districts and streets when zoomed in.")),
     h("h2", {}, "Place names"),
     h("div", { class: "segmented", role: "radiogroup", "aria-label": "Place names" },
       ...([["local", "Local"], ["english", languageName(theme.labels.lang)], ["both", "Both"]] as const).map(([value, label]) =>
@@ -293,7 +303,7 @@ export function showMapZoom(root: HTMLElement, zoom: number, theme: MapTheme) {
   root.querySelectorAll<HTMLElement>("[data-layer]").forEach((row) => {
     const id = row.dataset.layer as LayerId;
     const layer = theme.layers[id];
-    const until = LAYERS[id].until;
+    const until = untilOf(layer);
     row.classList.toggle("is-hidden-here", !layer.show || zoom < layer.minZoom || (until !== undefined && zoom > until + 1));
   });
 }

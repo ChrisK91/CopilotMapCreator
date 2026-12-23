@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { exampleProject } from "../../../src/model/example";
 import { FORMAT, MAX_STOPS, MAX_TEAMS, readProject, readStyle, serializeProject, serializeStyle, moveStopInTeam, removeStopFromTeam, createStop, emptyProject, joinOptions, STYLE_FORMAT } from "../../../src/model/project";
-import { defaultTheme } from "../../../src/model/themes";
+import { PRESETS, defaultTheme, themeFromPreset, untilOf, type LayerId } from "../../../src/model/themes";
 
 const stop = (id: string, name: string, lat = 50, lng = 8) => ({ id, name, lat, lng });
 const file = (extra: object = {}) => ({
@@ -104,6 +104,50 @@ describe("saving", () => {
     expect(again).toEqual(theme);
     expect(() => readStyle({ format: FORMAT, version: 3 })).toThrow(/not a Waypoint Slop style/);
     expect(serializeStyle("x", theme)).toMatchObject({ format: STYLE_FORMAT });
+  });
+});
+
+describe("map layers a file doesn't have", () => {
+  const added: LayerId[] = ["ground", "paths", "ferries", "peaks"];
+  /** A look saved before these layers and the "until" zoom existed. */
+  const older = (preset: string) => {
+    const theme = JSON.parse(JSON.stringify(themeFromPreset(preset, "detailed")));
+    for (const id of added) delete theme.layers[id];
+    for (const layer of Object.values<any>(theme.layers)) delete layer.until;
+    return theme;
+  };
+
+  it("stay off in saved trips and styles, while a new look follows its style", () => {
+    expect(added.filter((id) => themeFromPreset("outdoor").layers[id].show)).toEqual(added);
+    for (const preset of Object.keys(PRESETS)) {
+      const theme = older(preset);
+      const read = [
+        readProject({ ...JSON.parse(JSON.stringify(serializeProject(emptyProject()))), theme }).theme,
+        readStyle({ format: STYLE_FORMAT, version: 1, name: "Old", theme }).theme,
+        // The oldest looks: eight colors and a few switches.
+        readStyle({ format: STYLE_FORMAT, version: 1, name: "Oldest", theme: { preset, colors: {}, show: {} } }).theme,
+      ];
+      for (const { layers } of read) {
+        expect(added.filter((id) => layers[id].show)).toEqual([]);
+        expect(layers.countryNames.until).toBe(7);
+        expect(layers.roadsMajor.until).toBeNull();
+      }
+      expect(read[0].layers.rail.show).toBe(true);
+    }
+  });
+
+  it("a layer's end zoom and the ground's colors survive a file, and bad ones don't", () => {
+    const theme = themeFromPreset("outdoor");
+    theme.layers.roadsMajor.until = 9.5;
+    theme.layers.countryNames.until = null;
+    theme.layers.ground.colors!.ice = "#123456";
+    const again = readStyle(JSON.parse(JSON.stringify(serializeStyle("x", theme)))).theme;
+    // The same text too: the Style tab compares it to tell a fine-tuned look.
+    expect(JSON.stringify(again)).toBe(JSON.stringify(theme));
+    const bad = readStyle({ format: STYLE_FORMAT, version: 1, name: "x", theme: { preset: "outdoor", layers: { rail: { until: 99 }, peaks: { until: "x" }, ground: { colors: { ice: "red" } } } } }).theme.layers;
+    expect([bad.rail.until, bad.peaks.until, bad.ground.colors!.ice]).toEqual([18, null, PRESETS.outdoor.palette.ice]);
+    // Never gone before it has faded in.
+    expect(untilOf({ ...theme.layers.rail, minZoom: 12, until: 5 })).toBe(13);
   });
 });
 
