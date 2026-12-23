@@ -156,12 +156,84 @@ describe("trips of several days", () => {
   });
 });
 
-it("a run of legs joined at bend points leaves with its first and arrives with its last part", () => {
-  const { type, legs, project } = trip([[at(9), at(10)], [at(12), null], none]);
-  project.stops[1].showMarker = false;
-  type(1, "arrive", 13);
-  type(1, "depart", 8);
-  expect(legs.map(({ depart, arrive }) => [depart, arrive])).toEqual([[at(8), null], [null, at(13)], none]);
+describe("a day that wasn't chosen", () => {
+  it("doesn't stay: another time goes to the first day that fits it", () => {
+    // Typed 02:00, meant 14:00.
+    const typo = trip([[at(9), null], none, none]);
+    typo.type(0, "arrive", 2);
+    expect(typo.legs[0].arrive).toBe(at(2, 0, 1));
+    expect(typo.type(0, "arrive", 14).news.warn).toBe("");
+    expect(typo.legs[0].arrive).toBe(at(14));
+    // An estimate after midnight, and one that was typed there.
+    const late = trip([[at(23, 10), null], none, none]);
+    expect(late.now().schedules[0][0].arrive).toBe(at(23, 10) + late.drive);
+    late.type(0, "arrive", 23, 50);
+    expect(late.legs[0].arrive).toBe(at(23, 50));
+    late.type(0, "arrive", 0, 30);
+    late.type(0, "arrive", 23, 30);
+    expect(late.legs[0].arrive).toBe(at(23, 30));
+    // Leaving too.
+    const leaves = trip([[at(9), at(20)], [at(8, 0, 1), null], none]);
+    leaves.type(1, "depart", 21);
+    expect(leaves.legs[1].depart).toBe(at(21));
+  });
+
+  it("one that was chosen does, and says that an earlier one would fit too", () => {
+    const { type, legs } = trip([[at(9), at(15)], [at(8, 0, 2), null], none]);
+    const { news } = type(1, "depart", 16);
+    expect(legs[1].depart).toBe(at(16, 0, 2));
+    expect(news).toMatchObject({ warn: "16:00 stays on day 3; it would fit on day 1 too.", stick: { label: "Move it to day 1", leg: 1, end: "depart", minutes: at(16) } });
+    expect(type(1, "depart", 17, 0, 3).news.warn).toBe("");
+  });
+});
+
+describe("legs joined at bend points", () => {
+  /** The first two legs are one. */
+  const run = (times: Times) => { const made = trip(times); made.project.stops[1].showMarker = false; return made; };
+  const ends = (made: ReturnType<typeof trip>) => made.now().schedules[0].slice(0, 2).map(({ depart, arrive }) => [depart, arrive]);
+
+  it("arrive when they say, faster than the estimates of their parts too, which share the way", () => {
+    const { drive, ...made } = run([[at(9), null], [null, at(10)], none]);
+    expect(2 * drive).toBeGreaterThan(60);
+    expect(ends({ drive, ...made })).toEqual([[at(9), at(9, 30)], [at(9, 30), at(10)]]);
+    expect(made.now().schedules[0][1]).toMatchObject({ arriveAsked: at(10), conflict: false });
+    // Less than a minute for each part.
+    made.type(0, "arrive", 9, 1);
+    expect(ends({ drive, ...made })).toEqual([[at(9), at(9) + 0.5], [at(9) + 0.5, at(9, 1)]]);
+    // Hours after the estimates it still doesn't go to the next day.
+    const long = run([[at(9), null], [null, null], none]);
+    long.team.legs.slice(0, 2).forEach((leg) => { leg.mode = "walk"; });
+    long.type(0, "arrive", 12);
+    expect(ends(long)[1][1]).toBe(at(12));
+  });
+
+  it("keep the times of their parts, which count while they fit between the ends", () => {
+    const made = run([[at(9), at(10)], [at(12), at(13)], none]);
+    made.type(0, "arrive", 14);
+    expect(ends(made)).toEqual([[at(9), at(10)], [at(12), at(14)]]);
+    // Too late for the new arrival: it stays on its day, and says so.
+    const { news } = made.type(0, "arrive", 11);
+    expect(ends(made)).toEqual([[at(9), at(10)], [at(10), at(11)]]);
+    expect(news.warn).toBe("");
+    expect(says(news)).toContain("Times at bend points of this leg don't fit any more and don't count");
+    expect(made.legs.map(({ depart, arrive }) => [depart, arrive])[0]).toEqual([at(9), at(10)]);
+    made.type(0, "arrive", 13);
+    expect(ends(made)).toEqual([[at(9), at(10)], [at(12), at(13)]]);
+    // Leaving later: moved along with the arrival they fit again.
+    const { news: later } = made.type(0, "depart", 12, 30);
+    expect(ends(made)[1][1]).toBe(at(13));
+    shiftLater(made.project, 0, later.later!);
+    expect(ends(made)).toEqual([[at(12, 30), at(13, 30)], [at(15, 30), at(16, 30)]]);
+  });
+
+  it("go on over a night at a bend point; one that pushes an estimated arrival to the next day says so", () => {
+    expect(ends(run([[at(9), at(18)], [at(8), at(10)], none]))).toEqual([[at(9), at(18)], [at(8, 0, 1), at(10, 0, 1)]]);
+    const made = run([[at(9), null], [at(12), null], none]);
+    const { news } = made.type(0, "depart", 19);
+    expect(news.warn).toMatch(/^This leg now arrives 13:06 the next day, 18 h 06 later, because of a time at a bend point\.$/);
+    writeTime(made.project, 0, news.stick!.leg, news.stick!.end, news.stick!.minutes);
+    expect(ends(made)[1][1]).toBe(at(19) + 2 * made.drive);
+  });
 });
 
 it("names a meeting that is lost or gained, and why the video keeps its length", () => {

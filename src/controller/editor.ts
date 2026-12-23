@@ -66,7 +66,7 @@ import { setupMapItems } from "./mapItems";
 const project = () => store.project;
 const clockMode = () => project().timing.mode === "clock";
 /** Trip clock times of every team (null in seconds mode). */
-const schedules = () => (clockMode() ? project().teams.map((team, t) => teamSchedule(team, store.paths[t])) : null);
+const schedules = () => (clockMode() ? project().teams.map((team, t) => teamSchedule(team, store.paths[t], legRuns(project(), team))) : null);
 const activeSchedule = () => schedules()?.[store.activeTeam] ?? null;
 
 // --- Stops and legs of the active team -------------------------------------------

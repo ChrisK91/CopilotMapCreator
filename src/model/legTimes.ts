@@ -1,4 +1,4 @@
-import { DAY, formatClock, formatWait, MAX_DAYS, TOO_EARLY, type LegTimes, type Timeline } from "./clock";
+import { askedTime, DAY, dayOf, formatClock, formatWait, MAX_DAYS, type LegTimes, type Timeline } from "./clock";
 import { stopById } from "./project";
 import { legRuns } from "./runs";
 import type { Project } from "./types";
@@ -11,7 +11,6 @@ import type { Project } from "./types";
 
 export type TimeEnd = "depart" | "arrive";
 const LAST = MAX_DAYS * DAY - 1;
-export const dayOf = (minutes: number) => Math.floor(minutes / DAY);
 
 /** A leg as the viewer sees it: legs joined at bend points leave with the first and arrive with the last. */
 const runOf = (project: Project, t: number, leg: number) => legRuns(project, project.teams[t])[leg];
@@ -49,26 +48,27 @@ export function endTime(project: Project, schedules: LegTimes[][], t: number, le
 export const overADay = (schedules: LegTimes[][]) => schedules.some((times) => times.some((leg) => Math.max(leg.arrive, leg.arriveAsked, leg.departAsked) >= DAY));
 
 /**
- * The minutes a typed time of day (0–1439) stands for: on the day the field shows, or on `day`. Without a day of its
- * own the same rule as everywhere goes: more than 6 hours before it is possible is the next day.
+ * The minutes a typed time of day (0–1439) stands for: on `day`, else on the first day that fits (more than 6 hours
+ * too early is the next one, as everywhere). Only a day that was chosen stays: one that the time in the field didn't
+ * need. A day that came with an estimate, or with a time that could be on no earlier one, says nothing about the next.
  */
 export function typedTime(project: Project, schedules: LegTimes[][], t: number, leg: number, end: TimeEnd, timeOfDay: number, day?: number): number {
-  const run = runOf(project, t, leg);
-  let minutes = (day ?? dayOf(endTime(project, schedules, t, leg, end).minutes)) * DAY + timeOfDay;
-  if (day === undefined && minutes < earliest(schedules[t], run, end) - TOO_EARLY) minutes += DAY;
-  return Math.max(0, Math.min(LAST, minutes));
+  const field = endTime(project, schedules, t, leg, end);
+  const chosen = day ?? (!field.estimated && field.firstDay < dayOf(field.minutes) ? dayOf(field.minutes) : null);
+  return Math.min(LAST, chosen !== null ? chosen * DAY + timeOfDay : askedTime(timeOfDay, earliest(schedules[t], runOf(project, t, leg), end)));
 }
 
 /**
- * Writes a leg's departure or arrival (`null`: estimated again). A leg joined at bend points leaves once and arrives
- * once: times that parts of it had of their own (from before a stop was hidden) go.
+ * Writes a leg's departure or arrival (`null`: estimated again). Times that parts of it have of their own (from before
+ * a stop was hidden) stay: those that don't fit between its ends don't count (`teamSchedule`). Only an arrival that is
+ * to be estimated can't have any.
  */
 export function writeTime(project: Project, t: number, leg: number, end: TimeEnd, minutes: number | null) {
   const run = runOf(project, t, leg);
   const { legs } = project.teams[t];
-  for (let k = run.first; k <= run.last; k += 1) {
+  for (let k = run.first; end === "arrive" && minutes === null && k <= run.last; k += 1) {
     if (k > run.first) legs[k].depart = null;
-    if (k < run.last) legs[k].arrive = null;
+    legs[k].arrive = null;
   }
   legs[legAt(run, end)][end] = minutes;
 }
@@ -110,14 +110,16 @@ const wait = (minutes: number) => formatWait(minutes).replace(" h 00", " h");
 const clock = (minutes: number) => formatClock(minutes % DAY);
 const verb = (end: TimeEnd) => (end === "depart" ? "leaves" : "arrives");
 
-/** The typed times of team `t` that come after an end of a leg, in order, as they were in `times`. */
+/** The typed times of team `t` that come after an end of a leg, in order, as they were in `times`; with those of its own parts. */
 function laterTimes(project: Project, t: number, times: LegTimes[], leg: number, end: TimeEnd): LaterTime[] {
   const run = runOf(project, t, leg);
   return times.flatMap((own, k): LaterTime[] => [
-    ...(k > run.last && !own.departEstimated ? [{ leg: k, end: "depart" as const, minutes: own.departAsked }] : []),
-    ...((k > run.last || (k === run.last && end === "depart")) && !own.arriveEstimated ? [{ leg: k, end: "arrive" as const, minutes: own.arriveAsked }] : []),
+    ...((k > run.last || (k > run.first && end === "depart")) && !own.departEstimated ? [{ leg: k, end: "depart" as const, minutes: own.departAsked }] : []),
+    ...((k > run.last || (k >= run.first && end === "depart")) && !own.arriveEstimated ? [{ leg: k, end: "arrive" as const, minutes: own.arriveAsked }] : []),
   ]);
 }
+
+const typedAt = (times: LegTimes[], { leg, end }: LaterTime) => !(end === "depart" ? times[leg].departEstimated : times[leg].arriveEstimated);
 
 /** A typed time that means the next day is worth a warning when the team waits longer than a night until then (minutes). */
 const OVERNIGHT = 12 * 60;
@@ -171,16 +173,21 @@ export function timeNews(project: Project, before: TripClock, after: TripClock, 
   if (own.moved !== null) {
     news.warn = tooEarly(own, own.moved, end);
     news.stick = stick(edited, end);
-  } else if (dayOf(own.minutes) > dayOf(at(was, edited, end)) && !own.estimated && !dayChosen && own.minutes - earliest(now, run, end) > OVERNIGHT) {
+  } else if (!own.estimated && !dayChosen && own.firstDay === dayOf(own.minutes) && own.minutes - earliest(now, run, end) > OVERNIGHT
+    && dayOf(own.minutes) > dayOf(earliest(now, run, end)) && (dayOf(own.minutes) > dayOf(at(was, edited, end)) || at(was, edited, end) - earliest(was, run, end) <= OVERNIGHT)) {
     news.warn = `This leg now ${verb(end)} ${clock(own.minutes)} ${late(edited, end)}.`;
     news.stick = stick(edited, end);
   }
 
   // The later times: those without a time of their own follow (rule 1), the next typed one stays (2), is too early (3) or goes to the next day (4).
-  const later = laterTimes(project, t, was, leg, end);
+  const all = laterTimes(project, t, was, leg, end);
+  // Times at bend points move along, but what the viewer sees are the ends of a leg.
+  const later = all.filter((time) => time.leg === legAt(runOf(project, t, time.leg), time.end));
   const asked = (time: LaterTime) => (time.end === "depart" ? now[time.leg].departAsked : now[time.leg].arriveAsked);
   const nextDay = later.find((time) => asked(time) - time.minutes >= DAY);
   const early = later.find((time) => asked(time) !== at(now, time.leg, time.end) && time.minutes === at(was, time.leg, time.end));
+  // A time at a bend point that went to the next day takes an estimated arrival along.
+  const bend = all.find((time) => !later.includes(time) && now[runOf(project, t, time.leg).last].arriveEstimated && typedAt(now, time) && asked(time) - time.minutes >= DAY);
   const trouble = [nextDay, early].filter((time): time is LaterTime => Boolean(time)).sort((a, b) => a.leg - b.leg)[0];
   let next = "";
   if (trouble && !news.warn) {
@@ -199,6 +206,16 @@ export function timeNews(project: Project, before: TripClock, after: TripClock, 
     }
   }
 
+  if (bend && !news.warn) {
+    const { last } = runOf(project, t, bend.leg);
+    news.warn = `${name(last)} now arrives ${clock(now[last].arrive)} ${late(last, "arrive")}, because of a time at a bend point.`;
+    news.stick = stick(last, "arrive");
+  }
+  if (!news.warn && !dayChosen && !own.estimated && own.firstDay < dayOf(own.minutes)) {
+    news.warn = `${clock(own.minutes)} stays on day ${dayOf(own.minutes) + 1}; it would fit on day ${own.firstDay + 1} too.`;
+    news.stick = { label: `Move it to day ${own.firstDay + 1}`, leg: run.first, end, minutes: own.firstDay * DAY + (own.minutes % DAY) };
+  }
+
   // The wait at the stop whose time changed.
   const gap = (times: LegTimes[]) => (end === "depart" ? (run.first ? times[run.first].depart - times[run.first - 1].arrive : null) : times[run.last + 1] ? times[run.last + 1].depart - times[run.last].arrive : null);
   const [waited, waits] = [gap(was), gap(now)];
@@ -206,13 +223,15 @@ export function timeNews(project: Project, before: TripClock, after: TripClock, 
   if (waits !== null && waited !== null && waits !== waited) {
     news.lines.push({ icon: "schedule", text: waits ? `Waits in ${stop} ${wait(waits)} (was ${waited ? wait(waited) : "none"})` : `No wait in ${stop} (was ${wait(waited)})` });
   }
+  const inside = (["depart", "arrive"] as const).flatMap((which) => was.map((_, k) => ({ leg: k, end: which, minutes: 0 }))).filter((time) => time.leg !== legAt(runOf(project, t, time.leg), time.end));
+  if (inside.some((time) => typedAt(was, time) && !typedAt(now, time))) next = `Times at bend points of ${name(inside.find((time) => typedAt(was, time) && !typedAt(now, time))!.leg).replace(/^This/, "this")} don't fit any more and don't count`;
   if (next) news.lines.push({ icon: "chevron_right", text: next });
   news.lines.push(...meetings(project, before, after, team.id), ...videoLine(project, before, after, t, [at(was, edited, end), at(now, edited, end)]));
   news.lines.length = Math.min(news.lines.length, 3);
 
-  if (by && later.length && later.every(({ minutes }) => minutes + by >= 0 && minutes + by <= LAST)) {
+  if (by && later.length && all.every(({ minutes }) => minutes + by >= 0 && minutes + by <= LAST)) {
     const mine = later.every((time) => time.leg <= run.last);
-    news.later = { label: `${mine ? "Move the arrival too" : "Move later legs too"} (${signedWait(by)})`, by, times: later };
+    news.later = { label: `${mine ? "Move the arrival too" : "Move later legs too"} (${signedWait(by)})`, by, times: all };
   }
   return news;
 }

@@ -1,5 +1,5 @@
-import { DAY, MAX_DAYS } from "../model/clock";
-import { dayOf, type EndTime, type TimeEnd, type TimeNews } from "../model/legTimes";
+import { DAY, dayOf, MAX_DAYS } from "../model/clock";
+import { type EndTime, type TimeEnd, type TimeNews } from "../model/legTimes";
 import { h } from "./dom";
 import { icon } from "./icons";
 
