@@ -1,16 +1,31 @@
 # Plan: an editing timeline
 
-Status: proposal, nothing built. Mocks are in `docs/plans/timeline/` (HTML and PNG). The questions for the owner are at the end.
+Status: planned, nothing built. The owner decided the main questions on 2026-12-23 (Decisions, below); four new ones are at the end. Mocks are in `docs/plans/timeline/` (HTML and PNG).
 
 ## In short
 
-- **The missing piece is a play head, not more handles.** Today you change a time in one place and check it in another (the preview, which covers the timeline). Put the two together first.
-- **No second live map is needed.** On a computer the preview only covers the map; the list beside it stays usable. If the timeline stays visible under the preview, the preview *is* the editor's live picture.
-- **Recommended layout on a computer: the whole video as one bar, plus a close-up of one leg** (C below). It fits the data: every move, wait and detour is stored on a leg (a run), not on the video.
-- **Recommended on phones: a reduced version** (play head, tap an item, − and +). A vertical, scroll-to-scrub list is the right shape if phones should get full editing, but it is a view of its own and comes last.
-- **The timeline owns *when* and *how long*; the leg's card owns *what*.** The preview's Moment bar goes on computers, so there are two views of one thing, not four.
-- **Fix one defect whatever is decided:** camera switches don't move along when a leg gets longer (see Findings).
-- **Stages 1 and 2 are most of the value.** Stopping there is a sound outcome.
+- **The missing piece is a play head, not more handles.** Today you change a time in one place and check it in another (the preview, which covers the timeline). Stage 1 puts the two together.
+- **Computers:** a bar of the whole video, a close-up of one leg on demand, and a switch that shows the leg's items on the map. The video plays in place of the map, so no second live map is needed.
+- **Phones:** a reduced version: play head, tap an item, − and +.
+- **The timeline owns *when* and *how long*; the leg's card owns *what*; the map owns *where*.** All three show one selection.
+- **Every change says what it did to the rest,** above all for waits and the trip clock.
+- Seven stages, one PR each, in order. No stage changes the file format, except if a video length is to be kept (question 3).
+
+## Decisions
+
+| | Decided |
+|---|---|
+| Layout on computers | C, the whole video plus a close-up of one leg; and F, the items on the map, as a switch |
+| Phones | Reduced timeline (P1), with a hint that larger screens offer finer control. No vertical list |
+| Where the video plays | In place of the map: *Map \| Video* |
+| Scope | All stages, in order, one PR each |
+| Camera switches and timed map pictures | Move along when timing changes |
+| Moment bar | Replaced on computers by "Add at …"; phones keep an equivalent |
+| Stretching a wait | The marker travels faster, leg and video keep their length; the app must show that |
+| Trip clock | Only waits and camera items can be dragged; the app shows why, and times can be typed from the timeline |
+| Close-up | Opens with a button, remembered |
+| Video length | A setting, built with the length handles |
+| Mini | Removed once the video plays in place of the map (stage 1) |
 
 ## What can be timed today, and where
 
@@ -47,7 +62,8 @@ Checked in the code and the running app.
 4. **Legs with bend points have a handle per part.** Dragging one makes only that part hand-set (and at least 1 s), so the marker changes speed at the bend. `applyPace` treats the run as one.
 5. **A cancelled drag is kept** (`pointercancel` calls `finish`), and Escape doesn't stop a drag.
 6. **A drag writes to the project live.** If the 500 ms undo timer of an earlier edit, or a routing answer (`geometry` → `applyPace` → `absorb`), lands during a drag, half a drag becomes an undo step, or the handle is redrawn under the finger.
-7. **Speed is fine.** Describing a frame while a leg's length changes takes 1–4 ms (2 teams × 33 legs: 4 ms; playing it: 13 ms). A live picture during a drag is realistic; the map drawing on weak graphics is the limit, not our code.
+7. **Trips of several days lose the day.** The time fields know only hours and minutes (`toInput`, `fromInput`). Editing a leg that a photo trip put on day 3 stores a time on the day of the leg before, and the legs after it shift. Time editing from the timeline has to fix this first.
+8. **Speed is fine.** Describing a frame while a leg's length changes takes 1–4 ms (2 teams × 33 legs: 4 ms; playing it: 13 ms). A live picture during a drag is realistic; the map drawing on weak graphics is the limit, not our code.
 
 ## Why dragging is hard here
 
@@ -65,6 +81,8 @@ Checked in the code and the running app.
 
 ## Layouts considered
 
+C was chosen, with F as a switch.
+
 `layouts.png` shows them with the same trip; B and C also have full mocks.
 
 | | Good | Weak | Phone |
@@ -76,7 +94,7 @@ Checked in the code and the running app.
 | **E. Itinerary stretched over time** (vertical) | One list instead of two views; room for names; touch scrolls naturally | Long; short legs still need a minimum height; poor for comparing teams | Best |
 | **F. On the map** | Matches "at this place"; intuitive for waits and detours | No seconds, no lengths; crowded on short legs and round trips | Hard to hit |
 
-**C on computers.** A leg is 2–20 s, so at 890 px an item of 1 s is 45 px or more: big enough to drag and label, without zoom controls. The overview answers "where am I", the close-up "what happens here". B is the traditional answer and suits people from Premiere, but asks everyone else to learn zoom and scroll. D adds little to the itinerary. F is a good later addition for waits and detours (the TODO's numbered frames go that way).
+**C on computers** (`desktop-closeup.png`)**.** A leg is 2–20 s, so at 890 px an item of 1 s is 45 px or more: big enough to drag and label, without zoom controls. The overview answers "where am I", the close-up "what happens here". B (`desktop-tracks.png`) is the traditional answer and suits people from Premiere, but asks everyone else to learn zoom and scroll. D adds little to the itinerary. F adds what C can't show: *where* on the trip something happens.
 
 ### Screen budget
 
@@ -85,21 +103,21 @@ Checked in the code and the running app.
 | 1440 × 900, 16:9 video | 990 px wide | about 990 px | about 830 px |
 | 1366 × 768 | about 910 px | about 910 px | about 640 px |
 
-The figures are the video's width: 990 px today is measured, 830 px is from the mock, the others are worked out. The close-up is closed until a leg is picked and can be folded; that also keeps the first view simple.
+The figures are the video's width: 990 px today is measured, 830 px is from the mock, the others are worked out. The close-up opens with its button, so the first view stays as calm as today.
 
-## Design (recommended)
+## Design
 
-**One dock, two pictures.** The dock (play button, time, *Map | Video*, bar, close-up) sits under the picture. *Video* is today's preview; *Map* the editor map. *Preview & export* opens *Video* and plays. The play head stays when you switch. On computers this replaces the preview's position slider and Mini.
+**One dock, two pictures.** The dock (play button, time, *Map | Video*, bar, close-up) sits under the picture. *Video* is today's preview; *Map* the editor map. *Preview & export* opens *Video* and plays. The play head and the selection stay when you switch. In *Map*, a ring on the route shows where the marker is at the play head. On computers this replaces the preview's position slider and Mini.
 
 **Bar.** The whole video including opening and ending, in video time, always. With the trip clock the labels are times of day and a skipped quiet stretch is a narrow break. Click to move the play head. Lanes the trip doesn't use aren't there.
 
-**Close-up.** Lanes *Marker* (travel, waits, pause), *Moves* (with the zoom as a thin line), *Detours*, *On screen* (event, wait caption, photos); empty lanes are left out. Picking an item opens its existing card in the panel, and the other way round.
+**Close-up.** A button in the dock opens it for the picked leg (or the one under the play head); open or closed is remembered. Lanes *Marker* (travel, waits, pause), *Moves* (with the zoom as a thin line), *Detours*, *On screen* (event, wait caption, photos); empty lanes are left out. Picking an item opens its existing card in the panel, and the other way round.
 
 **What a drag writes:**
 
 | Item | Drag the end | Drag the item | Reset |
 |---|---|---|---|
-| Leg (a run counts as one, shared out over its parts) | `duration`, ✎ | – (the order is set in the list) | ↺ auto |
+| Leg (a run counts as one, shared out over its parts); not with the trip clock | `duration`, ✎ | – (the order is set in the list) | ↺ auto |
 | Pause, opening, ending | `hold`, `intro`, `outro` | – | – |
 | Wait | `seconds` | `at` | – |
 | Move | `seconds` (an auto move gets one) | `at` | ↺ auto length |
@@ -115,18 +133,75 @@ Steps of 0.5 s for lengths, as in the steppers (Alt: 0.1 s); it sticks to stops,
 
 **Keyboard.** Each lane is one tab stop as now; ← → go between items, Enter opens the card, Shift + ← → moves an item, Alt + ← → changes its length, Space plays. Every handle is a slider with a spoken value.
 
+### Items on the map
+
+`map-items.png`. A switch **Items** in the map's tool row, in the place Mini leaves. Off at first, remembered, computers only.
+
+- **What it shows:** camera moves, waits and detours. With a leg picked, its items with labels; the picked move also marks the stretch of the way it takes. With no leg picked, small icons for the whole trip of the active team. Not shown: events, points and camera switches (they belong to a stop or to the video, and the bar has them).
+- **What it does:** a click selects, exactly like a click in the close-up: the card opens, the play head goes there. Dragging slides an item along its own leg; the label shows the place and the second ("42 % · from 0:23.5"), and the close-up moves with it. An item on arrival sits beside the stop; pulling a detour back from there puts it on the way. Lengths can't be changed on the map. Right-click on the route also offers "Wait here" and "Camera move here".
+- **In Video view** nothing is drawn: the video shows exactly what will be exported. The switch is in the map's tool row, so it goes with the map. The selection stays, and the items are there again after switching back.
+- **While *Edit on map* is on,** the items are hidden: a drag there means stops and bend points.
+- **Crowding:** items closer than 22 px become a count, as on the bar; a click on it lists them. Labels go to the free side of the route, the picked one on top. Several items on one arrival stack beside the stop.
+- **Several teams:** only the active team's items, also on a shared stretch, because timing and camera belong to a team.
+- **Keyboard:** the items are one tab stop, with the keys of the lanes: ← → between items, Shift + ← → moves, Enter opens the card.
+
+**Pitfalls.** A drag looks for the nearest place on the route only near where the item is: on an out-and-back trip the nearest place overall can be the way home. A share of the way is not always a share of the distance: on a run with hand-set parts it follows their seconds (`momentAt`). Moves on a leg with waits are stored as a share of time, so two of them can sit at one place. All conversions live in `timelineEdit.ts` (`placeOf`, `shareAt`) beside those for time. The pins are MapLibre markers of the editor map only, never part of the video's style.
+
+One button in a card, "Use this view", takes what the picture shows: the map's view in *Map*, the video's camera in *Video*. Today these are two buttons in two places.
+
+### Showing what a wait does
+
+`clarity.png`, top left. The leg keeps its length, so a longer wait makes the marker faster.
+
+- **While dragging:** both travel parts visibly shrink, the old wait stays as a dashed box, a bracket says "the leg stays 7.5 s", and the label reads "Lunch 3.5 s · the way takes 4 s instead of 5.5 s". The wait's left edge moves too; the dashed box explains it. The length follows how far the hand moves, not where the edge ends up.
+- **In the card, always:** "Comes out of the leg's 7.5 s: the marker does the way in 4 s, 1.9 × as fast as without waits." It ends with **Make the leg 3.5 s longer** for those who want the other behaviour; that makes the leg hand-set (✎). With the trip clock the link is left out.
+- **At the limit** (waits take at most 80 % of a leg) the handle stops, and the card says why, instead of shortening the wait silently as today.
+- **On phones** the card has the same line; no dragging.
+
+### Trip clock: times from the timeline
+
+`clarity.png`, middle left and the first phone. Leg ends have no handle. Their pointer is a clock, and a click (or an attempt to drag) opens the leg's times instead of doing nothing.
+
+- **The fields:** *Leaves* and *Arrives*, the same control as in the leg's card. A typed time is solid, an estimated one dashed with "~", ↺ goes back to the estimate. In trips of more than a day each field also has a day. In the close-up they stand in its header. On a run they are the departure of the first part and the arrival of the last.
+- **It applies at once** and is one undo step. Up to three lines then say what it did to the rest: the wait at the stop, the next typed time, the video's length, a meeting with another team gained or lost.
+
+**What happens to the following legs** (the rules `teamSchedule` already has, now made visible):
+
+1. Estimated times follow.
+2. A typed time stays; the wait before it gets shorter or longer.
+3. A typed time that is now up to 6 hours too early moves to the arrival. Today only a ⚠ says so; it will name the leg and offer "Leave at 12:40" to make it stick.
+4. A typed time that is more than 6 hours too early counts as the *next day*. That can quietly add most of a day, so it gets a warning with both ways out: leave right away, or move later legs too.
+
+**Move later legs too (+44 min)** shifts every later typed time of this team by the same amount, once. Other teams never move; a lost meeting is named.
+
+**On phones** a tap on a leg in the bar opens the same fields and lines, with the phone's own time picker and 44 px targets.
+
+### Video length
+
+A click on the total time opens it ("Video length" also stands in the Video tab under Pace). It sets the length factor so the automatic legs fill what pauses, opening, ending and hand-set legs leave. Legs are then rounded to 0.1 s instead of 0.5 s so the total is met; trips that never use it keep their seconds. If the total can't be met (legs last 1–60 s), it says the nearest possible length and offers it. With several teams the longest one counts. With the trip clock it sets the seconds per trip hour; skipped quiet stretches (at most 0.8 s each) stay as they are.
+
 ### Who edits what
 
 | Place | Keeps | Loses |
 |---|---|---|
-| Timeline | When and how long; add at the play head | The Edit/Watch popover (a click selects and moves the play head) |
+| Timeline | When and how long; typed trip times; add at the play head: move, wait, detour, camera switch, points | The Edit/Watch popover (a click selects and moves the play head) |
+| Map, with *Items* on | Where on the way | – |
 | Leg card and drawer | What: zoom, angle, place, motion, note; exact numbers | The move card's small span strip (computers) |
-| Moment bar | Phones: becomes the item card (P1) | Computers: goes, once "Use this view" is in the card and "Add at 0:27.2" in the dock |
+| Moment bar | Phones: stays until it becomes the item card (stage 6) | Computers: goes, once "Use this view" is in the card and "Add at 0:27.2" in the dock |
 | Mini | – | Goes on computers |
 
 ### Phones
 
-`phones.png`. **P1 (first):** video, play button, bar with play head (drag anywhere on it), and the picked item with 44 px − and +. It reuses today's bar and detail line. **P2 (later, if wanted):** the trip from top to bottom under a fixed play head line; scrolling scrubs; the picked item has two 44 px handles. Its weak spots: a drag on a handle competes with scrolling, scrolling triggers map drawing constantly, and a 9:16 video, the usual phone format, leaves half the width.
+`phones.png`, P1: video, play button, bar with play head (drag anywhere on it), and the picked item with 44 px − and +. It reuses today's bar and detail line. *Items* and the close-up are not there.
+
+**The hint about larger screens** (`clarity.png`, second phone) must help, not nag:
+
+- **When:** once, after the third change in a row with − and + on one item. That is when finer control is missed.
+- **What:** "On a larger screen you can drag items and see a leg close up. Take the trip along as a file.", with **Save as file**, because a trip lives only in this browser.
+- **Where:** below the item's card, never over the video. × or Save ends it for good (`view/tips.ts`, which already does "once, then never again").
+- **After that** the key (ⓘ) keeps one quiet line, so it can still be found.
+
+It goes by window width (760 px and less), not by device: a tablet gets the full timeline, with wider handles for fingers.
 
 ## Weaknesses and risks
 
@@ -135,50 +210,41 @@ Steps of 0.5 s for lengths, as in the steppers (Alt: 0.1 s); it sticks to stops,
 - **The preview's double role.** Today it is a dialog with its own keys, parts, range and focus. Making it a view beside a live timeline is the riskiest change; most browser specs open it.
 - **More ways to break timing.** Dragging makes legs hand-set, and those no longer follow the pace. ✎ and ↺ must stay visible.
 - **Precision:** a drag is worse than a stepper for "exactly 2 s". Both stay.
+- **Three places show one item** (lanes, map, card). Only a shared selection and one set of write functions keep them from drifting apart.
+- **Explanations can become clutter.** They appear for the change just made or while a condition holds, never as standing text (DESIGN.md, Writing).
 - **Browser drag tests** are slow and fragile; the arithmetic belongs in unit tests.
 
-**Not worth building:** a graph editor for zoom or motion curves (six curves do it); dragging fly-in and fly-out; reordering legs on the timeline (it re-routes; the list does it); selecting several items; editing times of day by dragging, at least at first; a full track editor.
+**Not worth building:** a graph editor for zoom or motion curves (six curves do it); dragging fly-in and fly-out; reordering legs on the timeline (it re-routes; the list does it); selecting several items; changing times of day by dragging; a full track editor; the vertical list for phones.
 
-**Simpler alternative:** stages 1 and 2 only. The bar with a play head under the video, leg and pause handles, and the cards as they are. Roughly a third of the work.
+**A natural place to stop,** should it be needed, is after stage 2.
 
 ## Stages
 
-Each is one PR. File formats stay compatible throughout: only values that exist today are written. Sizes: S up to 300 changed lines, M up to 800, L more.
+Each is one PR, in this order. Sizes: S up to 300 changed lines, M up to 800, L more.
 
 | | Scope | Code | Tests | Size, risk |
 |---|---|---|---|---|
-| **1. Play head** | Bar in video time with opening and ending; it stays under the preview; play, click to seek; *Map \| Video*; play head remembered. Phones: the bar replaces the slider in the preview. No new editing | `timelineBar.ts`, `timelineMarks.ts` (one time scale), `player.ts` (time moves to a shared store, no longer modal on computers), `miniPreview.ts` goes, `index.html`, `styles.css` | Unit: scale and marks in both modes. Browser: `timeline`, `editor`, `phone` | M–L, medium |
-| **2. Lengths** | Live picture while dragging; handles for pause, opening, ending; one handle per run; Escape; switches and pictures keep their place; "Video length: 30 s" sets the pace | New `model/timelineEdit.ts`, `model/pace.ts`, `editor.ts`, `history.ts` | Unit: every write and its inverse, keeping place, undo. Browser: one drag, one undo step | M, medium |
-| **3. Close-up** | The lanes of the picked leg, selection shared with the list, add at the play head, "Use this view" in the card; Moment bar goes on computers | New `view/legLanes.ts`, `itinerary.ts`, `itemCard.ts`, `player.ts` | Browser: selection both ways; move the Moment bar checks (check `guards.json` first) | L, medium |
-| **4. Drag in the close-up** | Moves, waits, detours; finer grid for places | `timelineEdit.ts`, `waits.ts`, `cameraKeys.ts`, `project.ts` (reads 0.1 %) | Unit: time → share → time for all six curves, with and without waits. Browser: one drag per kind | M–L, high |
-| **5. Phone item card (P1)** | − and + for the picked item; the Moment bar becomes this card | `timelineBar.ts`, `player.ts` | `phone`, 44 px and no sideways scrolling | M, low |
-| **6. Teams and trip clock** | *Camera with* lane, "camera is with Team Blue" in the close-up, clock labels in video time for items | `follow.ts`, `clock.ts`, `legLanes.ts` | Unit: clock and skipped stretches. `teams`, `clock` | M, medium |
-| **7. Vertical list (P2)** | Only if chosen | New view | `phone` | L, high |
+| **1. Play head** | Bar in video time with opening and ending; the dock with play, click to seek and *Map \| Video*; ring on the map; Mini goes. Phones: the bar replaces the slider in the preview. No new editing | `timelineBar.ts`, `timelineMarks.ts` (one time scale), `player.ts` (time in a shared store, no longer modal on computers), `miniPreview.ts` goes, `index.html`, `styles.css` | Unit: scale and marks in both modes. Browser: `timeline`, `editor`, `phone` | M–L, medium |
+| **2. Lengths** | Live picture while dragging; handles for legs (one per run), pause, opening, ending; Escape; switches and pictures move along; Video length | New `model/timelineEdit.ts`, `pace.ts`, `editor.ts`, `history.ts` | Unit: every write and its inverse, moving along, fitting a length, undo. Browser: one drag, one undo step | M, medium |
+| **3. Close-up** | Button and lanes, one selection with the list, "Add at …" with everything the Moment bar offers (also switches and points), one "Use this view"; the Moment bar goes on computers | New `view/legLanes.ts`, `itinerary.ts`, `itemCard.ts`, `player.ts` | Browser: selection both ways; move the Moment bar checks (check `guards.json` first) | L, medium |
+| **4. Dragging in the close-up** | Moves, waits, detours; what a wait does, while dragging and in the card; finer grid | `timelineEdit.ts`, `waits.ts`, `cameraKeys.ts`, `project.ts` (reads 0.1 %) | Unit: time → share → time for all six curves, with and without waits; the wait's sentence. Browser: one drag per kind | M–L, high |
+| **5. Items on the map** | The switch, pins, selecting, sliding along the leg, map menu, keyboard; perhaps view frames (question 1) | New `view/mapItems.ts`, `EditorMap.ts`, `Route.ts` (nearest place near a share), `timelineEdit.ts` | Unit: place → share → place, on an out-and-back route and a run. Browser: `map-controls` | M, medium (with frames: L) |
+| **6. Phones** | Item card with − and +, which replaces the Moment bar there; the hint | `timelineBar.ts`, `player.ts`, `tips.ts` | `phone`: 44 px, no sideways scrolling, the hint shows once | M, low |
+| **7. Teams and trip clock** | *Camera with* lane and "camera is with Team Blue"; typing times from the timeline on computers and phones, what changed, "Move later legs too", days | `clock.ts` (what changed, shifting, days), a shared time control out of `itinerary.ts`, `legLanes.ts`, `follow.ts` | Unit: the four rules, shifting, days, meetings. `teams`, `clock` | M–L, medium |
 
-**Why the play head is stage 1:** everything else needs it, it is useful to everyone at once, and it changes no project data. It also settles the hardest question, whether video and timeline live well side by side, before any drag code exists. If finding 1 bothers you now, its fix can go first as a PR of its own (S).
+**Why the play head is stage 1:** everything else needs it, it helps everyone at once, and it changes no project data. It also settles the hardest question, whether video and timeline live well side by side, before any drag code exists.
 
-In stage 1 the trip-clock bar already switches to video time, because the play head needs it. In stage 4, old versions of the app would round a wait's finer place to a whole percent: harmless.
+**Why the map comes after the dragging:** it writes the same values through the same functions; only the way from a pointer to a place is new.
+
+**In between:** the trip-clock bar is in video time from stage 1. Until stage 7 a click on a leg opens its times in the panel, as today. Old versions of the app would round a wait's finer place (stage 4) to a whole percent: harmless.
+
+When stage 1 is built, *A play head on the timeline* leaves TODO.md; *Camera handles on the timeline* leaves with stages 3 and 4 (without the handles for follow switches, which come with 7).
 
 ## Open questions
 
-Ordered by how much they change the plan; recommendation first.
+New ones from these decisions, by how much they change the plan; recommendation first.
 
-**Round 1: the shape**
-
-1. **Which layout on computers?** (`layouts.png`) C whole video + close-up · A one bar · B track editor · E vertical list
-2. **What do phones get?** (`phones.png`) P1 reduced · P2 vertical list · today's bar only
-3. **Where does the video play?** (`desktop-closeup.png`) In place of the map · small beside the map · preview stays separate
-4. **How far should this go?** Stages 1–2, then decide · all through 6 · only the play head
-
-**Round 2: how editing behaves**
-
-5. **What happens to camera switches and pictures when a leg gets longer?** (`hard-cases.png`) Move along · stay · choose each time
-6. **Does the preview's Moment bar go on computers?** (`desktop-closeup.png`) Yes · keep both
-7. **When a wait is stretched, what gives?** (`desktop-closeup.png`) The marker travels faster · the leg gets longer
-8. **What can be dragged with the trip clock?** (`hard-cases.png`) Waits and camera items · also times · nothing
-
-**Round 3: details**
-
-9. **Does the close-up open by itself when a leg is picked?** Only via a button, then remembered · always
-10. **Add "Video length" (make it 30 s)?** Yes, in stage 2 · no
-11. **Does Mini go when the video can play in place of the map?** Yes · keep it
+1. **Should the view of a "holds a view" detour be a frame on the map you can drag and zoom?** (`map-items.png`, bottom right) Yes, but as a PR of its own after stage 5 · yes, within stage 5 · no, "Use this view" is enough
+2. **After a changed time on the trip clock, what happens to later times you typed?** (`clarity.png`, middle left) They stay, one tap moves them too · they always move along · ask every time
+3. **Is a video length kept when you add a stop later?** (`clarity.png`, bottom left) Fitted once · kept until you release it
+4. **What does Play do while the map is showing?** (`map-items.png`) Switches to the video · the ring travels over the map
