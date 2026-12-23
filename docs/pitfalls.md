@@ -53,6 +53,8 @@ CLAUDE.md (section 3) keeps only the general lessons; these are the area-specifi
 - Two places used to decide the marker (leg emoji vs team marker), which confused users. Keep one source of truth and explain the relationship where both appear.
 - The preview's bar didn't wrap on desktop, so a long camera readout (tilt and turn) pushed Export MP4 and Close off the right edge (even at 1440 px). Bars that hold a growing number of controls must wrap or shrink; check them at 1100 px too (`PLAYER_BAR_FITS` in the tests). On the other side, a bar that always wraps wastes a line of video at 1440 px: it is one line when that fits (the readout moves under it), checked by "Preview bar: one line at 1440 px".
 - A select's text is clipped silently on a phone (about 130 px of text in the detour rows): keep option names short and check every option, not just the selected one (`SELECT_FITS`).
+- **Anything clickable on the editor map must keep its events from MapLibre** (`mousedown`, `touchstart`, `click`, `dblclick`, arrow keys): the map listens on the element around the markers and would pan, zoom, turn or open a leg as well (`view/mapItems.ts`). Things only the editor map draws are added in `EditorMap.setLook`, never in `buildStyle`, which the video shares.
+- **Out and back on the same road, the nearest point of the route is ambiguous**: look only near where the thing is and stay on its pass (`Route.nearest`).
 - The video-frame guide dims its surroundings with a huge box-shadow. The map stage must clip it, or it greys the sidebar on desktop.
 
 ## Data and services

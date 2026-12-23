@@ -12,14 +12,14 @@ import { settle } from "./history";
 import { SEEK_EVENT } from "./player";
 
 // Dragging on the timeline, and the same with the arrow keys: the length of a leg, a pause, the opening or the ending by
-// its edge; in the close-up the place and the length of a wait, a camera move or a camera detour. A drag tries its value
+// its edge; in the close-up the place and the length of a wait, a camera move or a camera detour, on the map its place. A drag tries its value
 // on a copy that the timeline and the video show (model/draft.ts). The project is written once, when the hand lets go:
 // one undo step. Escape or a cancelled touch leaves the trip as it was.
 
 /** An edge this close (px) to something it sticks to goes there; at most this many seconds. */
 const STICK = 6;
 const STICK_SECONDS = 0.6;
-/** In the close-up a press that moves further than this (px) is a drag, not a click that picks the item. */
+/** In the close-up and on the map a press that moves further than this (px) is a drag, not a click that picks the item. */
 const DRAG = 3;
 
 export interface LengthHooks {
@@ -30,7 +30,7 @@ export interface LengthHooks {
   /** Camera switches and map pictures of the copy at their places. */
   follow(copy: Project): void;
   /** An item on a leg was dragged: its card shows. */
-  dropped(item: MarkItem): void;
+  dropped(item: MarkItem, where: Held["where"]): void;
 }
 
 export type Part = "place" | "length";
@@ -39,7 +39,7 @@ export interface Held {
   item: TimedItem;
   part: Part;
   /** Where it is dragged: the label is there. */
-  where: "bar" | "closeup";
+  where: "bar" | "closeup" | "map";
   /** Seconds: its length, or its place after the leg sets off. */
   value: number;
   /** What it sticks to, or why it goes no further. */
@@ -48,13 +48,14 @@ export interface Held {
 /** A press in the close-up: on an item, or on one of its edges. `seconds`: what `width` pixels show. */
 export interface Press { item: TimedItem; part: Part; edge: "start" | "end" | null; width: number; seconds: number }
 
+/** How far the hand moved the value from where it was (seconds), and how near something has to be to stick to it. Null: the hand says nothing now. */
+export type Hand = (event: PointerEvent) => { moved: number; reach: number } | null;
+
 interface Drag extends Held {
   /** The trip it is in: an undo or another file brings a new one. */
   project: Project;
   pointer: number;
-  /** Where the hand began, and pixels for a second of the value (negative: it grows to the left). */
-  x: number;
-  perSecond: number;
+  hand: Hand;
   /** Seconds the close-up shows. */
   window?: number;
   start: number;
@@ -63,6 +64,9 @@ interface Drag extends Held {
   /** The play head before the drag. */
   before: number;
 }
+
+/** A hand that goes along the bar or the lanes from `x`: pixels for a second of the value (negative: it grows to the left). */
+const sideways = (x: number, perSecond: number): Hand => (event) => ({ moved: (event.clientX - x) / perSecond, reach: Math.min(STICK_SECONDS, STICK / Math.abs(perSecond)) });
 
 /** The value of an item as it is, and what a new one writes. `timeline`: the project's own. */
 const rangeOf = (project: Project, timeline: Timeline, item: TimedItem, part: Part) => {
@@ -82,7 +86,7 @@ function momentOf(project: Project, timeline: Timeline, { item, part }: Held): n
 }
 
 export function setupLengths(hooks: LengthHooks) {
-  /** What holds the pointer: the bar's tracks or the close-up's. */
+  /** What holds the pointer: the bar's tracks, the close-up's, or the box of the items on the map. */
   let tracks = $("#timeline-tracks");
   let drag: Drag | null = null;
   const timelineOf = (project: Project) => buildTimeline(project, store.routes, store.paths);
@@ -105,9 +109,9 @@ export function setupLengths(hooks: LengthHooks) {
   }
 
   /** The value under the hand, `moved` seconds from where it was. */
-  function valueAt({ item, part, snaps, perSecond }: Drag, moved: number, fine: boolean): { value: number; what: string } {
+  function valueAt({ item, part, snaps }: Drag, moved: number, reach: number, fine: boolean): { value: number; what: string } {
     const timeline = timelineOf(store.project);
-    const options = { fine, snaps, reach: Math.min(STICK_SECONDS, STICK / Math.abs(perSecond)) };
+    const options = { fine, snaps, reach };
     if (isMark(item) && part === "place") return dragPlace(placeOf(store.project, timeline, item), moved, options);
     const { value, ...range } = rangeOf(store.project, timeline, item, part);
     const next = dragLength(range, value, moved, options);
@@ -119,18 +123,20 @@ export function setupLengths(hooks: LengthHooks) {
   function move(event: PointerEvent) {
     if (!drag || event.pointerId !== drag.pointer) return;
     if (gone(drag)) return cancel();
-    const next = valueAt(drag, (event.clientX - drag.x) / drag.perSecond, event.altKey);
+    const hand = drag.hand(event);
+    if (!hand) return;
+    const next = valueAt(drag, hand.moved, hand.reach, event.altKey);
     if (next.value === drag.value && next.what === drag.what) return;
     Object.assign(drag, next);
     show();
   }
 
   function release() {
-    tracks.closest(".timeline, .leg-closeup")!.classList.remove("is-dragging");
+    tracks.closest(".timeline, .leg-closeup, .map-items")!.classList.remove("is-dragging");
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", drop);
     window.removeEventListener("pointercancel", lost);
-    tracks.removeEventListener("lostpointercapture", lost);
+    tracks.removeEventListener("lostpointercapture", released);
     window.removeEventListener("keydown", onKey, true);
     window.removeEventListener("keyup", onKey, true);
     const done = drag!;
@@ -149,6 +155,10 @@ export function setupLengths(hooks: LengthHooks) {
   function lost(event: PointerEvent) {
     if (drag && event.pointerId === drag.pointer) cancel();
   }
+  /** Only the tracks' own capture counts: a finger is held by what it touched first, which loses it to the tracks as the drag begins. */
+  function released(event: PointerEvent) {
+    if (event.target === tracks) lost(event);
+  }
 
   function drop(event: PointerEvent) {
     if (!drag || event.pointerId !== drag.pointer) return;
@@ -158,7 +168,7 @@ export function setupLengths(hooks: LengthHooks) {
     settle();
     if (write(store.project, timelineOf(store.project), done, done.value)) hooks.written();
     settle();
-    if (isMark(done.item)) hooks.dropped(done.item);
+    if (isMark(done.item)) hooks.dropped(done.item, done.where);
   }
 
   /** While the hand holds an edge, only Escape does something: no undo, no deleting under it. */
@@ -168,24 +178,44 @@ export function setupLengths(hooks: LengthHooks) {
     if (event.key === "Escape" && event.type === "keydown") cancel();
   }
 
-  function begin(on: HTMLElement, held: Omit<Held, "value" | "what">, event: PointerEvent, perSecond: number, shown?: number) {
+  function begin(on: HTMLElement, held: Omit<Held, "value" | "what">, event: PointerEvent, hand: Hand, shown?: number) {
     const timeline = timelineOf(store.project);
     const { item, part } = held;
     const { value } = rangeOf(store.project, timeline, item, part);
     const before = playhead.time;
     const snaps = !isMark(item) ? lengthSnaps(store.project, timeline, item, before) : part === "place" ? placeSnaps(store.project, timeline, item, before) : markSnaps(store.project, timeline, item, before);
-    drag = { ...held, project: store.project, value, what: "", pointer: event.pointerId, x: event.clientX, perSecond, start: value, scale: timeline.duration, window: shown, snaps, before };
+    drag = { ...held, project: store.project, value, what: "", pointer: event.pointerId, hand, start: value, scale: timeline.duration, window: shown, snaps, before };
     tracks = on;
     // The handle is drawn again with every value: the tracks around it stay, so they hold the pointer.
     tracks.setPointerCapture(event.pointerId);
-    tracks.closest(".timeline, .leg-closeup")!.classList.add("is-dragging");
+    tracks.closest(".timeline, .leg-closeup, .map-items")!.classList.add("is-dragging");
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", drop);
     window.addEventListener("pointercancel", lost);
-    tracks.addEventListener("lostpointercapture", lost);
+    tracks.addEventListener("lostpointercapture", released);
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("keyup", onKey, true);
     show();
+  }
+
+  /** A press is a drag once the hand has gone further than a few pixels; until then it is a click. */
+  function onceMoved(event: PointerEvent, item: TimedItem, far: (next: PointerEvent) => number, start: () => void) {
+    const wait = (next: PointerEvent) => {
+      if (next.pointerId !== event.pointerId || far(next) <= DRAG) return;
+      over();
+      if (drag || !there(store.project, item)) return;
+      start();
+      move(next);
+    };
+    const end = (next: PointerEvent) => { if (next.pointerId === event.pointerId) over(); };
+    const over = () => {
+      window.removeEventListener("pointermove", wait);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+    };
+    window.addEventListener("pointermove", wait);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
   }
 
   return {
@@ -197,29 +227,21 @@ export function setupLengths(hooks: LengthHooks) {
       if (event.button !== 0 || drag || !hasLength(store.project, item) || !width) return;
       event.preventDefault();
       const perSecond = width / timelineOf(store.project).duration;
-      begin($("#timeline-tracks"), { item, part: "length", where: "bar" }, event, item.kind === "ending" ? -perSecond : perSecond);
+      begin($("#timeline-tracks"), { item, part: "length", where: "bar" }, event, sideways(event.clientX, item.kind === "ending" ? -perSecond : perSecond));
     },
 
     /** A press on an item in the close-up, or on its edge: a drag once the hand moves, else the click picks it. */
     press({ item, part, edge, width, seconds }: Press, event: PointerEvent) {
       if (event.button !== 0 || drag || !there(store.project, item) || !width) return;
       const pull = part === "length" && isMark(item) ? gripPull(store.project, item) * (edge === "start" ? -1 : 1) : 1;
-      const wait = (next: PointerEvent) => {
-        if (next.pointerId !== event.pointerId || Math.abs(next.clientX - event.clientX) <= DRAG) return;
-        over();
-        if (drag || !there(store.project, item)) return;
-        begin($("#closeup-tracks"), { item, part, where: "closeup" }, event, width / seconds / pull, seconds);
-        move(next);
-      };
-      const end = (next: PointerEvent) => { if (next.pointerId === event.pointerId) over(); };
-      const over = () => {
-        window.removeEventListener("pointermove", wait);
-        window.removeEventListener("pointerup", end);
-        window.removeEventListener("pointercancel", end);
-      };
-      window.addEventListener("pointermove", wait);
-      window.addEventListener("pointerup", end);
-      window.addEventListener("pointercancel", end);
+      onceMoved(event, item, (next) => Math.abs(next.clientX - event.clientX),
+        () => begin($("#closeup-tracks"), { item, part, where: "closeup" }, event, sideways(event.clientX, width / seconds / pull), seconds));
+    },
+
+    /** A press on an item on the map: `hand` says where along its leg the pointer is. `box`: what holds the pointer meanwhile. */
+    slide(item: MarkItem, box: HTMLElement, hand: Hand, event: PointerEvent) {
+      if (event.button !== 0 || drag || !there(store.project, item)) return;
+      onceMoved(event, item, (next) => Math.hypot(next.clientX - event.clientX, next.clientY - event.clientY), () => begin(box, { item, part: "place", where: "map" }, event, hand));
     },
 
     /** The arrow keys: one step longer or shorter. Steps in a row are one undo step, like the steppers'. False at the end of its range. */

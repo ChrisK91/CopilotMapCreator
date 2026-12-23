@@ -30,6 +30,8 @@ export interface Now {
   time: number;
   /** What "Hold view" holds. */
   view: PictureView | null;
+  /** The team whose leg was clicked on the map; without it the one whose camera shows. */
+  team?: number;
 }
 
 /** What was added (or is there already): the panel shows its card. */
@@ -58,7 +60,7 @@ export interface Offer<Spot = never> { spot?: Spot; adds: Add[]; why?: string }
 
 const timelineNow = () => buildTimeline(store.project, store.routes, store.paths);
 /** The team whose camera shows then: what is added goes on its leg. */
-const shownTeam = (now: Now) => cameraTeam(store.project, store.activeTeam, now.time);
+const shownTeam = (now: Now) => now.team ?? cameraTeam(store.project, store.activeTeam, now.time);
 
 /** Whether the moment is in the opening or ending ("intro" / "outro"), or null. */
 export function phaseOf({ at, part }: Now): "intro" | "outro" | null {
@@ -87,6 +89,9 @@ export function whereOf(now: Now): string {
 
 /** Why there can't be a camera move, the way to add one, or (`spot.key`) the move that is there. */
 export function moveOffer(now: Now): Offer<Extract<MoveSpot, { ok: true }>> {
+  const { teams } = store.project;
+  const seen = now.team === undefined ? null : cameraTeam(store.project, now.team, now.time);
+  if (seen !== null && seen !== now.team) return { adds: [], why: `The camera follows ${teams[seen].name} then: a camera move of ${teams[now.team!].name} wouldn't show.` };
   const spot = moveSpot(store.project, timelineNow(), now.at, now.part, shownTeam(now), store.routes);
   if (!spot.ok) return { adds: [], why: spot.reason };
   if (spot.key) return { spot, adds: [] };

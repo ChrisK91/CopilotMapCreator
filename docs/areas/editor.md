@@ -9,7 +9,7 @@ The editing side of the app: stops and legs in the list, bend points and runs, t
   - Each leg has a travel mode, an emoji, a colour, a line style and width, a camera, a zoom, a pause, a motion curve and an optional GPX track.
   - Hidden stops (`showMarker: false`) are **bend points**. The legs on both sides form a run that plays as one leg: one easing curve, pace shared by distance, one caption, and the camera blend, pause, camera step and event only at the run's end (`model/runs.ts`). Changing one part changes the run (`syncRun`).
   - A moved stop brings its incoming leg along; a removed stop keeps the leg into the next one.
-  - Right-click or long-press the map to add a stop. "Edit on map" lets you drag pins and add bend points.
+  - Right-click or long-press the map to add a stop; on the route also *Wait here* and *Camera move here* (timeline.md → Items on the map). "Edit on map" lets you drag pins and add bend points.
   - A stop can have up to six arrival photos (a slideshow during the pause).
 - **Status line:** "Route ready.", notes with Undo and errors show on every tab.
 - **Getting started:** the four steps to a video (Route, Map style, Video, Preview) are numbered badges until the first export; they can be switched off and back on in the ⋯ menu.

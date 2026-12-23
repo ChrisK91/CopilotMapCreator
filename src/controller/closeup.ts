@@ -4,7 +4,7 @@ import { onPlayhead, playhead } from "../model/playhead";
 import { store } from "../model/store";
 import { isMark, legAtTime, legSpans, type TimedItem } from "../model/timelineEdit";
 import { $ } from "../view/dom";
-import { dragWords, itemOf, laneCount, legView, timeAt, type LegItem, type LegView } from "../view/legItems";
+import { dragWords, itemOf, laneCount, legView, spokenWords, timeAt, type LegItem, type LegView } from "../view/legItems";
 import { drawLegHead, drawLegTicks, renderLegLanes, type HeldItem } from "../view/legLanes";
 import { setupSeek } from "../view/playhead";
 import { secs } from "../view/timelineMarks";
@@ -53,7 +53,10 @@ export function setupCloseup(hooks: CloseupHooks) {
     const team = shownProject().teams[store.activeTeam];
     if (!team?.legs.length) return null;
     // An item held by its edge takes the play head along, maybe past the leg's end.
-    if (view && hooks.held()?.where === "closeup") return view.first;
+    const held = hooks.held();
+    if (view && held?.where === "closeup") return view.first;
+    // Dragged on the map: its leg.
+    if (held?.where === "map" && isMark(held.item)) return held.item.leg;
     const open = hooks.selected();
     if (open !== null) return open;
     const { time } = playhead;
@@ -90,8 +93,7 @@ export function setupCloseup(hooks: CloseupHooks) {
         const moved = hooks.nudge(item, part, direction, fine);
         // Drawn again meanwhile; screen readers hear the new value.
         if (!view || !before) return;
-        const { main, rest } = dragWords(store.project, timelineNow(), view, before, item, part);
-        said.textContent = `${main}${rest ? `, ${rest}` : ""}${moved ? "" : ": it can't go further"}`;
+        said.textContent = spokenWords(dragWords(store.project, timelineNow(), view, before, item, part), moved);
       },
     });
     drawLegHead(root, view, playhead.time);

@@ -13,7 +13,7 @@ import type { CameraKey, Project } from "../model/types";
 import { runSeconds, waitTimes } from "../model/waits";
 import { ORBIT_TURN, orbitMotion } from "../model/cameraStops";
 import type { ItemKind } from "./itemCard";
-import { DETOUR_KINDS, secs, timelineMarks, videoClock, type MarkKind } from "./timelineMarks";
+import { DETOUR_KINDS, secs, timelineMarks, videoClock, type MarkKind, type TimelineMark } from "./timelineMarks";
 
 // What happens on one leg, as plain data for the close-up: every item of the marker, the camera and the screen
 // with its seconds in the video, in lanes, and what can be dragged of it. No DOM and no pixels here. What a drag
@@ -115,8 +115,8 @@ export function laneCount(project: Project, t: number): number {
   return 1 + [legs.some((leg) => leg.keys.length && legMode(leg, { camera: project.video.camera }) === "follow"), legs.some((leg) => leg.cameraStops.length), screen].filter(Boolean).length;
 }
 
-/** Everything on leg `index` of team `t` (on the whole run it is part of), or null without such a leg. `shown`: the seconds the close-up keeps showing while something in it is dragged. */
-export function legView(project: Project, timeline: Timeline, routes: Route[], t: number, index: number, shown?: number): LegView | null {
+/** Everything on leg `index` of team `t` (on the whole run it is part of), or null without such a leg. `shown`: the seconds the close-up keeps showing while something in it is dragged; `known`: the team's marks, when several legs are asked for at once (the map, which has no zoom line). */
+export function legView(project: Project, timeline: Timeline, routes: Route[], t: number, index: number, shown?: number, known?: TimelineMark[]): LegView | null {
   const team = project.teams[t];
   const run = team ? legRuns(project, team)[index] : null;
   if (!run || !timeline.duration) return null;
@@ -126,7 +126,7 @@ export function legView(project: Project, timeline: Timeline, routes: Route[], t
   const clock = timeline.schedules?.[t] ?? null;
   const seconds = runSeconds(project, team, clock, run.first);
   const moments = itemMoments(project, timeline, t, run.first);
-  const marks = timelineMarks(project, t, timeline).filter((mark) => mark.leg >= run.first && mark.leg <= run.last);
+  const marks = (known ?? timelineMarks(project, t, timeline)).filter((mark) => mark.leg >= run.first && mark.leg <= run.last);
   const to = place(project, team.stopIds[run.last + 1]);
   /** A wait, move or detour can be dragged, also on the trip clock. */
   const dragged = (kind: MarkItem["kind"], k: number, at: number) => {
@@ -202,7 +202,7 @@ export function legView(project: Project, timeline: Timeline, routes: Route[], t
     team: t, first: run.first, last: run.last, icon: lead.icon, title: `${place(project, team.stopIds[run.first]) || "Start"} → ${to || "End"}`,
     says: `${clock ? `${formatClock(clock[run.first].depart)}–${formatClock(clock[run.last].arrive)}` : `${videoClock(start, true)}–${videoClock(until, true)}`} · ${lengths}`,
     number: leads.indexOf(run.first) + 1, count: leads.length, start, arrive, until, end, lanes,
-    zoom: moves.length ? zoomLine() : [],
+    zoom: !known && moves.length ? zoomLine() : [],
   };
 
   /** What the moves (and a zoom at the leg's end) make of the leg's zoom, as the camera works it out. */
@@ -253,3 +253,6 @@ export function dragWords(project: Project, timeline: Timeline, view: LegView, b
   if (item.kind === "move") return { main: `${name} at ${time(now.show)}`, rest: share };
   return (now.at ?? 0) >= 1 ? { main: `${name} on arrival`, rest: time(now.start) } : { main: `${name} from ${time(now.start)}`, rest: share };
 }
+
+/** The same for a screen reader after an arrow key: `moved` is false at the end of the item's range. */
+export const spokenWords = ({ main, rest }: { main: string; rest: string }, moved: boolean) => `${main}${rest ? `, ${rest}` : ""}${moved ? "" : ": it can't go further"}`;

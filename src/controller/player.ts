@@ -1131,7 +1131,7 @@ export function setupPlayer() {
     const key = event.key.toLowerCase();
     if (event.key === " ") {
       // Space presses what has the focus; anywhere else, and on the timeline's items (Enter opens those), it plays.
-      if (!dockChoice && !target.closest(".lane-item, .tl-mark") && target.closest("button, a, summary, input, [role=menuitem], [role=tab]")) return;
+      if (!dockChoice && !target.closest(".lane-item, .tl-mark, .map-item:not(.is-count)") && target.closest("button, a, summary, input, [role=menuitem], [role=tab]")) return;
       event.preventDefault();
       if (!event.repeat) playing ? pause() : play();
       return;

@@ -1,6 +1,7 @@
 import * as maplibregl from "maplibre-gl";
 import { zoomName } from "../model/cameraPresets";
 import { fitPoints, type Camera } from "../model/camera";
+import { wrappedLongitudeDelta } from "../model/geo";
 import type { LatLng, MapPicture, MapTheme, Project, VideoSettings } from "../model/types";
 import { MAX_PITCH, styleExtras, type View3DMode } from "../model/view3d";
 import { icon, type IconName } from "./icons";
@@ -25,12 +26,19 @@ export interface EditorMapHandlers {
 }
 
 /** Something on the map: a stop (by id) or a team's leg. */
-export type MapTarget = { kind: "stop"; stopId: string; teamIndex?: number } | { kind: "leg"; teamIndex: number; legIndex: number };
+export type MapTarget = { kind: "stop"; stopId: string; teamIndex?: number } | { kind: "leg"; teamIndex: number; legIndex: number; /** All the lines there, this one first. */ lines?: { teamIndex: number; legIndex: number }[] };
 
 /** How long a finger has to rest on the map for the "add here" menu. */
 const LONG_PRESS_MS = 550;
 
 const ROUTE_LAYERS = ["route-solid", "route-dashed", "route-dotted"];
+
+/** The stretch of the way the picked camera move takes, dotted over the route: only this map draws it, never the video's style. */
+const STRETCH = "item-stretch";
+const STRETCH_LAYERS = [
+  { id: `${STRETCH}-line`, type: "line", source: STRETCH, layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#161512", "line-width": 9 } },
+  { id: `${STRETCH}-dots`, type: "line", source: STRETCH, layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#ffffff", "line-width": 4, "line-dasharray": [0, 2.2] } },
+] satisfies maplibregl.LayerSpecification[];
 
 /** The interactive map in the editor: shows all routes and lets you place and drag stops and pictures. */
 export class EditorMap {
@@ -141,8 +149,9 @@ export class EditorMap {
     const { x, y } = maplibregl.Point.convert(point);
     const layers = ROUTE_LAYERS.filter((id) => this.map.getLayer(id));
     if (!layers.length) return null;
-    const hit = this.map.queryRenderedFeatures([[x - 8, y - 8], [x + 8, y + 8]], { layers })[0];
-    return hit && typeof hit.properties.leg === "number" ? { kind: "leg", teamIndex: hit.properties.team, legIndex: hit.properties.leg } : null;
+    const lines = this.map.queryRenderedFeatures([[x - 8, y - 8], [x + 8, y + 8]], { layers })
+      .filter(({ properties }) => typeof properties.leg === "number").map(({ properties }) => ({ teamIndex: properties.team as number, legIndex: properties.leg as number }));
+    return lines.length ? { kind: "leg", ...lines[0], lines } : null;
   }
 
   private openMenu(lngLat: maplibregl.LngLat, point: maplibregl.Point) {
@@ -163,6 +172,8 @@ export class EditorMap {
     cancelAnimationFrame(this.pendingLook);
     this.pendingLook = requestAnimationFrame(() => {
       const style = buildStyle(theme, video.view, this.data, styleExtras(video));
+      style.sources[STRETCH] = { type: "geojson", data: this.stretch };
+      style.layers.push(...STRETCH_LAYERS);
       // Many video settings (follow, captions, pace) don't change the map: skip the restyle.
       const key = JSON.stringify({ ...style, sources: Object.keys(style.sources) });
       if (key === this.lookKey) return;
@@ -172,6 +183,21 @@ export class EditorMap {
   }
 
   private lookKey = "";
+  private stretch: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
+
+  /** The stretch of the way the picked camera move takes (empty: none). */
+  showStretch(points: LatLng[]) {
+    let last = points[0]?.[1] ?? 0;
+    // The short way across the date line.
+    const coordinates = points.map(([lat, lng]) => { last += wrappedLongitudeDelta(last, lng); return [last, lat]; });
+    const next: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: points.length > 1 ? [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates } }] : [] };
+    if (JSON.stringify(next) === JSON.stringify(this.stretch)) return;
+    this.stretch = next;
+    // Each step of a drag comes by here: the route's own sources are left alone.
+    const source = this.map.getSource(STRETCH) as maplibregl.GeoJSONSource | undefined;
+    if (source) source.setData(next);
+    else this.applyData();
+  }
 
   private mode: View3DMode = "2d";
   private navigation: maplibregl.NavigationControl | null = null;
@@ -385,7 +411,7 @@ export class EditorMap {
   private applyData() {
     // Waits only until the sources exist: isStyleLoaded() is also false while a source is busy
     // with earlier data, and the "styledata" it then waited for may never come.
-    const entries = Object.entries(this.data);
+    const entries = Object.entries({ ...this.data, [STRETCH]: this.stretch });
     const sources = entries.map(([id]) => this.map.getSource(id) as maplibregl.GeoJSONSource | undefined);
     // A source that isn't there yet (a new style still loading) gets its data once it is.
     if (sources.some((source) => !source) && !this.waiting) {

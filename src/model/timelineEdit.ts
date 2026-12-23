@@ -3,6 +3,7 @@ import { setStopHold, STOP_APART, stopFlyOut, stopShare, timedStops } from "./ca
 import type { Timeline } from "./clock";
 import { ease, unease } from "./easing";
 import { LEG_SECONDS, MAX_MOVE_SECONDS, MAX_PAUSE, MIN_MOVE_SECONDS, stopById } from "./project";
+import type { Route } from "./Route";
 import { legRuns, syncRun } from "./runs";
 import type { CameraKey, CameraStop, Leg, LegWait, Project } from "./types";
 import { MOST_WAITING, onGrid, PLACE_GRID, runSeconds, WAIT_APART, waitedProgress, waitSpans } from "./waits";
@@ -343,6 +344,72 @@ export function stepPlace(project: Project, timeline: Timeline, item: MarkItem, 
   if ((place - now) * direction > 0) return writePlace(project, item, place);
   const next = onGrid(now + direction / PLACE_GRID);
   return fits(next) && writePlace(project, item, next);
+}
+
+// --- Items on the map ---
+//
+// A place on the route isn't a share of the way: each leg of a run takes its own seconds, so on a run with hand-set
+// parts the same share of the way is longer on one of them. This is `momentAt` (and the trip clock's) the other way round.
+
+/** How the way of a run lies on the team's route: `from` and `to` are the route's progress at its ends. */
+export interface Way {
+  from: number;
+  to: number;
+  /** The route's progress at a share of the way, and back. */
+  progressAt(way: number): number;
+  wayAt(progress: number): number;
+}
+
+const clamp = (value: number, min = 0, max = 1) => Math.max(min, Math.min(max, value));
+
+/** The way of the run leg `leg` is on, or null while the route isn't worked out. */
+export function wayOn(project: Project, timeline: Timeline, route: Route | undefined, t: number, leg: number): Way | null {
+  const team = project.teams[t];
+  const run = team ? runOf(project, t, leg) : null;
+  if (!run || !route || route.isEmpty || route.legStarts.length !== team.legs.length + 1) return null;
+  // When each part begins and ends, as shares of the whole way.
+  const clock = timeline.schedules?.[t];
+  const parts: { from: number; to: number; begin: number; end: number }[] = [];
+  let sum = 0;
+  for (let k = run.first; k <= run.last; k += 1) {
+    const [begin, end] = clock ? [clock[k].depart - clock[run.first].depart, clock[k].arrive - clock[run.first].depart] : [sum, sum + team.legs[k].duration];
+    sum = end;
+    parts.push({ from: route.legStarts[k], to: route.legStarts[k + 1], begin, end });
+  }
+  for (const part of parts) { part.begin /= sum || 1; part.end /= sum || 1; }
+  const { from } = parts[0];
+  const { to } = parts[parts.length - 1];
+  return {
+    from, to,
+    progressAt(way) {
+      const part = parts.find(({ end }) => way < end) ?? parts[parts.length - 1];
+      return part.from + (part.to - part.from) * clamp((way - part.begin) / Math.max(1e-9, part.end - part.begin));
+    },
+    wayAt(progress) {
+      const part = parts.find((other) => progress < other.to) ?? parts[parts.length - 1];
+      return part.begin + (part.end - part.begin) * clamp((progress - part.from) / Math.max(1e-12, part.to - part.from));
+    },
+  };
+}
+
+/** Where on the route (progress) the marker is at an item's place. */
+export function spotOf(project: Project, timeline: Timeline, way: Way, item: MarkItem): number {
+  const { lead, seconds } = runTime(project, timeline, item);
+  const { at } = placesOf(lead, item.kind)[item.index];
+  return way.progressAt(item.kind === "move" && lead.waits.length ? waitedProgress(at, lead.easing, lead.waits, seconds) : at);
+}
+
+/** The way back: the seconds after its leg sets off (as `placeOf` counts) at which an item is when it is put at `progress` on the route. */
+export function placeAtSpot(project: Project, timeline: Timeline, way: Way, item: MarkItem, progress: number): number {
+  const { lead, seconds } = runTime(project, timeline, item);
+  const share = way.wayAt(progress);
+  return (item.kind === "wait" ? timeOfPlace(lead, "wait", item.index, share, seconds) : stopShare(lead, share, seconds)) * seconds;
+}
+
+/** The first second of the whole video at which the marker is at `progress` on the route, on the run of leg `leg`. */
+export function timeAtSpot(project: Project, timeline: Timeline, way: Way, team: number, leg: number, progress: number): number {
+  const { lead, seconds, begin } = runTime(project, timeline, { kind: "wait", team, leg, index: 0 });
+  return begin + stopShare(lead, way.wayAt(progress), seconds) * seconds;
 }
 
 /** The edges of an item that change its length: a move's on the side(s) away from its point, else its end. */

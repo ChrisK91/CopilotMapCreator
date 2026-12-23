@@ -28,6 +28,7 @@
 
   /* Over the map (stays light in dark mode, like the map's own pins) */
   --on-map: #fff;
+  --on-map-ink: #161512;                 /* text and outlines on it */
   --scrim: rgb(20 18 16 / 0.45);         /* behind dialogs */
   --scrim-soft: rgb(20 18 16 / 0.32);    /* outside the video frame */
   --scrim-strong: rgb(20 18 16 / 0.75);  /* labels on the map */
@@ -486,6 +487,28 @@ svg.icon { flex: none; }
 
 /* Where the marker is in the video at the play head: around a pin or on the route. */
 .playhead-ring { width: 38px; height: 38px; border: 5px solid var(--accent); border-radius: 50%; box-shadow: 0 0 0 2px var(--on-map), inset 0 0 0 2px var(--on-map), var(--shadow-map); pointer-events: none; }
+/* The items of the open team on the map (view/mapItems.ts): a dot on the route with its label, an icon, or a count. */
+.map-items { position: absolute; top: 0; left: 0; z-index: 1; }
+.map-item { position: absolute; padding: 0; border: 0; background: none; color: var(--ink); font: 700 var(--text-sm)/1 var(--font); cursor: grab; touch-action: none; }
+.map-item.is-dot { top: -11px; left: -11px; width: 22px; height: 22px; }
+.map-item.is-dot::before { content: ""; position: absolute; inset: 4px; border: 2px solid var(--on-map-ink); border-radius: 50%; background: var(--on-map); box-shadow: var(--shadow-map); }
+.map-item-chip { position: absolute; top: 0; left: 0; display: flex; align-items: center; justify-content: center; gap: 5px; height: 26px; padding: 0 9px; border: 2px solid var(--on-map-ink); border-radius: var(--radius-pill); background: var(--on-map); color: var(--on-map-ink); box-shadow: var(--shadow-map); white-space: nowrap; }
+.is-dot > .map-item-chip { top: 11px; left: 11px; }
+.map-item-chip .icon { flex: none; }
+.map-item-chip.is-icon { width: 26px; padding: 0; }
+.map-item-chip[data-side="centre"] { transform: translate(-50%, -50%); }
+.map-item-chip[data-side="right"] { transform: translate(var(--gap), calc(-50% + var(--row))); }
+.map-item-chip[data-side="left"] { transform: translate(calc(-100% - var(--gap)), calc(-50% + var(--row))); }
+.map-item-chip[data-side="top"] { transform: translate(-50%, calc(-100% - var(--gap))); }
+.map-item-chip[data-side="bottom"] { transform: translate(-50%, var(--gap)); }
+.map-item.is-count { cursor: pointer; font-family: var(--mono); }
+.map-item.is-idle { opacity: 0.6; }
+.map-item.is-dot.is-picked::before, .map-item.is-dot.is-held::before { background: var(--accent); }
+.map-item:is(.is-picked, .is-held).map-item-chip, .map-item:is(.is-picked, .is-held) > .map-item-chip { border-color: var(--accent); background: var(--on-map-ink); color: var(--on-map); }
+.map-item.is-held .map-item-chip { font-weight: 500; font-variant-numeric: tabular-nums; }
+.map-item:focus-visible { outline: none; }
+.map-item.map-item-chip:focus-visible, .map-item:focus-visible > .map-item-chip { outline: 3px solid var(--focus); outline-offset: 2px; }
+.map-items.is-dragging, .map-items.is-dragging * { cursor: grabbing; }
 .pin-hidden { width: 14px; height: 14px; border: 3px solid var(--pin-color, var(--ink)); background: var(--on-map); }
 .pin-image { width: 38px; height: 38px; background: var(--on-map) center / cover no-repeat; }
 .pin-other { width: 16px; height: 16px; border-width: 2.5px; opacity: 0.85; }
@@ -912,7 +935,7 @@ a.menu-item { display: block; color: inherit; text-decoration: none; }
 .segment.is-closeup::before { content: ""; position: absolute; inset: auto 0 0; z-index: 1; height: 4px; background: var(--ink); pointer-events: none; }
 /* Computers have "Add at …" and the close-up; where the preview covers the editor there is the Moment bar. */
 .add-here { font-variant-numeric: tabular-nums; }
-@media (max-width: 760px), (max-height: 500px) { .add-here, #closeup-button, .leg-closeup { display: none; } }
+@media (max-width: 760px), (max-height: 500px) { .add-here, #closeup-button, .leg-closeup, #items-button { display: none; } }
 @media (min-width: 760.02px) and (min-height: 500.02px) {
   #move-button, #move-bar { display: none; }
   /* In a low window the picture keeps its share and the close-up scrolls. */
