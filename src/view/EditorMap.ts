@@ -167,11 +167,14 @@ export class EditorMap {
 
   private pendingLook = 0;
 
-  /** Restyles the map; several changes within one frame (dragging a slider) are drawn once. */
-  setLook(theme: MapTheme, video: VideoSettings) {
+  /**
+   * Restyles the map; several changes within one frame (dragging a slider) are drawn once. `words`: the video's look,
+   * which sets how names are written in every look.
+   */
+  setLook(theme: MapTheme, video: VideoSettings, words = theme) {
     cancelAnimationFrame(this.pendingLook);
     this.pendingLook = requestAnimationFrame(() => {
-      const style = buildStyle(theme, video.view, this.data, styleExtras(video));
+      const style = buildStyle(theme, video.view, this.data, styleExtras(video), words);
       style.sources[STRETCH] = { type: "geojson", data: this.stretch };
       style.layers.push(...STRETCH_LAYERS);
       // Many video settings (follow, captions, pace) don't change the map: skip the restyle.

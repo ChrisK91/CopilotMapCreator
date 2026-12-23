@@ -1,3 +1,4 @@
+import { lookById } from "../model/looks";
 import { formatClock, formatWait, type LegTimes, type Timeline } from "../model/clock";
 import { legKey, stopById } from "../model/project";
 import { markerLook, markerPreview, markerSettings } from "./marker";
@@ -550,9 +551,10 @@ function secondsRow(project: Project, t: number, active: number, timeline: Timel
     // (bars are drawn relative to the total, so a kept leg's bar still gets shorter or longer).
     setValue(secs(leg.duration), !leg.autoDuration);
     const title = `${to ? `To ${to}` : `Leg ${i + 1}`} · ${secs(leg.duration)}, ${leg.autoDuration ? "set automatically" : "set by you (stays when the pace changes)"}${leg.hold ? ` · pause ${secs(leg.hold)}` : ""}${together ? " · together with another team" : ""}${meets ? ` · meets another team${to ? ` at ${to}` : ""}` : ""}`;
+    const look = lookById(project, leg.look);
     const segment = h("div", {
-      class: `segment${together ? " is-together" : ""}${meets ? " meets" : ""}`, style: `--leg-color: ${leg.color}; width: ${(length / duration) * 100}%`,
-      title,
+      class: `segment${together ? " is-together" : ""}${meets ? " meets" : ""}${look ? " has-look" : ""}`, style: `--leg-color: ${leg.color}; width: ${(length / duration) * 100}%`,
+      title: look ? `${title} · map look ${look.name}` : title,
       on: { click: () => { if (!playhead.covers) actions.select(t, i); } },
     },
     h("span", { class: "segment-travel", style: `flex: ${leg.duration}` }, label),
@@ -609,10 +611,11 @@ function clockRow(project: Project, t: number, active: number, timeline: Timelin
   };
   spans.forEach((span, i) => {
     const leg = team.legs[i];
+    const look = lookById(project, leg.look);
     const to = destination(project, team.stopIds[i + 1]);
     track.append(h("div", {
-      class: "segment segment-at", style: `--leg-color: ${leg.color}; ${place(span.start, span.arrive)}`,
-      title: `${to ? `To ${to}` : `Leg ${i + 1}`} · ${formatClock(times[i].depart)} → ${formatClock(times[i].arrive)}`,
+      class: `segment segment-at${look ? " has-look" : ""}`, style: `--leg-color: ${leg.color}; ${place(span.start, span.arrive)}`,
+      title: `${to ? `To ${to}` : `Leg ${i + 1}`} · ${formatClock(times[i].depart)} → ${formatClock(times[i].arrive)}${look ? ` · map look ${look.name}` : ""}`,
       on: { click: () => { if (!playhead.covers) actions.select(t, i); } },
     }, h("span", { class: "segment-travel" }, segmentLabel(leg.icon, false, to, i + 2).label)));
     if (i === runs[i].first && (!i || spans[i - 1].until > spans[i - 1].arrive)) track.append(edge(i, "depart", span.start, "start"));

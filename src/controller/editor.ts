@@ -37,7 +37,9 @@ import { applyPlan } from "../model/planText";
 import { setupPhotos, type PhotoPlan } from "./photos";
 import { ensureSheet, setupSheet } from "./sheet";
 import { setupShortcuts } from "./shortcuts";
-import { setupStyle } from "./style";
+import { LOOK_EVENT, setupStyle } from "./style";
+import { lookById } from "../model/looks";
+import { lookSelect, type LookActions } from "../view/lookField";
 import { $, bindForms, h, isPhone, previewCovers, removeButton, setStatus, stepper } from "../view/dom";
 import { icon } from "../view/icons";
 import { EditorMap, type MapTarget } from "../view/EditorMap";
@@ -462,7 +464,7 @@ export function setupEditor() {
   setupSheet();
   const style = setupStyle(editorMap);
   mountCameraMotion($(".panel"));
-  const refreshForms = bindForms($(".panel"), project, (path) => {
+  const refreshForms = bindForms($(".panel"), style.target, (path) => {
     if (path.startsWith("theme.")) style.changed();
     if (path === "video.view") document.dispatchEvent(new Event(VIEW3D_EVENT));
     // Open legs say what the video's camera is ("Video setting: 6").
@@ -813,6 +815,20 @@ export function setupEditor() {
   const focusSection = (at: number, target: string) => requestAnimationFrame(() =>
     list.querySelectorAll<HTMLElement>(".section-head")[at]?.querySelector<HTMLElement>(target)?.focus());
 
+  const lookActions: LookActions = {
+    project,
+    savedStyles: style.savedStyles,
+    editLook(id) {
+      showTab(1);
+      ensureSheet("half");
+      style.edit(id);
+    },
+  };
+  const endLook = lookSelect({
+    label: "Map look of the ending", none: () => "Stays as it was", main: true,
+    get: () => project().video.endLook, set: (id) => { project().video.endLook = id; notify("look"); },
+  }, lookActions);
+  $("#end-look").append(endLook);
   const actions: ItineraryActions = {
     select(selection) {
       selected = selection;
@@ -891,6 +907,7 @@ export function setupEditor() {
       notify("stops");
       focusSection(at, SECTION_MORE);
     },
+    looks: lookActions,
     videoCamera: () => project().video.camera,
     videoZoom: (index) => videoZoom(index),
     videoLegDefaults: () => { const { overlap, view3d } = project().video; return { overlap, pitch: view3d.pitch, bearing: view3d.bearing, turn: view3d.turn }; },
@@ -1418,10 +1435,18 @@ export function setupEditor() {
     editorMap.showAngle(video.view3d.mode, pitch, bearing);
   }
   const applyLook = () => {
-    editorMap.setLook(project().theme, project().video);
+    showLook();
     showEditorAngle();
     drawRoute();
   };
+  /** The map shows the look that is being edited: the Map style tab's, or the open leg's; else the video's. */
+  const showLook = () => {
+    const { looks, theme, video } = project();
+    const leg = selected?.kind === "leg" ? activeTeam().legs[selected.index] : undefined;
+    const look = document.body.dataset.tab === "style" ? style.editedLook() : lookById(project(), leg?.look ?? null);
+    editorMap.setLook((looks.length && look ? look : { theme }).theme, video, theme);
+  };
+  for (const event of ["tabchange", LOOK_EVENT]) window.addEventListener(event, showLook);
   // --- Selection: the open stop or leg, highlighted on the map ---
 
   let selected: Selection = null;
@@ -1434,6 +1459,7 @@ export function setupEditor() {
     const stops = teamStops(project(), team);
     editorMap.selectStop(selected?.kind === "stop" ? team.stopIds[selected.index] ?? null : null, reveal);
     showEditorAngle();
+    if (project().looks.length) showLook();
     markSegment();
     if (key !== shownSelection) {
       shownSelection = key;
@@ -1701,11 +1727,13 @@ export function setupEditor() {
     }
     if (change !== "geometry" && change !== "notes") for (const team of project().teams) runsSeen.set(team.id, legRuns(project(), team).map((run) => ({ ...run })));
     const retimed = change !== "notes" && retime(change);
-    if (change !== "geometry" && change !== "notes") { renderVideoSummaries(project(), photosEnabled()); drawStartView(); }
+    if (change !== "geometry" && change !== "notes") { renderVideoSummaries(project(), photosEnabled()); drawStartView(); endLook.refresh(); $("#end-look").hidden = !endingSeconds(project()); }
+    if (change !== "geometry" && change !== "notes" && change !== "load" && change !== "history") style.sync();
     switch (change) {
       case "load":
         fitNext = true;
         selected = null;
+        style.forget();
         setInsertAfter(null);
       // falls through
       case "history":

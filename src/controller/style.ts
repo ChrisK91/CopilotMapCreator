@@ -1,10 +1,14 @@
 import { readStyle, readTheme, serializeStyle } from "../model/project";
 import { notify, store } from "../model/store";
 import { LAYERS, PRESETS, applyDetail, isCustomized, languageName, nameOf, themeFromPreset, untilOf, withStreetMap } from "../model/themes";
+import { addLook, legsWith, lookById, MAIN_LOOK, removeLook } from "../model/looks";
 import type { MapTheme } from "../model/types";
 import { $, download, h, setStatus } from "../view/dom";
 import type { EditorMap } from "../view/EditorMap";
-import { VIEW3D_EVENT, renderStylePanel, showMapZoom, showStyleHints, type SavedStyle } from "../view/stylePanel";
+import { VIEW3D_EVENT, renderStylePanel, showMapZoom, showStyleHints, thumbnail, type SavedStyle } from "../view/stylePanel";
+import { icon } from "../view/icons";
+import { styleTheme } from "../view/lookField";
+import { showMenu } from "../view/popover";
 import { decompress, linkTo } from "./links";
 
 // The Map style tab: styles, detail level, fine-tuning and saved styles.
@@ -37,9 +41,15 @@ function writeSaved(list: SavedStyle[]) {
   }
 }
 
+/** Sent on `window` when the Map style tab goes over to another look. */
+export const LOOK_EVENT = "lookchange";
+
 export function setupStyle(editorMap: EditorMap) {
   const root = $("#style-panel");
-  const theme = () => store.project.theme;
+  /** The look the tab changes: one of `project.looks`, else the video's. */
+  let edited = MAIN_LOOK;
+  const editedLook = () => lookById(store.project, edited);
+  const theme = () => editedLook()?.theme ?? store.project.theme;
   let saved = readSaved();
   const zoomNow = () => editorMap.map.getZoom();
 
@@ -112,13 +122,73 @@ export function setupStyle(editorMap: EditorMap) {
   }
 
   const setTheme = (next: MapTheme) => {
-    store.project.theme = next;
+    const look = editedLook();
+    if (look) {
+      // A look keeps the name it was given; otherwise it is called after its style.
+      if ([nameOf(look.theme), PRESETS[look.theme.preset]?.label].includes(look.name)) look.name = nameOf(next);
+      look.theme = next;
+    } else store.project.theme = next;
     draw();
     notify("look");
   };
 
+  /** What the tab says of the looks: it is drawn again when that changed elsewhere (a leg got a look). */
+  const lookKey = () => JSON.stringify(store.project.looks.map(({ id, name }) => [id, name, whereShown(id)]));
+  let drawn = "";
+  const sync = () => { if (lookKey() !== drawn) draw(); };
+
+  /** Goes over to another look; the map follows. */
+  function edit(id: string) {
+    edited = id;
+    draw();
+    window.dispatchEvent(new Event(LOOK_EVENT));
+  }
+
+  /** Where a look shows: "It shows on 2 legs and in the ending." */
+  function whereShown(id: string) {
+    const legs = legsWith(store.project, id);
+    const places = [
+      legs.length ? store.project.teams.length > 1 || legs.length > 3 ? `on ${legs.length} leg${legs.length === 1 ? "" : "s"}` : `on ${legs.map(({ leg }) => `leg ${leg + 1}`).join(", ")}` : "",
+      store.project.video.endLook === id ? "in the ending" : "",
+    ].filter(Boolean);
+    return places.length ? `It shows ${places.join(" and ")}.` : "Nothing shows it yet: pick it as the map look of a leg (Route tab) or of the ending (Video tab).";
+  }
+
   function draw() {
+    const { looks, theme: main } = store.project;
+    if (!editedLook()) edited = MAIN_LOOK;
+    drawn = lookKey();
     renderStylePanel(root, theme(), store.project.video, saved, {
+      chooseLook(id) {
+        edit(id);
+        root.querySelector<HTMLElement>(`[data-look="${id}"]`)?.focus({ preventScroll: true });
+      },
+      addLook(button) {
+        const styles = [...Object.entries(PRESETS).map(([id, preset]) => ({ key: id, label: preset.label, detail: preset.use })), ...saved.map(({ name }) => ({ key: `saved:${name}`, label: name, detail: "My style" }))];
+        showMenu(button, styles.map(({ key, label, detail }) => ({ label, detail, icon: icon("palette", 18), action: () => {
+          const look = addLook(store.project, label, styleTheme(store.project, saved, key)!);
+          if (!look) return;
+          edit(look.id);
+          notify("look");
+        } })), "Style of the new look");
+      },
+      renameLook() {
+        const look = editedLook();
+        const name = look && window.prompt("Name of this look:", look.name)?.trim().slice(0, 30);
+        if (!look || !name) return;
+        look.name = name;
+        draw();
+        notify("look");
+      },
+      deleteLook() {
+        const look = editedLook();
+        if (!look) return;
+        const legs = legsWith(store.project, look.id).length;
+        removeLook(store.project, look.id);
+        edit(MAIN_LOOK);
+        notify("look");
+        setStatus(`Deleted the look “${look.name}”.${legs ? ` ${legs === 1 ? "Its leg shows" : `Its ${legs} legs show`} the video's look now.` : ""}`, true);
+      },
       choosePreset(id) {
         // The place-name language is a personal choice, so it carries over.
         const next = themeFromPreset(id);
@@ -182,7 +252,7 @@ export function setupStyle(editorMap: EditorMap) {
         next.labels.lang = theme().labels.lang;
         setTheme(next);
       },
-    });
+    }, { edited, list: [{ id: MAIN_LOOK, name: "Video", theme: main, where: "" }, ...looks.map((look) => ({ ...look, where: whereShown(look.id) }))] });
     showMapZoom(root, zoomNow(), theme());
   }
 
@@ -194,6 +264,7 @@ export function setupStyle(editorMap: EditorMap) {
     // The middle place-name choice is named after the chosen language.
     const translatedLabel = root.querySelector('input[name="language"][value="english"] + span');
     if (translatedLabel) translatedLabel.textContent = languageName(theme().labels.lang);
+    root.querySelector('.look-chip[aria-checked="true"] .look-swatch')?.replaceChildren(thumbnail(theme()));
     const customized = isCustomized(theme());
     const pill = root.querySelector("#customized");
     if (customized && !pill) root.querySelector(".detail-head")?.append(h("span", { class: "pill pill-soft", id: "customized" }, "Fine-tuned"));
@@ -206,5 +277,14 @@ export function setupStyle(editorMap: EditorMap) {
 
   openStyleFromLink();
   window.addEventListener("hashchange", openStyleFromLink);
-  return { draw, changed };
+  return {
+    draw, changed, edit, sync,
+    /** Another trip: the tab starts with the video's look. */
+    forget: () => { edited = MAIN_LOOK; },
+    savedStyles: () => saved,
+    /** The look the tab changes; null: the video's. */
+    editedLook: () => editedLook() ?? null,
+    /** What the panel's inputs write into: the project, with the look the tab changes as its theme. */
+    target: () => ({ ...store.project, theme: theme() }),
+  };
 }

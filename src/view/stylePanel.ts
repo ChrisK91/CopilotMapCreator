@@ -1,9 +1,11 @@
 import { CONTOUR_SPACINGS } from "../model/contours";
 import { FADE_RANGE, HILL_LIGHTS, LABEL_LANGUAGES, LAYERS, LAYER_IDS, MAX_ZOOM, PRESETS, TOP_RANGE, goneFrom, isCustomized, languageName, swatchOf, themeFromPreset, untilOf, type Detail, type Imagery, type LayerId } from "../model/themes";
+import { MAX_LOOKS, MAX_LOOK_OFFSET, MAX_LOOK_SECONDS } from "../model/looks";
 import type { Easing, MapTheme, VideoSettings } from "../model/types";
 import { EXAGGERATION_RANGE, HEIGHT_SMOOTHING, MAX_ARC, MAX_PITCH, TILT_PITCH, terrainOn, type View3DMode } from "../model/view3d";
 import { curveChip } from "./curvePicker";
 import { h } from "./dom";
+import { startWords } from "./lookField";
 import { icon } from "./icons";
 
 // The Map style tab. Up top: a gallery of styles, a detail level and the label language, enough
@@ -29,6 +31,12 @@ export interface StylePanelActions {
   chooseStreetMap(id: string): void;
   /** Tilts the map and switches its 3D terrain on. */
   showTerrain(): void;
+  /** Shows and changes another look of the video ("main": its own). */
+  chooseLook(id: string): void;
+  /** Adds a look: the menu of styles opens at the button. */
+  addLook(button: HTMLElement): void;
+  renameLook(): void;
+  deleteLook(): void;
   /** Back to the chosen style and detail level, dropping fine-tuning. */
   reset(): void;
 }
@@ -38,6 +46,65 @@ export interface SavedStyle {
   theme: MapTheme;
 }
 
+/** The looks of the video, its own first, and which of them the tab changes. */
+export interface LookTabs {
+  edited: string;
+  list: { id: string; name: string; theme: MapTheme; where: string }[];
+}
+
+/**
+ * Which look the tab changes, once the video has more than one. Everything under it belongs to that look, and what
+ * they all share (place names, projection, 3D) only shows with the video's own.
+ */
+function lookBar({ edited, list }: LookTabs, video: VideoSettings, actions: StylePanelActions) {
+  if (list.length < 2) return null;
+  const now = list.find((look) => look.id === edited)!;
+  const main = now === list[0];
+  const change = video.lookChange;
+  const value = h("span", { class: "more-value" });
+  const seconds = h("input", { type: "range", min: 0, max: MAX_LOOK_SECONDS, step: 0.5, value: change.seconds, "data-bind": "video.lookChange.seconds", "aria-label": "Seconds a look takes to fade in" });
+  const offset = h("input", { type: "range", min: -MAX_LOOK_OFFSET, max: MAX_LOOK_OFFSET, step: 0.5, value: change.offset, "data-bind": "video.lookChange.offset", "aria-label": "When a look starts to fade in" });
+  const curve = h("input", { type: "hidden", value: change.curve, "data-bind": "video.lookChange.curve" });
+  const [takes, starts] = [h("output", { class: "until-value" }), h("output", { class: "until-value" })];
+  const show = () => {
+    takes.textContent = Number(seconds.value) ? `${seconds.value} s` : "at once";
+    const at = Number(offset.value);
+    starts.textContent = `${at ? `${Math.abs(at)} s ` : ""}${startWords(at)}`;
+    seconds.setAttribute("aria-valuetext", takes.textContent);
+    offset.setAttribute("aria-valuetext", starts.textContent);
+    value.textContent = `${takes.textContent}, ${starts.textContent}`;
+  };
+  for (const input of [seconds, offset]) for (const type of ["input", "bindsync"]) input.addEventListener(type, show);
+  show();
+  const chip = curveChip({
+    label: "Curve of the fade", title: "How the map goes over from one look to the next",
+    get: () => curve.value as Easing,
+    set: (picked) => { curve.value = picked ?? "ease"; curve.dispatchEvent(new Event("change", { bubbles: true })); },
+  });
+  curve.addEventListener("bindsync", () => chip.sync());
+  const fold = h("details", { class: "more", id: "look-change", open: lookChangeOpen },
+    h("summary", {}, "Change between looks ", value),
+    h("label", { class: "mini-field" }, h("span", {}, "Fades in ", takes), seconds),
+    h("label", { class: "mini-field" }, h("span", {}, "Starts ", starts), offset),
+    h("div", { class: "mini-field" }, "Curve", chip, curve),
+    h("p", { class: "hint" }, "For every leg that has no change of its own."));
+  fold.addEventListener("toggle", () => { lookChangeOpen = fold.open; });
+  return h("div", { class: "look-bar" },
+    h("h2", {}, "Look"),
+    h("div", { class: "look-chips", role: "radiogroup", "aria-label": "Look to change" },
+      ...list.map((look) => h("button", { type: "button", role: "radio", class: "look-chip", "aria-checked": String(look === now), "data-look": look.id, on: { click: () => actions.chooseLook(look.id) } },
+        h("span", { class: "look-swatch", "aria-hidden": "true" }, thumbnail(look.theme)), h("span", {}, look === list[0] ? "Video" : look.name))),
+      list.length <= MAX_LOOKS ? h("button", { type: "button", class: "look-chip look-add", title: "Add a look for legs or the ending", on: { click: (event: Event) => actions.addLook(event.currentTarget as HTMLElement) } }, h("span", {}, "＋ Look")) : null),
+    h("p", { class: "hint", id: "look-hint", role: "status" }, main
+      ? "You are changing the video's look. It shows wherever a leg or the ending has none of its own."
+      : `You are changing “${now.name}”. ${now.where} Place names, text size, projection and 3D are the same in the whole video: change them with the video's look.`),
+    main ? null : h("div", { class: "inline-form" },
+      h("button", { type: "button", class: "button button-small button-ghost", on: { click: actions.renameLook } }, "Rename"),
+      h("button", { type: "button", class: "button button-small button-ghost", on: { click: actions.deleteLook } }, icon("delete", 16), "Delete look")),
+    fold);
+}
+let lookChangeOpen = false;
+
 const pct = (zoom: number) => `${(zoom / MAX_ZOOM) * 100}%`;
 
 /** Fields, woods and a snowy ridge: satellite pictures in a thumbnail, drawn so that a gallery loads nothing. */
@@ -46,7 +113,7 @@ const PICTURES = `<path d="M0 0H120V30C98 24 84 38 62 30 40 22 22 34 0 26Z" fill
     <path d="M4 14 16 5 26 12 38 3 50 13 40 11 36 17 26 16 18 12Z" fill="#dfe3e0"/><path d="M4 14 18 12 26 16 36 17 50 13 38 23 22 21Z" fill="#7d705b"/>`;
 
 /** A tiny map drawn from a look's colors: land, sea, park, town, roads, rail, a border and a route. */
-function thumbnail(theme: MapTheme) {
+export function thumbnail(theme: MapTheme) {
   const c = swatchOf(theme);
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 120 72");
@@ -207,7 +274,8 @@ function topField(top: number, bind: string) {
 /** Rows whose extra settings are open (kept across redraws). */
 const openRows = new Set<LayerId>();
 
-export function renderStylePanel(root: HTMLElement, theme: MapTheme, video: VideoSettings, saved: SavedStyle[], actions: StylePanelActions) {
+export function renderStylePanel(root: HTMLElement, theme: MapTheme, video: VideoSettings, saved: SavedStyle[], actions: StylePanelActions, looks: LookTabs) {
+  const main = looks.edited === looks.list[0].id;
   const view = video.view;
   const customized = isCustomized(theme);
   const groups = new Map<string, LayerId[]>();
@@ -231,15 +299,15 @@ export function renderStylePanel(root: HTMLElement, theme: MapTheme, video: Vide
       h("div", { class: "colors" },
         h("label", { class: "color" }, h("input", { type: "color", value: theme.land, "data-bind": "theme.land" }), h("span", {}, "Land")),
         h("label", { class: "color" }, h("input", { type: "color", value: theme.space, "data-bind": "theme.space" }), h("span", {}, "Space (globe)"))),
-      h("label", { class: "field field-row" }, h("span", { class: "field-label" }, "Text size"),
+      !main ? null : h("label", { class: "field field-row" }, h("span", { class: "field-label" }, "Text size"),
         h("input", { type: "range", min: 0.8, max: 1.5, step: 0.05, value: theme.labels.size, "data-bind": "theme.labels.size" }))),
     h("div", { class: "layer-group" },
       h("h3", {}, "Route"),
       h("div", { class: "switches" },
         h("label", { class: "switch" }, h("input", { type: "checkbox", checked: theme.effects.glow, "data-bind": "theme.effects.glow" }), h("span", {}, "Glow")),
         h("label", { class: "switch" }, h("input", { type: "checkbox", checked: theme.effects.casing, "data-bind": "theme.effects.casing" }), h("span", {}, "Outline")),
-        h("label", { class: "switch" }, h("input", { type: "checkbox", checked: theme.effects.routeOnTop, "data-bind": "theme.effects.routeOnTop" }), h("span", {}, "Route over place names"))),
-      h("p", { class: "hint" }, "Layer order: by default the map's place names lie over the route, so towns stay readable. Switch it on to keep the route unbroken.")),
+        !main ? null : h("label", { class: "switch" }, h("input", { type: "checkbox", checked: theme.effects.routeOnTop, "data-bind": "theme.effects.routeOnTop" }), h("span", {}, "Route over place names"))),
+      !main ? null : h("p", { class: "hint" }, "Layer order: by default the map's place names lie over the route, so towns stay readable. Switch it on to keep the route unbroken.")),
     h("div", { class: "inline-form" },
       h("button", { type: "button", class: "button button-small", on: { click: actions.saveStyle } }, "☆ Save as my style"),
       customized ? h("button", { type: "button", class: "button button-small button-ghost", on: { click: actions.reset } }, "↺ Back to the style") : null));
@@ -247,7 +315,8 @@ export function renderStylePanel(root: HTMLElement, theme: MapTheme, video: Vide
   // The toggle event comes later than the click: a redraw in between would shut the fold again.
   fineTune.querySelector("summary")?.addEventListener("click", () => { fineTuneOpen = !fineTune.open; });
 
-  root.replaceChildren(
+  const nodes = [
+    lookBar(looks, video, actions),
     h("h2", {}, "Style"),
     gallery(theme, saved, actions),
     h("p", { class: "hint", id: "terrain-hint" }, "Mountains can also stand up from the map. ",
@@ -260,6 +329,7 @@ export function renderStylePanel(root: HTMLElement, theme: MapTheme, video: Vide
       detail("minimal", "Minimal", "Coastlines, borders and big names only. The route stands out most."),
       detail("balanced", "Balanced", "Rivers, parks, main roads and towns."),
       detail("detailed", "Detailed", "Everything, including glaciers, ferries, small roads, peaks, stations, districts and streets when zoomed in.")),
+    ...(main ? [
     h("h2", {}, "Place names"),
     h("div", { class: "segmented", role: "radiogroup", "aria-label": "Place names" },
       ...([["local", "Local"], ["english", languageName(theme.labels.lang)], ["both", "Both"]] as const).map(([value, label]) =>
@@ -272,16 +342,17 @@ export function renderStylePanel(root: HTMLElement, theme: MapTheme, video: Vide
     h("div", { class: "segmented", role: "radiogroup", "aria-label": "Projection" },
       h("label", {}, h("input", { type: "radio", name: "view", value: "flat", checked: view === "flat", "data-bind": "video.view" }), h("span", {}, "Flat map")),
       h("label", {}, h("input", { type: "radio", name: "view", value: "globe", checked: view === "globe", "data-bind": "video.view" }), h("span", {}, "Globe"))),
-    view3dSection(video),
+    view3dSection(video)] : []),
     fineTune,
-  );
+  ];
+  root.replaceChildren(...nodes.filter((node) => node !== null));
   showStyleHints(root, theme, video);
 }
 
 /** What only some looks need to say. 3D terrain is no part of a style, so one that colors by height only offers it, while the flat map lies there without it. */
 export function showStyleHints(root: HTMLElement, theme: MapTheme, video: VideoSettings) {
   root.querySelector<HTMLElement>("#satellite-hint")!.hidden = !theme.layers.satellite.show;
-  root.querySelector<HTMLElement>("#terrain-hint")!.hidden = !theme.layers.heightColors.show || video.view === "globe" || terrainOn(video);
+  root.querySelector<HTMLElement>("#terrain-hint")!.hidden = !root.querySelector(".view3d") || !theme.layers.heightColors.show || video.view === "globe" || terrainOn(video);
 }
 
 let view3dOpen = false;

@@ -74,7 +74,7 @@ export function stepper(options: { value: number; min: number | (() => number); 
     setValue(next);
     onChange(next);
   };
-  input.addEventListener("change", () => set(skipZero ? (input.value === "" || !Number.isFinite(Number(input.value)) ? previous : Number(input.value)) : Number(input.value) || minOf()));
+  input.addEventListener("change", () => set(skipZero ? (input.value === "" || !Number.isFinite(Number(input.value)) ? previous : Number(input.value)) : input.value === "" || !Number.isFinite(Number(input.value)) ? minOf() : Number(input.value)));
   // Limits can depend on other settings: the browser's own arrow keys need them as they are now.
   input.addEventListener("focus", () => { input.min = String(minOf()); input.max = String(maxOf()); });
   // − and + are drawn, not typed: font glyphs sit low in the box (Archivo's by about 1.4 px).

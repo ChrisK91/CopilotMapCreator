@@ -1,5 +1,7 @@
 import { ARROW_STEADY, usesShape } from "../model/project";
 import type { Project } from "../model/types";
+import { lookById } from "../model/looks";
+import { nameOf } from "../model/themes";
 import { endingSeconds } from "../model/ending";
 import { endingWords } from "./endingField";
 import { isStandardFine } from "./markerShape";
@@ -33,7 +35,7 @@ export function renderVideoSummaries(project: Project, photos: boolean) {
   const { video, timing } = project;
   const outro = endingSeconds(project);
   const values: Record<string, string> = {
-    ending: `Opening ${seconds(video.intro)}${video.intro > 0 && video.startView ? " on your view" : ""} · ending ${seconds(outro)}${outro > 0 ? `${video.outro === null ? " (auto)" : ""}${endingWords(project)}` : ""}${video.stats && outro > 0 ? " · distance card" : ""}${video.endHold !== 1 ? ` · last frame ${video.endHold} s` : ""}`,
+    ending: `Opening ${seconds(video.intro)}${video.intro > 0 && video.startView ? " on your view" : ""} · ending ${seconds(outro)}${outro > 0 ? `${video.outro === null ? " (auto)" : ""}${endingWords(project)}${video.endLook ? `, look ${lookById(project, video.endLook)?.name ?? nameOf(project.theme)}` : ""}` : ""}${video.stats && outro > 0 ? " · distance card" : ""}${video.endHold !== 1 ? ` · last frame ${video.endHold} s` : ""}`,
     route: [
       { show: "Route shown", faint: "Route faint", hide: "Drawn as it goes" }[video.routeAhead],
       video.traveler.smooth > 0 ? (video.traveler.smooth > 50 ? "marker very smooth" : video.traveler.smooth > 20 ? "marker smooth" : "marker rounded") : "marker exact",

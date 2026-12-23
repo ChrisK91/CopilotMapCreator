@@ -13,6 +13,9 @@ import { cutCandidates, partTeam } from "../model/parts";
 import { sectionsOf, type Section } from "../model/sections";
 import type { CameraKey, Leg, LegMode, MapPicture, Project, Stop, Team, VideoCamera, VideoSettings } from "../model/types";
 import { drop, h, previewCovers, removeButton, segmented, stepper } from "./dom";
+import { lookChangeFold, lookSelect, type LookActions } from "./lookField";
+import { changesAt, lookById } from "../model/looks";
+import { nameOf } from "../model/themes";
 import { cardGroup, cardRow, cardSwitch, forgetCard, itemCard, openCard, type CardKind } from "./itemCard";
 import type { ItemMoments } from "../model/itemMoment";
 import { icon, type IconName } from "./icons";
@@ -141,6 +144,8 @@ export interface ItineraryActions {
   runSeconds(index: number): number;
   /** Makes a leg this many seconds longer (by hand from then on). */
   lengthen(index: number, seconds: number): void;
+  /** The map looks a leg can show. */
+  looks: LookActions;
   /** Trip clock: the fields of the times of leg `index` (of its run), and what a change of them did (controller/legTimes.ts). */
   legTimes(index: number): { element: HTMLElement; refresh(): void };
 }
@@ -1146,6 +1151,8 @@ function legPills(leg: Leg, index: number, states: LegStates, actions: Itinerary
   if (leg.cameraStops.length) pills.push({ kind: "detours", text: String(leg.cameraStops.length), said: plural(leg.cameraStops.length, "camera detour"), glyph: "alt_route" });
   if (leg.keys.length) pills.push({ kind: "moves", text: String(leg.keys.length), said: plural(leg.keys.length, "camera move"), glyph: "videocam" });
   if (leg.waits.length) pills.push({ kind: "waits", text: String(leg.waits.length), said: plural(leg.waits.length, "wait"), glyph: "hourglass_empty" });
+  const look = lookById(actions.looks.project(), leg.look);
+  if (look) pills.push({ kind: "look", text: look.name, said: `Map look: ${look.name}`, glyph: "palette" });
   return { pills, busy, warn: failed || noTrack };
 }
 
@@ -1191,6 +1198,17 @@ function legBody(team: Team, leg: Leg, index: number, states: LegStates, actions
   const body = legDetails(leg, index, actions, team.legs[actions.runStart(index)], drawFoldValue);
   const key = drawerKey(team.id, index);
   const run = actions.runOf(index);
+  // The map's look on this leg, and how it changes where it does.
+  const lookChanged = () => { refreshLook(); actions.legChanged(index, false); };
+  const lookField = lookSelect({ label: "Map look", none: () => `Video (${nameOf(actions.looks.project().theme)})`, get: () => leg.look, set: (id) => { leg.look = id; lookChanged(); } }, actions.looks);
+  const lookFold = lookChangeFold(leg, lookFoldOpen, (open) => { lookFoldOpen = open; }, lookChanged, actions.looks);
+  const refreshLook = () => {
+    lookField.refresh();
+    lookFold.refresh();
+    lookFold.hidden = !changesAt(team.legs, actions.runStart(index));
+  };
+  refreshLook();
+  legRefreshers.add({ root: lookField, run: refreshLook });
   // Named by its stops: on phones the drawer covers the list that would tell which leg it is.
   const drawer = legDrawer(body, ends(), closeLegSettings);
   legRefreshers.add({ root: drawer, run: () => { drawer.querySelector(".drawer-title")!.textContent = ends(); } });
@@ -1205,11 +1223,15 @@ function legBody(team: Team, leg: Leg, index: number, states: LegStates, actions
     run ? h("p", { class: "hint leg-run-note" }, `Part of one leg from ${run.from} to ${run.to} through bend points: its look, camera and motion apply to all of it${run.endsAtBend ? ", and it pauses only at the end" : ""}.`) : null,
     h("p", { class: noteClass, "data-leg-note": index, role: "status" }, note, states.failed.has(index) ? " " : null, states.failed.has(index) ? retryButton() : null),
     leg.mode === "gpx" ? h("label", { class: "file-button" }, gpxInput, leg.track ? `GPX loaded (${leg.track.length} points) · replace` : "Load GPX track for this leg") : null,
-    h("div", { class: "leg-info" }, h("div", { class: "leg-info-item" }, h("span", { class: "field-label" }, times ? "Times" : "Duration"), duration), body.pauseItem, body.eventItem()),
+    h("div", { class: "leg-info" }, h("div", { class: "leg-info-item" }, h("span", { class: "field-label" }, times ? "Times" : "Duration"), duration), body.pauseItem, body.eventItem(),
+      editTarget("look", h("div", { class: "leg-info-item leg-look" }, h("span", { class: "field-label" }, "Map look"), lookField, lookFold))),
     opener,
     drawer,
   );
 }
+
+/** Whether the leg cards show how the look changes (kept for the next leg). */
+let lookFoldOpen = false;
 
 /** The open drawer moves when the picture changes between the map and the video. */
 let placeDrawer = () => {};
