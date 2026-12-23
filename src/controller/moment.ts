@@ -11,13 +11,12 @@ import { syncRun } from "../model/runs";
 import { notify, store } from "../model/store";
 import type { CameraStop } from "../model/types";
 import { editWaits, nextWait, waitTimes } from "../model/waits";
-import { setStatus } from "../view/dom";
+import { drop, setStatus } from "../view/dom";
 import type { IconName } from "../view/icons";
 import type { CardKind } from "../view/itemCard";
 
 // What can be added at a moment of the video, and why not: camera moves, waits, detours, camera switches and
-// points. "Add at 0:27.2" (computers, controller/addMenu.ts) and the Moment bar (phones, controller/player.ts)
-// offer the same, with the same rules and the same words for what can't go there.
+// points. "Add at 0:27.2" (phones: "Add" in the preview; controller/addMenu.ts) and the map's menu offer them.
 
 /** Camera moves, waits, detours or switches changed in the dock: the editor redraws its list. */
 export const MOVES_EVENT = "camera-moves-changed";
@@ -48,12 +47,9 @@ export interface Item {
 
 export interface Add {
   icon: IconName;
-  /** On the Moment bar's button and in the menu, with its line. */
-  words: string;
+  /** In the menu, with its line. */
   label: string;
   detail: string;
-  title: string;
-  class: string;
   run(): Item | null;
 }
 export interface Offer<Spot = never> { spot?: Spot; adds: Add[]; why?: string }
@@ -99,8 +95,7 @@ export function moveOffer(now: Now): Offer<Extract<MoveSpot, { ok: true }>> {
   const leg = team.legs[spot.leg];
   if (leg.keys.length >= MAX_CAMERA_KEYS) return { adds: [], why: `Leg ${spot.leg + 1} already has ${MAX_CAMERA_KEYS} camera moves.` };
   return { spot, adds: [{
-    icon: "videocam", words: "Camera move", label: "Camera move", detail: "Keeps the video's zoom until you change it",
-    title: "Add a camera move here: it keeps the zoom you see; change it once added", class: "move-add",
+    icon: "videocam", label: "Camera move", detail: "Keeps the video's zoom until you change it",
     run() {
       // The new move keeps the zoom on screen, so nothing jumps.
       const before = [...leg.keys].reverse().find((candidate) => candidate.at < spot.at);
@@ -121,10 +116,8 @@ export function waitOffer(now: Now): Offer<Extract<WaitSpot, { ok: true }>> {
   const team = store.project.teams[spot.team];
   const leg = team.legs[spot.leg];
   const { seconds } = nextWait;
-  const who = store.project.teams.length > 1 ? team.name : "the marker";
   return { spot, adds: [{
-    icon: "hourglass_empty", words: `Wait ${seconds} s`, label: `Wait ${seconds} s`, detail: "The marker stops here; the leg keeps its length",
-    title: `Stop ${who} here for ${seconds} s; change the length once added`, class: "wait-add",
+    icon: "hourglass_empty", label: `Wait ${seconds} s`, detail: "The marker stops here; the leg keeps its length",
     run() {
       const carried = editWaits(leg, (waits) => { waits.push({ at: spot.at, seconds, note: "" }); }, spot.seconds);
       syncRun(store.project, team, spot.leg);
@@ -170,20 +163,17 @@ export function detourOffer(now: Now): Offer<Extract<StopSpot, { ok: true }>> {
   ];
   const adds: Add[] = [];
   if (view) adds.push({
-    icon: "alt_route", words: "Hold view", label: "Hold this view", detail: `The camera goes to what you see for ${STOP_HOLD} s, then back`,
-    title: `Camera detour: hold this view for ${STOP_HOLD} s, then back to the route`, class: "stop-hold",
+    icon: "alt_route", label: "Hold this view", detail: `The camera goes to what you see for ${STOP_HOLD} s, then back`,
     run: () => add({ at: spot.at, hold: STOP_HOLD, flyIn: STOP_FLY, flyOut: STOP_FLY,
       view: { look: "place", center: [round(view.center[0], 6), round(view.center[1], 6)], zoom: round(view.zoom, 2), pitch: round(view.pitch, 1), bearing: round(view.bearing, 1) } }),
   });
   if (followsOne) adds.push({
-    icon: "zoom_in", words: "Zoom in", label: "Zoom in", detail: `Closer to the marker for ${ZOOM_STOP.hold} s, then back`,
-    title: `Camera detour: zoom in on the marker for a moment (${ZOOM_STOP.hold} s), then back`, class: "stop-zoom",
+    icon: "zoom_in", label: "Zoom in", detail: `Closer to the marker for ${ZOOM_STOP.hold} s, then back`,
     run: () => add({ at: spot.at, hold: ZOOM_STOP.hold, flyIn: STOP_FLY, flyOut: STOP_FLY, view: { look: "marker", zoomBy: ZOOM_STOP.by } }),
   });
   // Only while the marker waits at a stop: the camera circles it, starting on arrival.
   if (followsOne && pause !== null) adds.push({
-    icon: "360", words: "Circle", label: "Circle the stop", detail: "While the marker waits here, then back",
-    title: "Camera detour: circle the stop while the marker waits, then fly back", class: "stop-orbit",
+    icon: "360", label: "Circle the stop", detail: "While the marker waits here, then back",
     run() {
       // A camera step in the same pause would play under the circle: the circle replaces it.
       const replaced = replaceShot(project, team, spot.leg);
@@ -215,7 +205,7 @@ export function dropSwitch(now: Now) {
   const { video } = store.project;
   const here = followHere(now)?.here;
   if (!here) return;
-  video.switches.splice(video.switches.indexOf(here), 1);
+  drop(video.switches, here);
   tidySwitches(video);
   changed();
 }

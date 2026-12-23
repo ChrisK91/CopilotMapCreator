@@ -118,8 +118,8 @@ test("leg drawer: glance card, tabs, J/K from leg to leg, Back, beside the list 
   await expect(event).toBeFocused();
 });
 
-// Camera moves, detours and waits are one-line cards: one open at a time; play shows each in the video, on a phone with the Moment bar on it.
-test("leg cards: one open at a time, kept when the list is drawn again, edited in Preview → Moment", async ({ app: page }) => {
+// Camera moves, detours and waits are one-line cards: one open at a time; play shows each in the video, on a phone with its card under the bar.
+test("leg cards: one open at a time, kept when the list is drawn again, edited in the preview", async ({ app: page }) => {
   test.setTimeout(90_000);
   const project: any = trip();
   Object.assign(project.teams[0].legs[1], { mode: "flight", duration: 8, hold: 2,
@@ -152,21 +152,21 @@ test("leg cards: one open at a time, kept when the list is drawn again, edited i
   await closePreview(page);
   await expect(moves.locator(".item-card > details").nth(0)).toHaveAttribute("open", "");
 
-  // Where the preview covers the editor it opens paused at the move with its card in the Moment bar; its change shows on return, the card still open.
+  // Where the preview covers the editor it opens paused at the move with its card under the bar; its change shows on return, the card still open.
   await page.setViewportSize(COVERED);
-  const bar = page.locator("#move-bar");
+  const bar = page.locator("#phone-card");
   await watch(moves);
-  await expect(bar.locator(".stop-title")).toContainText("Move 1 ·");
+  await expect(bar.locator(".phone-title")).toContainText("Move 1 ·");
   await expect(page.locator("#play-button")).toHaveAttribute("aria-label", "Play");
   await bar.locator('button[aria-label="More Zoom of move 1"]').click();
   await closePreview(page);
   await expect(moves.locator(".card-detail").nth(0)).toContainText("zoom 7.5");
   await expect(moves.locator(".item-card > details").nth(0)).toHaveAttribute("open", "");
   await watch(detours);
-  await expect(bar.locator(".stop-title", { hasText: "Camera detour 1 ·" })).toBeVisible();
+  await expect(bar.locator(".phone-title", { hasText: "Camera detour 1 ·" })).toBeVisible();
   await closePreview(page);
   await openLegPanel(leg, "Timing");
   await watch(waits);
-  await expect(bar.locator(".stop-title", { hasText: "Wait 1 ·" })).toBeVisible();
+  await expect(bar.locator(".phone-title", { hasText: "Wait 1 ·" })).toBeVisible();
   await closePreview(page);
 });

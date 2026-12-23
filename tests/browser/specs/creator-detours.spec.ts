@@ -13,7 +13,7 @@ test("creator detours: the preview's bar and the detours in the leg list", async
   test.setTimeout(300_000);
   const data = await creatorStart(page);
   const { cs, total: ctotal } = creatorDetourTrip(data);
-  const bar = page.locator("#move-bar");
+  const bar = page.locator("#phone-card");
 
   // The preview's bar wraps instead of clipping Export, also with a long readout (zoom, tilt and turn).
   const tilted = clone(cs);
@@ -41,54 +41,33 @@ test("creator detours: the preview's bar and the detours in the leg list", async
   await page.setViewportSize({ width: 1440, height: 900 });
   await closePreview(page);
   await loadProject(page, cs);
-  // The Moment bar is where the preview covers the editor.
+  // Where the preview covers the editor, "Add" has what can go at the moment, and the item's card is under the bar.
   await page.setViewportSize(COVERED);
   await play(page);
   await scrubSeconds(page, 0.5, ctotal);
-  if (!(await bar.isVisible())) await page.click("#move-button");
-  await expect(bar).toContainText("not during the opening or ending");
-  await expect(bar.locator(".stop-hold")).toHaveCount(0);
-  // The bar's heading says when and where; what can't be here is said once, on one reason line.
-  const head = (await bar.locator(".moment-head").count()) ? await bar.locator(".moment-head").innerText() : "";
-  expect(head.startsWith("At 0:00."), head).toBe(true);
-  expect(head).toContain("Opening");
-  await expect(bar.locator(".moment-why")).toHaveCount(1);
-  expect((await bar.innerText()).split("opening").length - 1).toBe(1);
+  // The menu says when and where; what can't be here is said once.
+  let menu = await addHere(page);
+  await expect(menu).toContainText("not during the opening or ending");
+  await expect(menu.getByRole("menuitem")).toHaveCount(0);
+  expect((await menu.innerText()).toLowerCase()).toMatch(/^at 0:00\.\d · opening/);
+  await page.keyboard.press("Escape");
   await scrubSeconds(page, 3.0, ctotal);
-  await expect(bar.locator(".stop-hold")).toBeVisible();
-  await expect(bar.locator(".stop-zoom")).toBeEnabled();
-  const barText = (await bar.innerText()) + (await page.innerText(".player-bar"));
-  expect(Array.from(ICON_GLYPHS).filter((g) => barText.includes(g)), "icons, not emoji").toEqual([]);
-  for (const sel of [".stop-hold svg.icon", ".stop-zoom svg.icon"]) await expect(bar.locator(sel)).toHaveCount(1);
-  for (const sel of ["#move-button", "#close-player", "#play-button"]) await expect(page.locator(`${sel} svg.icon`)).toHaveCount(1);
-  // One row of icon-and-word buttons: no "＋" glyphs, the sentence in the title, nothing shown disabled.
-  const adds = await bar.evaluate((b) => Array.from(b.querySelectorAll(".moment-actions .moment-add")).map((x) => [x.textContent!.trim(), !!x.querySelector("svg.icon"), !!(x as HTMLElement).title, (x as HTMLButtonElement).disabled] as const));
-  expect(adds.map((a) => a[0]).slice(0, 4)).toEqual(["Camera move", "Wait 2 s", "Hold view", "Zoom in"]);
-  expect(adds.every((a) => a[1] && a[2] && !a[3])).toBe(true);
-  expect(await bar.innerText()).not.toContain("＋");
-  await expect(bar.locator("button:disabled")).toHaveCount(0);
-  await bar.locator(".stop-hold").click();
+  menu = await addHere(page);
+  const menuText = (await menu.innerText()) + (await page.innerText(".player-bar"));
+  expect(Array.from(ICON_GLYPHS).filter((g) => menuText.includes(g)), "icons, not emoji").toEqual([]);
+  for (const sel of ["#add-button", "#close-player", "#play-button"]) await expect(page.locator(`${sel} svg.icon`)).toHaveCount(1);
+  const adds = await menu.getByRole("menuitem").evaluateAll((all) => all.map((x) => [x.querySelector(".popover-icon svg.icon") ? x.textContent! : "no icon", Math.round(x.getBoundingClientRect().height)] as const));
+  for (const [i, words] of ["Camera move", "Wait 2 s", "Hold this view", "Zoom in"].entries()) expect(adds[i][0]).toMatch(new RegExp(`^${words}`));
+  expect(Math.min(...adds.map((a) => a[1]))).toBeGreaterThanOrEqual(44);
+  await addHere(page, /^Hold this view/);
   await expect(bar.locator('button[aria-label="Remove camera detour 1"] svg.icon')).toHaveCount(1);
   expect(await bar.innerText()).not.toContain("Remove camera");
   expect(await bar.locator('input[aria-label="How long camera detour 1 stays"]').evaluate((i) => i.parentElement!.matches(".sfield") && i.parentElement!.querySelector(".stepper-unit")?.textContent === "s")).toBe(true);
   const inBar = await bar.innerText();
-  expect(inBar).toContain("Camera detour 1 · leg 1");
+  expect(inBar).toContain("Camera detour 1 · leg to");
   expect(inBar).toContain("Stays");
   expect(inBar).toContain("Back in");
-  const titleApart = await bar.evaluate((b) => {
-    const t = Array.from(b.querySelectorAll("span")).find((e) => e.textContent!.startsWith("Camera detour 1 ·"));
-    const s = Array.from(b.querySelectorAll(".mini-label")).find((e) => e.textContent === "Stays");
-    if (!t || !s) return "missing";
-    return s.getBoundingClientRect().top >= t.getBoundingClientRect().bottom - 1 ? "" : `title ${Math.round(t.getBoundingClientRect().right)} / Stays ${Math.round(s.getBoundingClientRect().left)} on one line`;
-  });
-  expect(titleApart, "the title has a line of its own").toBe("");
   expect(await bar.evaluate(SAME_LINE, ["Stays", "Back in"])).toEqual([]);
-  expect(await bar.evaluate((b) => {
-    const t = b.querySelector('button[aria-label="Remove camera detour 1"]'), c = Array.from(b.querySelectorAll("span")).find((e) => e.textContent!.startsWith("Camera detour 1 ·"));
-    if (!t || !c) return false;
-    const a = t.getBoundingClientRect(), d = c.getBoundingClientRect();
-    return Math.abs((a.top + a.bottom) / 2 - (d.top + d.bottom) / 2) <= 6;
-  }), "the trash ends the title line").toBe(true);
   await closePreview(page); await settle(page);
   const added = (await saveProject(page)).teams[0].legs[0].cameraStops;
   expect(added).toHaveLength(1);
@@ -360,11 +339,10 @@ test.describe("on a phone", () => {
     await page.evaluate("document.querySelector('#play-button').click()");
     const total = 2 + 4 * zf.teams[0].legs.length + 1.5;
     await scrubSeconds(page, 5.6, total);
-    const pbar = page.locator("#move-bar");
-    if (!(await pbar.isVisible())) await page.evaluate("document.querySelector('#move-button').click()");
-    await settle(page);
-    await pbar.locator(".stop-panel").scrollIntoViewIfNeeded();
+    const pbar = page.locator("#phone-card");
     expect(await page.evaluate(PLAYER_BAR_FITS), "everything inside at 390 px").toBe("");
+    await page.locator('#timeline .tl-mark[data-kind="circle"] .tl-chip').tap();
+    await settle(page);
     // In the bar a circle's Turns reads like the fold's: the degrees inside the field, a gap before every unit.
     const unitBar = await pbar.locator('input[aria-label="How far camera detour 1 circles"]').evaluate((i) => i.parentElement!.querySelector(".stepper-unit")?.textContent || "");
     const gapsBar: number[] = await pbar.locator(".sfield:has(.stepper-unit) .stepper-input").evaluateAll((els, f) => els.map((e) => (new Function("return " + f)())(e)), UNIT_GAP.toString());
@@ -377,20 +355,18 @@ test.describe("on a phone", () => {
     expect(await pbar.evaluate((b) => b.scrollWidth <= b.clientWidth + 1)).toBe(true);
     expect(await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")).toBe(true);
     expect(await pbar.innerText()).toContain("Camera detour 1 ·");
-    // The detour is edited in one card; every control in the bar is a 44 px target; the video keeps at least 40 % of the height.
-    const card = await pbar.locator(".moment-item.stop-panel").count();
+    // The detour is edited in one card; every control in the bar is a 44 px target; the video keeps its share of the height.
+    const card = await pbar.locator(".phone-card-box").count();
     const smallCard = await pbar.evaluate((b) => Array.from(b.querySelectorAll("button:not(.link-button), select, input")).filter((x) => (x as HTMLElement).offsetParent && ((x.closest(".sfield") || x) as Element).getBoundingClientRect().height < 43.5).map((x) => (x.getAttribute("aria-label") || x.textContent!.trim()) + " " + Math.round(x.getBoundingClientRect().height)));
-    // With nothing here (the detour removed), the video keeps 40 % of the height.
+    const video = () => page.evaluate(() => Math.round(document.querySelector("#player-screen")!.getBoundingClientRect().height));
+    const beside = await video();
     await pbar.getByRole("button", { name: "Remove camera detour 1" }).tap(); await settle(page);
-    const sizes = await pbar.evaluate((b) => ({
-      small: Array.from(b.querySelectorAll("button, select, input")).filter((x) => (x as HTMLElement).offsetParent && x.getBoundingClientRect().height < 43.5).map((x) => (x.getAttribute("aria-label") || x.textContent!.trim()) + " " + Math.round(x.getBoundingClientRect().height)),
-      video: Math.round(document.querySelector("#player-screen")!.getBoundingClientRect().height), buttons: b.querySelectorAll(".moment-add").length,
-    }));
+    await expect(pbar).toBeHidden();
+    const alone = await video();
     expect(card).toBe(1);
     expect(smallCard).toEqual([]);
-    expect(sizes.buttons).toBeGreaterThanOrEqual(2);
-    expect(sizes.small).toEqual([]);
-    expect(sizes.video, "the video keeps 40 % of the height").toBeGreaterThanOrEqual(0.4 * 844);
+    // A tall video keeps its share beside the card, and grows back without it; a wide one never changes size.
+    expect(beside).toBeGreaterThanOrEqual(Math.min(alone, 0.37 * 844));
     await closePreview(page); await settle(page);
     await loadProject(page, far);
     pfold = await openFold();

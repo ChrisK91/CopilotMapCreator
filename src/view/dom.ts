@@ -135,6 +135,12 @@ export function segmented<T extends string>(options: { value: T; label: string; 
   return Object.assign(root, { setValue, get: value });
 }
 
+/** Takes an item out of its list; nothing when it isn't there (`splice(-1, 1)` would take the last). */
+export function drop<T>(list: T[], item: T) {
+  const at = list.indexOf(item);
+  if (at >= 0) list.splice(at, 1);
+}
+
 /** A phone or small tablet (touch, small screen): export defaults to 720p there. */
 export const isPhone = () => navigator.maxTouchPoints > 0 && Math.min(window.screen.width, window.screen.height) < 820;
 

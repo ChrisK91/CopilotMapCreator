@@ -51,14 +51,34 @@ export function renderTip(root: HTMLElement, project: Project, actions: Partial<
     root.hidden = true;
     return;
   }
-  root.hidden = false;
   const action = tip.action && actions[tip.action.run];
+  fillTip(root, tip.text, action ? { label: tip.action!.label, run: () => { markTip(tip.id); action(); } } : null, () => { markTip(tip.id); renderTip(root, project); });
+}
+
+function fillTip(root: HTMLElement, text: string, action: { label: string; run(): void } | null, close: () => void) {
+  root.hidden = false;
   root.replaceChildren(
     h("span", { class: "tip-icon", "aria-hidden": "true" }, "💡"),
-    h("p", {}, tip.text),
-    ...(action ? [h("button", { type: "button", class: "button button-small", on: { click: () => { markTip(tip.id); action(); } } }, tip.action!.label)] : []),
+    h("p", {}, text),
+    ...(action ? [h("button", { type: "button", class: "button button-small", on: { click: action.run } }, action.label)] : []),
     h("button", {
       type: "button", class: "icon-button", title: "Got it", "aria-label": "Dismiss hint",
-      on: { click: () => { markTip(tip.id); renderTip(root, project); } },
+      on: { click: close },
     }, icon("close", 18)));
+}
+
+/** Phones: what a larger screen has. Shown once with a way to take the trip there; afterwards the timeline's key keeps the line. */
+export const LARGER_SCREEN = "On a larger screen you can drag items and see a leg close up.";
+const LARGER = "larger-screen";
+let largerShown = false;
+export const largerScreenSeen = () => largerShown || dismissed().has(LARGER);
+/** Shows that hint in `root`, unless it was shown before. */
+export function largerScreenTip(root: HTMLElement, save: () => void): boolean {
+  if (largerScreenSeen()) return false;
+  largerShown = true;
+  markTip(LARGER);
+  const close = () => { root.hidden = true; };
+  // A trip lives only in this browser: the file is how it gets there.
+  fillTip(root, `${LARGER_SCREEN} Take the trip along as a file.`, { label: "Save as file", run: () => { save(); close(); } }, close);
+  return true;
 }

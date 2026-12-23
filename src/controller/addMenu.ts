@@ -5,10 +5,10 @@ import { icon } from "../view/icons";
 import { showMenu, showPanel, type MenuItem } from "../view/popover";
 import { detourOffer, dropSwitch, followFrom, followHere, moveOffer, pointsHere, reasons, waitOffer, whereOf, type Add, type Item, type Now } from "./moment";
 
-// "Add at 0:27.2" in the dock (computers): everything that can go at the play head, and what is there already.
-// What is added or picked opens in the panel, where its card has the rest.
+// "Add at 0:27.2" in the dock (phones: "Add" in the preview): everything that can go at the play head, and what is
+// there already. What is added or picked opens in the panel, or under a phone's bar, where its card has the rest.
 
-/** The points row of the Moment bar and of the menu's panel: a team, how many, why, and what it got here (with a trash can). */
+/** The points row of the menu's panel: a team, how many, why, and what it got here (with a trash can). */
 export function pointsRow(points: NonNullable<ReturnType<typeof pointsHere>>, value: number, on: { team(id: string): void; value(value: number): void; done(): void }) {
   const team = h("select", { class: "player-follow", "aria-label": "Team that gets the points", on: { change: () => on.team(team.value) } },
     ...points.racing.map((other) => h("option", { value: other.id, selected: other === points.team }, other.name))) as HTMLSelectElement;

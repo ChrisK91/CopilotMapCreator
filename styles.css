@@ -435,8 +435,8 @@ svg.icon { flex: none; }
 .stepper-with-words { display: inline-flex; align-items: center; gap: 8px; }
 .stepper-words { font-size: var(--text-sm); color: var(--muted); white-space: nowrap; }
 /* A circle's turn in words is long ("90° clockwise (the map turns anticlockwise)"): it wraps on a narrow screen. */
-.camera-stop .stepper-with-words, .move-bar .stepper-with-words { min-width: 0; }
-.camera-stop .stepper-words, .move-bar .stepper-words { white-space: normal; }
+.camera-stop .stepper-with-words { min-width: 0; }
+.camera-stop .stepper-words { white-space: normal; }
 .formats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
 .formats label { position: relative; display: grid; justify-items: center; align-content: start; gap: 3px; padding: 10px 4px; border: 2px solid var(--line); border-radius: var(--radius); background: var(--card); cursor: pointer; text-align: center; }
 .formats input { position: absolute; opacity: 0; }
@@ -559,8 +559,8 @@ svg.icon { flex: none; }
 .view-switch { flex: none; }
 .view-switch label { flex: none; }
 .view-switch span { min-width: 58px; padding: 5px 12px; font-size: var(--text-md); }
-.view-switch input:disabled + span { opacity: 0.4; cursor: not-allowed; }
-.button-close { display: none; }
+.segmented input:disabled + span { opacity: 0.4; cursor: not-allowed; }
+.button-close, .bar-hint { display: none; }
 @container player (max-width: 1204px) { .player-bar .wide-only { display: none; } }
 @container player (max-width: 950px) { .player-bar .mid-only { display: none; } }
 .player-info { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; padding: 0 12px 8px; }
@@ -573,49 +573,54 @@ svg.icon { flex: none; }
 .time-total:disabled { text-decoration: none; cursor: default; }
 .range-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 0 12px 10px; font-size: var(--text-md); }
 .range-bar[hidden] { display: none; }
-.move-bar { max-height: 45vh; overflow-y: auto; }
 .range-text { font-family: var(--mono); color: var(--muted); }
 .bar-break { flex-basis: 100%; height: 0; }
-/* A camera detour in the preview's bar: a title line (trash at its end), then label + stepper pairs that wrap as wholes, then its notes. */
-.stop-panel { flex-basis: 100%; min-width: 0; display: grid; gap: 8px; }
+/* The points row of "Add at …": a team, how many and why, then what was given here with its trash can. */
 .stop-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .stop-chip { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 4px 10px; border: var(--border-soft) solid var(--line); border-radius: var(--radius-pill); color: var(--ink); }
 .stop-title .remove-button { margin-left: auto; flex: none; }
-.stop-pairs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; min-width: 0; }
-.stop-pair { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
-.move-bar .bar-note { min-width: 0; flex: 1 1 10rem; max-width: 18rem; }
-/* The Moment bar (phones): a heading with the live time and where it is, the controls, and one line of reasons for what can't be here. */
-.moment-head { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; padding-top: 2px; }
-.moment-time { font: 700 var(--text-base) var(--mono); color: var(--ink); }
-.moment-where { font: 500 var(--text-sm) var(--mono); color: var(--muted); min-width: 0; }
-.moment-why { flex-basis: 100%; display: flex; align-items: flex-start; gap: 6px; margin: 0; min-width: 0; font: 500 var(--text-sm) var(--font); color: var(--muted); }
-.moment-why .icon { flex: none; margin-top: 1px; }
-/* One row of icon-and-word buttons, one per kind that can be added here; "From here" is a labelled select chip. */
-.moment-actions { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
-.moment-actions .button { gap: 6px; }
-.moment-actions .button[aria-expanded="true"] { outline: 2px solid var(--ink); outline-offset: -2px; }
-.moment-follow { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; min-width: 0; padding: 0 4px 0 10px; border: 2px solid var(--ink); border-radius: var(--radius-pill); background: var(--card); color: var(--ink); font: 700 var(--text-md) var(--font); }
-.moment-follow select { min-height: 28px; min-width: 0; max-width: 150px; border: var(--border-soft) solid var(--field-line); border-radius: var(--radius-pill); padding: 0 8px; background: var(--card); color: var(--ink); font: 500 var(--text-md) var(--font); }
-.moment-points { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.moment-points { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 @media (max-width: 760px), (max-height: 500px) {
-  .moment-actions .button, .moment-follow, .moment-points .button, .moment-points select { min-height: 44px; }
-  .moment-actions .button { flex: 1 1 auto; justify-content: center; }
-  .moment-follow { flex: 1 1 200px; padding: 0 0 0 12px; }
-  .moment-follow select { flex: 1; min-height: 44px; max-width: none; }
+  .points-panel :is(.button, select, input, .stepper-button, .sfield) { min-height: 44px; }
+  .points-panel :is(.stepper-button, .remove-button) { min-width: 44px; min-height: 44px; }
 }
-/* The item at this moment, in one card: its title line (trash at its end), then label + control pairs and notes. */
-.moment-item { background: var(--card); padding: 10px 12px; border: var(--border-soft) solid var(--line); border-radius: var(--radius); }
-.moment-item .stop-chip { padding: 0; border: 0; font-family: var(--font); font-weight: 700; }
-.moment-item .stop-pair .bar-note { flex: 1 1 10rem; }
-@media (max-width: 760px), (max-height: 500px) {
-  .moment-item { padding: 10px; }
-  .moment-item .stop-pairs { display: grid; gap: 8px; }
-  .moment-item .stop-pair { display: grid; grid-template-columns: 64px auto 1fr; align-items: center; gap: 8px; }
-  .moment-item .stop-pair .bar-note, .moment-item .stop-pair select { grid-column: 2 / -1; min-height: 44px; max-width: none; }
-  .moment-item .remove-button { min-width: 44px; min-height: 44px; }
-  .moment-item .stepper-button, .moment-item .sfield { height: 44px; }
-  .moment-item .stepper-button { width: 40px; }
-}
+/* The card of the item picked on a phone's bar (controller/phoneCard.ts): a title, a row per value with 44 px − and +, what to do with it. */
+.phone-card { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 12px max(12px, env(safe-area-inset-bottom)); background: var(--paper); }
+.phone-card[hidden] { display: none; }
+.phone-card-box { display: grid; gap: 8px; padding: 2px 10px 10px; border: 1.5px solid var(--ink); border-radius: var(--radius-lg); background: var(--card); }
+.phone-title { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 44px; }
+.phone-title strong { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: var(--text-base); line-height: 1.25; }
+.phone-title .icon { flex: none; }
+.phone-what { margin: -6px 0 0; font-size: var(--text-sm); color: var(--muted); }
+.phone-row { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; gap: 8px; }
+.phone-row[hidden] { display: none; }
+.phone-label { font-size: var(--text-md); font-weight: 700; }
+.phone-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
+.phone-controls :is(.bar-note, select) { flex: 1 1 auto; width: 100%; max-width: none; min-width: 0; min-height: 44px; }
+.phone-controls .stepper-with-words { min-width: 0; }
+.phone-controls .stepper-words { min-width: 0; white-space: normal; }
+.phone-card :is(.stepper-button, .sfield) { height: 44px; }
+.phone-card .stepper-button { width: 44px; }
+.phone-card .stepper-button[aria-disabled="true"] { opacity: 0.4; }
+.phone-card .sfield { min-width: 76px; }
+.phone-card .stepper-input { width: 72px; }
+.phone-card .sfield:has(.stepper-unit) .stepper-input { width: 4ch; }
+.phone-time { padding: 0; font: 500 var(--text-md)/1 var(--mono); cursor: default; }
+.phone-card :is(.button, .phone-auto) { min-height: 44px; }
+.phone-card :is(.wait-longer, .orbit-fix) { padding-block: 6px; }
+.phone-card .segmented { flex: 1; }
+.phone-card .segmented span { padding-block: 10px; }
+.phone-more { display: grid; gap: 8px; }
+.phone-more > summary { display: list-item; width: 100%; padding: 10px 0; }
+.phone-more[open] > * + * { margin-top: 8px; }
+.phone-actions { display: flex; gap: 8px; margin-top: 2px; }
+.phone-round { display: grid; flex: none; place-items: center; width: 44px; height: 44px; padding: 0; border: 2px solid var(--ink); border-radius: 50%; background: var(--card); color: var(--ink); cursor: pointer; }
+.phone-round.phone-close { margin-right: -8px; border-color: transparent; background: none; }
+.phone-play { flex: 1; min-width: 0; padding: 0 8px; white-space: nowrap; }
+.phone-card .phone-tip { grid-template-columns: auto 1fr auto; margin: 10px 0 0; }
+.phone-card .phone-tip[hidden] { display: none; }
+.phone-tip .button { grid-area: 2 / 2; justify-self: start; }
+.phone-card .phone-tip .icon-button { grid-area: 1 / 3; width: 44px; height: 44px; margin: -8px -6px -8px 0; }
 .award-list { display: grid; gap: 6px; }
 .award-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .award-row input[type=text] { min-width: 0; }
@@ -626,7 +631,7 @@ svg.icon { flex: none; }
 .award-row .keep-together input[type=text] { flex: 1 1 6rem; }
 /* Phones: the move button is its icon alone, so the player bar keeps to two rows. */
 @media (max-width: 480px) { .wide-only { display: none; } }
-#range-button[aria-pressed="true"], #move-button[aria-expanded="true"], #closeup-button[aria-expanded="true"] { background: var(--ink); color: var(--paper); }
+#range-button[aria-pressed="true"], #closeup-button[aria-expanded="true"] { background: var(--ink); color: var(--paper); }
 .export-status { margin: 0; color: var(--muted); font-size: var(--text-md); }
 .export-status:empty { display: none; }
 
@@ -751,7 +756,7 @@ a.menu-item { display: block; color: inherit; text-decoration: none; }
 .timeline { --team: 0px; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; padding: 4px 12px 10px; }
 .timeline.has-teams { --team: 148px; }
 .timeline > * { grid-column: 1; }
-.timeline-tracks { position: relative; display: grid; cursor: pointer; touch-action: pan-y; user-select: none; }
+.timeline-tracks { -webkit-tap-highlight-color: transparent; position: relative; display: grid; cursor: pointer; touch-action: pan-y; user-select: none; }
 .timeline-rows { display: grid; gap: 6px; }
 .timeline-ruler { position: relative; height: 18px; margin: 0 1.5px 2px calc(var(--team) + 1.5px); overflow: hidden; border-bottom: 1px solid var(--line); font: 500 var(--text-xs) var(--mono); color: var(--muted); }
 .timeline-tick { position: absolute; bottom: 0; height: 5px; border-left: 1px solid var(--field-line); }
@@ -953,11 +958,11 @@ a.menu-item { display: block; color: inherit; text-decoration: none; }
 .closeup-plane .playhead-line { top: 14px; bottom: 0; }
 /* The bar's leg that is close up. */
 .segment.is-closeup::before { content: ""; position: absolute; inset: auto 0 0; z-index: 1; height: 4px; background: var(--ink); pointer-events: none; }
-/* Computers have "Add at …" and the close-up; where the preview covers the editor there is the Moment bar. */
+/* Where the preview covers the editor there is no close-up, and "Add" is only in the preview. */
 .add-here { font-variant-numeric: tabular-nums; }
-@media (max-width: 760px), (max-height: 500px) { .add-here, #closeup-button, .leg-closeup, #items-button { display: none; } }
+@media (max-width: 760px), (max-height: 500px) { .map-area:not([data-view="video"]) .add-here, #closeup-button, .leg-closeup, #items-button { display: none; } }
 @media (min-width: 760.02px) and (min-height: 500.02px) {
-  #move-button, #move-bar { display: none; }
+  #phone-card { display: none; }
   /* In a low window the picture keeps its share and the close-up scrolls. */
   .map-area:has(.leg-closeup:not([hidden])) .picture-area { min-height: 40vh; }
   .dock:has(.leg-closeup:not([hidden])) { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 0; }
@@ -1350,7 +1355,7 @@ details[open] > .card-line .card-chevron { transform: rotate(180deg); }
 .detour-control select { flex: 1; min-width: 0; width: 100%; }
 .stop-map-turn { flex: 1 1 6em; min-width: 0; margin: 0; }
 .camera-stop .stop-note { margin: 0; }
-.camera-stop .hint-warn svg.icon, .move-bar .orbit-note svg.icon { vertical-align: -3px; margin-right: 4px; }
+.camera-stop .hint-warn svg.icon, .phone-card .orbit-note svg.icon { vertical-align: -3px; margin-right: 4px; }
 .stop-use { display: inline-flex; align-items: center; gap: 4px; }
 .stop-more > summary { margin: 0; }
 .stop-more[open] { display: grid; gap: 6px; }
@@ -1465,33 +1470,65 @@ details[open] > .card-line .card-chevron { transform: rotate(180deg); }
   [data-view="video"] .dock { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 12px max(8px, env(safe-area-inset-bottom)); }
   [data-view="video"] .player-bar, [data-view="video"] .player-tools { display: contents; }
   [data-view="video"] .timeline { flex: 1 1 100%; order: 1; min-width: 0; }
-  [data-view="video"] :is(.player-follow, .player-tools > :not(#parts-button)) { order: 2; }
+  [data-view="video"] :is(.player-follow, .player-tools > *) { order: 2; }
   [data-view="video"] :is(.range-bar, .player-info, .share-video) { flex: 1 1 100%; order: 3; padding: 0; }
   [data-view="video"] .player-bar :is(.button, #play-button) { min-height: 44px; }
   [data-view="video"] .player-bar select { min-height: 44px; }
   [data-view="video"] .player-bar :is(.button-round, #play-button) { width: 44px; min-width: 44px; }
-  [data-view="video"] .player-tools > :not(#parts-button) { flex: 1 1 auto; padding: 0 10px; }
+  [data-view="video"] .player-tools > * { flex: 1 1 auto; padding: 0 10px; }
   [data-view="video"] .button-close { display: inline-grid; }
   [data-view="video"] .view-switch, .player-info .camera-zoom { display: none; }
   [data-view="video"] .time { margin-right: auto; }
-  /* The bar is the position slider: the open team's legs, as tall as a finger needs. The whole of it seeks, so
-     nothing on it can be tapped; the play head has a knob in place of the bubble. */
+  /* The bar is the position slider: the open team's legs, as tall as a finger needs, with its marks. A drag anywhere on
+     it seeks and a tap picks what is there; nothing on it can be dragged. The play head has a knob in place of the bubble. */
   [data-view="video"] .timeline { grid-template-columns: minmax(0, 1fr); padding: 0; }
   [data-view="video"] .timeline.has-teams { --team: 26px; }
-  [data-view="video"] :is(.timeline-head, .timeline-key, .timeline-detail, .timeline-guide, .timeline-ruler, .timeline-lane, .timeline-strip, .timeline-sections, .timeline-row:not(.is-active), .timeline-team-name, .timeline-team-total, .segment-handle) { display: none; }
+  [data-view="video"] :is(.timeline-head, .timeline-key, .timeline-detail, .timeline-guide, .timeline-ruler, .timeline-sections, .timeline-row:not(.is-active), .timeline-team-name, .timeline-team-total, .segment-handle) { display: none; }
   [data-view="video"] .timeline-team { margin-right: 4px; padding-left: 0; border-left: 0; }
   [data-view="video"] .timeline-tracks { padding: 5px 0 3px; touch-action: none; }
   [data-view="video"] .timeline-plane { display: block; }
+  [data-view="video"] .timeline-lane { height: 32px; margin-bottom: 0; border-bottom: 0; }
+  [data-view="video"] .timeline-strip { height: 30px; margin-top: 2px; }
+  [data-view="video"] .tl-mark.is-point { top: 4px; height: 24px; margin-left: -12px; }
+  [data-view="video"] .tl-mark::before { content: ""; position: absolute; inset: -8px -10px; }
+  [data-view="video"] .timeline-lane .stop-mark { top: auto; }
+  [data-view="video"] .stop-mark::before { inset: -26px 0 0 -20px; }
+  [data-view="video"] .stop-mark .tl-chip { left: -12px; bottom: 4px; }
+  [data-view="video"] .tl-chip { width: 24px; height: 24px; }
+  [data-view="video"] .tl-chip .icon, [data-view="video"] .timeline-strip .tl-chip .icon { width: 16px; height: 16px; }
+  [data-view="video"] .move-tick::after { left: 11px; top: 24px; height: 4px; }
+  [data-view="video"] .tl-cluster { top: 4px; height: 24px; min-width: 24px; line-height: 24px; }
+  [data-view="video"] .tl-cluster::before { content: ""; position: absolute; inset: -8px -10px; }
+  [data-view="video"] .tl-value { display: none; }
+  /* The picked item's card scrolls in what the picture leaves. */
+  [data-view="video"] .picture-area { min-height: min(38dvh, 100vw / var(--picture-shape, 1.78)); }
   [data-view="video"] .timeline-track { height: 44px; }
   [data-view="video"] :is(.plane-out, .plane-range) { top: 5px; bottom: 3px; }
   [data-view="video"] .playhead-line { top: 0; bottom: 0; }
   [data-view="video"] .playhead-bubble { top: -4px; width: 16px; height: 16px; padding: 0; transform: translateX(-50%); overflow: hidden; background: var(--accent); color: transparent; border: 2px solid var(--on-map); box-shadow: var(--shadow-map); }
 }
+/* Upright, the bar sits right under the picture; with a card open it takes the place of the tools. */
+@media (max-width: 760px) and (min-height: 500.02px) {
+  [data-view="video"] .picture-area { flex: 0 1 calc(100vw / var(--picture-shape, 1.78)); }
+  .map-area[data-view="video"] { background: var(--paper); }
+  /* A tall video needs the room. */
+  .map-area[data-view="video"]:not(.is-tall) .bar-hint { display: block; flex: 1 1 100%; order: 4; margin: 6px 0 0; }
+  .map-area:has(.phone-card:not([hidden])) .dock :is(.player-tools > *, .player-follow, .player-info, .bar-hint) { display: none; }
+}
 /* On its side there is little height: everything to press in one row, the bar and one line of words under it. */
 @media (max-height: 500px) {
-  [data-view="video"] :is(.player-follow, .player-tools > :not(#parts-button)) { order: 0; flex: none; }
+  [data-view="video"] :is(.player-follow, .player-tools > *) { order: 0; flex: none; }
   [data-view="video"] .player-bar select { flex: none; width: 88px; padding-left: 10px; }
   [data-view="video"] .player-info { flex-wrap: nowrap; }
+  [data-view="video"] .picture-area { min-height: 0; }
+  [data-view="video"] .timeline-lane { height: 28px; }
+  [data-view="video"] .timeline-strip { height: 24px; margin-top: 0; }
+  [data-view="video"] .timeline-strip .tl-mark.is-point { top: 0; }
+  .map-area:has(.phone-card:not([hidden])) .player-info { display: none; }
+  /* The picked item's card is beside the picture. */
+  .map-area[data-view="video"]:has(.phone-card:not([hidden])) { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) 356px; }
+  [data-view="video"] .dock { grid-area: 2 / 1 / 3 / -1; }
+  [data-view="video"] .phone-card { grid-area: 1 / 2; padding: 8px; }
   [data-view="video"] .export-status { overflow: hidden; font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
 }
 
@@ -1585,8 +1622,12 @@ details[open] > .card-line .card-chevron { transform: rotate(180deg); }
 .segmented.is-inherited input:checked + span { background: var(--paper); color: var(--muted); box-shadow: none; outline: 1.5px dashed var(--muted); outline-offset: -1px; }
 .segmented.is-inherited input:focus-visible + span { outline: 3px solid var(--focus); }
 /* Segments as wide as their words, so four of them fit a phone; in the drawer they fill their column. */
+@media (max-width: 760px) { #overlap-field { grid-template-columns: 1fr; } }
 .segmented-fit label { flex: 1 1 auto; }
 .segmented-fit span { padding-inline: 8px; white-space: nowrap; }
+/* When a camera move happens around its point: a line of its own, as wide as the card. */
+.key-timing .segmented { flex: 1; }
+.key-timing:has(> .segmented[hidden]) { display: none; }
 
 /* Sections over the journey bar */
 .timeline-sections { grid-area: sections; position: relative; height: 18px; margin: 0 1.5px 4px; }

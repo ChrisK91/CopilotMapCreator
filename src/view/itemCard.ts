@@ -64,7 +64,7 @@ export interface CardOptions {
   data: Record<string, unknown>;
   /** "Move 1 · 30 %" and "zoom 9 (Region) · takes 2 s". */
   says: () => { title: string; detail: string };
-  /** Shows the item in the video (phones: in the preview, with the Moment bar on it). */
+  /** Shows the item in the video (phones: in the preview, with its card under the bar). */
   watch: () => void;
 }
 
@@ -89,7 +89,7 @@ export function itemCard(options: CardOptions, ...body: (HTMLElement | null)[]) 
     const says = options.says();
     title.textContent = says.title;
     detail.textContent = says.detail;
-    preview.title = previewCovers() ? "Edit in Preview → Moment" : "Show in the video";
+    preview.title = previewCovers() ? "Edit in the preview" : "Show in the video";
     preview.setAttribute("aria-label", `${preview.title}: ${says.title}`);
   };
   refresh();

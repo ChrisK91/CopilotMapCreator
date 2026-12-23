@@ -2,17 +2,17 @@ import { MODES, MODE_ORDER } from "../model/modes";
 import { freeKeyAt, insertKey, movePlay, takeView } from "../model/cameraKeys";
 import { zoomName } from "../model/cameraPresets";
 import { MAX_AWARDS } from "../model/points";
-import { editWaits, freeWaitAt, MAX_WAITS, nextWait, WAIT_NOTE, waitCost, waitWords } from "../model/waits";
+import { editWaits, freeWaitAt, gaveLonger, longerBy, MAX_WAITS, nextWait, WAIT_NOTE, waitCost, waitWords } from "../model/waits";
 import { waitMost } from "../model/timelineEdit";
 import { onPlayhead, playhead, type PictureView } from "../model/playhead";
-import { cleanMark, LEG_SECONDS, MAX_CAMERA_KEYS, MAX_STOP_PHOTOS, MAX_TEAMS, sharedWith, teamStops, type JoinOption } from "../model/project";
+import { cleanMark, MAX_CAMERA_KEYS, MAX_STOP_PHOTOS, MAX_TEAMS, sharedWith, teamStops, type JoinOption } from "../model/project";
 import { formatClock, type LegTimes } from "../model/clock";
 import { projectDuration, totalDuration } from "../model/timeline";
 import { cutCandidates, partTeam } from "../model/parts";
 import { sectionsOf, type Section } from "../model/sections";
 import type { CameraKey, Leg, LegMode, MapPicture, Project, Stop, Team, VideoCamera, VideoSettings } from "../model/types";
-import { h, previewCovers, removeButton, segmented, stepper } from "./dom";
-import { cardGroup, forgetCard, itemCard, openCard } from "./itemCard";
+import { drop, h, previewCovers, removeButton, segmented, stepper } from "./dom";
+import { cardGroup, forgetCard, itemCard, openCard, type CardKind } from "./itemCard";
 import type { ItemMoments } from "../model/itemMoment";
 import { icon, type IconName } from "./icons";
 import { stopsField } from "./stopsField";
@@ -83,8 +83,8 @@ export interface ItineraryActions {
   cardKey(index: number): string;
   /** Where the video shows each of the leg's moves, detours and waits (video seconds, or null: it doesn't play). */
   moments(index: number): ItemMoments;
-  /** Shows the video at a time, paused (phones: the preview, with the Moment bar on what is there). */
-  editInPreview(time: number): void;
+  /** Shows the video at a time, paused (phones: the preview, with the item's card under the bar). */
+  editInPreview(time: number, leg: number, kind: CardKind, index: number): void;
   /** Plays a stretch of the video (seconds of the whole video). */
   playStretch(span: { from: number; to: number }): void;
   /** The leg's end stop, a starting place for a camera stop's view. */
@@ -552,7 +552,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
       // The tab's one hint. With every team in view, one leg can't steer the camera alone: say what still counts.
       h("p", { class: "hint field-wide" }, actions.followsAll()
         ? "The camera keeps every team in view: this leg's camera can widen the frame, its zoom is the closest it goes. Its tilt and turn apply when the camera follows this team (Video tab)."
-        : `Moves change how the camera follows; detours take it away and bring it back. ${previewCovers() ? "Play on a card, or Moment in the preview, edits them as you watch." : "“Add at …” under the map puts one at the play head."}`),
+        : `Moves change how the camera follows; detours take it away and bring it back. ${previewCovers() ? "Play on a card, or a tap on the bar in the preview, edits them as you watch." : "“Add at …” under the map puts one at the play head."}`),
       endsAtBend ? null : movesOn,
       endsAtBend ? null : (shot = shotField(leg, index, lead ?? leg, leadIndex, actions, () => stops.refresh())),
       actions.freeView() ? angleFields(leg, index, actions, inherits) : null),
@@ -617,7 +617,7 @@ function pointsField(leg: Leg, index: number, actions: ItineraryActions) {
         on: { change: () => { award.note = note.value.trim(); changed(); } } });
       return h("div", { class: "award-row" }, when, value,
         h("span", { class: "keep-together" }, note,
-          removeButton(`Remove award ${k + 1}`, () => { leg.points.splice(leg.points.indexOf(award), 1); draw(); changed(); })));
+          removeButton(`Remove award ${k + 1}`, () => { drop(leg.points, award); draw(); changed(); })));
     }));
   };
   add.addEventListener("click", () => {
@@ -628,7 +628,7 @@ function pointsField(leg: Leg, index: number, actions: ItineraryActions) {
   });
   draw();
   return h("div", { class: "field field-wide", "data-edit": "points" }, h("span", { class: "field-label" }, "Points"), list, add,
-    h("p", { class: "hint" }, `Points this team wins or loses on this leg, shown in the leaderboard; a note shows as a banner. 100 % = on arrival. To place them at an exact moment, use ${previewCovers() ? "Moment in the preview" : "“Add at …” under the map"}.`));
+    h("p", { class: "hint" }, `Points this team wins or loses on this leg, shown in the leaderboard; a note shows as a banner. 100 % = on arrival. To place them at an exact moment, use ${previewCovers() ? "Add in the preview" : "“Add at …” under the map"}.`));
 }
 
 /**
@@ -785,12 +785,13 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
       } });
     const timing = moveTiming(key, `move ${k + 1}`, changed);
     return itemCard({ leg: cardLeg, kind: "move", index: k, class: "camera-key", data: { "data-key": k }, says: () => says(key, k),
-      watch: () => { const at = actions.moments(index).moves[k]; if (at != null) actions.editInPreview(at); } },
+      watch: () => { const at = actions.moments(index).moves[k]; if (at != null) actions.editInPreview(at, index, "move", k); } },
       h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "At"), atStepper, leg.waits.length ? h("span", { class: "hint moves-in-time", title: "This leg has waits: moves are placed in its time, so a move can happen while the marker waits." }, "of the leg's time") : null,
         removeButton(`Remove move ${k + 1}`, () => { leg.keys.splice(k, 1); forgetCard(cardLeg); changed(); draw(); }, "key-remove")),
       h("div", { class: "key-line" }, h("label", { class: "switch" }, zoomBox, h("span", {}, "Zoom")), zoomStepper),
       h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "Looks at"), target),
-      h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "Takes"), timing.takes, timing.anchors),
+      h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "Takes"), timing.takes),
+      h("div", { class: "key-line key-timing" }, h("span", { class: "mini-label" }, "Timing"), timing.anchors),
       placeForm,
       angleRow,
       h("div", { class: "key-line move-tools" }, useView, play));
@@ -823,9 +824,6 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
   wrapper.refresh();
   return wrapper;
 }
-
-/** Legs made longer for their waits, how long the way takes again and the leg's seconds then: the offer comes back only for what is still missing. */
-const givenBack = new WeakMap<Leg, { way: number; seconds: number }>();
 
 /**
  * Waits along the leg (expert): the marker stops on the way for some seconds while the video and
@@ -860,27 +858,19 @@ function waitsField(leg: Leg, index: number, actions: ItineraryActions, movesCha
     costs.forEach((cost) => cost());
   };
   let costs: (() => void)[] = [];
-  /** Seconds the leg is short of, for the marker to travel as fast as without waits. */
-  const missing = () => {
-    const seconds = actions.runSeconds(index);
-    const given = givenBack.get(leg);
-    const way = given && Math.abs(given.seconds - seconds) < 0.06 ? given.way : seconds;
-    const asked = leg.waits.reduce((sum, wait) => sum + wait.seconds, 0);
-    return { way, longer: Math.round(Math.min(way + asked - seconds, LEG_SECONDS.max - seconds) * 10) / 10 };
-  };
   /** What the wait does to the leg, and the way out for those who want the leg to get longer instead (not with the trip clock, whose times say how long a leg is). */
   const costLine = (k: number) => {
     const words = h("span");
     const longer = h("button", { type: "button", class: "link-button wait-longer", on: { click: () => {
-      const { way, longer: by } = missing();
-      givenBack.set(leg, { way, seconds: actions.runSeconds(index) + by });
+      const by = longerBy(leg, actions.runSeconds(index));
+      gaveLonger(leg, actions.runSeconds(index), by);
       actions.lengthen(index, by);
       // The list was drawn again: the keyboard goes on at the card.
       document.querySelector<HTMLElement>(".leg.is-open .leg-waits details[open] > summary")?.focus({ preventScroll: true });
     } } });
     costs.push(() => {
       words.textContent = `${waitWords(leg.waits, k, actions.runSeconds(index))} `;
-      const { longer: by } = missing();
+      const by = longerBy(leg, actions.runSeconds(index));
       longer.hidden = by < 0.05 || Boolean(actions.schedule());
       longer.textContent = `Make the leg ${by}\u00a0s longer`;
     });
@@ -888,7 +878,7 @@ function waitsField(leg: Leg, index: number, actions: ItineraryActions, movesCha
   };
   const waitRow = (wait: Leg["waits"][number], k: number) => itemCard({ leg: cardLeg, kind: "wait", index: k, class: "camera-key leg-wait", data: { "data-wait": k },
       says: () => ({ title: `Wait ${k + 1} · ${Math.round(wait.at * 100)} %`, detail: `${wait.seconds} s${wait.note ? ` · “${wait.note}”` : ""}` }),
-      watch: () => { const at = actions.moments(index).waits[k]; if (at != null) actions.editInPreview(at); } },
+      watch: () => { const at = actions.moments(index).waits[k]; if (at != null) actions.editInPreview(at, index, "wait", k); } },
       h("div", { class: "key-line" }, h("span", { class: "mini-label" }, "At"),
         stepper({ value: Math.round(wait.at * 100), min: 5, max: 95, step: 5, unit: "%", label: `Where wait ${k + 1} is, in % of the way`,
           onChange: (value) => change(() => {
@@ -964,7 +954,7 @@ function shotField(leg: Leg, index: number, lead: Leg, leadIndex: number, action
   const dropOrbit = () => {
     const circle = orbit();
     if (!circle) return false;
-    lead.cameraStops.splice(lead.cameraStops.indexOf(circle), 1);
+    drop(lead.cameraStops, circle);
     return true;
   };
   // The explanation only matters once a camera step or a circle is chosen.

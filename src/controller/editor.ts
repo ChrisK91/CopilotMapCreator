@@ -27,7 +27,6 @@ import { legRuns, syncRun, tidyRuns } from "../model/runs";
 import { cutDepartures, partTeam } from "../model/parts";
 import { canStartSection, joinSection, moveSection, renameSection, sectionsFromDays, setSectionTitle, sectionsOf, startSection, tidyMessage, tidySections } from "../model/sections";
 import { MAX_CAMERA_STOPS, pauseEndsVideo, playingStops, reconcileStops, replaceShot, stopHiddenSeconds, timedStops } from "../model/cameraStops";
-import { followAt } from "../model/follow";
 import { nextWait, runSeconds } from "../model/waits";
 import { setupSearch } from "./search";
 import { setupGuide } from "./guide";
@@ -44,7 +43,7 @@ import { pickImage, pickImages } from "../view/images";
 import { MOMENT_EVENT, PICK_EVENT, PLAY_EVENT, SECTION_TEAM_EVENT, SEEK_EVENT, SHOW_EVENT, WATCH_EVENT } from "./player";
 import { setupCloseup } from "./closeup";
 import { MOVES_EVENT, moveOffer, reasons, waitOffer, type Add, type Item, type Now } from "./moment";
-import { itemMoments } from "../model/itemMoment";
+import { itemMoments, whyUnseen } from "../model/itemMoment";
 import { itemId, keepPicks, onPick, openCard, pickedItem, samePick, type ItemKind } from "../view/itemCard";
 import { tidySwitches } from "../model/follow";
 import { autoZoom, markerLeaves } from "../model/camera";
@@ -54,7 +53,7 @@ import { closeLegSettings, openLegSettings, openTeamSettings, refreshOpenLegs, r
 import { showMenu, showPanel, type MenuItem } from "../view/popover";
 import { markTip, renderTip } from "../view/tips";
 import { routeData } from "../view/mapStyle";
-import { markItem, markPicked, renderTimeline } from "../view/timelineBar";
+import { markItem, markPicked, pickOnBar, renderTimeline } from "../view/timelineBar";
 import { DETOUR_KINDS, videoClock, type TimelineMark } from "../view/timelineMarks";
 import { legView, type LegItem } from "../view/legItems";
 import { videoLengthField } from "../view/videoLength";
@@ -345,7 +344,7 @@ function renderSwitches() {
         removeButton(`Remove switch ${i + 1}`, () => { video.switches.splice(i, 1); changed(); })))),
     h("p", { class: "hint" }, video.switches.length
       ? "The camera flies over to the new team in 1.5 s. Times are seconds into the video, opening included."
-      : previewCovers() ? "To switch teams during the video, pause the preview where it should happen and press Moment."
+      : previewCovers() ? "To switch teams during the video, pause the preview where it should happen and press Add."
       : "To switch teams during the video, move the play head there and press “Add at …” under the map."));
 }
 
@@ -936,7 +935,11 @@ export function setupEditor() {
     pictureView,
     cardKey: (index) => cardKey(activeTeam(), index),
     moments: (index) => (store.routes.length ? itemMoments(project(), buildTimeline(project(), store.routes, store.paths), store.activeTeam, index) : { moves: [], detours: [], waits: [] }),
-    editInPreview: (time) => document.dispatchEvent(new CustomEvent(MOMENT_EVENT, { detail: time })),
+    editInPreview(time, leg, kind, index) {
+      document.dispatchEvent(new CustomEvent(MOMENT_EVENT, { detail: time }));
+      // Where the preview covers the panel, the item's card is under the bar.
+      if (playhead.covers) pickOnPhone(store.activeTeam, leg, kind, index);
+    },
     playStretch: (span) => document.dispatchEvent(new CustomEvent(PLAY_EVENT, { detail: span })),
     runStart: (index) => legRuns(project(), activeTeam())[index]?.first ?? index,
     legPlace(index) {
@@ -958,11 +961,8 @@ export function setupEditor() {
         if (!stop) return { start: null, away: 0, skipped: "", room: null };
         let skipped = "";
         if (!playing.has(stop.id)) {
-          const follow = followAt(p.video, stop.start).to;
-          const target = p.teams.find((other) => other.id === follow);
-          skipped = target && target !== team
-            ? `Doesn't play: the camera follows ${target.name} at ${Math.floor(stop.start / 60)}:${String(Math.floor(stop.start % 60)).padStart(2, "0")} (Video tab → Camera follows).`
-            : `Skipped: ${stop.view.look === "stop" ? "circling the stop" : "zooming on the marker"} needs the camera on one team.`;
+          const why = whyUnseen(p, store.activeTeam, stop.start, stop.view.look);
+          skipped = `${why}${why.startsWith("Doesn't") ? " (Video tab → Camera follows)" : ""}.`;
         }
         // Without an ending the video stops at its last frame: how long this stop has until then.
         const room = timeline.phase(timeline.duration).outro === null ? timeline.duration - stop.start : null;
@@ -1110,6 +1110,7 @@ export function setupEditor() {
       step: lengths.step,
       pick: pickMark,
       edit: (teamIndex, legIndex, kind, index) => editFromTimeline(teamIndex, legIndex, kind, index),
+      show: showAt,
       watch: (time) => document.dispatchEvent(new CustomEvent(WATCH_EVENT, { detail: time })),
     }, held && draft() ? { item: isMark(held.item) || held.where === "closeup" ? null : held.item, value: held.value, what: held.what, scale: draft()!.scale, shift: draft()!.shift } : null);
     markSegment();
@@ -1164,6 +1165,11 @@ export function setupEditor() {
     open: (item) => editFromTimeline(item.team, item.leg, item.kind, item.index, true, false),
     says: saysTime,
   });
+  /** A phone's preview: the item is picked on the bar, which shows its team. */
+  function pickOnPhone(team: number, leg: number, kind: string, index: number) {
+    if (team !== store.activeTeam) teamActions.select(team);
+    pickOnBar({ team, id: `${kind}:${legRuns(project(), project().teams[team])[leg]?.first ?? leg}:${index}` });
+  }
   /** A mark on the bar: its card, and the moment the video shows it. */
   function pickMark(mark: TimelineMark, keyboard: boolean) {
     editFromTimeline(mark.team, mark.leg, mark.kind, mark.index ?? 0, keyboard);
@@ -1173,6 +1179,7 @@ export function setupEditor() {
   // Something added at the play head shows its card.
   document.addEventListener(PICK_EVENT, (event) => {
     const { team, leg, kind, index, focus } = (event as CustomEvent<Item & { focus: boolean }>).detail;
+    if (playhead.covers) return pickOnPhone(team, leg, kind, index);
     editFromTimeline(team, leg, kind, index, focus);
   });
   onPick(() => { drawPicked(); closeup.draw(); mapItems.draw(); });
@@ -1429,7 +1436,7 @@ export function setupEditor() {
     const add = (offer: Add, label: string, detail: string): MenuItem => ({ icon: icon(offer.icon, 18), label, detail, action: () => { markTip("map-menu"); const item = offer.run(); if (item) show(item); } });
     const at = `${Math.round(way.wayAt(spot) * 100)}\u00a0% · ${saysTime(time)}`;
     const items = [
-      ...wait.adds.map((offer) => add(offer, "Wait here", `${offer.words.replace("Wait ", "")} at ${at}`)),
+      ...wait.adds.map((offer) => add(offer, "Wait here", `${offer.label.replace("Wait ", "")} at ${at}`)),
       ...move.adds.map((offer) => add(offer, "Camera move here", at)),
     ];
     const there = (label: string, kind: "wait" | "move", k: number) => items.push({ icon: icon(kind === "wait" ? "hourglass_empty" : "videocam", 18), label: `${label} ${k + 1}`, detail: "Here already: open its card", action: () => show({ team: t, leg: first, kind, index: k, time }) });

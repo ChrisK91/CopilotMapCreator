@@ -20,6 +20,8 @@ export type MarkBand = "lane" | "bar" | "strip";
 
 export interface TimelineMark {
   kind: MarkKind;
+  /** Which one it is among the team's, also after its time or leg changed ("move:0:1": the second move of the run from leg 0). */
+  id: string;
   band: MarkBand;
   /** Where it starts, as a share of the bar: of the whole video, opening and ending included (0..1). */
   at: number;
@@ -128,7 +130,7 @@ export function timelineMarks(project: Project, t: number, timeline: Timeline): 
   const add = (kind: MarkKind, time: number, length: number, leg: number, title: string, detail: string, label: string, extra: Partial<TimelineMark> = {}) => {
     const at = time / duration;
     if (!(at >= -1e-9 && at <= 1 + 1e-9)) return;
-    marks.push({ kind, band: BANDS[kind], at: Math.max(0, at), span: Math.max(0, Math.min(1 - at, length / duration)), team: t, leg, time, length, title, detail, label, ...extra });
+    marks.push({ kind, id: `${kind}:${leg}`, band: BANDS[kind], at: Math.max(0, at), span: Math.max(0, Math.min(1 - at, length / duration)), team: t, leg, time, length, title, detail, label, ...extra });
   };
   /** The leg and the video second at a share of a run's travel. */
   const inRun = (run: { first: number; last: number }, share: number) => {
@@ -175,7 +177,7 @@ export function timelineMarks(project: Project, t: number, timeline: Timeline): 
       const length = inRun(run, span.end).time - from.time;
       const title = `Waits ${secs(wait.seconds)} on the way${wait.note ? `: “${wait.note}”` : ""}`;
       const detail = `The video goes on · ${videoClock(from.time)}`;
-      add("wait", from.time, length, from.leg, title, detail, title, { index: w });
+      add("wait", from.time, length, from.leg, title, detail, title, { index: w, id: `wait:${i}:${w}` });
     });
   });
 
@@ -186,7 +188,7 @@ export function timelineMarks(project: Project, t: number, timeline: Timeline): 
       const parts = [key.zoom !== null ? `zoom ${key.zoom} (${zoomName(key.zoom)})` : "", key.angle ? `tilt ${key.angle.pitch}°` : "", key.look ? `looks at ${key.look.name}` : ""].filter(Boolean);
       const title = `Camera move ${index + 1}`;
       const detail = [`at ${videoClock(spot.time)}`, parts.join(", ")].filter(Boolean).join(" · ");
-      add("move", spot.time, 0, spot.leg, title, detail, [title, detail].filter(Boolean).join(" · "), { index });
+      add("move", spot.time, 0, spot.leg, title, detail, [title, detail].filter(Boolean).join(" · "), { index, id: `move:${run.first}:${index}` });
     }
   }
   runs.forEach((run, i) => {
@@ -205,28 +207,44 @@ export function timelineMarks(project: Project, t: number, timeline: Timeline): 
       const title = `Camera detour · ${kind === "hold" ? stop.view.name || "a view" : kind === "zoom" ? "zoom in" : motion?.flat ? "push in" : "circle the stop"}`;
       const detail = `Stays ${secs(stop.hold)} · back on the route in ${secs(back)} · starts ${videoClock(spot.time)}`;
       const label = `Camera detour · ${what}${kind === "zoom" ? "" : ` · ${secs(stop.hold)}`}, back in ${secs(back)}`;
-      add(kind, spot.time, window, spot.leg, title, detail, label, { index, flyIn: stop.flyIn / window, flyOut: back / window });
+      add(kind, spot.time, window, spot.leg, title, detail, label, { index, id: `detour:${i}:${index}`, flyIn: stop.flyIn / window, flyOut: back / window });
     });
   });
-  for (const item of project.video.switches) {
+  for (const [k, item] of project.video.switches.entries()) {
     const who = item.follow === "all" ? null : project.teams.find((other) => other.id === item.follow);
     if (item.follow !== "all" && !who) continue;
     const label = `From ${videoClock(item.at, true)} the camera ${who ? `follows ${who.name}` : "shows every team"}`;
-    add("follow", item.at, 0, legAt(item.at), who ? `Camera follows ${who.name}` : "Camera shows every team", `From ${videoClock(item.at, true)}`, label);
+    add("follow", item.at, 0, legAt(item.at), who ? `Camera follows ${who.name}` : "Camera shows every team", `From ${videoClock(item.at, true)}`, label, { id: `follow:${k}` });
   }
 
   // Points, in the video's time (they sit at a share of a leg's travel).
   if (project.video.points && team.legs.some((leg) => leg.points.length)) {
-    for (const award of timedAwards(project, timeline)) {
-      if (award.team !== t) continue;
+    for (const [k, award] of timedAwards(project, timeline).filter((item) => item.team === t).entries()) {
       const to = place(project, team.stopIds[award.leg + 1]);
       const title = `${team.name} ${signed(award.value)}${award.note ? ` · “${award.note}”` : ""}`;
       const where = award.at >= 1 ? `On arrival${to ? ` in ${to}` : ""}` : `On the way${to ? ` to ${to}` : ""}`;
       const detail = `${where} · ${videoClock(award.time)}`;
-      add("points", award.time, 0, award.leg, title, detail, `${title} · ${detail}`, { value: signed(award.value) });
+      add("points", award.time, 0, award.leg, title, detail, `${title} · ${detail}`, { value: signed(award.value), id: `points:${k}` });
     }
   }
   return marks.sort((a, b) => a.at - b.at);
+}
+
+/** One thing on a team's bar that can be picked: a mark, a leg (joined ones count once), the opening or the ending. */
+export interface BarStep { id: string; time: number; mark?: TimelineMark; leg?: number; end?: "opening" | "ending" }
+
+/** Everything on a team's bar in the order it plays: what ‹ and › go through on a phone. `ends`: with the opening and the ending. */
+export function barSteps(project: Project, timeline: Timeline, t: number, marks = timelineMarks(project, t, timeline), ends = false): BarStep[] {
+  const team = project.teams[t];
+  if (!team?.legs.length) return [];
+  const runs = legRuns(project, team);
+  const list: BarStep[] = [
+    ...marks.filter((mark) => mark.band !== "bar").map((mark) => ({ id: mark.id, time: mark.time, mark })),
+    ...legSpans(project, timeline, t).map((span, leg) => ({ id: `leg:${leg}`, time: span.start, leg })).filter(({ leg }) => runs[leg].first === leg),
+  ];
+  list.sort((a, b) => a.time - b.time || (a.mark ? 1 : -1));
+  const end = (kind: "opening" | "ending", seconds: number, time: number): BarStep[] => (ends && seconds ? [{ id: kind, time, end: kind }] : []);
+  return [...end("opening", project.video.intro, 0), ...list, ...end("ending", project.video.outro, timeline.duration - project.video.outro)];
 }
 
 /** Groups marks whose centres are closer than `gap` pixels on a track `width` pixels wide (greedy, in order). */

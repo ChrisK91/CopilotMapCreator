@@ -8,16 +8,6 @@ import { icon } from "../view/icons";
 import { drawPlane, setupSeek } from "../view/playhead";
 import { closeMenuOf, menuIsOpen } from "../view/popover";
 import { videoClock } from "../view/timelineMarks";
-import { movePlay, moveSpan, takeView } from "../model/cameraKeys";
-import { CURVE_INFO, curveChip } from "../view/curvePicker";
-import { moveTiming } from "../view/moveTiming";
-import { moveStrip } from "../view/moveStrip";
-import { cameraCurve } from "../model/easing";
-import { editWaits, nextWait, runSeconds, WAIT_NOTE, waitTimes } from "../model/waits";
-import { fitOrbitBack, ORBIT_TURN, orbitBackText, orbitMotion, orbitNeed, timedStops, turnSide, mapTurnWords, ZOOM_STOP, type TimedStop } from "../model/cameraStops";
-import { capNote } from "../view/stopsField";
-import { zoomName } from "../model/cameraPresets";
-import { syncRun } from "../model/runs";
 import { formatTime } from "../view/itinerary";
 import { describeFrame, frameSize } from "../view/scene";
 import { heightsLoading } from "../services/elevation";
@@ -28,8 +18,10 @@ import { EXPORTED_EVENT } from "./guide";
 import { CHAPTER_MIN, chapters, markerStart, markersCsv, videoMarkers, type Clip } from "../model/markers";
 import { zip } from "../model/zip";
 import { renderExportsPanel } from "../view/exportsPanel";
-import { openAddMenu, pointsRow } from "./addMenu";
-import { detourOffer, dropSwitch, followFrom, followHere, moveOffer, MOVES_EVENT, phaseOf, pointsHere, reasons, waitOffer, whereOf, type Add, type Item, type Now } from "./moment";
+import { openAddMenu } from "./addMenu";
+import type { Now } from "./moment";
+import { setupPhoneCard } from "./phoneCard";
+import { barPick, drawPick, pickOnBar } from "../view/timelineBar";
 
 /** The timeline's Watch: play the video from a moment (whole-video seconds in `detail`). */
 export const WATCH_EVENT = "timeline-watch";
@@ -37,7 +29,7 @@ export const WATCH_EVENT = "timeline-watch";
 export const SEEK_EVENT = "timeline-seek";
 /** Something was picked on the timeline: show its moment (whole-video seconds in `detail`), leaving the previewed part when it lies outside. */
 export const SHOW_EVENT = "timeline-show";
-/** A leg's card: show the video at a moment, paused (phones: with the Moment bar on what is there). */
+/** A leg's card: show the video at a moment, paused. */
 export const MOMENT_EVENT = "edit-moment";
 /** A leg's card: play a stretch of the video (whole-video seconds: `{ from, to }`). */
 export const PLAY_EVENT = "play-stretch";
@@ -84,8 +76,6 @@ export function setupPlayer() {
   let playing = false;
   /** The trip can be shown (at least one routed leg). */
   let ready = false;
-  /** The move card's "More" fold stays as it was left when the card is redrawn. */
-  let momentMoreOpen = false;
   /** Plays and pauses at this time ("Play this move"). */
   let stopAt: number | null = null;
   let frameRequest = 0;
@@ -159,6 +149,9 @@ export function setupPlayer() {
   /** Fits the frame into the available space; the map keeps its own size, only the view is scaled. */
   function layout() {
     const { width, height } = frameSize(store.project);
+    // A phone's bar sits right under the picture, whatever its shape.
+    area.style.setProperty("--picture-shape", String(width / height));
+    area.classList.toggle("is-tall", height > width);
     if (stage.frameWidth !== width || stage.frameHeight !== height) stage.setSize(width, height);
     const scale = Math.min(screen.clientWidth / width, screen.clientHeight / height) * 0.96;
     const root = stage.root;
@@ -214,20 +207,11 @@ export function setupPlayer() {
   $("#mark-out").addEventListener("click", () => mark("out"));
   $("#clear-range").addEventListener("click", clearRange);
 
-  // --- Camera moves at the moment on screen ---
+  // --- The play head's moment, and what can go there ---
 
-  const moveBar = $("#move-bar");
-  const moveButton = $<HTMLButtonElement>("#move-button");
-  /** A move was added, changed or removed: keep the run's legs in step and redraw the frame and the editor. */
-  function movesChanged(team: number, leg: number) {
-    syncRun(store.project, store.project.teams[team], leg);
-    notify("look");
-    document.dispatchEvent(new Event(MOVES_EVENT));
-  }
   /** A moment of the previewed video on the whole video's timeline (a part starts later in it). */
   const wholeTime = (at: number) => (part ? Math.max(part.start, Math.min(part.end, part.start + at - part.intro)) : at);
   const videoTime = () => wholeTime(time);
-  /** The way back: before the previewed part is its opening, after it its end. */
   /** A moment outside the previewed part (whole-video seconds) shows in the whole video. */
   function leavePart(at: number) {
     if (!part || (at >= part.start && at < part.end - 1e-6)) return;
@@ -235,319 +219,29 @@ export function setupPlayer() {
     range = null;
     updateParts();
   }
+  /** The way back: before the previewed part is its opening, after it its end. */
   const ownTime = (at: number) => (!part ? at : at < part.start ? 0 : at > part.end ? duration() : at - part.start + part.intro);
-
-  /** What a kind of item offers at the moment on screen: its controls, or why there are none. */
-  type Offer = {
-    /** The item that is at this moment (a move, a wait, a detour, a switch, awards), edited in place. */
-    item?: HTMLElement[];
-    /** Icon-and-word buttons that add one here. */
-    actions?: HTMLElement[];
-    /** A row under the buttons (the points row while open), and one-off notes. */
-    after?: HTMLElement[];
-    /** Why this kind can't be added here, or a note about how it will play. */
-    why?: string;
-  };
-  /** An icon-and-word button of the bar's row; its sentence is the title. */
-  const addButton = (name: Parameters<typeof icon>[0], words: string, title: string, className: string, click: () => void) =>
-    h("button", { type: "button", class: `button button-light button-small moment-add ${className}`, title, on: { click } }, icon(name, 18), words);
-  /** A label and its control, kept together on one line; the pairs wrap as wholes (a label column on phones). */
-  const pair = (label: string, ...controls: HTMLElement[]) => h("span", { class: "stop-pair" }, h("span", { class: "mini-label" }, label), ...controls);
-  /**
-   * The card of the item at this moment (a camera move, a wait, a detour, a switch, awards): a title
-   * line naming it with the trash at its end, then label + control pairs, then its notes.
-   */
-  const itemCard = (name: Parameters<typeof icon>[0], title: string, remove: HTMLElement | null, pairs: HTMLElement[], ...notes: HTMLElement[]) =>
-    h("div", { class: "stop-panel moment-item" },
-      h("div", { class: "stop-title" }, h("span", { class: "range-text stop-chip", role: "status" }, icon(name, 16), title), ...(remove ? [remove] : [])),
-      ...(pairs.length ? [h("div", { class: "stop-pairs" }, ...pairs)] : []),
-      ...notes);
-  /** The reason line under the bar: an info icon and the reasons of every kind that can't be here, said once each. */
-  const whyLine = (text: string) => h("p", { class: "moment-why", role: "status" }, icon("info", 16), h("span", {}, text));
 
   const now = (): Now => ({ at: time, part, time: videoTime(), view: pictureView() });
 
-  function drawMove() {
-    if (moveBar.hidden) return;
-    if (playing) {
-      moveBar.replaceChildren(whyLine("Pause to add a camera move, wait, detour, follow switch or points here."));
-      return;
-    }
-    const head = h("div", { class: "moment-head" },
-      h("span", { class: "moment-time" }, `At ${exact(time)}`),
-      h("span", { class: "moment-where" }, whereOf(now())));
-    const [move, wait, stop, follow, points] = [moveControls(), waitControls(), stopControls(), followControls(), pointsControls()];
-    // The opening and ending have none but the follow switch.
-    const shown = phaseOf(now()) ? [follow] : [move, wait, stop, follow, points];
-    const actions = shown.flatMap((offer) => offer.actions ?? []);
-    const why = reasons(now(), { adds: [], why: move.why }, { adds: [], why: wait.why }, { adds: [], why: stop.why }, points.why);
-    moveBar.replaceChildren(head,
-      ...shown.flatMap((offer) => offer.item ?? []),
-      ...(actions.length ? [h("div", { class: "moment-actions" }, ...actions)] : []),
-      ...shown.flatMap((offer) => offer.after ?? []),
-      ...(why ? [whyLine(why)] : []));
-  }
-  /** The buttons of an offer; adding goes to where the new item shows and draws the bar on it. */
-  const addButtons = (adds: Add[], then: (item: Item) => void = () => {}) => adds.map((add) => addButton(add.icon, add.words, add.title, add.class, () => {
-    const item = add.run();
-    if (!item) return;
-    if (item.time !== videoTime()) show(ownTime(item.time));
-    then(item);
-    drawMove();
-  }));
-
-  /**
-   * "Follow from here": with several teams, the camera can switch to another team (or to every
-   * team in view) at the moment on screen. A switch that is here can be changed or removed.
-   */
-  function followControls(): Offer {
-    const follow = followHere(now());
-    if (!follow) return {};
-    const { teams } = store.project;
-    const select = h("select", { class: "player-follow", "aria-label": "The camera follows from here" },
-      h("option", { value: "all" }, "Everyone"),
-      ...teams.map((team) => h("option", { value: team.id }, team.name))) as HTMLSelectElement;
-    select.value = follow.current;
-    select.addEventListener("change", () => { followFrom(now(), select.value); drawMove(); });
-    if (!follow.here) {
-      // Called "From here", so it doesn't read like the transport bar's "Follow: …", which sets the start.
-      return { actions: [h("label", { class: "moment-follow", title: "The camera follows from this moment (a follow switch)" },
-        icon("visibility", 18), "From here", select)] };
-    }
-    return { item: [itemCard("visibility", `Switch at ${exact(follow.here.at)}`,
-      removeButton("Remove switch", () => { dropSwitch(now()); drawMove(); }), [pair("Follows", select)])] };
-  }
-  /**
-   * Points scoring: give a team points at the moment on screen (on a computer this is the exact
-   * way; the leg list works on phones). Awards of that team here can be removed.
-   */
-  let pointsTeam = "";
-  let pointsValue = 1;
-  /** Whether the points row is open (it stays open across redraws). */
-  let pointsOpen = false;
-  function pointsControls(): Offer {
-    const points = pointsHere(now(), pointsTeam);
-    if (!points) return {};
-    pointsTeam = points.team.id;
-    if (points.why) return { why: points.why };
-    const toggle = h("button", { type: "button", class: "button button-light button-small moment-add points-add", "aria-expanded": String(pointsOpen),
-      title: "Give a team points at this moment", on: { click: () => { pointsOpen = !pointsOpen; drawMove(); } } }, icon("emoji_events", 18), "Points");
-    const { row, awards } = pointsRow(points, pointsValue, { team: (id) => { pointsTeam = id; drawMove(); }, value: (value) => { pointsValue = value; }, done: drawMove });
-    return { actions: [toggle], after: pointsOpen ? [row] : [],
-      item: awards.length ? [h("div", { class: "stop-panel moment-item" }, ...awards)] : [] };
-  }
-
-  /**
-   * Waits along a leg at the moment on screen: "Stop the marker here for 2 s", or, while it waits,
-   * that wait with Remove. With several teams it is the team the camera shows (named).
-   */
-  /** Said once after adding a wait, e.g. that the leg's camera moves were carried over. */
-  let waitNote = "";
-  function waitControls(): Offer {
-    const { spot, adds, why } = waitOffer(now());
-    const note = waitNote ? [h("p", { class: "moment-why", role: "status" }, icon("info", 16), h("span", {}, waitNote))] : [];
-    waitNote = "";
-    if (!spot) return { why };
-    if (spot.inWait === null) return { after: note, actions: addButtons(adds, (item) => { waitNote = item.note ?? ""; }) };
-    const team = store.project.teams[spot.team];
-    const leg = team.legs[spot.leg];
-    const several = store.project.teams.length > 1;
-    /** Changes the run's waits as the leg's wait cards do: tidy, moves carried, run in step, one undo step. */
-    const edit = (mutate: (waits: typeof leg.waits) => void) => {
-      editWaits(leg, mutate, spot.seconds);
-      syncRun(store.project, team, spot.leg);
-      notify("look");
-      document.dispatchEvent(new Event(MOVES_EVENT));
-    };
-    const index = spot.inWait;
-    const wait = leg.waits[index];
-    const where = `${several ? `${team.name} · ` : ""}leg ${spot.leg + 1} at ${Math.round(spot.at * 100)} %`;
-    const caption = h("input", { type: "text", maxLength: WAIT_NOTE, value: wait.note, placeholder: "Caption (optional)", class: "bar-note", "aria-label": `Caption of wait ${index + 1}`,
-      on: { change: () => { edit((waits) => { waits[index].note = caption.value.trim().slice(0, WAIT_NOTE); }); } } }) as HTMLInputElement;
-    // The status names the wait, so the "Wait" label isn't repeated.
-    return { after: note, item: [itemCard("hourglass_empty", `Wait ${index + 1} · ${where}`, removeButton(`Remove wait ${index + 1}`, () => {
-      edit((waits) => { waits.splice(index, 1); });
-      drawMove();
-    }), [pair("Stays", stepper({ value: wait.seconds, min: 0.5, max: 30, step: 0.5, unit: "s", label: `How long wait ${index + 1} is`, onChange: (value) => {
-        // The next new wait is as long as the last one set.
-        nextWait.seconds = value;
-        edit((waits) => { waits[index].seconds = value; });
-        // A longer or shorter wait moves where it starts: stay in it.
-        const span = waitTimes(store.project, buildTimeline(store.project, store.routes, store.paths), spot.team, spot.leg)[index];
-        if (span && (videoTime() < span.start || videoTime() > span.end)) show((part ? span.start - part.start + part.intro : span.start) + 0.02);
-      } })), pair("Caption", caption)])] };
-  }
-
-  /**
-   * Camera stops at the moment on screen: "Hold the camera here" (this view, 3 s) and "Zoom in
-   * for a moment" (+2, 2 s); inside a stop, how long it stays, how fast it flies back, and Remove.
-   * With several teams the stop goes on the leg of the team the camera shows.
-   */
-  function stopControls(): Offer {
-    const { project } = store;
-    const { spot, adds, why } = detourOffer(now());
-    if (!spot) return { why };
-    if (!spot.inStop) return { why, actions: addButtons(adds) };
-    const team = project.teams[spot.team];
-    const leg = team.legs[spot.leg];
-    /** Shows the moment (whole-video time) in the preview's own time. */
-    const seek = (at: number) => show(ownTime(at) + 0.02);
-    /** One change of the run's stops: the run in step, the frame and editor redrawn, one undo step. */
-    const changed = () => {
-      syncRun(project, team, spot.leg);
-      notify("look");
-      document.dispatchEvent(new Event(MOVES_EVENT));
-    };
-    const timedAgain = (index: number): TimedStop | undefined => timedStops(project, buildTimeline(project, store.routes, store.paths)).find((stop) => stop.team === spot.team && stop.leg === spot.leg && stop.index === index);
-    const on = spot.inStop;
-    const stop = leg.cameraStops[on.index];
-    if (!stop) return {};
-    const several = project.teams.length > 1;
-    const what = stop.view.look === "marker" ? `zooms in by ${stop.view.zoomBy ?? 0}` : stop.view.look === "stop" ? "circles the stop" : stop.view.name ? `looks at ${stop.view.name}` : "holds this view";
-    /** Changes the stop; the moment on screen stays in it (back to where it holds, if it moved out). */
-    const mode = project.video.view3d.mode;
-    /** A circle can't come back faster than it turns: that is the least the way back can be. */
-    const backMin = () => (stop.view.look === "stop" ? Math.max(0.5, orbitNeed(mode, stop)) : 0.5);
-    const backStepper = stepper({ value: stop.flyOut, min: backMin, max: 5, step: 0.5, unit: "s", label: `How long camera detour ${on.index + 1} takes back to the route`, onChange: (value) => edit(() => { stop.flyOut = value; }) });
-    /** The note that a short stay turns less than asked, with "Stay 2 s" as a one-tap fix: redrawn after every change, shown exactly while it is true. */
-    const orbitNote = h("span", { class: "range-text orbit-note", role: "status" });
-    const drawOrbit = () => capNote(orbitNote, mode, stop, (hold) => {
-      edit((need) => { stop.hold = hold; fitOrbitBack(mode, stop, need); });
-      holdStepper.setValue(stop.hold);
-    });
-    /** A circle's way back as it plays, when it is longer than the stepper says. */
-    const backNote = h("span", { class: "range-text orbit-back", role: "status" });
-    const edit = (mutate: (need: number) => void) => {
-      const need = orbitNeed(mode, stop);
-      mutate(need);
-      changed();
-      // A circle's stored way back follows its turn and stay (`fitOrbitBack`): keep the bar in step without rebuilding it.
-      backStepper.setValue(stop.flyOut, backMin());
-      backNote.textContent = orbitBackText(mode, stop);
-      backNote.hidden = !backNote.textContent;
-      drawOrbit();
-      const timed = timedAgain(on.index);
-      if (timed && (videoTime() < timed.start || videoTime() >= timed.end)) seek(timed.start + timed.flyIn);
-      else show(time);
-    };
-    const holdStepper = stepper({ value: stop.hold, min: 0, max: 30, step: 0.5, unit: "s", label: `How long camera detour ${on.index + 1} stays`, onChange: (value) => edit((need) => { stop.hold = value; fitOrbitBack(mode, stop, need); }) });
-    /** A label and its stepper, kept together on one line; the pairs wrap as wholes. */
-    const pairs: HTMLElement[] = [pair("Stays", holdStepper), pair("Back in", backStepper)];
-    if (stop.view.look === "marker") pairs.push(pair("Zoom",
-      stepper({ value: stop.view.zoomBy ?? ZOOM_STOP.by, min: -4, max: 6, step: 0.5, label: `How much closer camera detour ${on.index + 1} zooms`, describe: (value) => `${value > 0 ? "+" : ""}${value}`,
-        // Zooming by nothing does nothing: the stepper steps over zero.
-        skipZero: true,
-        onChange: (value) => edit(() => { stop.view.zoomBy = value; }) })));
-    if (stop.view.look === "stop") {
-      if (orbitMotion(mode, stop.view, stop.hold).flat) pairs.push(h("span", { class: "range-text" }, "pushes in (flat video)"));
-      else pairs.push(pair("Turns", stepper({ value: stop.view.turnBy ?? ORBIT_TURN, min: -360, max: 360, step: 15, unit: "°", label: `How far camera detour ${on.index + 1} circles`,
-        // The degrees sit in the field, as on the leg's card; beside it, which way round and how the map turns.
-        describe: (value) => `${turnSide(value)} ${mapTurnWords(value)}`,
-        // Turning by nothing does nothing: the stepper steps over zero.
-        skipZero: true,
-        onChange: (value) => edit((need) => { stop.view.turnBy = value; fitOrbitBack(mode, stop, need); }) })));
-    }
-    drawOrbit();
-    backNote.textContent = stop.view.look === "stop" ? orbitBackText(mode, stop) : "";
-    backNote.hidden = !backNote.textContent;
-    // A title line (which detour, and the trash at its end), then the label and stepper pairs, then the notes.
-    return { item: [itemCard("alt_route", `Camera detour ${on.index + 1} · ${several ? `${team.name} · ` : ""}leg ${on.leg + 1} · ${what}`,
-      removeButton(`Remove camera detour ${on.index + 1}`, () => {
-        leg.cameraStops.splice(on.index, 1);
-        changed();
-        drawMove();
-      }), pairs, orbitNote, backNote)] };
-  }
-
-  /** Why there can't be a camera move here, "Add a camera move here", or the move that is here. */
-  function moveControls(): Offer {
-    const { spot, adds, why } = moveOffer(now());
-    if (!spot) return { why };
-    const { key } = spot;
-    if (!key) return { actions: addButtons(adds, () => setTimeout(() => moveBar.querySelector<HTMLInputElement>(".stepper-input")?.focus())) };
-    const team = store.project.teams[spot.team];
-    const leg = team.legs[spot.leg];
-    const where = `${store.project.teams.length > 1 ? `${team.name} · ` : ""}leg ${spot.leg + 1} at ${Math.round(spot.at * 100)} %`;
-    const index = leg.keys.indexOf(key);
-    const seconds = () => runSeconds(store.project, team, buildTimeline(store.project, store.routes, store.paths).schedules?.[spot.team] ?? null, spot.leg);
-    const free = store.project.video.view3d.mode === "free";
-    const looksSwitch = h("div", { class: "segmented segmented-small", role: "radiogroup", "aria-label": `What move ${index + 1} looks at` },
-      ...(["Follows marker", "Looks here"] as const).map((text, i) => {
-        const looks = i === 1;
-        const radio = h("input", { type: "radio", name: "move-look", checked: !!key.look === looks, on: { change: () => {
-          if (!looks) key.look = null;
-          else if (pictures.video) takeView(key, pictures.video, { free, looks: true });
-          movesChanged(spot.team, spot.leg);
-          drawMove();
-        } } });
-        return h("label", {}, radio, h("span", {}, text));
-      }));
-    const useView = h("button", { type: "button", class: "button button-light button-small move-view", title: "Set this move to the view on screen: zoom, and in Free 3D tilt and turn", on: { click: () => {
-      if (!pictures.video) return;
-      takeView(key, pictures.video, { free, looks: !!key.look });
-      movesChanged(spot.team, spot.leg);
-      drawMove();
-    } } }, icon("my_location", 18), "Use this view");
-    const timing = moveTiming(key, `move ${index + 1}`, () => { syncTiming(); movesChanged(spot.team, spot.leg); strip.draw(); });
-    const strip = moveStrip(() => {
-      const anchor = { end: "ends here", centre: "centred here", start: "starts here" }[key.anchor ?? "end"];
-      return { span: moveSpan(leg, key, seconds()), curve: cameraCurve(leg, store.project.video.camera),
-        words: key.seconds ? `${key.seconds} s, ${anchor}` : "Takes the stretch since the move before, ends here" };
-    });
-    const playMove = h("button", { type: "button", class: "button button-light button-small move-play", title: "Play this move: the time it takes, up to where it ends", on: { click: () => {
-      playStretch(movePlay(leg, key, seconds(), videoTime()));
-    } } }, icon("play_arrow", 18), "Play this move");
-    const motionChip = curveChip({
-      label: "Camera motion for this leg", title: "How the camera speeds up and slows down in this leg (moves, detours, camera step, moving on)",
-      get: () => leg.curve, set: (curve) => { leg.curve = curve; movesChanged(spot.team, spot.leg); drawMove(); },
-      inherit: () => { const video = store.project.video.camera.curve; return { label: `Video (${CURVE_INFO[video].label})`, curve: video }; },
-    });
-    const takesPair = pair("Takes", timing.takes);
-    const timingPair = pair("Timing", timing.anchors);
-    function syncTiming() { timingPair.hidden = !key!.seconds; }
-    syncTiming();
-    // Expert: how long the move takes and how it eases, folded with what it is now.
-    const more = h("details", { class: "more stop-more", open: momentMoreOpen, on: { toggle: () => { momentMoreOpen = more.open; } } }, h("summary", {}, "More ", h("span", { class: "more-value" }, `${key.seconds ? `${key.seconds} s` : "length auto"} · ${CURVE_INFO[cameraCurve(leg, store.project.video.camera)].label.toLowerCase()}`)),
-      h("div", { class: "stop-pairs" }, takesPair, timingPair, pair("Motion", motionChip), pair("Preview", playMove)));
-    const taken = [key.angle ? `${key.angle.pitch}° tilt, turn ${key.angle.bearing}°` : "", key.look ? `looks at ${key.look.name}` : ""].filter(Boolean).join(" · ");
-    return { item: [itemCard("videocam", `Move ${index + 1} · ${where}`, removeButton(`Remove move ${index + 1}`, () => {
-      leg.keys.splice(leg.keys.indexOf(key), 1);
-      movesChanged(spot.team, spot.leg);
-      drawMove();
-    }), [
-      pair("Zoom", stepper({ value: key.zoom ?? Math.round(spot.zoom * 2) / 2, min: 1, max: 18, step: 0.5, label: `Zoom of move ${index + 1}`, describe: zoomName,
-        onChange: (value) => { key.zoom = value; movesChanged(spot.team, spot.leg); } })),
-      pair("Camera", looksSwitch),
-      pair("View", useView, ...(taken ? [h("span", { class: "range-text" }, taken)] : [])),
-    ], more, strip)] };
-  }
-  /**
-   * The Moment bar can change its height, which moves the dock's row above it. A press that ends the typing in a
-   * field changes the trip while the button is still down: drawing right then would move the pressed control away
-   * from the pointer and lose the click, so it waits until the press is over.
-   */
-  let pressed = false;
-  /** A control of the Moment bar is making a change (a field that is left has lost the focus already). */
-  let barBusy = false;
-  for (const kind of ["change", "click", "keydown"]) moveBar.addEventListener(kind, () => {
-    barBusy = true;
-    setTimeout(() => { barBusy = false; });
-  }, true);
-  let drawLater = false;
-  document.addEventListener("pointerdown", () => { pressed = true; }, true);
-  for (const over of ["pointerup", "pointercancel"]) document.addEventListener(over, () => {
-    pressed = false;
-    if (drawLater) setTimeout(() => { drawLater = false; drawMove(); });
-  }, true);
-  function drawMoveAfterPress() {
-    if (pressed) drawLater = true;
-    else drawMove();
-  }
-  /** "Add at 0:27.2" (computers; phones have the Moment bar): the menu, then the new item's card in the panel. */
+  /** Where the preview covers the editor: the card of the item picked on the bar. */
+  const cardBox = $("#phone-card");
+  const card = setupPhoneCard(cardBox, {
+    time: videoTime,
+    show: showMoment,
+    play: playStretch,
+    edit(step) {
+      close(false);
+      const { mark } = step;
+      document.dispatchEvent(new CustomEvent(PICK_EVENT, { detail: { team: barPick()?.team ?? store.activeTeam, leg: mark?.leg ?? step.leg ?? 0, kind: mark?.kind ?? null, index: mark?.index ?? 0, time: step.time, focus: true } }));
+    },
+    resized: () => { if (!player.hidden) layout(); },
+  });
+  /** "Add at 0:27.2" (phones: "Add"): the menu, then the new item's card in the panel, or under a phone's bar. */
   const addHere = $<HTMLButtonElement>("#add-button");
   const addLabel = $("#add-label");
   function drawAdd() {
-    const text = playing ? "Add here" : `Add at ${says(videoTime())}`;
+    const text = covering.matches ? "Add" : playing ? "Add here" : `Add at ${says(videoTime())}`;
     if (addLabel.textContent !== text) addLabel.textContent = text;
   }
   function openAdd(keyboard: boolean) {
@@ -558,6 +252,7 @@ export function setupPlayer() {
       says,
       show(item) {
         if (item.time !== videoTime()) show(ownTime(item.time));
+        if (item.note && playhead.covers) card.say(item.note);
         document.dispatchEvent(new CustomEvent(PICK_EVENT, { detail: { ...item, focus: keyboard } }));
         if (item.note) setStatus(item.note, true);
       },
@@ -567,19 +262,18 @@ export function setupPlayer() {
   // A click made with the keyboard has no detail: then the focus goes on in the panel.
   addHere.addEventListener("click", (event) => openAdd(event.detail === 0));
 
-  function toggleMoves(open = moveBar.hidden) {
-    pause();
-    moveBar.hidden = !open;
-    moveButton.setAttribute("aria-expanded", String(open));
-    drawMove();
-  }
-  moveButton.addEventListener("click", () => toggleMoves());
-
   /** Goes to a moment of the previewed video: the picture (while it shows) and the play head. */
   function show(at: number) {
     time = Math.max(0, Math.min(duration(), at));
     if (playhead.view === "video") drawPicture();
     drawPosition();
+  }
+
+  /** Shows a moment (seconds of the whole video), paused, also outside the previewed part. */
+  function showMoment(at: number) {
+    if (playing) pause();
+    leavePart(at);
+    show(ownTime(at));
   }
 
   function drawPicture() {
@@ -641,7 +335,6 @@ export function setupPlayer() {
   function stepFrames(frames: number) {
     pause();
     show(Math.max(0, Math.min(lastFrame(), Math.round(time * fps()) + frames)) / fps());
-    drawMove();
   }
 
   function pause() {
@@ -653,7 +346,6 @@ export function setupPlayer() {
     playButton.setAttribute("aria-label", "Play");
     // The slider's exact moment is only kept up a few times a second while it plays.
     if (played) drawPosition();
-    drawMove();
   }
 
   /** Plays from the play head; `to` (the previewed video's seconds): up to there, whatever In/out says. */
@@ -668,7 +360,6 @@ export function setupPlayer() {
     stopAt = to;
     cancelAnimationFrame(frameRequest);
     playing = true;
-    drawMove();
     drawAdd();
     playButton.replaceChildren(icon("pause", 24));
     playButton.setAttribute("aria-label", "Pause");
@@ -731,7 +422,6 @@ export function setupPlayer() {
     part = next;
     updateParts();
     show(0);
-    drawMove();
     showIdle();
   }
   function drawPanel() {
@@ -786,12 +476,15 @@ export function setupPlayer() {
     viewVideo.checked = video;
     setPlayhead({ view, covers });
     drawReach();
+    // What is picked on a phone's bar: its card in the preview, a line under the map.
+    drawPick();
+    card.draw();
   }
   /** What can be reached: not the map under the video, nothing behind a phone's preview, only Cancel while rendering. */
   function drawReach() {
     const { view, covers, rendering } = playhead;
     mapStage.inert = view === "video";
-    for (const box of [timelineBox, closeup]) box.inert = rendering;
+    for (const box of [timelineBox, closeup, cardBox]) box.inert = rendering;
     document.querySelectorAll<HTMLElement>(".panel, .topbar").forEach((element) => { element.inert = covers || rendering; });
   }
 
@@ -808,7 +501,6 @@ export function setupPlayer() {
     stage.setLook(store.project.theme, store.project.video);
     layout();
     show(time);
-    drawMove();
   }
   /** The line under the bar: what an export would be (phones: a tip first). */
   function showOffer() {
@@ -817,7 +509,7 @@ export function setupPlayer() {
     else showIdle();
   }
 
-  /** Shows the video; with `at` (whole-video seconds, from the timeline's Watch) it plays from there; `still`: paused (phones: with the Moment bar). */
+  /** Shows the video; with `at` (whole-video seconds, from the timeline's Watch) it plays from there; `still`: paused. */
   function open(at?: unknown, still = false) {
     if (!ready || exporting) return;
     pause();
@@ -827,9 +519,9 @@ export function setupPlayer() {
     if (from !== null) time = ownTime(from);
     else if (phone.matches) time = 0;
     enterVideo();
-    if (!still) { play(); playButton.focus(); }
-    // On a computer the item's card stays beside the video, with the keyboard in it.
-    else if (covering.matches) { toggleMoves(true); moveButton.focus(); }
+    // Paused, a computer keeps the keyboard in the item's card, which stays beside the video.
+    if (!still) play();
+    if (!still || covering.matches) playButton.focus();
   }
 
   /** Plays from `from` to `to` (whole-video seconds) and stops there. */
@@ -854,8 +546,8 @@ export function setupPlayer() {
   viewVideo.addEventListener("change", enterVideo);
   // Turning a phone or narrowing the window switches between the preview and the dock.
   covering.addEventListener("change", () => {
-    if (!covering.matches && !moveBar.hidden) toggleMoves(false);
     setView(playhead.view);
+    drawAdd();
     if (playhead.view === "video") layout();
   });
 
@@ -882,6 +574,9 @@ export function setupPlayer() {
    */
   interface Job { part: Part | null; follow?: string; range?: Range | null; name?: string }
 
+  /** A phone's card stands where the export says how it goes: it closes first. */
+  const closeCard = () => { if (playhead.covers) pickOnBar(null); };
+
   /** Exports the whole video or the previewed part, or a list of parts or teams one after another. */
   async function runExport(jobs?: Job[]) {
     shareButton.hidden = true;
@@ -889,6 +584,7 @@ export function setupPlayer() {
       exporting.abort();
       return;
     }
+    closeCard();
     if (endWait) return endWait(false);
     if (routeState().waiting) {
       pause();
@@ -910,7 +606,7 @@ export function setupPlayer() {
     const trip = freezeTrip();
     const { project } = trip;
     const { follow: followBefore, switches: switchesBefore, news: newsBefore } = project.video;
-    const controls = [timeTotal, addHere, $<HTMLButtonElement>("#closeup-button"), viewMap, viewVideo, playButton, stillButton, scrubber, follow, partSelect, $<HTMLButtonElement>("#parts-button"), moreButton, rangeButton, moveButton, $<HTMLButtonElement>("#mark-in"), $<HTMLButtonElement>("#mark-out"), $<HTMLButtonElement>("#clear-range")];
+    const controls = [timeTotal, addHere, $<HTMLButtonElement>("#closeup-button"), viewMap, viewVideo, playButton, stillButton, scrubber, follow, partSelect, $<HTMLButtonElement>("#parts-button"), moreButton, rangeButton, $<HTMLButtonElement>("#mark-in"), $<HTMLButtonElement>("#mark-out"), $<HTMLButtonElement>("#clear-range")];
     for (const control of controls) control.disabled = true;
     const started = performance.now();
     const previewed = part;
@@ -974,7 +670,11 @@ export function setupPlayer() {
     show(time);
   }
 
-  $("#preview-button").addEventListener("click", () => open());
+  $("#preview-button").addEventListener("click", () => {
+    // A phone's preview starts as a video to watch: the card comes with a tap on the bar.
+    if (covering.matches) pickOnBar(null);
+    open();
+  });
   document.addEventListener(WATCH_EVENT, (event) => {
     open((event as CustomEvent<number>).detail);
   });
@@ -995,31 +695,24 @@ export function setupPlayer() {
     const at = (Number(scrubber.value) / 1000) * duration();
     pause();
     show(at);
-    drawMove();
   });
   setupSeek($("#timeline-tracks"), plane, {
-    // On phones the timeline under the map keeps its own taps; it seeks in the preview.
+    // On phones the timeline under the map has no play head: a tap there picks.
     ready: () => ready && !exporting && (playhead.view === "video" || !phone.matches),
     only: () => playhead.covers,
     seek(share) {
       if (playing) pause();
       show(ownTime(share * buildTimeline(store.project, store.routes, store.paths).duration));
-      drawMove();
     },
   });
   document.addEventListener(SEEK_EVENT, (event) => {
     if (!ready || exporting) return;
     if (playing) pause();
     show(ownTime((event as CustomEvent<number>).detail));
-    drawMove();
   });
   document.addEventListener(SHOW_EVENT, (event) => {
     if (!ready || exporting) return;
-    if (playing) pause();
-    const at = (event as CustomEvent<number>).detail;
-    leavePart(at);
-    show(ownTime(at));
-    drawMove();
+    showMoment((event as CustomEvent<number>).detail);
   });
   // Every value of a drag: the parts and the picture as they would be (its seek follows).
   onDraft(() => { if (ready && !exporting) updateParts(); });
@@ -1087,6 +780,7 @@ export function setupPlayer() {
     });
   }
   moreButton.addEventListener("click", () => {
+    closeCard();
     pause();
     drawExports();
     exportsPanel.showModal();
@@ -1096,6 +790,7 @@ export function setupPlayer() {
   });
   stillButton.addEventListener("click", async () => {
     if (exporting) return;
+    closeCard();
     pause();
     exporting = new AbortController();
     setPlayhead({ rendering: true });
@@ -1121,7 +816,7 @@ export function setupPlayer() {
     const video = playhead.view === "video";
     if (event.key === "Escape") {
       // In the panel Escape closes what is open there (controller/shortcuts.ts).
-      if (video && !inPanel) { event.preventDefault(); close(); }
+      if (video && !inPanel) { event.preventDefault(); cardBox.hidden ? close() : pickOnBar(null); }
       return;
     }
     if (exporting || (phone.matches && !video) || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -1142,8 +837,7 @@ export function setupPlayer() {
       if (key === "o") mark("out");
     }
     if (key === "m") {
-      if (!covering.matches) { event.preventDefault(); openAdd(true); }
-      else if (video) toggleMoves();
+      if (video || !covering.matches) { event.preventDefault(); openAdd(true); }
     }
     // One frame back or forward with , and . (Shift: a second); on the position slider also ← →.
     // (Shift changes the typed character, and AZERTY or German keyboards put the keys elsewhere: with Shift the key's place counts.)
@@ -1194,8 +888,7 @@ export function setupPlayer() {
       // Shorter only until the route is there: keep the moment for then.
       if (routeState().waiting) time = kept;
     }
-    // The Moment bar's own controls redraw it when they need to; redrawing here would take their focus.
-    if (!barBusy && !moveBar.contains(document.activeElement)) drawMoveAfterPress();
+    card.draw();
   });
   setView("map");
 }

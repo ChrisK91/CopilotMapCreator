@@ -1,6 +1,6 @@
 # Plan: an editing timeline
 
-Status: stages 1 (play head), 2 (lengths), 3 (close-up), 4 (dragging in it), 5 (items on the map) and 5b (view frames) are built, the rest is planned. The owner decided the open questions on 2026-12-23 (Decisions, below). Mocks are in `docs/plans/timeline/` (HTML and PNG).
+Status: stages 1 (play head), 2 (lengths), 3 (close-up), 4 (dragging in it), 5 (items on the map), 5b (view frames) and 6 (phones) are built, the rest is planned. The owner decided the open questions on 2026-12-23 (Decisions, below). Mocks are in `docs/plans/timeline/` (HTML and PNG).
 
 ## In short
 
@@ -191,7 +191,7 @@ A click on the total time opens it ("Video length" also stands in the Video tab 
 | Timeline | When and how long; typed trip times; add at the play head: move, wait, detour, camera switch, points | The Edit/Watch popover (a click selects and moves the play head) |
 | Map, with *Items* on | Where on the way | – |
 | Leg card and drawer | What: zoom, angle, place, motion, note; exact numbers | The move card's small span strip (computers) |
-| Moment bar | Phones: stays until it becomes the item card (stage 6) | Computers: goes, once "Use this view" is in the card and "Add at 0:27.2" in the dock |
+| Moment bar | Phones: became *Add* and the item card (stage 6) | Computers: goes, once "Use this view" is in the card and "Add at 0:27.2" in the dock |
 | Mini | – | Goes on computers |
 
 ### Phones
@@ -234,7 +234,7 @@ Each is one PR, in this order. Sizes: S up to 300 changed lines, M up to 800, L 
 | **4. Dragging in the close-up** (built) | Moves, waits, detours; what a wait does, while dragging and in the card; finer grid | `timelineEdit.ts`, `waits.ts`, `cameraKeys.ts`, `project.ts` (reads 0.1 %) | Unit: time → share → time for all six curves, with and without waits; the wait's sentence. Browser: one drag per kind | M–L, high |
 | **5. Items on the map** (built) | The switch, pins, selecting, sliding along the leg, map menu, keyboard | New `view/mapItems.ts`, `EditorMap.ts`, `Route.ts` (nearest place near a share), `timelineEdit.ts` | Unit: place → share → place, on an out-and-back route and a run. Browser: `map-controls` | M, medium |
 | **5b. View frames** (built) | A holding detour's view as a frame on the map: drag to move, pull to zoom, keyboard too | New `model/`, `view/` and `controller/viewFrame.ts`, `mapItems.ts`, `cameraStops.ts` | Unit: frame ↔ view. Browser: a drag, a corner, a finger, keys | M, medium |
-| **6. Phones** | Item card with − and +, which replaces the Moment bar there; the hint | `timelineBar.ts`, `player.ts`, `tips.ts` | `phone`: 44 px, no sideways scrolling, the hint shows once | M, low |
+| **6. Phones** (built) | Item card with − and +, which replaces the Moment bar there; the hint | `timelineBar.ts`, `player.ts`, `tips.ts` | `phone`: 44 px, no sideways scrolling, the hint shows once | M, low |
 | **7. Teams and trip clock** | *Camera with* lane and "camera is with Team Blue"; typing times from the timeline on computers and phones, what changed, "Move later legs too", days | `clock.ts` (what changed, shifting, days), a shared time control out of `itinerary.ts`, `legLanes.ts`, `follow.ts` | Unit: the four rules, shifting, days, meetings. `teams`, `clock` | M–L, medium |
 
 **Stage 1 as built** (`docs/areas/timeline.md`). Decided on the way:
@@ -300,6 +300,17 @@ Each is one PR, in this order. Sizes: S up to 300 changed lines, M up to 800, L 
 - Its inside holds it only while it is small (a third of the map); a larger one is moved by its edge or its label, so the map can still be panned and its stops and routes clicked.
 - A frame out of the picture leaves its label at the edge of the map; a click goes there. The map doesn't move by itself when a detour is picked.
 - Found on the way: a drag that starts on something over the map can end with a click on empty map, which closed the leg. Dropped now, for the items too.
+
+**Stage 6 as built** (`docs/areas/timeline.md` → Phones). Decided on the way:
+
+- The play head is only in the preview, as in the mock. Under the map a tap picks, and *Preview* starts at the beginning, so a line there would say nothing.
+- The Moment bar is two things now: **Add** in the preview (the menu of computers) and the **card** of what is tapped on the bar. The card also has legs (seconds, pause), the opening and the ending, which had no − and + in the preview before.
+- With the camera's team not the one on the bar, *Add* still lists what is there; opening it switches the bar to that team.
+- A pencil leaves for the panel, where typing and the map are needed (tilt, a place, times of day until stage 7).
+- While a card is open upright, the tools (In/out, Export …) make room for it.
+- The hint is used up when it shows, not only with × or Save, so it can never come twice. It counts changed values.
+- Low windows (up to 500 px) get the card too, beside the picture, and the hint in it.
+- Found on the way: "Ends here | Centred | Starts here" broke into two lines and stood left on every screen. It has a line of its own over the card's width now; *Pace*, *Route ahead of the marker*, *News* and *Teams close together* broke on phones too.
 
 **Why the play head is stage 1:** everything else needs it, it helps everyone at once, and it changes no project data. It also settles the hardest question, whether video and timeline live well side by side, before any drag code exists.
 

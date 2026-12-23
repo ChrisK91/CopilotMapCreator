@@ -1,6 +1,7 @@
 import { easedProgress, uneasedProgress } from "./geo";
 import type { LegTimes, Timeline } from "./clock";
 import { legRuns } from "./runs";
+import { LEG_SECONDS } from "./project";
 import type { Leg, LegWait, Project, Team } from "./types";
 
 // Waits along a leg (`leg.waits`): the marker stops at a share of the way for some seconds while
@@ -205,6 +206,20 @@ export function waitWords(waits: LegWait[], index: number, seconds: number): str
   const most = ` Waits take at most ${MOST_WAITING * 100}\u00a0% of a leg${shortened ? `, so this one is ${said((waits[index].seconds * stands) / waits.reduce((sum, wait) => sum + wait.seconds, 0))} long` : ""}.`;
   return `${from}: the marker does the way in ${said(travels)}, ${Math.round((seconds / travels) * 10) / 10}\u00a0× as fast as without waits.${full ? most : ""}`;
 }
+
+/** Legs made longer for their waits, how long the way takes again and the leg's seconds then: the offer comes back only for what is still missing. */
+const givenBack = new WeakMap<Leg, { way: number; seconds: number }>();
+const wayOf = (leg: Leg, seconds: number) => {
+  const given = givenBack.get(leg);
+  return given && Math.abs(given.seconds - seconds) < 0.06 ? given.way : seconds;
+};
+/** Seconds a leg (`seconds` long) is short of, for the marker to travel as fast as without its waits ("Make the leg 2 s longer"). */
+export function longerBy(leg: Leg, seconds: number): number {
+  const asked = leg.waits.reduce((sum, wait) => sum + wait.seconds, 0);
+  return Math.round(Math.min(wayOf(leg, seconds) + asked - seconds, LEG_SECONDS.max - seconds) * 10) / 10;
+}
+/** The leg is made `by` seconds longer than `seconds` for its waits. */
+export const gaveLonger = (leg: Leg, seconds: number, by: number) => { givenBack.set(leg, { way: wayOf(leg, seconds), seconds: seconds + by }); };
 
 /** A wait with a caption, placed in video time (whole video, with the opening). */
 export interface TimedWait {

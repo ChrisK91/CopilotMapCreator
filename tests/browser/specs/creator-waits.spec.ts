@@ -13,7 +13,7 @@ test("creator waits: still marker, captions, trip clock, waits from the preview"
   const data = await creatorStart(page);
   const first = data.teams[0].legs[0];
   const total = 4 * data.teams[0].legs.length;
-  const bar = page.locator("#move-bar");
+  const bar = page.locator("#phone-card");
   first.keys = [];
   data.teams[0].image = null;
   for (const l of data.teams[0].legs) delete l.waits;
@@ -133,15 +133,12 @@ test("creator waits: still marker, captions, trip clock, waits from the preview"
   const undone = (await saveProject(page)).teams[0].legs[0];
   expect(undone.waits).toEqual([]);
   expect(undone.keys.map((k: any) => k.at)).toEqual([0.3, 0.6]);
-  // The Moment bar, where the preview covers the editor.
+  // Where the preview covers the editor: "Add", then the wait's card under the bar.
   await page.setViewportSize(COVERED);
   await play(page);
   await scrubSeconds(page, 1.0, total);
-  if (!(await bar.isVisible())) await page.click("#move-button");
-  const adder = bar.locator(".wait-add");
-  expect((await adder.innerText()).trim()).toBe("Wait 2 s");
-  await adder.click();
-  await expect(bar).toContainText("Wait 1 · leg 1 at");
+  await addHere(page, /^Wait 2 s/);
+  await expect(bar).toContainText("Wait 1 · leg to");
   await expect(bar).toContainText("stayed where the marker is");
   // In the wait, its length and caption change in place.
   await bar.locator('button[aria-label="More How long wait 1 is"]').click();
@@ -157,10 +154,9 @@ test("creator waits: still marker, captions, trip clock, waits from the preview"
   expect(banner).toBe("Ferry ride");
   await play(page);
   await scrubSeconds(page, 1.0, total);
-  if (!(await bar.isVisible())) await page.click("#move-button");
+  await page.locator('#timeline .tl-mark[data-kind="wait"]').click();
   await bar.getByRole("button", { name: "Remove wait" }).click();
-  await expect(bar.getByRole("button", { name: "Remove wait 1" })).toHaveCount(0);
-  expect(await bar.innerText()).not.toContain("Wait 1 ·");
+  await expect(bar).toBeHidden();
   await closePreview(page);
   expect((await saveProject(page)).teams[0].legs[0].waits).toEqual([]);
 
@@ -173,9 +169,9 @@ test("creator waits: still marker, captions, trip clock, waits from the preview"
   let placed = false;
   for (let k = 0; k < 60; k++) {
     await scrubSeconds(page, 2.0 + k * 0.02, ctotal);
-    if (!(await bar.isVisible())) await page.click("#move-button");
-    const text = await bar.innerText();
-    if ((await bar.locator(".wait-add").count()) && !text.includes("Too close") && !text.includes("Wait 1 ·") && !text.includes("Wait 2 ·")) { await bar.locator(".wait-add").click(); placed = true; break; }
+    const add = (await addHere(page)).getByRole("menuitem", { name: /^Wait \d/ });
+    if ((await add.count()) && !(await add.innerText()).includes("Here already")) { await add.click(); placed = true; break; }
+    await page.keyboard.press("Escape");
   }
   await closePreview(page); await settle(page);
   const waitsNow = (await saveProject(page)).teams[0].legs[0].waits;

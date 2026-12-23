@@ -54,7 +54,7 @@ export function drawPlane(root: HTMLElement, { at, part, range, text }: PlaneSta
 export interface SeekHooks {
   /** Whether a press may move the play head now. */
   ready(): boolean;
-  /** The preview covers a phone's screen: the bar only seeks. */
+  /** The preview covers a phone's screen: a drag anywhere on the bar seeks, also from a mark, and nothing on it is dragged. */
   only(): boolean;
   seek(share: number): void;
 }
@@ -78,11 +78,14 @@ export function setupSeek(tracks: HTMLElement, plane: HTMLElement, hooks: SeekHo
   // so a leg's handle can't start a drag of its length that the seek's pointer capture would leave unfinished.
   tracks.addEventListener("pointerdown", (event) => {
     if (hooks.only()) event.stopPropagation();
-    if (event.button !== 0 || !hooks.ready() || (!hooks.only() && taken(event))) return;
+    if (event.button !== 0 || !hooks.ready()) return;
+    // A tap on a mark is the mark's; on a phone a drag that begins there seeks all the same.
+    const mark = taken(event);
+    if (mark && !hooks.only()) return;
     const id = event.pointerId;
     const startX = event.clientX;
     let dragging = false;
-    hooks.seek(share(startX));
+    if (!mark) hooks.seek(share(startX));
     const move = (next: PointerEvent) => {
       if (next.pointerId !== id) return;
       if (!dragging && Math.abs(next.clientX - startX) <= DRAG) return;
@@ -105,6 +108,4 @@ export function setupSeek(tracks: HTMLElement, plane: HTMLElement, hooks: SeekHo
     window.addEventListener("pointerup", end);
     window.addEventListener("pointercancel", end);
   }, true);
-  // In a phone's preview a tap on a leg doesn't open it behind the video.
-  tracks.addEventListener("click", (event) => { if (hooks.only()) event.stopPropagation(); }, true);
 }

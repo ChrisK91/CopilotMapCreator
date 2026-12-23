@@ -6,13 +6,15 @@ import { legRuns } from "../model/runs";
 import { partTeam } from "../model/parts";
 import { sectionsOf } from "../model/sections";
 import type { Project } from "../model/types";
-import { $, h, roving } from "./dom";
+import { $, h, previewCovers, roving } from "./dom";
 import { itemId } from "./itemCard";
 import { icon, type IconName } from "./icons";
 import { clearUnderBubble } from "./playhead";
+import { LARGER_SCREEN, largerScreenSeen } from "./tips";
 import { showMenu, type MenuItem } from "./popover";
 import { edgeTime, legAtTime, legSpans, lengthOf, lengthRange, type LegSpan, type LengthItem } from "../model/timelineEdit";
-import { barTicks, clusterMarks, DETOUR_KINDS, secs, timelineMarks, videoClock, type MarkKind, type TimelineMark } from "./timelineMarks";
+import { playhead } from "../model/playhead";
+import { barSteps, barTicks, clusterMarks, DETOUR_KINDS, secs, timelineMarks, videoClock, type MarkKind, type TimelineMark } from "./timelineMarks";
 
 export interface TimelineActions {
   /** Click on a leg: show that leg in the itinerary. */
@@ -27,6 +29,8 @@ export interface TimelineActions {
   edit(teamIndex: number, legIndex: number, kind: MarkKind | null, index?: number): void;
   /** Open the preview at this video second. */
   watch(time: number): void;
+  /** A phone's preview: go to this video second, paused. */
+  show(time: number): void;
 }
 
 /** While something is dragged: which length and what its label says (null: it is in the close-up, with its own label), and the bar as it was before the drag (`Draft`). */
@@ -64,9 +68,22 @@ const segmentLabel = (emoji: string, together: boolean, name: string, stop: numb
 const total = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}`;
 const isPhone = () => window.matchMedia("(max-width: 760px)").matches;
 
-/** What is open in the phone's detail line: a mark (by kind, leg and its place among them) or a leg. Kept across redraws. */
+/**
+ * What is picked on a phone's bar (`BarStep.id`): the detail line under the map says it, and in the preview its card
+ * changes it (controller/phoneCard.ts). Kept across redraws.
+ */
 let picked: { team: number; id: string } | null = null;
-const markId = (marks: TimelineMark[], mark: TimelineMark) => `${mark.kind}:${mark.leg}:${marks.filter((other) => other.kind === mark.kind && other.leg === mark.leg).indexOf(mark)}`;
+const pickers = new Set<() => void>();
+export const barPick = () => picked;
+/** Marks the pick again: the preview has a card for it, the bar under the map a line. */
+export const drawPick = () => redrawDetail();
+/** Another item is picked on the bar, or none. */
+export const onBarPick = (listener: () => void) => { pickers.add(listener); };
+export function pickOnBar(next: { team: number; id: string } | null) {
+  picked = next;
+  redrawDetail();
+  pickers.forEach((listener) => listener());
+}
 
 /**
  * One bar per team with a segment per leg, in the time of the whole video: its opening and ending are
@@ -117,7 +134,7 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
   const rowsKinds = keyRows(project, allMarks, schedules);
   const keyButton = rowsKinds.length ? h("button", {
     type: "button", class: "icon-button timeline-key", "aria-label": "What the marks mean", title: "What the marks mean", "aria-haspopup": "menu",
-    on: { click: () => showMenu(keyButton!, [...rowsKinds, { label: "Tap a mark to see it or change it.", icon: "" }], "What the marks mean · only those in this trip", { className: "popover-key" }) },
+    on: { click: () => showMenu(keyButton!, [...rowsKinds, { label: "Tap a mark to see it or change it.", icon: "" }, ...(previewCovers() && largerScreenSeen() ? [{ label: LARGER_SCREEN, icon: "" }] : [])], "What the marks mean · only those in this trip", { className: "popover-key" }) },
   }, icon("info", 20)) : null;
   const headTotal = schedules
     ? (() => { const all = schedules.flat(); return `${formatClock(Math.min(...all.map((x) => x.depart)))}–${formatClock(Math.max(...all.map((x) => x.arrive)))}`; })()
@@ -136,49 +153,51 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
   if (dragged?.item) dragLabel(project, real, dragged as Dragged & { item: LengthItem }, rows, active);
 
   /** Everything the phone's ‹ › go through: the active team's marks and legs, in time order. */
-  const steps = () => {
-    const legs = (row?.spans ?? []).map((span, leg) => ({ at: span.start / duration, leg }));
-    const list: { at: number; mark?: TimelineMark; leg?: number }[] = [...marks.filter((mark) => mark.band !== "bar").map((mark) => ({ at: mark.at, mark })), ...legs];
-    return list.sort((a, b) => a.at - b.at || (a.mark ? 1 : -1));
-  };
+  const steps = barSteps(project, timeline, active, marks);
+  /** On a phone what is tapped is picked: for the detail line under the map, or for the card in the preview. */
+  const onBar = () => isPhone() || playhead.covers;
   const clusterOf = (mark: TimelineMark) => [...lane.clusters, ...strip.clusters].find((group) => group.includes(mark) && group.length > 1) ?? null;
   const showLeg = (leg: number) => {
-    picked = { team: active, id: `leg:${leg}` };
-    redrawDetail();
+    pickOnBar({ team: active, id: `leg:${legRuns(project, project.teams[active])[leg]?.first ?? leg}` });
   };
   const openMark = (mark: TimelineMark, keyboard: boolean) => {
-    if (!isPhone()) return actions.pick(mark, keyboard);
-    const id = markId(marks, mark);
-    picked = picked?.id === id && picked.team === active ? null : { team: active, id };
-    drawDetail();
+    if (!onBar()) return actions.pick(mark, keyboard);
+    // Under the map a second tap closes the line; the card in the preview has its × for that.
+    const again = picked?.id === mark.id && picked.team === active && !playhead.covers;
+    if (playhead.covers) actions.show(markMoment(mark));
+    pickOnBar(again ? null : { team: active, id: mark.id });
   };
   const leadTo = (leg: number) => destination(project, project.teams[active].stopIds[(legRuns(project, project.teams[active])[leg]?.last ?? leg) + 1]);
+
+  const clearLegs = () => root.querySelectorAll(".segment.is-marked").forEach((segment) => segment.classList.remove("is-marked"));
 
   /** Phones: one line under the bar says what is picked, with ‹ ›, Edit and Watch. */
   function drawDetail() {
     // On computers the panel's open card is the pick (`markPicked`).
     root.querySelectorAll(".is-picked").forEach((element) => element.classList.remove("is-picked"));
     root.querySelectorAll(".timeline-guide").forEach((element) => element.remove());
-    if (!isPhone()) { detail.hidden = true; drawMarked(root); return; }
+    if (!onBar()) { detail.hidden = true; drawMarked(root); return; }
     const team = project.teams[active];
     if (!picked || picked.team !== active || !team || !row) {
       detail.hidden = true;
+      clearLegs();
       return;
     }
-    const list = steps();
-    const index = list.findIndex((item) => (item.mark ? markId(marks, item.mark) : `leg:${item.leg}`) === picked!.id);
+    const list = steps;
+    const index = list.findIndex((item) => item.id === picked!.id);
     if (index < 0) {
-      picked = null;
+      // The opening and the ending are only picked in the preview, whose card says when an item is gone.
+      if (!playhead.covers) picked = null;
+      clearLegs();
       detail.hidden = true;
       return;
     }
     const item = list[index];
     const go = (step: number) => {
-      const next = list[(index + step + list.length) % list.length];
-      picked = { team: active, id: next.mark ? markId(marks, next.mark) : `leg:${next.leg}` };
-      drawDetail();
+      pickOnBar({ team: active, id: list[(index + step + list.length) % list.length].id });
       (detail.querySelector(step < 0 ? "[data-step='-1']" : "[data-step='1']") as HTMLElement | null)?.focus();
     };
+    const runs = legRuns(project, team);
     let heading: Node[];
     let line: string;
     let leg: number;
@@ -197,23 +216,25 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
       row.element.append(h("span", { class: "timeline-guide", style: `--at: ${(mark.at * 100).toFixed(2)}%` }));
     } else {
       leg = item.leg!;
-      const runs = legRuns(project, team);
       const data = team.legs[leg];
       const from = destination(project, team.stopIds[runs[leg]?.first ?? leg]);
       const to = destination(project, team.stopIds[(runs[leg]?.last ?? leg) + 1]);
       heading = [h("span", { class: "timeline-detail-emoji", "aria-hidden": "true" }, data.icon), h("strong", {}, `Leg ${leg + 1}${from || to ? ` · ${from || "Start"} → ${to || "End"}` : ""}`)];
-      const events = marks.filter((mark) => mark.leg === leg && mark.band === "strip").length;
+      const { hold } = team.legs[runs[leg].last];
+      const events = marks.filter((mark) => runs[mark.leg]?.first === leg && mark.band === "strip").length;
       line = schedules
-        ? `${formatClock(schedules[active][leg]?.depart ?? 0)} → ${formatClock(schedules[active][leg]?.arrive ?? 0)}`
-        : [`${secs(data.duration)} ${data.autoDuration ? "auto" : "set by you"}`, data.hold ? `pause ${secs(data.hold)}` : "", events ? `${events} mark${events === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
+        ? `${formatClock(schedules[active][leg]?.depart ?? 0)} → ${formatClock(schedules[active][runs[leg].last]?.arrive ?? 0)}`
+        : [`${secs(lengthOf(project, { kind: "leg", team: active, leg }))} ${data.autoDuration ? "auto" : "set by you"}`, hold ? `pause ${secs(hold)}` : "", events ? `${events} mark${events === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
       time = row.spans[leg]?.start ?? 0;
     }
-    root.querySelectorAll<HTMLElement>(".timeline-row.is-active .segment").forEach((segment, i) => segment.classList.toggle("is-marked", i === leg));
+    root.querySelectorAll<HTMLElement>(".timeline-row.is-active .segment").forEach((segment, i) => segment.classList.toggle("is-marked", runs[i]?.first === runs[leg]?.first));
+    // The preview has the item's card in place of the line.
+    if (playhead.covers) { detail.hidden = true; return; }
     const button = (label: string, name: IconName, attrs: Record<string, unknown>, text = "") =>
       h("button", { type: "button", "aria-label": label, title: label, ...attrs }, icon(name, 20), text);
     detail.replaceChildren(
       h("div", { class: "timeline-detail-head" }, ...heading,
-        button("Close", "close", { class: "icon-button timeline-detail-close", on: { click: () => { picked = null; drawDetail(); } } })),
+        button("Close", "close", { class: "icon-button timeline-detail-close", on: { click: () => pickOnBar(null) } })),
       h("p", { class: "timeline-detail-line" }, line),
       h("div", { class: "timeline-detail-actions" },
         button("Previous mark", "chevron_left", { class: "timeline-step", "data-step": "-1", on: { click: () => go(-1) } }),
@@ -243,7 +264,7 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
         if (distance <= REACH && (!best || distance < best.distance)) best = { ...entry, distance };
       }
       if (best) openMark(best.mark, false);
-      else if (kind === "strip" && isPhone() && row) {
+      else if (kind === "strip" && onBar() && row) {
         showLeg(legAtTime(row.spans, (x / box.width) * duration));
       }
     });
@@ -257,7 +278,7 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
       ? `left: ${(mark.at * 100).toFixed(2)}%`
       : `left: ${(mark.at * 100).toFixed(2)}%; width: ${(mark.span * 100).toFixed(2)}%; --in: ${((mark.flyIn ?? 0) * 100).toFixed(1)}%; --out: ${((mark.flyOut ?? 0) * 100).toFixed(1)}%`;
     const element = h("button", {
-      type: "button", class: `tl-mark ${classes}${point ? " is-point" : " is-band"}`, style, "data-kind": mark.kind, "data-leg": mark.leg, "data-key": markId(marks, mark),
+      type: "button", class: `tl-mark ${classes}${point ? " is-point" : " is-band"}`, style, "data-kind": mark.kind, "data-leg": mark.leg, "data-key": mark.id,
       "data-time": mark.time.toFixed(2), "data-item": markItem(mark), "aria-label": mark.label, tabindex: first ? "0" : "-1",
       on: {
         click: (event: MouseEvent) => { event.stopPropagation(); openMark(mark, event.detail === 0); },
@@ -271,7 +292,7 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
     return element;
   }
   function showHover(mark: TimelineMark, element: HTMLElement) {
-    if (isPhone()) return;
+    if (onBar()) return;
     hover.textContent = mark.label;
     hover.hidden = false;
     const base = root.getBoundingClientRect();
@@ -302,7 +323,7 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
           on: {
             click: (event: Event) => {
               event.stopPropagation();
-              if (isPhone()) { openMark(group[0], false); return; }
+              if (onBar()) { openMark(group[0], false); return; }
               showMenu(pill, group.map((mark) => ({ label: mark.title, detail: mark.detail, icon: icon(MARK_ICONS[mark.kind], 18), action: () => openMark(mark, false) })), `${group.length} marks here`);
             },
           },
@@ -328,10 +349,11 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
 
   // Phones: a tap on a leg also says what it is in the detail line.
   if (row) {
-    row.element.querySelectorAll<HTMLElement>(".segment").forEach((segment, leg) => segment.addEventListener("click", () => { if (isPhone()) showLeg(leg); }));
+    row.element.querySelectorAll<HTMLElement>(".segment").forEach((segment, leg) => segment.addEventListener("click", () => { if (onBar()) showLeg(leg); }));
+    for (const end of ["opening", "ending"]) row.element.querySelector(`.is-${end}`)?.addEventListener("click", () => { if (playhead.covers) pickOnBar({ team: active, id: end }); });
   }
   root.onkeydown = (event) => {
-    if (event.key === "Escape" && !detail.hidden) { picked = null; drawDetail(); }
+    if (event.key === "Escape" && !detail.hidden) pickOnBar(null);
   };
 }
 
@@ -379,13 +401,16 @@ function lengthHandle(project: Project, item: LengthItem, name: string, track: H
   });
 }
 
+/** The second of the video that shows what a mark does: a move at its point, a detour while it stays. */
+export const markMoment = (mark: TimelineMark) => mark.time + (mark.kind === "move" ? 0 : (mark.flyIn ?? 0) * mark.length + 0.02);
+
 /** The panel's card (or field) a mark belongs to, if it has one. */
 export const markItem = (mark: TimelineMark) => (DETOUR_KINDS.includes(mark.kind) ? itemId("detour", mark.index ?? 0)
   : mark.kind === "move" || mark.kind === "wait" ? itemId(mark.kind, mark.index ?? 0) : mark.kind === "event" ? itemId("event", 0) : undefined);
 /** Computers: the mark of the picked item on legs `first` to `last` (none: `null`), the same one as the open card and in the close-up. */
 export function markPicked(root: HTMLElement, first: number, last: number, item: string | null) {
   marked = { first, last, item };
-  if (!isPhone()) drawMarked(root);
+  if (!isPhone() && !playhead.covers) drawMarked(root);
 }
 /** What `markPicked` was told last: a window made wider than a phone's shows it again. */
 let marked: { first: number; last: number; item: string | null } = { first: 0, last: 0, item: null };
@@ -501,7 +526,7 @@ function secondsRow(project: Project, t: number, active: number, timeline: Timel
     const segment = h("div", {
       class: `segment${together ? " is-together" : ""}${meets ? " meets" : ""}`, style: `--leg-color: ${leg.color}; width: ${(length / duration) * 100}%`,
       title,
-      on: { click: () => actions.select(t, i) },
+      on: { click: () => { if (!playhead.covers) actions.select(t, i); } },
     },
     h("span", { class: "segment-travel", style: `flex: ${leg.duration}` }, label),
     leg.hold ? h("span", { class: "segment-hold", style: `flex: ${leg.hold}`, "data-kind": "pause" }, h("span", { class: "segment-hold-icon" }, icon("pause", 14))) : null);
@@ -553,7 +578,7 @@ function clockRow(project: Project, t: number, active: number, timeline: Timelin
     track.append(h("div", {
       class: "segment segment-at", style: `--leg-color: ${leg.color}; ${place(span.start, span.arrive)}`,
       title: `${to ? `To ${to}` : `Leg ${i + 1}`} · ${formatClock(times[i].depart)} → ${formatClock(times[i].arrive)}`,
-      on: { click: () => actions.select(t, i) },
+      on: { click: () => { if (!playhead.covers) actions.select(t, i); } },
     }, h("span", { class: "segment-travel" }, segmentLabel(leg.icon, false, to, i + 2).label)));
     if (span.until > span.arrive) {
       track.append(h("div", {

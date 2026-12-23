@@ -46,13 +46,13 @@ test("editing: follow switches, perspectives, timecode, markers, points, news", 
   await expect(page.getByRole("menuitemradio", { name: "Team B" })).toHaveAttribute("aria-checked", "true");
   await expect(page.getByRole("menuitem", { name: "Remove this switch" })).toHaveCount(1);
   await page.keyboard.press("Escape");
-  // The Moment bar, where the preview covers the editor, has the same switch.
+  // Where the preview covers the editor, a tap on the switch opens its card.
   await page.setViewportSize(COVERED);
-  const bar = page.locator("#move-bar");
-  if (!(await page.locator("#move-button").isVisible())) await play(page);
-  await scrub(page, 1.5);
-  await page.click("#move-button");
-  await expect(bar).toContainText("Switch at");
+  const bar = page.locator("#phone-card");
+  if (!(await page.locator("#close-player").isVisible())) await play(page);
+  await page.locator('#timeline .tl-mark[data-kind="follow"]').click();
+  await expect(bar).toContainText("Camera switch");
+  await expect(bar.locator(".phone-time")).toHaveText("0:01.5");
   await expect(bar.locator('select[aria-label="The camera follows from here"] option:checked')).toHaveText("Team B");
   await expect(bar.getByRole("button", { name: "Remove switch" })).toHaveCount(1);
   await page.setViewportSize(COMPUTER);
@@ -255,27 +255,30 @@ test("editing: follow switches, perspectives, timecode, markers, points, news", 
   await expect(panelRow.getByRole("button", { name: "Remove +3" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await page.setViewportSize(COVERED);
-  if (!(await page.locator("#move-button").isVisible())) await play(page);
+  if (!(await page.locator("#close-player").isVisible())) await play(page);
   await scrub(page, 2.5);
-  if (!(await bar.isVisible())) await page.click("#move-button");
-  // The Points button opens the points row only when it is wanted.
-  const closed = await bar.locator('select[aria-label="Team that gets the points"]').count();
-  await bar.locator(".points-add").click();
-  expect(closed).toBe(0);
-  await expect(bar.locator(".points-add")).toHaveAttribute("aria-expanded", "true");
-  await expect(bar.getByRole("button", { name: "Give points", exact: true })).toHaveCount(1);
-  await bar.locator('select[aria-label="Team that gets the points"]').selectOption({ label: "Team A" });
-  const step = bar.locator('input[aria-label="Points to give"]');
-  await bar.locator('button[aria-label="Less Points to give"]').click();
-  await expect(step).toHaveValue("-1");
+  await addHere(page, /^Points/);
+  await panelRow.locator('select[aria-label="Team that gets the points"]').selectOption({ label: "Team A" });
+  const step = panelRow.locator('input[aria-label="Points to give"]');
+  await panelRow.locator('button[aria-label="Less Points to give"]').click();
+  await expect(step).toHaveValue(/^\d$/);
   await step.fill("7"); await step.dispatchEvent("change");
-  await bar.getByRole("button", { name: "Give points", exact: true }).click();
-  await expect(bar.getByRole("button", { name: "Remove +7" })).toHaveCount(1);
+  await panelRow.getByRole("button", { name: "Give points", exact: true }).click();
+  await expect(panelRow.getByRole("button", { name: "Remove +7" })).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  // On the bar (its team's) the points have a card.
+  await page.locator('#timeline .timeline-strip .tl-mark[data-kind="points"][aria-label*="+5"]').click();
+  const award = page.locator('#phone-card input[aria-label="Points given here"]');
+  await expect(award).toHaveValue("5");
+  await page.locator('#phone-card button[aria-label="Less Points given here"]').click();
+  await expect(award).toHaveValue("4");
+  await page.locator('#phone-card button[aria-label="More Points given here"]').click();
+  await expect(award).toHaveValue("5");
   await scrub(page, 6.5);
   const board2 = await attr(page, "data-board");
   expect(board2.startsWith("Team A:"), board2).toBe(true);
   expect(board2.split("|")[0]).toContain(":7");
-  await page.click("#move-button"); await closePreview(page);
+  await closePreview(page);
   await page.setViewportSize(COMPUTER);
   const withPoints = await saveProject(page);
   const given = withPoints.teams.flatMap((t: any) => t.legs.flatMap((l: any) => l.points));

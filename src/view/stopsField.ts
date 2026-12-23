@@ -209,7 +209,7 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
     const flyIn = stepper({ value: stop.flyIn, min: 0.5, max: 5, step: 0.5, unit: "s", label: `How long camera detour ${number} takes to fly there`,
       onChange: (value) => { stop.flyIn = value; (more.querySelector(".more-value") as HTMLElement).textContent = `flies in ${value} s`; changed(); refreshNotes(); } });
     more.append(field("Flies in", flyIn));
-    // How it speeds up and slows down is the leg's camera motion (also in the leg's Camera group and the Moment bar).
+    // How it speeds up and slows down is the leg's camera motion (also in the leg's Camera group and a move's card in a phone's preview).
     more.append(field("Motion", curveChip({
       label: "Camera motion for this leg", title: "How the camera speeds up and slows down in this leg (moves, detours, camera step, moving on)",
       get: () => lead.curve, set: (curve) => { lead.curve = curve; changed(); },
@@ -248,7 +248,7 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
         ...(fix ? [h("button", { type: "button", class: "link-button stop-fix", on: { click: fix.run } }, fix.words), fix.after] : []));
     };
     const card = itemCard({ leg: cardLeg, kind: "detour", index: k, class: "camera-key camera-stop", data: { "data-stop": k }, says: () => says(stop, k),
-      watch: () => { const at = actions.moments(leadIndex).detours[k]; if (at != null) actions.editInPreview(at); } },
+      watch: () => { const at = actions.moments(leadIndex).detours[k]; if (at != null) actions.editInPreview(at, leadIndex, "detour", k); } },
       h("div", { class: "stop-head" }, atStepper, when,
         removeButton(`Remove camera detour ${number}`, () => { stops.splice(k, 1); forgetCard(cardLeg); changed(); draw(); }, "key-remove")),
       look,

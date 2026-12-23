@@ -47,12 +47,16 @@ test("curve chips: video camera motion, a leg's own, marker motion, undo", async
   expect(saved.teams[0].legs[0].flowing).toBe(false);
   await pickSegment(leg, "Flowing camera moves in this leg", "auto");
 
-  // A camera move with its own length and anchor (the leg's list; the Moment bar has the same controls).
+  // A camera move with its own length and anchor (the leg's list; a phone's card has the same controls).
   await leg.getByRole("button", { name: /Add a camera move/ }).click();
   const takes = leg.locator('input[aria-label="How long move 1 takes"]');
   await expect(takes).toHaveValue("");
   await takes.fill("2"); await takes.press("Tab");
   await leg.getByText("Centred", { exact: true }).click();
+  // Its three choices stand on one line, over the whole width of the card.
+  expect(await page.locator(".segmented", { hasText: "Starts here" }).filter({ visible: true }).evaluate((e) => [
+    ...Array.from(e.querySelectorAll("span")).filter((x) => { const r = document.createRange(); r.selectNodeContents(x); return new Set(Array.from(r.getClientRects(), (b) => Math.round(b.top))).size > 1; }).map((x) => x.textContent),
+    ...(e.classList.contains("segmented-fit") && e.getBoundingClientRect().right > e.parentElement!.getBoundingClientRect().right - 16 ? [] : ["narrow"])])).toEqual([]);
   saved = await saveProject(page);
   expect(saved.teams[0].legs[0].keys[0]).toMatchObject({ seconds: 2, anchor: "centre" });
   expect(saved.teams[0].legs[0].flowing ?? null).toBeNull();

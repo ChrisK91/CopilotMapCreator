@@ -30,12 +30,13 @@ for (const [label, options] of [
         await page.locator("#preview-button").click(); await settle(page);
         await stageIdle(page, () => scrubTo(page, 400));
         await shot("6-preview");
-        // What can go at that moment: the Moment bar on a phone, "Add at …" and the close-up on a computer.
-        const phone = await page.locator("#move-button").isVisible();
+        // What can go at that moment: "Add at …", with the close-up on a computer.
+        const phone = !(await page.locator("#closeup-button").isVisible());
         if (!phone) await page.locator("#closeup-button").click();
-        await page.locator(phone ? "#move-button" : "#add-button").click();
+        await page.locator("#add-button").click();
         await shot("6b-moment");
-        if (!phone) { await page.keyboard.press("Escape"); await page.locator("#closeup-button").click(); }
+        await page.keyboard.press("Escape");
+        if (!phone) { await page.locator("#closeup-button").click(); }
         await closePreview(page);
         await page.locator("#tab-route").click();
         await teamsOn(page);
