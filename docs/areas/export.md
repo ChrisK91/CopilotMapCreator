@@ -7,7 +7,7 @@ Frame-by-frame MP4 export, formats and options, what the video shows (layers, ke
 - MP4 export, frame by frame, in 16:9, 9:16, 1:1 or 4:5, at 720p, 1080p or 4K. The preview is exactly what you get.
 - On phones, 1080p and 4K can fail; the app says so.
 - Before exporting, the preview estimates render time and file size; the export keeps the screen awake and warns when frames didn't finish loading.
-- When map data fails to load (the server is down, busy or limits requests), the export asks again a few times. What is still missing is named afterwards with its time in the video: map, hill shading, 3D terrain or camera height. *Save image* and the pictures ZIP say it too.
+- When map data fails to load (the server is down, busy or limits requests), the export asks again a few times. What is still missing is named afterwards with its time in the video: map, hill shading, contour lines, 3D terrain or camera height. *Save image* and the pictures ZIP say it too.
 - Fine-tuning → **Export**: 25, 30 (default) or 60 fps; a small, standard (default) or high ("for editing") file; and what the video shows: everything, the map without text, route and markers on a plain or key-colour ground, or the text alone on a key colour.
 - A **timecode** track (from 00:00:00:00 or 01:00:00:00) that lines up across parts, stretches and perspectives.
 - **More** in the preview: one video per perspective, a markers CSV, YouTube chapters (says why when there are too few) and a picture a moment after every arrival (ZIP).

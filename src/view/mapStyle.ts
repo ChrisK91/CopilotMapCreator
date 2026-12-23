@@ -2,6 +2,7 @@ import type * as maplibregl from "maplibre-gl";
 import type { ExpressionSpecification, FilterSpecification, LayerSpecification, StyleSpecification, SymbolLayerSpecification } from "maplibre-gl";
 import type { Camera } from "../model/camera";
 import { acrossDateLine, normalizeLongitude, wrappedLongitudeDelta } from "../model/geo";
+import { contourSteps, contourTiles } from "../model/contours";
 import { legKey, stopById } from "../model/project";
 import type { Route } from "../model/Route";
 import { TILE_SOURCES } from "../model/tileGaps";
@@ -68,7 +69,7 @@ function zoomCurve(from: number, rise: number, to: number, until?: number): numb
  * after the camera crosses into their level and fade out before it leaves. Editor maps keep the
  * default of 1, and a settled camera looks the same as without it.
  */
-export const FADE_LEVELS = [6, 7, 8, 9, 10, 11, 12, 13] as const;
+export const FADE_LEVELS = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15] as const;
 export const levelKey = (level: number) => `level${level}`;
 
 /** Multiplies an opacity (a number or a zoom curve) by its tile level's fade. */
@@ -87,7 +88,7 @@ const OPACITY = ["fill-opacity", "line-opacity", "text-opacity", "icon-opacity",
 /**
  * Splits a layer into the features that come with later tile levels (`groups`: level and filter)
  * and the rest. The later groups lie below and are placed after the rest, so names keep their
- * priority. Each group's opacity follows its level's fade; changes to it apply at once.
+ * priority. Each group's opacity follows its level's fade (at once: the style has no transitions).
  */
 function byLevel(layer: LayerSpecification, groups: [number, ExpressionSpecification | null][]): LayerSpecification[] {
   const base = (layer as { filter?: FilterSpecification }).filter;
@@ -101,10 +102,7 @@ function byLevel(layer: LayerSpecification, groups: [number, ExpressionSpecifica
     ...sorted.map(([level, filter]) => {
       const paint: Record<string, unknown> = { ...(layer as { paint?: Record<string, unknown> }).paint };
       for (const key of OPACITY) {
-        if (key in paint) {
-          paint[key] = atLevel(paint[key], level);
-          paint[`${key}-transition`] = { duration: 0, delay: 0 };
-        }
+        if (key in paint) paint[key] = atLevel(paint[key], level);
       }
       return { ...layer, id: `${layer.id}-l${level}`, filter: join(filter), paint } as LayerSpecification;
     }),
@@ -163,6 +161,27 @@ function zoomsOf(setting: LayerSetting) {
 }
 
 /**
+ * Contour lines: a layer for each spacing (finest at the bottom), so the lines a tile level adds
+ * fade in with it. Which lines are major depends on their height alone, and lines only get wider
+ * with the zoom, so none changes when finer ones come in between.
+ */
+function contourLayers(setting: LayerSetting, opacity: unknown): LayerSpecification[] {
+  const steps = contourSteps(setting.spacing);
+  const last = steps.at(-1)!.level + 1;
+  const every = (metres: number): ExpressionSpecification => ["==", ["%", ["get", "ele"], metres], 0];
+  const layer = (metres: number, filter: FilterSpecification, width: unknown) => ({
+    id: `contours-${metres}`, type: "line", source: "contours", "source-layer": "contours", ...zoomsOf(setting), filter,
+    layout: { "line-join": "round" }, paint: { "line-color": setting.color, "line-width": width, "line-opacity": opacity },
+  }) as LayerSpecification;
+  const major = (rest: number, thousands: number) => ["case", every(1000), thousands, rest];
+  return steps.flatMap(({ metres, level }, i) => (i
+    ? byLevel(layer(metres, ["all", every(metres), ["!", every(steps[i - 1].metres)]], byZoom(level, 0.6, last, metres === 100 ? 1.5 : 0.7)), [[level, null]])
+    // Not the line at 0: it is a noisy copy of the shore.
+    : [layer(metres, ["all", every(metres), ["!=", ["get", "ele"], 0]], ["interpolate", ["linear"], ["zoom"], 9, major(0.6, 1.2), last, major(1.6, 2.2)])]
+  )).reverse();
+}
+
+/**
  * The map below the route, built from the look's layer settings. Every layer starts at its
  * "from zoom" and fades in over one level; hidden layers are left out entirely.
  */
@@ -192,6 +211,8 @@ function mapLayers(theme: MapTheme): LayerSpecification[] {
     "hillshade-exaggeration": zoomCurve(from("hillshade"), 3, L.hillshade.opacity * 0.7, untilOf(L.hillshade)),
     "hillshade-shadow-color": L.hillshade.color, "hillshade-highlight-color": "rgba(255,255,255,0.18)",
   } });
+  // Below the water, which hides the seabed's lines.
+  if (on("contours")) layers.push(...contourLayers(L.contours, fade("contours")));
   add("water", { type: "fill", source: "omt", "source-layer": "water", paint: { "fill-color": L.water.color, "fill-opacity": steady("water") } });
   add("coastline", { type: "line", source: "omt", "source-layer": "water", paint: { "line-color": L.coastline.color, "line-width": byZoom(from("coastline"), 0.6, 12, 1.6), "line-opacity": fade("coastline") } });
   add("rivers", { type: "line", source: "omt", "source-layer": "waterway", filter: classIn("river", "canal"), paint: { "line-color": L.rivers.color, "line-width": byZoom(from("rivers"), 0.6, 14, 3), "line-opacity": fade("rivers") } });
@@ -338,11 +359,14 @@ export function buildStyle(theme: MapTheme, view: "flat" | "globe", data: TripDa
     },
     ...(terrain ? { terrain: { source: "terrain", exaggeration: look3d.terrain! } } : {}),
     glyphs: GLYPHS,
+    // Every change shows at once: an exported frame must never be caught halfway through one.
+    transition: { duration: 0, delay: 0 },
     // Every tile level's fade starts fully shown (see FADE_LEVELS).
     state: Object.fromEntries(FADE_LEVELS.map((level) => [levelKey(level), { default: 1 }])),
     sources: {
       omt: { type: "vector", url: TILES, attribution: ATTRIBUTION },
       ...(theme.layers.hillshade.show ? { dem: { type: "raster-dem", tiles: [DEM], tileSize: 256, maxzoom: 14, encoding: "terrarium", attribution: DEM_ATTRIBUTION } } : {}),
+      ...(theme.layers.contours.show ? { contours: { type: "vector", tiles: [contourTiles(theme.layers.contours.spacing)], maxzoom: contourSteps(theme.layers.contours.spacing).at(-1)!.level, attribution: DEM_ATTRIBUTION } } : {}),
       route: { type: "geojson", data: data.route ?? emptyCollection() },
       stops: { type: "geojson", data: data.stops ?? emptyCollection() },
       pictures: { type: "geojson", data: data.pictures ?? emptyCollection() },
@@ -661,6 +685,6 @@ export const legEnds = (project: Project, teamIndex: number, legIndex: number) =
   return [stopById(project, team.stopIds[legIndex]), stopById(project, team.stopIds[legIndex + 1])] as const;
 };
 
-/** Credits for the video: map data, and elevation data whenever hill shading or terrain uses it. */
+/** Credits for the video: map data, and elevation data whenever hill shading, contour lines or terrain use it. */
 export const attributionFor = (theme: MapTheme, terrain = false) =>
-  (theme.layers.hillshade.show || terrain ? `${ATTRIBUTION} · ${DEM_ATTRIBUTION}` : ATTRIBUTION);
+  (theme.layers.hillshade.show || theme.layers.contours.show || terrain ? `${ATTRIBUTION} · ${DEM_ATTRIBUTION}` : ATTRIBUTION);

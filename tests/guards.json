@@ -138,6 +138,18 @@
       "layer": "browser",
       "file": "tests/browser/specs/creator-export.spec.ts",
       "title": "the warning names the source and when"
+    },
+    {
+      "pitfall": "Contour spacings must divide each other, and only new lines fade in",
+      "layer": "unit",
+      "file": "tests/unit/view/map-style.test.ts",
+      "title": "a tile level only adds lines, and exactly those it adds fade in with it"
+    },
+    {
+      "pitfall": "MapLibre's paint transitions: an exported frame caught halfway",
+      "layer": "unit",
+      "file": "tests/unit/view/map-style.test.ts",
+      "title": "no change of the look is ever half done in an exported frame"
     }
   ]
 }

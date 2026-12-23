@@ -108,7 +108,7 @@ describe("saving", () => {
 });
 
 describe("map layers a file doesn't have", () => {
-  const added: LayerId[] = ["ground", "paths", "ferries", "peaks"];
+  const added: LayerId[] = ["contours", "ground", "paths", "ferries", "peaks"];
   /** A look saved before these layers and the "until" zoom existed. */
   const older = (preset: string) => {
     const theme = JSON.parse(JSON.stringify(themeFromPreset(preset, "detailed")));
@@ -136,16 +136,17 @@ describe("map layers a file doesn't have", () => {
     }
   });
 
-  it("a layer's end zoom and the ground's colors survive a file, and bad ones don't", () => {
+  it("a layer's end zoom, the ground's colors and the contours' spacing survive a file, and bad ones don't", () => {
     const theme = themeFromPreset("outdoor");
     theme.layers.roadsMajor.until = 9.5;
     theme.layers.countryNames.until = null;
     theme.layers.ground.colors!.ice = "#123456";
+    theme.layers.contours.spacing = "close";
     const again = readStyle(JSON.parse(JSON.stringify(serializeStyle("x", theme)))).theme;
     // The same text too: the Style tab compares it to tell a fine-tuned look.
     expect(JSON.stringify(again)).toBe(JSON.stringify(theme));
-    const bad = readStyle({ format: STYLE_FORMAT, version: 1, name: "x", theme: { preset: "outdoor", layers: { rail: { until: 99 }, peaks: { until: "x" }, ground: { colors: { ice: "red" } } } } }).theme.layers;
-    expect([bad.rail.until, bad.peaks.until, bad.ground.colors!.ice]).toEqual([18, null, PRESETS.outdoor.palette.ice]);
+    const bad = readStyle({ format: STYLE_FORMAT, version: 1, name: "x", theme: { preset: "outdoor", layers: { rail: { until: 99 }, peaks: { until: "x" }, ground: { colors: { ice: "red" } }, contours: { spacing: "x" } } } }).theme.layers;
+    expect([bad.rail.until, bad.peaks.until, bad.ground.colors!.ice, bad.contours.spacing]).toEqual([18, null, PRESETS.outdoor.palette.ice, "normal"]);
     // Never gone before it has faded in.
     expect(untilOf({ ...theme.layers.rail, minZoom: 12, until: 5 })).toBe(13);
   });

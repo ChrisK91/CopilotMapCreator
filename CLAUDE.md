@@ -22,7 +22,7 @@ ARCHITECTURE.md has the design decisions, layers and data flow; DESIGN.md the us
 | Teams (⋯ menu): shared stops and stretches, overlap, leaderboard, events, points, news; trip clock (times of day, meet-ups, up to 31 days), typing *Leaves* and *Arrives*, what a change did, *Move later legs too* | `legKey` / `syncSharedLeg`, `video.points` / `model/points.ts`, `video.news` / `withVisits`, `model/clock.ts`, `model/legTimes.ts` (rules, days), `view/legTimes.ts`, `controller/legTimes.ts` | `docs/areas/teams.md` |
 | 3D (behind Projection): Tilted, Free 3D, terrain, buildings, turn with the route, per-leg angles, smoothed heights, flight arcs (also on the globe) | `model/view3d.ts`, `model/globe.ts` (points in the air, the rising camera, what the planet hides), `services/elevation.ts`, `view3d.smoothing`, `view3d.arc` | `docs/areas/3d.md` |
 | Routing, search (places, flight numbers, airport codes, lists with modes), trip as text, trip from photos | `services/routing.ts`, `controller/search.ts`, `model/plan.ts`, `model/planText.ts`, `controller/planDialog.ts`, `services/geocoding.ts`, `services/flights.ts`, `services/photos.ts`, `model/photoTrip.ts` | `docs/areas/services.md` |
-| Map looks (styles, layers, fades) | `model/themes.ts`, `view/mapStyle.ts` | ARCHITECTURE.md |
+| Map looks (styles, layers, fades), contour lines | `model/themes.ts`, `view/mapStyle.ts`; `model/contours.ts`, `services/contours.ts` | ARCHITECTURE.md; `docs/areas/3d.md` → Contour lines |
 | Visual and UX rules | `styles.css`, `design.html` | `DESIGN.md` |
 | Open ideas | | `TODO.md` |
 

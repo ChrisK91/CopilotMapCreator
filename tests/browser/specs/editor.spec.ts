@@ -145,6 +145,9 @@ test("editor: selection, menus, leg details, styles, preview, export and saving"
   await page.locator('[data-layer="streetNames"] .layer-more').click();
   await page.locator('[data-layer="streetNames"] .until-zoom').evaluate((r: HTMLInputElement) => { r.value = "17"; r.dispatchEvent(new Event("input", { bubbles: true })); });
   await expect(page.locator('[data-layer="streetNames"] .until-value')).toHaveText("z17");
+  await page.locator('[data-layer="contours"] .layer-toggle input').check();
+  await page.locator('[data-layer="contours"] .layer-more').click();
+  await page.locator('[data-layer="contours"] select').selectOption("close");
   await page.locator('[data-layer="streetNames"]').locator("text=Zoom map here").click();
   await mapSettled(page); await settle(page);
   expect(Number((await page.innerText("#zoom-readout")).split(/\s+/)[1])).toBeGreaterThanOrEqual(15.5);
@@ -168,6 +171,7 @@ test("editor: selection, menus, leg details, styles, preview, export and saving"
   expect(exported.name).toBe("My Pop");
   expect(exported.theme.layers.streetNames.minZoom).toBe(14.5);
   expect([exported.theme.layers.streetNames.until, exported.theme.layers.rail.until]).toEqual([17, null]);
+  expect(exported.theme.layers.contours).toMatchObject({ show: true, spacing: "close" });
   expect(dl.suggestedFilename()).toBe("my-pop.waypoint-style.json");
   await page.locator('[data-style="saved-0"]').locator("xpath=..").locator(".style-delete").click();
   await page.locator('[data-style="atlas"]').click();

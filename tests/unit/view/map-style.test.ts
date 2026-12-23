@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
+import { featureFilter, validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import { LAYER_IDS, PRESETS, defaultTheme, themeFromPreset } from "../../../src/model/themes";
 import { greatCirclePath } from "../../../src/model/geo";
 import { defaultLeg } from "../../../src/model/modes";
 import { createStop, emptyProject, legKey } from "../../../src/model/project";
 import { Route } from "../../../src/model/Route";
 import type { LatLng } from "../../../src/model/types";
-import { buildStyle, routeData, travelerData, type TravelerMark } from "../../../src/view/mapStyle";
+import { contourMetres, type ContourSpacing } from "../../../src/model/contours";
+import { FADE_LEVELS, attributionFor, buildStyle, routeData, travelerData, videoTheme, type TravelerMark } from "../../../src/view/mapStyle";
 import { trip, turn } from "../helpers/frames";
 
 describe("named stops and the map's own place names", () => {
@@ -77,6 +78,51 @@ describe("the map's layers", () => {
       expect(opacity.includes("level7")).toBe(layer.id.endsWith("-l7"));
       expect(opacity).not.toContain('"get"');
     }
+  });
+});
+
+describe("contour lines", () => {
+  const lines = (theme = themeFromPreset("outdoor")) => (buildStyle(theme, "flat").layers as any[]).filter((layer) => layer.source === "contours");
+
+  it("a tile level only adds lines, and exactly those it adds fade in with it", () => {
+    for (const spacing of ["wide", "normal", "close"] as ContourSpacing[]) {
+      const theme = themeFromPreset("outdoor");
+      theme.layers.contours.spacing = spacing;
+      const layers = lines(theme);
+      const { maxzoom } = buildStyle(theme, "flat").sources.contours as any;
+      for (let level = 9; level <= maxzoom; level += 1) {
+        const [before, now] = [contourMetres(level - 1, spacing), contourMetres(level, spacing)];
+        expect(before % now).toBe(0);
+        for (let ele = -400; ele <= 2000; ele += now) {
+          const holds = (filter: any): boolean => featureFilter(filter, { projection: "mercator" } as any).filter({ zoom: level } as any, { type: 2, properties: { ele } } as any);
+          const drawn = layers.filter((layer) => holds(layer.filter));
+          // Every line once; the one at sea level is the shore, drawn by the water.
+          expect(drawn).toHaveLength(ele === 0 ? 0 : 1);
+          if (ele === 0) continue;
+          const fades = /"level(\d+)"/.exec(JSON.stringify(drawn[0].paint["line-opacity"]))?.[1];
+          if (ele % before) expect(Number(fades)).toBe(level);
+          else expect(Number(fades ?? 0)).toBeLessThan(level);
+          if (fades) expect(FADE_LEVELS).toContain(Number(fades));
+        }
+      }
+      // Global state never meets feature data: that would reload the tiles.
+      for (const layer of layers) expect(JSON.stringify(layer.paint["line-opacity"])).not.toContain('"get"');
+    }
+  });
+
+  it("lie under the water, are credited, and leave plain and key videos alone", () => {
+    const theme = themeFromPreset("outdoor");
+    theme.layers.hillshade.show = false;
+    const ids = buildStyle(theme, "flat").layers.map((layer) => layer.id);
+    expect(Math.max(...lines(theme).map((layer) => ids.indexOf(layer.id)))).toBeLessThan(ids.indexOf("water"));
+    expect(attributionFor(theme)).toContain("Mapzen");
+    const plain = videoTheme(theme, "key");
+    expect(buildStyle(plain, "flat").sources.contours).toBeUndefined();
+    expect(attributionFor(plain)).not.toContain("Mapzen");
+  });
+
+  it("no change of the look is ever half done in an exported frame", () => {
+    expect(buildStyle(defaultTheme(), "flat").transition).toEqual({ duration: 0, delay: 0 });
   });
 });
 

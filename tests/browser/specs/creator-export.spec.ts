@@ -1,6 +1,7 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "../fixtures";
 import { creatorDetourTrip, creatorStart, pixelsAt, scrubSeconds, videoInfo } from "../creator";
-import { closePreview, exportTimeout, exportTo, loadProject, openPreview, setBound } from "../helpers";
+import { closePreview, countPixels, exportTimeout, exportTo, loadProject, openPreview, setBound } from "../helpers";
 
 // Creators: folded summaries, 25 fps, high quality, green-screen video without text, in and out points, frame steps.
 test("summaries, 25 fps export of a stretch on key green, frame steps", async ({ app: page }, info) => {
@@ -130,6 +131,7 @@ test("an export names the map data that failed to load, and only that", async ({
   Object.assign(data.video, { fps: 25, endHold: 0 });
   data.theme.layers.hillshade.show = true;
   data.theme.layers.hillshade.from = 0;
+  Object.assign(data.theme.layers.contours, { show: true, minZoom: 9, color: "#ff00ff", opacity: 1 });
   await loadProject(page, data);
   const status = page.locator("#export-status");
 
@@ -147,23 +149,39 @@ test("an export names the map data that failed to load, and only that", async ({
   await expect(status).toContainText("Rendering");
   mapDown = false;
   await (await download).saveAs(info.outputPath("gaps.mp4"));
-  await expect(status, "the warning names the source and when").toContainText(/Not everything loaded: hill shading \(0:00–0:01\)\. The video may show gaps/);
+  await expect(status, "the warning names the source and when").toContainText(/Not everything loaded: hill shading \(0:00–0:01\), contour lines \(0:00–0:01\)\. The video may show gaps/);
   const requests = [...asked.values()].reduce((sum, count) => sum + count, 0);
-  expect(requests / asked.size, "a server that stays down is soon left alone").toBeLessThan(2);
+  // Not once a frame (25). Contour tiles share their neighbours' height tiles, so those are asked for a little more often.
+  expect(requests / asked.size, "a server that stays down is soon left alone").toBeLessThan(4);
 
   // Tiles that don't exist are no failure.
   fakes.tileStatus = (url) => (url.includes("elevation-tiles-prod") ? 404 : null);
   const save = async () => {
     const file = page.waitForEvent("download", { timeout: exportTimeout(2, 30, 0.9) });
     await page.click("#still-button");
-    await file;
+    return readFileSync(await (await file).path());
   };
   await save();
   await expect(status).toHaveText("Image saved.");
 
+  // A picture waits for the contour lines, which a worker works out from height tiles that take their time.
+  await closePreview(page);
+  fakes.tileStatus = () => null;
+  data.theme.layers.hillshade.show = false;
+  await page.context().route(/terrarium/, async (route) => {
+    await new Promise((done) => setTimeout(done, 1200));
+    await route.fallback();
+  });
+  await page.reload();
+  await loadProject(page, data);
+  await openPreview(page);
+  const contours = await save();
+  await expect(status).toHaveText("Image saved.");
+  expect(await countPixels(page, contours, "r > 200 && g < 120 && b > 200"), "contour lines are in the picture").toBeGreaterThan(2000);
+
   // On terrain a picture names the ground and the camera's own heights.
   await closePreview(page);
-  data.theme.layers.hillshade.show = false;
+  data.theme.layers.contours.show = false;
   Object.assign(data.video.view3d, { mode: "tilt", terrain: true });
   fakes.tileStatus = (url) => (url.includes("elevation-tiles-prod") ? 503 : null);
   await loadProject(page, data);

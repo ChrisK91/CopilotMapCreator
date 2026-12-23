@@ -6,6 +6,7 @@ import { MAX_WAITS, onGrid, WAIT_NOTE } from "./waits";
 /** Grounds that key out cleanly: keying green, keying blue, magenta and black. */
 export const KEY_COLORS = ["#00b140", "#0047bb", "#ff00ff", "#000000"] as const;
 import { defaultView3D, EXAGGERATION_RANGE, MAX_ARC, MAX_PITCH, normalizeBearing, type View3D } from "./view3d";
+import { CONTOUR_SPACINGS, type ContourSpacing } from "./contours";
 import { readCurve } from "./easing";
 import { validPoint } from "./geo";
 import { MODES, defaultLeg } from "./modes";
@@ -359,7 +360,7 @@ export function readTheme(raw: any): MapTheme {
         continue;
       }
       const [min, max] = LAYERS[id].zoomRange;
-      const { until, colors } = theme.layers[id];
+      const { until, colors, spacing } = theme.layers[id];
       theme.layers[id] = {
         show: bool(layer.show, theme.layers[id].show),
         color: isColor(layer.color) ? layer.color : theme.layers[id].color,
@@ -367,6 +368,7 @@ export function readTheme(raw: any): MapTheme {
         until: layer.until === null ? null : typeof layer.until === "number" ? number(layer.until, min + 1, MAX_ZOOM, until ?? MAX_ZOOM) : until,
         opacity: number(layer.opacity, 0, 1, theme.layers[id].opacity),
         ...(colors ? { colors: Object.fromEntries(Object.entries(colors).map(([key, color]) => [key, isColor(layer.colors?.[key]) ? layer.colors[key] : color])) as typeof colors } : {}),
+        ...(spacing ? { spacing: oneOf(layer.spacing, Object.keys(CONTOUR_SPACINGS) as ContourSpacing[], spacing) } : {}),
       };
     }
     theme.labels = {
@@ -380,7 +382,7 @@ export function readTheme(raw: any): MapTheme {
   // Older look: a preset name, eight colors, a few switches and two label zooms.
   const old: Record<string, string> = { paper: "mono" };
   const theme = themeFromPreset(old[raw.preset] ?? (PRESETS[raw.preset] ? raw.preset : "atlas"), "balanced");
-  for (const id of ["ground", "paths", "ferries", "peaks"] as const) theme.layers[id].show = false;
+  for (const id of ["contours", "ground", "paths", "ferries", "peaks"] as const) theme.layers[id].show = false;
   const color = (key: string) => (isColor(raw.colors?.[key]) ? raw.colors[key] : null);
   const paint = (key: string, ...ids: LayerId[]) => {
     const value = color(key);

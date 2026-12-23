@@ -1,3 +1,4 @@
+import { CONTOUR_SPACINGS } from "../model/contours";
 import { LABEL_LANGUAGES, LAYERS, LAYER_IDS, MAX_ZOOM, PRESETS, languageName, swatchOf, themeFromPreset, untilOf, type Detail, type LayerId } from "../model/themes";
 import type { MapTheme, VideoSettings } from "../model/types";
 import { EXAGGERATION_RANGE, HEIGHT_SMOOTHING, MAX_ARC, MAX_PITCH, TILT_PITCH, type View3DMode } from "../model/view3d";
@@ -139,6 +140,9 @@ function layerRow(theme: MapTheme, id: LayerId, actions: StylePanelActions) {
         h("label", { class: "mini-field" }, h("span", {}, "Until zoom ", untilValue), until),
         ...Object.entries(setting.colors ?? {}).map(([key, color]) => h("label", { class: "mini-field" }, key,
           h("input", { type: "color", class: "layer-color", value: color, "data-bind": bind(`colors.${key}`) }))),
+        setting.spacing ? h("label", { class: "mini-field" }, "Spacing",
+          h("select", { "data-bind": bind("spacing"), "aria-label": `${info.label} spacing` },
+            ...Object.entries(CONTOUR_SPACINGS).map(([key, name]) => h("option", { value: key, selected: setting.spacing === key }, name)))) : null,
         h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => actions.showLayer(id) } }, icon("my_location", 16), "Zoom map here"),
         info.hint ? h("span", { class: "hint" }, info.hint) : null));
 }

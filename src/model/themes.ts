@@ -1,10 +1,11 @@
+import type { ContourSpacing } from "./contours";
 import type { MapTheme } from "./types";
 
 // The map look. Simple use: pick a style and a detail level. Fine-tuning: every layer has its
 // own switch, color, strength and the zoom level from which it appears.
 
 export type LayerId =
-  | "water" | "coastline" | "rivers" | "parks" | "ground" | "urban" | "buildings" | "hillshade"
+  | "water" | "coastline" | "rivers" | "parks" | "ground" | "urban" | "buildings" | "hillshade" | "contours"
   | "roadsMajor" | "roadsMinor" | "paths" | "rail" | "ferries" | "borders" | "regions"
   | "countryNames" | "cityNames" | "townNames" | "districtNames" | "streetNames" | "stationNames" | "airports" | "peaks" | "waterNames";
 
@@ -22,6 +23,8 @@ export interface LayerSetting {
   opacity: number;
   /** Natural ground only: the colors of its other classes (`color` is rock). */
   colors?: Record<GroundColor, string>;
+  /** Contour lines only: how close they lie. */
+  spacing?: ContourSpacing;
 }
 
 /** The end of the zoom scale in the Style tab. */
@@ -51,6 +54,7 @@ export const LAYERS: Record<LayerId, LayerInfo> = {
   urban: { label: "Built-up areas", group: "Land & water", zoomRange: [5, 14], hint: "Shows where towns and cities are." },
   buildings: { label: "Buildings", group: "Land & water", zoomRange: [13, 17], hint: "Only at street level." },
   hillshade: { label: "Hill shading", group: "Land & water", zoomRange: [0, 10], hint: "Elevation data from Mapzen / AWS Open Data." },
+  contours: { label: "Contour lines", group: "Land & water", zoomRange: [9, 15], hint: "Lines of equal height: every 200 m, and down to every 10 m close up. Closer suits hills and flat country." },
   roadsMajor: { label: "Main roads", group: "Roads & railways", zoomRange: [3, 12] },
   roadsMinor: { label: "Small roads", group: "Roads & railways", zoomRange: [9, 16] },
   paths: { label: "Paths & trails", group: "Roads & railways", zoomRange: [12, 17], hint: "Footpaths and cycle paths. Only close up." },
@@ -81,6 +85,7 @@ const DETAIL: Record<LayerId, [number | null, number | null, number | null]> = {
   urban: [null, null, 8],
   buildings: [null, null, 14],
   hillshade: [null, null, null],
+  contours: [null, null, null],
   roadsMajor: [null, 6, 5],
   roadsMinor: [null, 12, 11],
   // Only the Outdoor style shows paths: in towns they are a thicket.
@@ -148,7 +153,7 @@ export const PRESETS: Record<string, Preset> = {
     palette: { land: "#fbf1ec", water: "#bfe3ec", park: "#d9f0d3", urban: "#f6e4dc", building: "#efd6cc", road: "#ffffff", minor: "#ffffff", rail: "#d8a7b1", border: "#e3b5a4", label: "#6d5a72", space: "#2d2438", shade: "#8a6c7a", ice: "#eff7fb", rock: "#ecdfdc", sand: "#fbe7c6", wetland: "#cfe9e0" },
   },
   outdoor: {
-    label: "Outdoor", use: "Hiking & cycling", detail: "detailed", extra: { hillshade: 0, roadsMinor: 10, peaks: 8, paths: 12 },
+    label: "Outdoor", use: "Hiking & cycling", detail: "detailed", extra: { hillshade: 0, contours: 9, roadsMinor: 10, peaks: 8, paths: 12 },
     palette: { land: "#eef0e2", water: "#9ec9e2", park: "#c4dcae", urban: "#e3e0d2", building: "#d6d1bf", road: "#ffffff", minor: "#fbfaf4", rail: "#8a7f6f", border: "#a58e7a", label: "#3d4a32", space: "#14201a", shade: "#3c4a2c", ice: "#e6f3fa", rock: "#dad6cb", sand: "#f1e2b4", wetland: "#b3d6ca" },
   },
   rail: {
@@ -183,6 +188,7 @@ function colorFor(id: LayerId, p: Palette): string {
     case "urban": return p.urban;
     case "buildings": return p.building;
     case "hillshade": return p.shade;
+    case "contours": return blend(p.border, p.label, 0.35);
     case "roadsMajor": return p.road;
     case "roadsMinor": return p.minor;
     case "paths": return blend(p.border, p.label, 0.3);
@@ -194,7 +200,7 @@ function colorFor(id: LayerId, p: Palette): string {
   }
 }
 
-const OPACITY: Partial<Record<LayerId, number>> = { regions: 0.6, urban: 0.8, hillshade: 0.5, districtNames: 0.9, waterNames: 0.7, ferries: 0.7 };
+const OPACITY: Partial<Record<LayerId, number>> = { regions: 0.6, urban: 0.8, hillshade: 0.5, contours: 0.75, districtNames: 0.9, waterNames: 0.7, ferries: 0.7 };
 
 /** Where a layer starts to fade out, or undefined if it stays: never before it has faded in. */
 export const untilOf = ({ minZoom, until }: LayerSetting) => (until === null ? undefined : Math.max(until, minZoom + 1));
@@ -222,6 +228,7 @@ export function themeFromPreset(id: string, detail?: Detail): MapTheme {
     until: LAYERS[layer].until ?? null,
     opacity: OPACITY[layer] ?? 1,
     ...(layer === "ground" ? { colors: { ice: preset.palette.ice, sand: preset.palette.sand, wetland: preset.palette.wetland } } : {}),
+    ...(layer === "contours" ? { spacing: "normal" as const } : {}),
   }])) as Record<LayerId, LayerSetting>;
   const theme: MapTheme = {
     preset: PRESETS[id] ? id : "atlas",

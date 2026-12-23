@@ -8,7 +8,7 @@ import type { LatLng } from "../model/types";
 // screen yet. Tiles are fetched when a height is first asked for and kept for the session; one that
 // failed counts as "no heights" until it is asked for again (`retryHeights`).
 
-const DEM = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
+export const DEM = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
 /** About 200 m per sample in central Europe: plenty for a camera that is smoothed over seconds. */
 const LEVEL = 9;
 const SIZE = 256;
