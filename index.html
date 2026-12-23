@@ -297,8 +297,10 @@
             <label class="mini-field">Ending
               <span class="stepper">
                 <button class="stepper-button" type="button" data-step="-0.5" aria-label="Shorter ending" data-icon="remove" data-icon-size="20"></button>
-                <span class="sfield"><input class="stepper-input" type="number" inputmode="decimal" min="0" max="10" step="0.5" data-bind="video.outro" aria-label="Seconds of the ending"><span class="stepper-unit">s</span></span>
+                <span class="sfield"><input class="stepper-input" type="number" inputmode="decimal" min="0" max="10" step="0.5" data-bind="video.outro" data-empty="auto" aria-label="Seconds of the ending (empty: automatic)"><span class="stepper-unit">s</span></span>
                 <button class="stepper-button" type="button" data-step="0.5" aria-label="Longer ending" data-icon="add" data-icon-size="20"></button>
+                <span class="stepper-words" id="ending-auto-word">auto</span>
+                <button class="stepper-button inherit-back" id="ending-auto" type="button" title="Back to automatic seconds" aria-label="Use automatic seconds" hidden>↺</button>
               </span>
             </label>
           </div>
@@ -309,6 +311,11 @@
               <button class="icon-button" id="start-view-clear" type="button" aria-label="Start on the whole trip" data-icon="close" hidden></button></span>
           </div>
           <p class="hint" id="start-view-note" hidden>Needs an opening: set its seconds above.</p>
+          <div class="field field-row" id="end-shows-row"><span class="field-label">Ending shows</span>
+            <span class="inline-actions"><select id="end-shows" aria-label="Ending shows"></select>
+              <button class="button button-light" id="end-view-set" type="button" title="End the video on what the map shows inside the video frame now" hidden>Use the map's view</button></span>
+          </div>
+          <p class="hint" id="ending-hint" hidden></p>
           <p class="hint">The opening flies from the whole trip to the first leg, the ending back out. 0 s turns either off.</p>
           <details class="more" id="ending-timing">
             <summary>Camera timing <span class="more-value" data-summary="endingTiming"></span></summary>

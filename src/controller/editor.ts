@@ -21,6 +21,8 @@ import { pathKm } from "../model/geo";
 import { applyPace, fitLength } from "../model/pace";
 import { openedTrip, Places, tripTimes } from "../model/places";
 import { Route } from "../model/Route";
+import { endingSeconds } from "../model/ending";
+import { chooseEnding, drawEndingChoice, endingHint } from "../view/endingField";
 import { autoLength, isMark, isSwitch, lengthOf, setLength, timeAtSpot, wayOn } from "../model/timelineEdit";
 import { draft, shownProject } from "../model/draft";
 import { legRuns, syncRun, tidyRuns } from "../model/runs";
@@ -510,7 +512,34 @@ export function setupEditor() {
     $("#start-view-clear").hidden = !startView;
     $<HTMLButtonElement>("#start-view-set").disabled = !(intro > 0) || !guide;
     $("#start-view-note").hidden = intro > 0;
+    drawEnding();
   }
+  /** The ending: its seconds (empty while automatic, with what that comes to), what it shows and what that means. */
+  function drawEnding() {
+    const { outro, endShows } = project().video;
+    const input = $<HTMLInputElement>('[data-bind="video.outro"]');
+    input.placeholder = input.dataset.auto = String(endingSeconds(project()));
+    $("#ending-auto-word").hidden = outro !== null;
+    $("#ending-auto").hidden = outro === null;
+    drawEndingChoice(endShowsSelect, project());
+    $("#end-view-set").hidden = endShows !== "view";
+    const hint = $("#ending-hint");
+    const words = endingHint(project(), lookChanged);
+    hint.hidden = !words.length;
+    hint.replaceChildren(...words);
+  }
+  const lookChanged = () => { refreshForms(); notify("look"); };
+  $("#ending-auto").addEventListener("click", () => {
+    autoLength(project(), { kind: "ending" });
+    lookChanged();
+  });
+  const endShowsSelect = $<HTMLSelectElement>("#end-shows");
+  const choose = (shows: Project["video"]["endShows"]) => {
+    if (chooseEnding(project(), shows)) lookChanged();
+    else drawEnding();
+  };
+  endShowsSelect.addEventListener("change", () => choose(endShowsSelect.value as Project["video"]["endShows"]));
+  $("#end-view-set").addEventListener("click", () => choose("view"));
   /**
    * What the editor map shows inside the video frame, as a camera view (the zoom raised from the
    * map's size to the frame's). The frame guide is only drawn in the Video tab, so its box is
@@ -910,7 +939,7 @@ export function setupEditor() {
       syncRunAndShared(index);
       notify("route");
     },
-    autoDuration: (index) => autoLength(project(), store.activeTeam, index),
+    autoDuration: (index) => autoLength(project(), { kind: "leg", team: store.activeTeam, leg: index }),
     legChanged: (index, route) => {
       syncRunAndShared(index);
       notify(route ? "route" : "look");

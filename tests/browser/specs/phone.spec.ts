@@ -210,6 +210,19 @@ for (const size of [{ width: 390, height: 844 }, { width: 362, height: 780 }]) t
   await page.touchscreen.tap(track.x + track.width * 0.9, track.y + 20);
   await expect(title).toHaveText(/^Leg to /);
   await fits("leg");
+  // The ending: automatic until its seconds are changed, and what it shows.
+  await page.touchscreen.tap(track.x + track.width - 4, track.y + 20);
+  await expect(title).toHaveText("Ending");
+  await fits("ending");
+  const takes = card.locator('input[aria-label="Seconds of the ending"]');
+  await expect(takes).toHaveValue("3");
+  await card.getByRole("combobox").selectOption({ label: "The last stop" });
+  await card.getByRole("button", { name: "More Seconds of the ending" }).tap();
+  await expect(takes).toHaveValue("3.5");
+  await card.getByRole("button", { name: "Make it automatic" }).tap();
+  await expect(takes).toHaveValue("3");
+  await page.touchscreen.tap(track.x + track.width * 0.9, track.y + 20);
+  await expect(title).toHaveText(/^Leg to /);
   const chip = (await mark("move").boundingBox())!;
   await page.mouse.move(chip.x + 10, chip.y + 10); await page.mouse.down();
   await page.mouse.move(track.x + track.width / 2, chip.y + 10, { steps: 4 }); await page.mouse.up();

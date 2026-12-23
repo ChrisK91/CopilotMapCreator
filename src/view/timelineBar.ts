@@ -13,7 +13,8 @@ import { clearUnderBubble } from "./playhead";
 import { LARGER_SCREEN, largerScreenSeen } from "./tips";
 import { showMenu, type MenuItem } from "./popover";
 import type { TimeEnd } from "../model/legTimes";
-import { edgeTime, legAtTime, legSpans, lengthOf, lengthRange, type LegSpan, type LengthItem } from "../model/timelineEdit";
+import { edgeTime, legAtTime, legSpans, lengthOf, isAutoLength, lengthRange, type LegSpan, type LengthItem } from "../model/timelineEdit";
+import { endingSeconds } from "../model/ending";
 import { playhead } from "../model/playhead";
 import { barSteps, barTicks, clusterMarks, DETOUR_KINDS, legTimesText, secs, timelineMarks, videoClock, type MarkKind, type TimelineMark } from "./timelineMarks";
 
@@ -109,7 +110,7 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
   }
   root.hidden = false;
   root.style.setProperty("--slide", dragged?.shift ? `${(-dragged.shift / duration) * 100}%` : "0%");
-  const tripEnd = real.duration - project.video.outro;
+  const tripEnd = real.duration - endingSeconds(project);
   const focused = focusKey(root);
   const allMarks = project.teams.map((_, t) => timelineMarks(project, t, timeline));
   const several = project.teams.length > 1;
@@ -407,7 +408,7 @@ const handleKey = (item: LengthItem) => ("team" in item ? `${item.kind}:${item.t
 function lengthHandle(project: Project, item: LengthItem, name: string, track: HTMLElement, actions: TimelineActions, extra = "", style = "") {
   const value = lengthOf(project, item);
   const { min, max } = lengthRange(project, item);
-  const auto = item.kind === "leg" && project.teams[item.team].legs[item.leg].autoDuration;
+  const auto = isAutoLength(project, item);
   let pressed = NaN;
   return h("button", {
     type: "button", class: `segment-handle${extra}`, role: "slider", style, "data-key": handleKey(item), "data-handle": item.kind,
@@ -511,10 +512,10 @@ function sectionBands(project: Project, spans: LegSpan[], duration: number): HTM
 
 /** The opening or the ending, a plain block at its end of the bar; `edge`: with a handle for its length (once, on the active team's bar). */
 function endBlock(project: Project, kind: "opening" | "ending", duration: number, track: HTMLElement, edge: boolean, actions: TimelineActions) {
-  const seconds = kind === "opening" ? project.video.intro : project.video.outro;
+  const seconds = kind === "opening" ? project.video.intro : endingSeconds(project);
   if (!seconds) return null;
   const name = kind === "opening" ? "Opening" : "Ending";
-  return h("div", { class: `segment-end is-${kind}`, style: `width: ${(seconds / duration) * 100}%`, title: `${name} · ${secs(seconds)}` }, h("span", {}, name),
+  return h("div", { class: `segment-end is-${kind}`, style: `width: ${(seconds / duration) * 100}%`, title: `${name} · ${secs(seconds)}${kind === "ending" ? project.video.outro === null ? ", set automatically" : ", set by you" : ""}` }, h("span", {}, name),
     edge ? lengthHandle(project, { kind }, name, track, actions, " is-inside") : null);
 }
 

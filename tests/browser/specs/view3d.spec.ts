@@ -146,6 +146,41 @@ test("3D views, angles, turning, per-leg angle, smoothed heights, flight arcs", 
   expect(Math.hypot(gx - 480, gy - 270), globe.marker).toBeLessThan(60);
   expect(Math.abs(start.lift), "px off the ground at take-off").toBeLessThan(1);
   expect(Math.hypot(Number(start.marker.split(",")[0]) - 480, Number(start.marker.split(",")[1]) - 270), start.marker).toBeGreaterThan(100);
+
+  // The ending of a trip around the globe, frame by frame: out, then once around at one size, above the distance card.
+  const world = structuredClone(trip);
+  const places = [[52.5, 13.4], [35.7, 139.8], [37.8, -122.4], [52.5, 13.4]];
+  world.stops = places.map(([lat, lng], i) => ({ ...trip.stops[0], id: `w${i}`, name: `W${i}`, lat, lng }));
+  Object.assign(world.teams[0], { stopIds: world.stops.map((stop: any) => stop.id), legs: places.slice(1).map(() => ({ ...trip.teams[0].legs[0], camera: "auto", duration: 1, hold: 0, autoDuration: false })) });
+  Object.assign(world.video, { intro: 1, outro: null, endHold: 0 });
+  await loadProject(page, world);
+  await openPreview(page);
+  const ending = await page.evaluate(() => {
+    const scrubber = document.querySelector("#scrubber") as HTMLInputElement, { dataset } = document.querySelector("#stage") as HTMLElement;
+    return Array.from({ length: 201 }, (_, i) => {
+      scrubber.value = String(400 + i * 3); scrubber.dispatchEvent(new Event("input"));
+      return [...dataset.center!.split(","), dataset.zoom].map(Number);
+    });
+  });
+  const spins = ending.slice(1).map(([, lng], i) => ((lng - ending[i][1] + 540) % 360) - 180);
+  expect(Math.min(...spins), "never back").toBeGreaterThan(-0.01);
+  expect(Math.max(...spins), "no jump over the date line").toBeLessThan(5);
+  expect(spins.reduce((sum, step) => sum + step, 0)).toBeCloseTo(360, 0);
+  expect(new Set(ending.slice(70).map(([lat, , zoom]) => `${lat} ${zoom}`)).size, "one height and size while it turns").toBe(1);
+  await stageIdle(page, () => scrubTo(page, 1000), 20000);
+  await expect(page.locator("#stage")).toHaveAttribute("data-moved", "false");
+  const picture = (await page.locator("#stage").screenshot()).toString("base64");
+  // Space at the left edge, in the globe's middle, and just above and beside the card, where the globe used to go on.
+  const [space, globeMiddle, above] = await page.evaluate(async (data) => {
+    const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+    const g = new OffscreenCanvas(bmp.width, bmp.height).getContext("2d")!;
+    g.drawImage(bmp, 0, 0);
+    return [[20, 300], [480, 200], [480, 373]].map(([x, y]) => Array.from(g.getImageData((x / 960) * bmp.width, (y / 540) * bmp.height, 1, 1).data.slice(0, 3)));
+  }, picture);
+  const apart = (a: number[], b: number[]) => Math.max(...a.map((value, i) => Math.abs(value - b[i])));
+  expect(apart(globeMiddle, space), `${globeMiddle} on ${space}`).toBeGreaterThan(40);
+  expect(apart(above, space), `${above} on ${space}`).toBeLessThan(25);
+  await closePreview(page);
   const [x, y] = high.marker.split(",").map(Number);
   expect(high.lift, "px above its place with an arc").toBeGreaterThan(40);
   expect(Math.abs(flat.lift)).toBeLessThan(2);

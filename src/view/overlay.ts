@@ -1,3 +1,4 @@
+import { CARD_HEIGHT, CARD_RAISE, FRAME_PAD } from "../model/ending";
 import { decodedImage, fillCentered, iconCanvas, iconFrame } from "./images";
 interface Chip {
   icon: string;
@@ -238,7 +239,7 @@ function drawLines(context: CanvasRenderingContext2D, scale: number, lines: Scre
 
 export function drawOverlay(context: CanvasRenderingContext2D, width: number, height: number, scale: number, info: OverlayInfo, markers: ScreenMarker[] = [], lines: ScreenLine[] = []) {
   const u = (value: number) => value * scale;
-  const pad = u(22);
+  const pad = u(FRAME_PAD);
   context.save();
   drawLines(context, scale, lines);
   drawMarkers(context, scale, markers);
@@ -506,9 +507,9 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
     context.font = `900 ${u(44)}px ${FONT}`;
     const bigWidth = context.measureText(info.stats.big).width;
     const cardWidth = Math.max(bigWidth, smallWidth) + u(48);
-    const cardHeight = u(110);
+    const cardHeight = u(CARD_HEIGHT);
     const x = (width - cardWidth) / 2;
-    const y = height - pad - cardHeight - u(30);
+    const y = height - pad - cardHeight - u(CARD_RAISE);
     context.fillStyle = "rgba(17, 17, 17, 0.9)";
     roundedRect(context, x, y, cardWidth, cardHeight, u(14));
     context.fillStyle = "#ffffff";

@@ -55,6 +55,14 @@ test("camera view: readouts, start view, still end, stop names, layer order", as
   expect(Math.abs(got.zoom - (shown + Math.log2(540 / boxSide))), `${JSON.stringify(got)} readout ${shown} box ${boxSide}`).toBeLessThan(0.15);
   await page.locator("#start-view-clear").click();
   await expect(page.locator("#start-view-name")).toHaveText("Whole trip");
+  // What the ending shows: the map's view is taken as it is now; the seconds are automatic again with one click.
+  await page.locator("#end-shows").selectOption({ label: "The map's view" });
+  await expect(page.locator("#ending-section .summary-value")).toContainText("ending off");
+  await page.locator("#ending-auto").click();
+  await expect(page.locator("#ending-section .summary-value")).toContainText("ending 3 s (auto) on your view");
+  const ends = (await saveProject(page)).video;
+  expect([ends.outro, ends.endShows, ends.endView]).toEqual([null, "view", got]);
+  await page.locator("#end-shows").selectOption({ label: "Automatic" });
 
   // The last frame stays as long as chosen.
   const short = { ...data, teams: [{ ...data.teams[0], stopIds: data.teams[0].stopIds.slice(0, 2), legs: data.teams[0].legs.slice(0, 1) }] };

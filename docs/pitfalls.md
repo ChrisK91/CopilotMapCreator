@@ -47,6 +47,9 @@ CLAUDE.md (section 3) keeps only the general lessons; these are the area-specifi
 - **Never trust the map's own camera height on terrain.** MapLibre clamps the camera's target to the loaded terrain at the current tile zoom: it jumped up to 997 m between frames over the Alps. The scene now gives a smoothed `camera.elevation` from its own height tiles.
 - **Without terrain, `map.project` ignores heights:** it projects every place at the camera's height. While the camera is raised (following a plane), ground markers are projected by the app (`onGround`).
 - **On the globe, `elevation` does nothing and `map.project` knows neither heights nor what is behind the planet.** Flat sums put flight arcs beside the globe. Use `model/globe.ts` for anything in the air there, and hide what the planet covers (`clear`).
+- **Flat sums can't frame a large trip on the globe.** `fitPoints` put half a world trip behind the planet. From about 12° on use `model/ending.ts` (`tripOnGlobe`, `globeFrame`).
+- **A tilt pushes the globe down in the frame**, under the distance card. To move it, use `Camera.shift`. It is MapLibre's padding, which stays set: give it with every `jumpTo`, also 0.
+- **Turn the globe by longitude alone**, at one latitude and zoom, and not through `mix`: a blend takes the short way round and changes the globe's size. A flight out against the turn makes the camera swing back and forth (`outroWay`).
 
 ## UI
 
@@ -64,6 +67,7 @@ CLAUDE.md (section 3) keeps only the general lessons; these are the area-specifi
 
 ## Data and services
 
+- **`video.outro` is null while the ending is automatic.** Sums with it give a video without an ending: ask `endingSeconds`.
 - **A time of day needs its day.** `leg.depart` / `leg.arrive` below 1440 have no day (the schedule places them), from 1440 on they do. Never write `minutes % 1440` or a typed "10:15" straight into a leg: on day 3 it would go to the day of the leg before and take the later legs along. Use `typedTime` and `writeTime` (`model/legTimes.ts`).
 - When loading a project, cuts (part boundaries) must be remapped through the new ids, or the parts are lost.
 - **Undo restores through `readProject`, which gives stops new ids.** The current snapshot must be taken from the restored project, not the stored text, or every next Undo sees a "change" and gets stuck. Never keep stop objects or ids across an undo: Undo is off while a dialog is open (`history.ts`), and the trip text dialog compares the trip before it applies. Automatic changes after an edit (pace after routing) go into the current step (`absorb`), never a new one. Only when they come on their own ("geometry", "team"): calling `absorb` while handling the person's own edit swallows that edit, because history hears of it after the editor. A drag must not write to the project before it ends (the undo timer or a route would record half of it): try values on a copy (`model/draft.ts`), and draw timing from `shownProject()`.

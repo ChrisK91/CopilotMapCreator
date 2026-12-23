@@ -89,8 +89,10 @@ export function defaultVideo(): VideoSettings {
     news: "visit",
     overlap: "side",
     intro: 2,
-    outro: 3,
+    outro: null,
     startView: null,
+    endShows: "auto",
+    endView: null,
     introHold: 0.35,
     outroMove: 0.6,
     endHold: 1,
@@ -445,8 +447,11 @@ function readVideo(v: any = {}): VideoSettings {
     overlap: oneOf(v.overlap === "merge" ? "group" : v.overlap, ["group", "side", "combine"] as const, video.overlap),
     // Older files had no opening or ending; keep them that way.
     intro: number(v.intro, 0, 10, 0),
-    outro: number(v.outro, 0, 10, 0),
+    outro: v.outro === null ? null : number(v.outro, 0, 10, 0),
     startView: readStartView(v.startView),
+    // "The map's view" without a clear view is the automatic ending.
+    endShows: v.endShows === "view" && !readStartView(v.endView) ? "auto" : oneOf(v.endShows, ["auto", "turn", "view", "stop"] as const, "auto"),
+    endView: readStartView(v.endView),
     introHold: number(v.introHold, 0, 0.8, video.introHold),
     outroMove: number(v.outroMove, 0.2, 1, video.outroMove),
     endHold: number(v.endHold, 0, 5, video.endHold),
@@ -797,7 +802,7 @@ export function removeStopFromTeam(team: Team, index: number): number {
   return next && index < team.stopIds.length && newStart(next) ? 1 : 0;
 }
 
-/** A start view from a file; anything that isn't a clear view means "the whole trip". */
+/** A start or end view from a file; anything that isn't a clear view means "the whole trip". */
 function readStartView(raw: any): StartView | null {
   if (!raw || typeof raw !== "object" || !Array.isArray(raw.center)) return null;
   const [lat, lng] = raw.center;

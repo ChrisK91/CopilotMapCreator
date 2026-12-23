@@ -109,7 +109,7 @@ test("the opening flight and a new leg keep the marker on screen and steady", as
   await loadProject(page, data);
   await openPreview(page);
   await page.click("#play-button");
-  const total = 2 + 4 * data.teams[0].legs.length + data.video.outro;
+  const total = 2 + 4 * data.teams[0].legs.length + (data.video.outro ?? 3);
   const step = (seconds: number) => Math.round((seconds / total) * 1000);
   const opening = steadiness(await markerPath(page, step(0.5), step(1.95)));
   expect(opening.seen, "frames with the marker").toBe(opening.count);

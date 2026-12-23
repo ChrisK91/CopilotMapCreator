@@ -9,6 +9,7 @@ import { zoomName } from "../model/cameraPresets";
 import { signed, timedAwards } from "../model/points";
 import { legAtTime, legSpans } from "../model/timelineEdit";
 import type { Project } from "../model/types";
+import { endingSeconds } from "../model/ending";
 
 // The marks on the editor's timeline as plain data: what each is, where it sits on the track and
 // in the video, and what it says. Desktop and phone draw the same list; no DOM here.
@@ -248,7 +249,7 @@ export function barSteps(project: Project, timeline: Timeline, t: number, marks 
   ];
   list.sort((a, b) => a.time - b.time || (a.mark ? 1 : -1));
   const end = (kind: "opening" | "ending", seconds: number, time: number): BarStep[] => (ends && seconds ? [{ id: kind, time, end: kind }] : []);
-  return [...end("opening", project.video.intro, 0), ...list, ...end("ending", project.video.outro, timeline.duration - project.video.outro)];
+  return [...end("opening", project.video.intro, 0), ...list, ...end("ending", endingSeconds(project), timeline.duration - endingSeconds(project))];
 }
 
 /** Groups marks whose centres are closer than `gap` pixels on a track `width` pixels wide (greedy, in order). */

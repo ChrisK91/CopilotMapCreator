@@ -8,6 +8,7 @@ import { onPlayhead, playhead, type PictureView } from "../model/playhead";
 import { cleanMark, MAX_CAMERA_KEYS, MAX_STOP_PHOTOS, MAX_TEAMS, sharedWith, teamStops, type JoinOption } from "../model/project";
 import { formatClock, type LegTimes } from "../model/clock";
 import { projectDuration } from "../model/timeline";
+import { endingSeconds } from "../model/ending";
 import { cutCandidates, partTeam } from "../model/parts";
 import { sectionsOf, type Section } from "../model/sections";
 import type { CameraKey, Leg, LegMode, MapPicture, Project, Stop, Team, VideoCamera, VideoSettings } from "../model/types";
@@ -1559,7 +1560,7 @@ export function renderSummary(summary: HTMLElement, project: Project, team: Team
   else {
     // The whole video, opening and ending included, as in the dock: two different totals would be a riddle.
     const seconds = projectDuration(project);
-    summary.textContent = seconds ? `${label} · ${videoClock(seconds + project.video.intro + project.video.outro)}` : label;
+    summary.textContent = seconds ? `${label} · ${videoClock(seconds + project.video.intro + endingSeconds(project))}` : label;
   }
 }
 

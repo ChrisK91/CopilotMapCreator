@@ -1,3 +1,4 @@
+import { endingSeconds } from "./ending";
 import type { Timeline } from "./clock";
 import { followAt } from "./follow";
 import { legSpans, tenths, timingCopy, type LegSpan } from "./timelineEdit";
@@ -19,7 +20,7 @@ export function tripTimes(project: Project, timeline: Timeline): TripTimes {
   const trip = project.teams.some((team) => team.legs.length);
   return {
     intro: trip ? project.video.intro : 0,
-    tripEnd: timeline.duration - (trip ? project.video.outro : 0),
+    tripEnd: timeline.duration - (trip ? endingSeconds(project) : 0),
     duration: timeline.duration,
     teams: project.teams.map((team, t) => ({ id: team.id, stopIds: [...team.stopIds], spans: legSpans(project, timeline, t) })),
   };

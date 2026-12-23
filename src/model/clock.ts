@@ -1,3 +1,4 @@
+import { endingSeconds } from "./ending";
 import { legKm } from "./geo";
 import { waitedProgress } from "./waits";
 import { Route } from "./Route";
@@ -268,7 +269,7 @@ export function buildTimeline(project: Project, routes: Route[], paths: LatLng[]
   const main = buildMainTimeline(project, routes, paths);
   const hasTrip = project.teams.some((team) => team.legs.length);
   const intro = hasTrip ? project.video.intro : 0;
-  const outro = hasTrip ? project.video.outro : 0;
+  const outro = hasTrip ? endingSeconds(project) : 0;
   const inner = (time: number) => Math.max(0, Math.min(main.duration, time - intro));
   return {
     duration: intro + main.duration + outro,

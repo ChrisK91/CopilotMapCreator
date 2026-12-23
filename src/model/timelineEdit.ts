@@ -2,6 +2,7 @@ import { moveSpan } from "./cameraKeys";
 import { setStopHold, STOP_APART, stopFlyOut, stopShare, timedStops } from "./cameraStops";
 import type { Timeline } from "./clock";
 import { ease, unease } from "./easing";
+import { endingSeconds } from "./ending";
 import { SWITCHES_APART } from "./follow";
 import { LEG_SECONDS, MAX_MOVE_SECONDS, MAX_PAUSE, MIN_MOVE_SECONDS, stopById } from "./project";
 import type { Route } from "./Route";
@@ -65,7 +66,7 @@ export function hasLength(project: Project, item: LengthItem): boolean {
 
 export function lengthOf(project: Project, item: LengthItem): number {
   if (item.kind === "opening") return project.video.intro;
-  if (item.kind === "ending") return project.video.outro;
+  if (item.kind === "ending") return endingSeconds(project);
   if (item.kind === "pause") return project.teams[item.team].legs[runOf(project, item.team, item.leg).last].hold;
   return tenths(runLegs(project, item.team, item.leg).reduce((sum, leg) => sum + leg.duration, 0));
 }
@@ -122,10 +123,14 @@ export function setLength(project: Project, item: LengthItem, seconds: number): 
   return true;
 }
 
-/** Back to automatic seconds, for the whole run (`applyPace` works them out). */
-export function autoLength(project: Project, team: number, leg: number) {
-  for (const part of runLegs(project, team, leg)) part.autoDuration = true;
+/** Back to automatic seconds, for the whole run (`applyPace` works them out) or the ending. */
+export function autoLength(project: Project, item: LengthItem) {
+  if (item.kind === "ending") project.video.outro = null;
+  else if (item.kind === "leg") for (const part of runLegs(project, item.team, item.leg)) part.autoDuration = true;
 }
+/** Whether the item has automatic seconds: null where there are none (a pause, the opening). */
+export const isAutoLength = (project: Project, item: LengthItem): boolean | null =>
+  (item.kind === "ending" ? project.video.outro === null : item.kind === "leg" ? runLegs(project, item.team, item.leg).every((leg) => leg.autoDuration) : null);
 
 /** The next value one step longer (+1) or shorter (−1): on the grid of half seconds, or a tenth with `fine`. */
 export function stepLength(value: number, direction: 1 | -1, fine: boolean): number {
@@ -137,7 +142,7 @@ export function stepLength(value: number, direction: 1 | -1, fine: boolean): num
 /** Where the item's handle is, in video seconds: its end, but the start of the ending (it grows to the left). */
 export function edgeTime(project: Project, timeline: Timeline, item: LengthItem): number {
   if (item.kind === "opening") return project.video.intro;
-  if (item.kind === "ending") return timeline.duration - project.video.outro;
+  if (item.kind === "ending") return timeline.duration - endingSeconds(project);
   const span = legSpans(project, timeline, item.team)[runOf(project, item.team, item.leg).last];
   return item.kind === "leg" ? span.arrive : span.until;
 }

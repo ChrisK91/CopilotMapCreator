@@ -20,6 +20,8 @@ export interface Camera {
    * looks at. Without it the map puts that point on the ground under the frame's middle.
    */
   elevation?: number;
+  /** The whole picture is this many pixels further up (the globe above the distance card), as the map's padding does it. */
+  shift?: number;
 }
 
 /**
@@ -536,12 +538,15 @@ export function turnBetween(a: number, b: number) {
  * zooms out on the way like a short flight, and while zooming in it pans at the speed the
  * new zoom allows, so the target comes into view steadily. (Mixing center and zoom
  * separately swung the marker far off screen during the opening and whipped it back in.)
+ * `east`: the degrees it goes east as it began, so that views half a world apart keep their way too.
  */
-export function mix(a: Camera, b: Camera, t: number, frame: FrameSize, turn?: number): Camera {
+export function mix(a: Camera, b: Camera, t: number, frame: FrameSize, turn?: number, east?: number): Camera {
   if (t <= 0) return a;
   if (t >= 1) return b;
   const [ax, ay] = toWorld(a.center);
-  const [bx, by] = toWorld([b.center[0], a.center[1] + wrappedLongitudeDelta(a.center[1], b.center[1])]);
+  let way = wrappedLongitudeDelta(a.center[1], b.center[1]);
+  if (east !== undefined) way += 360 * Math.round((east - way) / 360);
+  const [bx, by] = toWorld([b.center[0], a.center[1] + way]);
   // Distance and visible widths in world units (the whole world is 1 wide).
   const u1 = Math.hypot(bx - ax, by - ay);
   const side = Math.max(frame.width, frame.height);
@@ -572,6 +577,7 @@ export function mix(a: Camera, b: Camera, t: number, frame: FrameSize, turn?: nu
     zoom: Math.log2(side / (TILE * width)),
     pitch: a.pitch + (b.pitch - a.pitch) * t,
     bearing: a.bearing + turnBy * t,
+    ...(a.shift || b.shift ? { shift: (a.shift ?? 0) + ((b.shift ?? 0) - (a.shift ?? 0)) * t } : {}),
   };
 }
 

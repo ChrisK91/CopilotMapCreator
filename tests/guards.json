@@ -114,6 +114,24 @@
       "layer": "unit",
       "file": "tests/unit/model/globe.test.ts",
       "title": "draws nothing through the planet: an arc is cut where it goes behind the edge, and its flown share stays"
+    },
+    {
+      "pitfall": "Flat sums can't frame a large trip on the globe, and a tilt pushes the globe under the distance card",
+      "layer": "unit",
+      "file": "tests/unit/view/ending.test.ts",
+      "title": "the whole planet stands above the distance card and clear of the title, in every shape of frame"
+    },
+    {
+      "pitfall": "The turning globe goes one way only, at one size",
+      "layer": "unit",
+      "file": "tests/unit/view/ending.test.ts",
+      "title": "a trip that ends elsewhere stops on the side that shows most of it, and never goes back and forth on the way"
+    },
+    {
+      "pitfall": "video.outro is null while the ending is automatic",
+      "layer": "unit",
+      "file": "tests/unit/view/ending.test.ts",
+      "title": "automatic: 6 s when the globe turns, else 3 s; seconds set by hand stay until they are made automatic again"
     }
   ]
 }

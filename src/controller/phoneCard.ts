@@ -5,14 +5,17 @@ import { movePlay, moveSpan, takeView } from "../model/cameraKeys";
 import { fitOrbitBack, ORBIT_TURN, orbitBackText, orbitMotion, orbitNeed, timedStops, turnSide, mapTurnWords, ZOOM_STOP } from "../model/cameraStops";
 import { zoomName } from "../model/cameraPresets";
 import { cameraCurve } from "../model/easing";
+import { endingSeconds } from "../model/ending";
 import { SWITCHES_APART, tidySwitches } from "../model/follow";
 import { onPlayhead, pictures, playhead } from "../model/playhead";
 import { timedAwards } from "../model/points";
 import { stopById } from "../model/project";
 import { legRuns, syncRun } from "../model/runs";
 import { notify, store } from "../model/store";
-import { autoLength, lengthOf, lengthRange, placeOf, setLength, setPlace, setsOff, stepLength, stepPlace, waitMost, type LengthItem, type MarkItem } from "../model/timelineEdit";
+import { autoLength, isAutoLength, lengthOf, lengthRange, placeOf, setLength, setPlace, setsOff, stepLength, stepPlace, waitMost, type LengthItem, type MarkItem } from "../model/timelineEdit";
 import { editWaits, gaveLonger, longerBy, nextWait, runSeconds, WAIT_NOTE, waitTimes, waitWords } from "../model/waits";
+import type { Project } from "../model/types";
+import { chooseEnding, drawEndingChoice, endingHint } from "../view/endingField";
 import { $, drop, h, removeButton, segmented, stepper } from "../view/dom";
 import { icon, type IconName } from "../view/icons";
 import { moveStrip } from "../view/moveStrip";
@@ -390,30 +393,46 @@ export function setupPhoneCard(root: HTMLElement, hooks: CardHooks) {
     return number({ value: get(), min: () => lengthRange(store.project, item).min, max: () => lengthRange(store.project, item).max, step: 0.5, unit: "s", label,
       onChange: (value) => { if (setLength(store.project, item, value)) changed(); } }, get);
   }
+  /** "auto" after a length, or the way back to it once it is set by hand. */
+  function autoWords(item: LengthItem) {
+    const back = h("button", { type: "button", class: "link-button phone-auto", title: "Back to automatic seconds", on: { click: () => { autoLength(store.project, item); changed(); } } }, "Make it automatic");
+    const words = h("span", { class: "stepper-words" }, "auto");
+    const draw = () => { const auto = isAutoLength(store.project, item); back.hidden = auto !== false; words.hidden = !auto; };
+    draw();
+    refreshers.push(draw);
+    return [words, back];
+  }
   function legBody(t: number, first: number): Body {
     const { project } = store;
     const team = project.teams[t];
     const last = legRuns(project, team)[first].last;
     const clock = project.timing.mode === "clock";
     const name = legName(t, first);
-    const span = () => { const all = steps(t).filter((step) => step.leg !== undefined); const at = all.findIndex((step) => step.leg === first); return { from: all[at]?.time ?? 0, to: all[at + 1]?.time ?? timelineNow().duration - project.video.outro }; };
+    const span = () => { const all = steps(t).filter((step) => step.leg !== undefined); const at = all.findIndex((step) => step.leg === first); return { from: all[at]?.time ?? 0, to: all[at + 1]?.time ?? timelineNow().duration - endingSeconds(project) }; };
     const times = clock ? legTimes(t, first, "phone", name) : null;
     if (times) refreshers.push(times.refresh);
-    const auto = h("button", { type: "button", class: "link-button phone-auto", title: "Back to automatic seconds", on: { click: () => { autoLength(project, t, first); changed(); } } }, "Make it automatic");
-    const words = h("span", { class: "stepper-words" }, "auto");
-    const drawAuto = () => { const by = team.legs.slice(first, last + 1).every((leg) => leg.autoDuration); auto.hidden = by; words.hidden = !by; };
-    drawAuto();
-    refreshers.push(drawAuto);
     return {
       icon: null, emoji: team.legs[first].icon, title: name[0].toUpperCase() + name.slice(1), panel: true,
-      rows: times ? [times.element] : [row("Takes", lengthStepper({ kind: "leg", team: t, leg: first }, "Seconds of this leg"), words, auto), row("Pause", lengthStepper({ kind: "pause", team: t, leg: last }, "Pause at the end of this leg"))],
+      rows: times ? [times.element] : [row("Takes", lengthStepper({ kind: "leg", team: t, leg: first }, "Seconds of this leg"), ...autoWords({ kind: "leg", team: t, leg: first })), row("Pause", lengthStepper({ kind: "pause", team: t, leg: last }, "Pause at the end of this leg"))],
       play: span,
     };
   }
   function endBody(kind: "opening" | "ending"): Body {
-    const { video } = store.project;
-    return { icon: "schedule", title: kind === "opening" ? "Opening" : "Ending", panel: false, rows: [row("Takes", lengthStepper({ kind }, `Seconds of the ${kind}`))],
-      play: () => (kind === "opening" ? { from: 0, to: video.intro } : { from: timelineNow().duration - video.outro, to: timelineNow().duration }) };
+    const { project } = store;
+    const takes = row("Takes", lengthStepper({ kind }, `Seconds of the ${kind}`), ...(kind === "ending" ? autoWords({ kind }) : []));
+    if (kind === "opening") return { icon: "schedule", title: "Opening", panel: false, rows: [takes], play: () => ({ from: 0, to: project.video.intro }) };
+    const shows = h("select", { "aria-label": "Ending shows", on: { change: () => { if (chooseEnding(project, shows.value as Project["video"]["endShows"])) changed(); else refresh(); } } }) as HTMLSelectElement;
+    const hint = h("p", { class: "hint", role: "status" });
+    const refresh = () => {
+      drawEndingChoice(shows, project);
+      const words = endingHint(project, changed);
+      hint.hidden = !words.length;
+      hint.replaceChildren(...words);
+    };
+    refresh();
+    refreshers.push(refresh);
+    return { icon: "schedule", title: "Ending", panel: false, rows: [takes, row("Shows", shows)], notes: [hint],
+      play: () => ({ from: timelineNow().duration - endingSeconds(project), to: timelineNow().duration }) };
   }
 
   function bodyOf(step: BarStep, team: number): Body | null {

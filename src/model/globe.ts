@@ -35,6 +35,19 @@ const axes = ([lat, lng]: LatLng): { north: Vector; east: Vector } => ({
 const zoomScale = (lat: number) => Math.cos(rad(Math.min(MAX_LATITUDE, Math.abs(lat))));
 const distancePx = (frame: FrameSize) => frame.height / 2 / Math.tan(FOV / 2);
 
+/** The angle (degrees) between two places, seen from the middle of the globe. */
+export const angleBetween = (a: LatLng, b: LatLng) => deg(Math.acos(Math.max(-1, Math.min(1, dot(surface(a), surface(b))))));
+/** The radius (pixels) of the planet's edge on screen, looking straight down at a latitude, and the zoom that gives one. */
+export function discRadius(zoom: number, latitude: number, frame: FrameSize) {
+  const [radius, distance] = [(TILE * 2 ** zoom) / (2 * Math.PI) / zoomScale(latitude), distancePx(frame)];
+  return (distance * radius) / Math.sqrt(distance * distance + 2 * distance * radius);
+}
+export function discZoom(disc: number, latitude: number, frame: FrameSize) {
+  const distance = distancePx(frame);
+  const radius = (disc * disc + disc * Math.hypot(disc, distance)) / distance;
+  return Math.log2((radius * 2 * Math.PI * zoomScale(latitude)) / TILE);
+}
+
 /** The camera over the unit sphere: where it is, which way it looks and what is right and up on screen. */
 function rig(camera: Camera, frame: FrameSize) {
   const radius = (TILE * 2 ** camera.zoom) / (2 * Math.PI) / zoomScale(camera.center[0]);
@@ -50,7 +63,7 @@ function rig(camera: Camera, frame: FrameSize) {
 }
 
 export interface GlobePoint {
-  /** Pixels from the middle of the frame (y down). */
+  /** Pixels from the middle of the frame (y down), or from where the camera's `shift` puts it. */
   x: number;
   y: number;
   /** How large something there looks compared with at the middle of the frame. */

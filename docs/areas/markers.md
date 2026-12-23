@@ -6,7 +6,7 @@ The moving marker and everything drawn over the map in the video: the overlay, t
 
 - **On screen:** a caption for the current leg (with several teams, a team legend instead), a progress bar, stop names, the moving marker and its size, and the map credits.
 - The credits switch stays on by default; while it is off, a warning says credits may only be left off for private videos.
-- Opening and ending overviews are set in seconds (0 turns them off), plus a distance card.
+- Opening and ending overviews are set in seconds (0 turns them off; the ending is automatic until set), plus a distance card.
 - "Route ahead of the marker" is *Show*, *Faint* or *Draw as it goes*.
 - **Marker shapes** (Video tab → Marker shape): Round (default), Pin, Tile, Flag, Arrow (points the way it travels), Dot (optionally pulsing) and Float (hovers above a ground shadow in tilted views).
 - A leg or a team can have its own shape ("Video setting" / "Team setting" by default); **From this leg on** sets it for the rest of the team's trip.

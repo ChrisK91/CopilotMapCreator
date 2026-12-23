@@ -32,6 +32,8 @@ export class Stage {
   private last: FrameState | null = null;
   /** The video is on the globe (the map itself turns into the flat map close in). */
   private globe = false;
+  /** How far up the camera's picture is moved (`Camera.shift`). */
+  private shift = 0;
 
   constructor(readonly root: HTMLElement) {
     const mapElement = document.createElement("div");
@@ -154,7 +156,10 @@ export class Stage {
     const terrain = this.map.getTerrain();
     const elevation = camera.elevation !== undefined ? camera.elevation * (terrain ? terrain.exaggeration ?? 1 : 1) : undefined;
     if (this.map.getCenterClampedToGround() !== (elevation === undefined)) this.map.setCenterClampedToGround(elevation === undefined);
-    this.map.jumpTo({ center: [center[1], center[0]], zoom, pitch, bearing, ...(elevation !== undefined ? { elevation } : {}) });
+    // Room below or above moves the whole picture up or down.
+    this.shift = camera.shift ?? 0;
+    const padding = { top: Math.max(0, -2 * this.shift), bottom: Math.max(0, 2 * this.shift), left: 0, right: 0 };
+    this.map.jumpTo({ center: [center[1], center[0]], zoom, pitch, bearing, padding, ...(elevation !== undefined ? { elevation } : {}) });
     this.markers = this.placeMarkers(frame);
     // Where the first marker is drawn for this frame, readable for checks (scrubbing frame by frame).
     this.root.dataset.markerAt = this.markers[0] ? `${this.markers[0].x.toFixed(2)},${this.markers[0].y.toFixed(2)}` : "";
@@ -202,9 +207,9 @@ export class Stage {
     };
   }
 
-  /** Pixels from the middle of the frame → CSS pixels. */
+  /** Pixels from where the camera looks → CSS pixels. */
   private fromMiddle([x, y]: [number, number]): [number, number] {
-    return [x + this.width / 2, y + this.height / 2];
+    return [x + this.width / 2, y + this.height / 2 - this.shift];
   }
 
   /** Flights' arcs through the air, on the overlay. */

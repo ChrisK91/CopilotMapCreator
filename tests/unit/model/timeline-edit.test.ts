@@ -54,7 +54,7 @@ describe("writing a length", () => {
     setLength(project, item, was);
     if (item.kind === "leg") {
       expect(project.teams[0].legs.map((other) => other.autoDuration)).toEqual(before.teams[0].legs.map((_, i) => (item.leg === 0 ? i !== 0 : i === 0 || i === 3)));
-      autoLength(project, 0, item.leg);
+      autoLength(project, item);
     }
     expect(project).toEqual(before);
   });

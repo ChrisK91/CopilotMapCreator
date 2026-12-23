@@ -351,10 +351,17 @@ export interface VideoSettings {
   overlap: Overlap;
   /** Seconds of overview at the start, before the camera flies to the first leg (0 = none). */
   intro: number;
-  /** Seconds of overview at the end (0 = none). */
-  outro: number;
+  /** Seconds of overview at the end (0 = none, null = automatic: 3, or 6 when the globe turns; read it with `endingSeconds`). */
+  outro: number | null;
   /** Where the opening starts instead of on the whole trip (null = the whole trip); needs an opening. */
   startView: StartView | null;
+  /**
+   * What the ending shows: the whole trip, where the globe turns once if the trip goes around it ("auto"), the
+   * turning globe for any trip ("turn", globe only), a view of the map (`endView`) or the last stop.
+   */
+  endShows: "auto" | "turn" | "view" | "stop";
+  /** The view of the map for `endShows: "view"` (kept while something else is chosen). */
+  endView: StartView | null;
   /** Share of the opening the camera stays on the overview before it flies to the first leg (0..0.8). */
   introHold: number;
   /** Share of the ending the camera takes to fly out to the overview, then it holds (0.2..1). */
