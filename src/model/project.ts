@@ -10,7 +10,7 @@ import { CONTOUR_SPACINGS, type ContourSpacing } from "./contours";
 import { readCurve } from "./easing";
 import { validPoint } from "./geo";
 import { MODES, defaultLeg } from "./modes";
-import { HILL_LIGHTS, LAYERS, LAYER_IDS, MAX_ZOOM, PRESETS, defaultTheme, themeFromPreset, type LayerId, LABEL_LANGUAGES, TOP_RANGE, type HillLight } from "./themes";
+import { HILL_LIGHTS, LAYERS, LAYER_IDS, MAX_ZOOM, PRESETS, defaultTheme, themeFromPreset, type LayerId, LABEL_LANGUAGES, FADE_RANGE, TOP_RANGE, type HillLight } from "./themes";
 import type { Aspect, Award, VideoCamera, CameraKey, CameraStop, StopView, CameraShot, Leg, LegAngle, LegWait, LatLng, LegMode, MapPicture, MapTheme, MarkerFine, MarkerShape, Project, StartView, Stop, Team, TimingSettings, VideoSettings } from "./types";
 
 export const FORMAT = "waypoint-slop-project";
@@ -357,10 +357,12 @@ export function readTheme(raw: any): MapTheme {
       // The file is older than this layer: the look never showed it, whatever its style does today.
       if (!layer || typeof layer !== "object") {
         theme.layers[id].show = false;
+        // Its colors may be a saved style's own: no built-in one is named as its street map.
+        if (id === "satellite" && !PRESETS[raw.preset]) theme.layers[id].imagery!.under = "";
         continue;
       }
       const [min, max] = LAYERS[id].zoomRange;
-      const { until, colors, spacing, top, light } = theme.layers[id];
+      const { until, colors, spacing, top, light, imagery } = theme.layers[id];
       theme.layers[id] = {
         show: bool(layer.show, theme.layers[id].show),
         color: isColor(layer.color) ? layer.color : theme.layers[id].color,
@@ -371,6 +373,13 @@ export function readTheme(raw: any): MapTheme {
         ...(spacing ? { spacing: oneOf(layer.spacing, Object.keys(CONTOUR_SPACINGS) as ContourSpacing[], spacing) } : {}),
         ...(top ? { top: number(layer.top, TOP_RANGE[0], TOP_RANGE[1], top) } : {}),
         ...(light ? { light: oneOf(layer.light, Object.keys(HILL_LIGHTS) as HillLight[], light) } : {}),
+        ...(imagery ? { imagery: {
+          fade: number(layer.imagery?.fade, FADE_RANGE[0], FADE_RANGE[1], imagery.fade),
+          curve: readCurve(layer.imagery?.curve, imagery.curve),
+          roads: bool(layer.imagery?.roads, imagery.roads),
+          borders: bool(layer.imagery?.borders, imagery.borders),
+          under: oneOf(layer.imagery?.under, [...Object.keys(PRESETS), ""], imagery.under),
+        } } : {}),
       };
     }
     theme.labels = {
@@ -384,7 +393,7 @@ export function readTheme(raw: any): MapTheme {
   // Older look: a preset name, eight colors, a few switches and two label zooms.
   const old: Record<string, string> = { paper: "mono" };
   const theme = themeFromPreset(old[raw.preset] ?? (PRESETS[raw.preset] ? raw.preset : "atlas"), "balanced");
-  for (const id of ["heightColors", "contours", "ground", "paths", "ferries", "peaks"] as const) theme.layers[id].show = false;
+  for (const id of ["heightColors", "contours", "satellite", "ground", "paths", "ferries", "peaks"] as const) theme.layers[id].show = false;
   const color = (key: string) => (isColor(raw.colors?.[key]) ? raw.colors[key] : null);
   const paint = (key: string, ...ids: LayerId[]) => {
     const value = color(key);

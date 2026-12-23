@@ -1,7 +1,8 @@
 import { CONTOUR_SPACINGS } from "../model/contours";
-import { HILL_LIGHTS, LABEL_LANGUAGES, LAYERS, LAYER_IDS, MAX_ZOOM, PRESETS, TOP_RANGE, languageName, swatchOf, themeFromPreset, untilOf, type Detail, type LayerId } from "../model/themes";
-import type { MapTheme, VideoSettings } from "../model/types";
+import { FADE_RANGE, HILL_LIGHTS, LABEL_LANGUAGES, LAYERS, LAYER_IDS, MAX_ZOOM, PRESETS, TOP_RANGE, goneFrom, languageName, swatchOf, themeFromPreset, untilOf, type Detail, type Imagery, type LayerId } from "../model/themes";
+import type { Easing, MapTheme, VideoSettings } from "../model/types";
 import { EXAGGERATION_RANGE, HEIGHT_SMOOTHING, MAX_ARC, MAX_PITCH, TILT_PITCH, terrainOn, type View3DMode } from "../model/view3d";
+import { curveChip } from "./curvePicker";
 import { h } from "./dom";
 import { icon } from "./icons";
 
@@ -24,6 +25,8 @@ export interface StylePanelActions {
   shareStyle(): void;
   /** Zooms the editor map to where a layer is fully visible. */
   showLayer(id: LayerId): void;
+  /** Puts another style's street map under the satellite pictures. */
+  chooseStreetMap(id: string): void;
   /** Tilts the map and switches its 3D terrain on. */
   showTerrain(): void;
   /** Back to the chosen style and detail level, dropping fine-tuning. */
@@ -37,6 +40,11 @@ export interface SavedStyle {
 
 const pct = (zoom: number) => `${(zoom / MAX_ZOOM) * 100}%`;
 
+/** Fields, woods and a snowy ridge: satellite pictures in a thumbnail, drawn so that a gallery loads nothing. */
+const PICTURES = `<path d="M0 0H120V30C98 24 84 38 62 30 40 22 22 34 0 26Z" fill="#23361f"/>
+    <path d="M96 52l16-5 6 12-15 6ZM70 58l13-3 4 11-14 4Z" fill="#6d7a45"/><path d="M50 50l14-4 5 9-15 5ZM24 38l12-3 3 8-12 3Z" fill="#55683a"/>
+    <path d="M4 14 16 5 26 12 38 3 50 13 40 11 36 17 26 16 18 12Z" fill="#dfe3e0"/><path d="M4 14 18 12 26 16 36 17 50 13 38 23 22 21Z" fill="#7d705b"/>`;
+
 /** A tiny map drawn from a look's colors: land, sea, park, town, roads, rail, a border and a route. */
 function thumbnail(theme: MapTheme) {
   const c = swatchOf(theme);
@@ -47,6 +55,7 @@ function thumbnail(theme: MapTheme) {
     <rect width="120" height="72" fill="${c.land}"/>
     ${c.heights ? `<path d="M0 0 H92 C86 30 64 44 40 36 C24 32 12 40 0 38Z" fill="${c.heights.hills}"/>
     <path d="M10 0 H80 C70 22 50 28 34 20 C24 14 16 16 10 0Z" fill="${c.heights.mountains}"/><path d="M22 0 H50 C44 12 30 12 22 0Z" fill="${c.heights.summits}"/>` : ""}
+    ${c.pictures ? PICTURES : ""}
     <path d="M0 50 C18 44 26 58 44 72 L0 72Z M84 0 C80 14 96 22 120 20 L120 0Z" fill="${c.water}"/>
     <path d="M58 8 C70 4 78 14 72 22 C66 30 52 24 58 8Z" fill="${c.park}"/>
     <rect x="76" y="40" width="18" height="12" rx="3" fill="${c.urban}"/>
@@ -109,14 +118,17 @@ function layerRow(theme: MapTheme, id: LayerId, actions: StylePanelActions) {
   const value = h("span", { class: "zoom-value" });
   const until = h("input", {
     type: "range", min: min + 1, max: MAX_ZOOM, step: 0.5, value: setting.until ?? MAX_ZOOM, "data-bind": bind("until"), "data-end": "none",
-    class: "until-zoom", "aria-label": `${info.label} until zoom`, title: "Drag to choose from which zoom it fades out again",
+    class: "until-zoom", "aria-label": setting.imagery ? "Street map from zoom" : `${info.label} until zoom`,
+    title: setting.imagery ? "Drag to choose from which zoom the street map takes over; at the far end it never does" : "Drag to choose from which zoom it fades out again",
   });
   const untilValue = h("output", { class: "until-value" });
+  const imagery = setting.imagery && imageryFields(theme, setting.imagery, bind("imagery"), () => paintRuler(), actions);
   const paintRuler = () => {
     wrap.style.setProperty("--from", pct(Number(ruler.value)));
-    const end = untilOf({ ...setting, minZoom: Number(ruler.value), until: until.value === until.max ? null : Number(until.value) });
-    wrap.style.setProperty("--until", pct(Math.min(MAX_ZOOM, end === undefined ? MAX_ZOOM : end + 1)));
-    untilValue.textContent = end === undefined ? "always" : `z${end}`;
+    const now = { ...setting, ...(imagery ? { imagery: { ...setting.imagery!, fade: imagery.fade() } } : {}), minZoom: Number(ruler.value), until: until.value === until.max ? null : Number(until.value) };
+    const end = untilOf(now);
+    wrap.style.setProperty("--until", pct(Math.min(MAX_ZOOM, goneFrom(now) ?? MAX_ZOOM)));
+    untilValue.textContent = end === undefined ? (setting.imagery ? "never" : "always") : `z${end}`;
     until.setAttribute("aria-valuetext", untilValue.textContent);
     value.textContent = `z${ruler.value}`;
   };
@@ -141,7 +153,7 @@ function layerRow(theme: MapTheme, id: LayerId, actions: StylePanelActions) {
     h("div", { class: "layer-more-body", id: `more-${id}`, hidden: !openRows.has(id) },
         h("label", { class: "mini-field" }, "Strength",
           h("input", { type: "range", min: 0.1, max: 1, step: 0.05, value: setting.opacity, "data-bind": bind("opacity") })),
-        h("label", { class: "mini-field" }, h("span", {}, "Until zoom ", untilValue), until),
+        h("label", { class: "mini-field" }, h("span", {}, setting.imagery ? "Street map from " : "Until zoom ", untilValue), until),
         ...Object.entries(setting.colors ?? {}).map(([key, color]) => h("label", { class: "mini-field" }, key,
           h("input", { type: "color", class: "layer-color", value: color, "data-bind": bind(`colors.${key}`) }))),
         setting.top ? topField(setting.top, bind("top")) : null,
@@ -151,8 +163,41 @@ function layerRow(theme: MapTheme, id: LayerId, actions: StylePanelActions) {
         setting.spacing ? h("label", { class: "mini-field" }, "Spacing",
           h("select", { "data-bind": bind("spacing"), "aria-label": `${info.label} spacing` },
             ...Object.entries(CONTOUR_SPACINGS).map(([key, name]) => h("option", { value: key, selected: setting.spacing === key }, name)))) : null,
+        ...(imagery?.fields ?? []),
         h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => actions.showLayer(id) } }, icon("my_location", 16), "Zoom map here"),
         info.hint ? h("span", { class: "hint" }, info.hint) : null));
+}
+
+/** How the satellite pictures give way to the street map, what stays visible on them and what lies under them. */
+function imageryFields(theme: MapTheme, imagery: Imagery, bind: string, changed: () => void, actions: StylePanelActions) {
+  const levels = h("output", { class: "until-value" });
+  const fade = h("input", { type: "range", min: FADE_RANGE[0], max: FADE_RANGE[1], step: 0.25, value: imagery.fade, "data-bind": `${bind}.fade`, "aria-label": "Fade length (zoom levels)" });
+  const show = () => {
+    levels.textContent = `${fade.value} ${Number(fade.value) === 1 ? "level" : "levels"}`;
+    fade.setAttribute("aria-valuetext", levels.textContent);
+  };
+  for (const type of ["input", "bindsync"]) fade.addEventListener(type, () => { show(); changed(); });
+  show();
+  const curve = h("input", { type: "hidden", value: imagery.curve, "data-bind": `${bind}.curve` });
+  const chip = curveChip({
+    label: "Fade curve", title: "How the pictures give way to the street map while the camera zooms",
+    get: () => curve.value as Easing,
+    set: (picked) => { curve.value = picked ?? "ease"; curve.dispatchEvent(new Event("change", { bubbles: true })); },
+  });
+  curve.addEventListener("bindsync", () => chip.sync());
+  const own = theme.preset === "satellite" ? "satellite" : null;
+  const names = [...(imagery.under ? [] : [["", "The style's own"]]), ...Object.entries(PRESETS).map(([id, preset]) => [id, id === "satellite" ? "Matching" : preset.label])];
+  names.sort(([a], [b]) => Number(b === own) - Number(a === own));
+  const onTop = (key: "roads" | "borders", label: string, title: string) => h("label", { class: "switch", title },
+    h("input", { type: "checkbox", checked: imagery[key], "data-bind": `${bind}.${key}` }), h("span", {}, label));
+  return { fade: () => Number(fade.value), fields: [
+    h("label", { class: "mini-field" }, h("span", {}, "Fade over ", levels), fade),
+    h("div", { class: "mini-field" }, "Fade curve", chip, curve),
+    h("label", { class: "mini-field" }, "Street map style",
+      h("select", { id: "street-map", on: { change: (event) => actions.chooseStreetMap((event.target as HTMLSelectElement).value) } },
+        ...names.map(([id, name]) => h("option", { value: id, selected: imagery.under === id }, name)))),
+    h("div", { class: "switches" }, onTop("borders", "Borders on top", "Countries and regions"), onTop("roads", "Roads on top", "Roads, railways, ferries and paths")),
+  ] };
 }
 
 /** From which height the ground has the summits' color. */
@@ -216,6 +261,7 @@ export function renderStylePanel(root: HTMLElement, theme: MapTheme, video: Vide
     gallery(theme, saved, actions),
     h("p", { class: "hint", id: "terrain-hint" }, "Mountains can also stand up from the map. ",
       h("button", { type: "button", class: "link-button", on: { click: actions.showTerrain } }, "Show them in 3D")),
+    h("p", { class: "hint", id: "satellite-hint" }, "Satellite pictures from 2016, from a free service with limits: when it is busy, some may be missing and the street map shows instead. It also takes over close up."),
     h("div", { class: "detail-head" },
       h("h2", {}, "Detail"),
       customized ? h("span", { class: "pill pill-soft", id: "customized" }, "Fine-tuned") : null),
@@ -238,11 +284,12 @@ export function renderStylePanel(root: HTMLElement, theme: MapTheme, video: Vide
     view3dSection(video),
     fineTune,
   );
-  showTerrainHint(root, theme, video);
+  showStyleHints(root, theme, video);
 }
 
-/** 3D terrain is no part of a style, so one that colors by height only offers it, while the flat map lies there without it. */
-export function showTerrainHint(root: HTMLElement, theme: MapTheme, video: VideoSettings) {
+/** What only some looks need to say. 3D terrain is no part of a style, so one that colors by height only offers it, while the flat map lies there without it. */
+export function showStyleHints(root: HTMLElement, theme: MapTheme, video: VideoSettings) {
+  root.querySelector<HTMLElement>("#satellite-hint")!.hidden = !theme.layers.satellite.show;
   root.querySelector<HTMLElement>("#terrain-hint")!.hidden = !theme.layers.heightColors.show || video.view === "globe" || terrainOn(video);
 }
 
@@ -337,7 +384,7 @@ export function showMapZoom(root: HTMLElement, zoom: number, theme: MapTheme) {
   root.querySelectorAll<HTMLElement>("[data-layer]").forEach((row) => {
     const id = row.dataset.layer as LayerId;
     const layer = theme.layers[id];
-    const until = untilOf(layer);
-    row.classList.toggle("is-hidden-here", !layer.show || zoom < layer.minZoom || (until !== undefined && zoom > until + 1));
+    const gone = goneFrom(layer);
+    row.classList.toggle("is-hidden-here", !layer.show || zoom < layer.minZoom || (gone !== undefined && zoom > gone));
   });
 }

@@ -1,10 +1,10 @@
 import { readStyle, readTheme, serializeStyle } from "../model/project";
 import { notify, store } from "../model/store";
-import { LAYERS, PRESETS, applyDetail, languageName, themeFromPreset, untilOf } from "../model/themes";
+import { LAYERS, PRESETS, applyDetail, languageName, themeFromPreset, untilOf, withStreetMap } from "../model/themes";
 import type { MapTheme } from "../model/types";
 import { $, download, h, setStatus } from "../view/dom";
 import type { EditorMap } from "../view/EditorMap";
-import { isCustomized, VIEW3D_EVENT, renderStylePanel, showMapZoom, showTerrainHint, type SavedStyle } from "../view/stylePanel";
+import { isCustomized, VIEW3D_EVENT, renderStylePanel, showMapZoom, showStyleHints, type SavedStyle } from "../view/stylePanel";
 import { decompress, linkTo } from "./links";
 
 // The Map style tab: styles, detail level, fine-tuning and saved styles.
@@ -157,13 +157,19 @@ export function setupStyle(editorMap: EditorMap) {
       },
       showLayer(id) {
         const [min] = LAYERS[id].zoomRange;
-        const target = Math.min(Math.max(min, theme().layers[id].minZoom) + 1.5, untilOf(theme().layers[id]) ?? Infinity);
+        const until = untilOf(theme().layers[id]);
+        // The satellite pictures at their sharpest, right where the street map begins to show.
+        const target = id === "satellite" ? until ?? 12 : Math.min(Math.max(min, theme().layers[id].minZoom) + 1.5, until ?? Infinity);
         if (!theme().layers[id].show) {
           theme().layers[id].show = true;
           draw();
           notify("look");
         }
         editorMap.map.easeTo({ zoom: Math.min(17, target), duration: 900 });
+      },
+      chooseStreetMap(id) {
+        setTheme(withStreetMap(theme(), id));
+        root.querySelector<HTMLElement>("#street-map")?.focus({ preventScroll: true });
       },
       showTerrain() {
         // Through the 3D section's own controls, so everything that depends on them follows.
@@ -198,9 +204,9 @@ export function setupStyle(editorMap: EditorMap) {
     if (!customized) pill?.remove();
   }
 
-  const terrainHint = () => showTerrainHint(root, theme(), store.project.video);
-  root.addEventListener("change", () => requestAnimationFrame(terrainHint));
-  document.addEventListener(VIEW3D_EVENT, terrainHint);
+  const hints = () => showStyleHints(root, theme(), store.project.video);
+  root.addEventListener("change", () => requestAnimationFrame(hints));
+  document.addEventListener(VIEW3D_EVENT, hints);
 
   openStyleFromLink();
   window.addEventListener("hashchange", openStyleFromLink);

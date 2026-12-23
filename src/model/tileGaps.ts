@@ -9,6 +9,7 @@ export const TILE_SOURCES: Record<string, string> = {
   omt: "map",
   dem: "hill shading",
   contours: "contour lines",
+  satellite: "satellite pictures",
   terrain: "3D terrain",
   heights: "camera height",
 };

@@ -182,9 +182,37 @@ test("an export names the map data that failed to load, and only that", async ({
   expect(await countPixels(page, contours, "r > 200 && g < 120 && b > 200"), "contour lines are in the picture").toBeGreaterThan(2000);
   expect(await countPixels(page, contours, "r < 40 && g > 215 && b > 215"), "the land has its height's color").toBeGreaterThan(100_000);
 
+  // Satellite pictures: asked for only once a look shows them, and gone (also from the network) where the street map takes over.
+  await closePreview(page);
+  expect(fakes.imagery, "no satellite picture is asked for by any other look").toEqual([]);
+  const blue = "b > 230 && r < 40 && g < 100";
+  data.theme.layers.contours.show = data.theme.layers.heightColors.show = false;
+  data.theme.layers.satellite.show = true;
+  await loadProject(page, data);
+  await openPreview(page);
+  const covered = await countPixels(page, await save(), blue);
+  await expect(status).toHaveText("Image saved.");
+  expect(covered, "the satellite pictures cover the map").toBeGreaterThan(200_000);
+  await closePreview(page);
+  fakes.tileStatus = (url) => (url.includes("eox.at") ? 429 : null);
+  await page.reload();
+  await loadProject(page, data);
+  await openPreview(page);
+  expect(await countPixels(page, await save(), blue), "the street map shows where they are missing").toBeLessThan(covered / 20);
+  await expect(status).toContainText("Not everything loaded: satellite pictures. The image may show gaps");
+  await closePreview(page);
+  data.theme.layers.satellite.until = 1;
+  data.theme.layers.satellite.imagery.fade = 0.25;
+  await loadProject(page, data);
+  const before = fakes.imagery.length;
+  await openPreview(page);
+  await save();
+  await expect(status).toHaveText("Image saved.");
+  expect(fakes.imagery.length, "nothing loads past the fade").toBe(before);
+
   // On terrain a picture names the ground and the camera's own heights.
   await closePreview(page);
-  data.theme.layers.contours.show = data.theme.layers.heightColors.show = false;
+  data.theme.layers.satellite.show = false;
   Object.assign(data.video.view3d, { mode: "tilt", terrain: true });
   fakes.tileStatus = (url) => (url.includes("elevation-tiles-prod") ? 503 : null);
   await loadProject(page, data);

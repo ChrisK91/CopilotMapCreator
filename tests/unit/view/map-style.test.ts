@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { featureFilter, validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
-import { LAYER_IDS, PRESETS, defaultTheme, themeFromPreset } from "../../../src/model/themes";
+import { LAYER_IDS, PRESETS, defaultTheme, pictureSteps, themeFromPreset, withStreetMap } from "../../../src/model/themes";
 import { greatCirclePath } from "../../../src/model/geo";
 import { defaultLeg } from "../../../src/model/modes";
 import { createStop, emptyProject, legKey } from "../../../src/model/project";
@@ -196,6 +196,73 @@ describe("the Relief style", () => {
       const bare = videoTheme(theme, layers);
       expect(Object.keys(buildStyle(bare, "flat").sources)).not.toContain("dem");
       expect(attributionFor(bare)).not.toContain("Mapzen");
+    }
+  });
+});
+
+describe("the Satellite style", () => {
+  const built = (change: (theme: ReturnType<typeof defaultTheme>) => void = () => {}, theme = themeFromPreset("satellite")) => {
+    change(theme);
+    const style = buildStyle(theme, "flat");
+    expect(validateStyleMin(style)).toEqual([]);
+    const ids = style.layers.map((layer) => layer.id);
+    return { theme, style, ids, find: (id: string) => style.layers.find((layer) => layer.id === id) as any };
+  };
+
+  it("one layer over the street map and under route and names, that loads nothing past the fade; no other style has it", () => {
+    const { style, ids, find } = built();
+    expect(ids.filter((id) => id.startsWith("satellite"))).toHaveLength(1);
+    const pictures = ids.indexOf("satellite");
+    for (const id of ["water", "rivers", "roadsMajor", "rail"]) expect(ids.indexOf(id)).toBeLessThan(pictures);
+    for (const id of ["borders", "regions", "route-casing", "cityNames"]) expect(ids.indexOf(id)).toBeGreaterThan(pictures);
+    expect(find("satellite")).toMatchObject({ maxzoom: 13.5, paint: { "raster-fade-duration": 0 } });
+    expect(find("satellite").paint["raster-opacity"].slice(-2)).toEqual([13.5, 0]);
+    expect((style.sources.satellite as any).tiles[0]).toContain("/s2cloudless_3857/");
+    const swapped = built(({ layers }) => Object.assign(layers.satellite.imagery!, { roads: true, borders: false })).ids;
+    expect(swapped.indexOf("roadsMajor")).toBeGreaterThan(swapped.indexOf("satellite"));
+    expect(swapped.indexOf("borders")).toBeLessThan(swapped.indexOf("satellite"));
+    for (const id of Object.keys(PRESETS).filter((preset) => preset !== "satellite")) expect(buildStyle(themeFromPreset(id), "flat").sources.satellite).toBeUndefined();
+  });
+
+  it("the fade follows its zoom, length, curve and strength, and may never come", () => {
+    const steps = (settings: object, imagery = {}) => {
+      const { satellite } = themeFromPreset("satellite").layers;
+      return pictureSteps({ ...satellite, ...settings, imagery: { ...satellite.imagery!, ...imagery } });
+    };
+    expect(steps({ until: null, opacity: 0.8 })).toEqual([[0, 0.8]]);
+    expect(steps({ until: 10 }, { curve: "linear", fade: 2 })).toEqual([[10, 1], [12, 0]]);
+    expect(steps({ until: 10, opacity: 0.8 }, { fade: 2 }).find(([zoom]) => zoom === 11)![1]).toBeCloseTo(0.4);
+    for (const fade of [0.25, 1, 5]) for (const curve of ["ease", "linear"]) for (const minZoom of [0, 0.5, 6]) for (const until of [null, 3, 18]) {
+      const zooms = steps({ minZoom, until }, { fade, curve }).map(([zoom]) => zoom);
+      expect(zooms.every((zoom, i) => !i || zoom > zooms[i - 1])).toBe(true);
+      built(({ layers }) => { Object.assign(layers.satellite, { minZoom, until }); Object.assign(layers.satellite.imagery!, { fade, curve }); }, withStreetMap(themeFromPreset("satellite"), "atlas"));
+    }
+  });
+
+  it("names, their outline and the route's change color where the street map takes over, never halfway to grey", () => {
+    // The matching street map has the pictures' own white names: nothing to change.
+    expect(built().find("cityNames").paint["text-color"]).toBe("#ffffff");
+    const { theme, find } = built(undefined, withStreetMap(themeFromPreset("satellite"), "atlas"));
+    const { land, layers: { cityNames, satellite } } = theme;
+    const outline = satellite.colors!.outline;
+    // Half of the pictures is left at 12.75: the change takes a tenth of a zoom level around it.
+    const near = (stops: unknown[]) => stops.map((stop) => (typeof stop === "number" ? Math.round(stop * 100) / 100 : stop));
+    for (const id of ["cityNames", "stop-names"]) {
+      expect(near(find(id).paint["text-color"].slice(3))).toEqual([12.7, "#ffffff", 12.8, cityNames.color]);
+      expect(near(find(id).paint["text-halo-color"].slice(3))).toEqual([12.7, outline, 12.8, land]);
+    }
+    expect(near(find("route-casing").paint["line-color"].slice(3))).toEqual([12.7, outline, 12.8, land]);
+    // Pictures too faint to hide the street map leave its colors alone.
+    expect(built(({ layers }) => { layers.satellite.opacity = 0.4; }, theme).find("cityNames").paint["text-color"]).toBe(cityNames.color);
+  });
+
+  it("the pictures are credited on a line of their own; plain and key videos have neither", () => {
+    const { theme } = built();
+    expect(attributionFor(theme).split("\n")[1]).toBe("EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016)");
+    for (const layers of ["plain", "key", "overlay"] as const) {
+      const bare = videoTheme(theme, layers);
+      expect(buildStyle(bare, "flat").sources.satellite).toBeUndefined();
+      expect(attributionFor(bare)).not.toContain("EOX");
     }
   });
 });

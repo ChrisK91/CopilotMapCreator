@@ -125,8 +125,8 @@ test("editor: selection, menus, leg details, styles, preview, export and saving"
 
   // ---- Style gallery ----
   await page.click("#tab-style");
-  await expect(page.locator(".style-card")).toHaveCount(11);
-  await expect(page.locator(".style-card svg")).toHaveCount(11);
+  await expect(page.locator(".style-card")).toHaveCount(12);
+  await expect(page.locator(".style-card svg")).toHaveCount(12);
   // Relief offers 3D terrain (styles don't carry it): one tap, and the offer is gone. Undo brings both back.
   const terrainHint = page.locator("#terrain-hint");
   await expect(terrainHint).toBeHidden();
@@ -141,7 +141,28 @@ test("editor: selection, menus, leg details, styles, preview, export and saving"
   await page.locator("#status button").click();
   await expect(terrainHint).toBeVisible();
   await expect(page.locator('[data-style="relief"]')).toHaveAttribute("aria-checked", "true");
+  // Satellite says once that its pictures have limits. Another street map under them keeps their settings.
+  const satelliteHint = page.locator("#satellite-hint");
+  await expect(satelliteHint).toBeHidden();
+  await page.locator('[data-style="satellite"]').click();
+  await expect(satelliteHint).toContainText("free service with limits");
+  if (!(await page.locator("#fine-tune").evaluate((e) => (e as HTMLDetailsElement).open))) await page.click("#fine-tune summary");
+  const satellite = page.locator('[data-layer="satellite"]');
+  await satellite.locator(".layer-more").click();
+  await satellite.locator(".until-zoom").fill("18");
+  await expect(satellite.locator(".until-value").first()).toHaveText("never");
+  await satellite.locator(".curve-chip").click();
+  await page.locator(".curve-menu .popover-item", { hasText: "Steady" }).click();
+  await page.locator("#street-map").selectOption("atlas");
+  await expect(page.locator('[data-style="satellite"]')).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator('[data-layer="water"] .layer-color')).toHaveValue("#a9cfe8");
+  await expect(satellite.locator(".until-value").first()).toHaveText("never");
+  await expect(satellite.locator(".curve-chip")).toContainText("Steady");
+  await page.locator('input[name="detail"][value="minimal"]').check({ force: true });
+  await expect(satellite.locator(".layer-toggle input"), "the detail level leaves the pictures alone").toBeChecked();
+  await page.click("#fine-tune summary");
   await page.locator('[data-style="pop"]').click();
+  await expect(satelliteHint).toBeHidden();
   await expect(page.locator('[data-style="pop"]')).toHaveAttribute("aria-checked", "true");
   await page.locator('input[name="detail"][value="detailed"]').check({ force: true });
   await page.click("#fine-tune summary");

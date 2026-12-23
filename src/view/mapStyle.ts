@@ -6,7 +6,7 @@ import { contourSteps, contourTiles } from "../model/contours";
 import { legKey, stopById } from "../model/project";
 import type { Route } from "../model/Route";
 import { TILE_SOURCES } from "../model/tileGaps";
-import { blend, untilOf, type LayerId, type LayerSetting } from "../model/themes";
+import { blend, goneFrom, pictureSteps, untilOf, type LayerId, type LayerSetting } from "../model/themes";
 import type { LatLng, MapPicture, MapTheme, Overlap, Project, VideoLayers, VideoSettings } from "../model/types";
 import { combinedIcon, pictureIcon, stopIcon, travelerIcon } from "./images";
 
@@ -18,6 +18,20 @@ const DEM = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}
 
 export const ATTRIBUTION = "© OpenStreetMap contributors · © OpenMapTiles · OpenFreeMap";
 export const DEM_ATTRIBUTION = "Terrain: Mapzen, AWS Open Data";
+// EOxCloudless 2016, made from Sentinel-2 pictures (CC BY 4.0). A free service with a fair-use policy
+// and rate limits. Later years are for non-commercial use only: don't switch to them.
+const IMAGERY = "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg";
+/** As EOX asks for it (https://cloudless.eox.at/documentation/faq): visible in every picture and video. */
+export const IMAGERY_ATTRIBUTION = "EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016)";
+
+/**
+ * CSS pixels a 256 px tile stands for: at each zoom it is drawn at 128 to 256. In 1080p a pixel of the pictures
+ * then covers 1 to 2 of the video, against 1.4 to 2.8 with the usual 256, which looked soft. It takes twice as
+ * many tiles; 128 would take four times as many.
+ */
+const IMAGERY_TILE = 181;
+/** The finest level loaded: about 13 m a pixel in central Europe (the pictures have 10). The next has four times the tiles and hardly more to see. */
+const IMAGERY_LEVEL = 13;
 
 const REGULAR = ["Noto Sans Regular"];
 const BOLD = ["Noto Sans Bold"];
@@ -59,6 +73,9 @@ function zoomCurve(from: number, rise: number, to: number, until?: number): numb
   ];
   return stops.length ? ["interpolate", ["linear"], ["zoom"], ...stops] as ExpressionSpecification : to;
 }
+
+const stepped = (steps: [number, number][]): number | ExpressionSpecification =>
+  (steps.length > 1 ? ["interpolate", ["linear"], ["zoom"], ...steps.flat()] as ExpressionSpecification : steps[0][1]);
 
 /**
  * Tile levels that bring new features. Vector tiles switch to the next level at every whole zoom,
@@ -156,7 +173,8 @@ type LayerBody = Record<string, unknown>;
  * The one way colors, strengths and zooms get from the look into the map's layers. Each is asked for as
  * "this of a look" and never read from the theme in place, so that two looks can later be mixed here
  * alone (TODO.md, "A look per leg"): a color as steps over a global-state value, a strength as one zoom
- * curve whose stops mix both looks. Neither may depend on the feature, or every step reloads the tiles.
+ * curve whose stops mix both looks. With satellite pictures a color is a zoom curve too (`tone`): the
+ * mix goes into its stops, as the zoom must stay outermost. Neither may depend on the feature, or every step reloads the tiles.
  * What can't mix is not in here: text size, font, language, line widths and which features show.
  */
 interface Ink {
@@ -166,20 +184,55 @@ interface Ink {
   zooms(id: LayerId): { minzoom: number; maxzoom?: number };
   /** A color, or a list where the map takes one per light. */
   color<T extends string | string[]>(of: (look: MapTheme) => T): T;
+  /** The color of a layer's names, or of its lines, on whatever lies under them at each zoom. */
+  name(id: LayerId): Tone;
+  line(id: LayerId): Tone;
+  /** What sets names and route off from the ground: the land's color (or `of`), on satellite pictures their own outline. */
+  paper(of?: (look: MapTheme) => string): Tone;
   /** A layer's strength over the zoom: `share` of its setting, grown over `rise` levels (0: at once), then out from "until". */
   strength(id: LayerId, share?: number, rise?: number): number | ExpressionSpecification;
 }
+
+type Tone = string | ExpressionSpecification;
+
+/**
+ * Half the zoom levels a color takes to change where satellite pictures and street map swap places.
+ * Short, as white names with a dark outline turn into dark ones with a light outline: halfway both are grey.
+ */
+const TURN = 0.05;
+
+/** One color where the satellite pictures cover more than half of the street map, another where they don't. */
+function tone(pictures: LayerSetting, on: string, off: string): Tone {
+  if (!pictures.show || on === off) return off;
+  const steps = pictureSteps(pictures);
+  const colorAt = (strength: number) => (strength > 0.5 ? on : off);
+  const stops: (number | string)[] = [];
+  steps.slice(1).forEach(([zoom, strength], i) => {
+    const [before, was] = steps[i];
+    if (colorAt(was) === colorAt(strength)) return;
+    const turn = before + ((zoom - before) * (0.5 - was)) / (strength - was);
+    stops.push(turn - TURN, colorAt(was), turn + TURN, colorAt(strength));
+  });
+  return stops.length ? ["interpolate", ["linear"], ["zoom"], ...stops] as ExpressionSpecification : colorAt(steps[0][1]);
+}
+
+/** The layers that can stay visible on satellite pictures, by the switch that says so. */
+const ON_TOP: Partial<Record<LayerId, "roads" | "borders">> = { paths: "roads", roadsMinor: "roads", roadsMajor: "roads", rail: "roads", ferries: "roads", regions: "borders", borders: "borders" };
+const onTop = ({ layers: { satellite } }: MapTheme, id: LayerId) => ON_TOP[id] !== undefined && satellite.show && satellite.imagery![ON_TOP[id]];
 
 function inkOf(look: MapTheme): Ink {
   const L = look.layers;
   return {
     shows: (id) => L[id].show,
     zooms: (id) => {
-      const until = untilOf(L[id]);
-      return { minzoom: L[id].minZoom, ...(until === undefined ? {} : { maxzoom: until + 1 }) };
+      const gone = goneFrom(L[id]);
+      return { minzoom: L[id].minZoom, ...(gone === undefined ? {} : { maxzoom: gone }) };
     },
     color: (of) => of(look),
-    strength: (id, share = 1, rise = 1) => zoomCurve(L[id].minZoom, rise, L[id].opacity * share, untilOf(L[id])),
+    name: (id) => tone(L.satellite, L.satellite.color, L[id].color),
+    line: (id) => (onTop(look, id) ? tone(L.satellite, L.satellite.colors!.lines, L[id].color) : L[id].color),
+    paper: (of = ({ land }) => land) => tone(L.satellite, L.satellite.colors!.outline, of(look)),
+    strength: (id, share = 1, rise = 1) => (id === "satellite" ? stepped(pictureSteps(L[id])) : zoomCurve(L[id].minZoom, rise, L[id].opacity * share, untilOf(L[id]))),
   };
 }
 
@@ -269,23 +322,34 @@ function mapLayers(theme: MapTheme, ink: Ink): LayerSpecification[] {
   add("rivers", { type: "line", source: "omt", "source-layer": "waterway", filter: classIn("river", "canal"), paint: { "line-color": color("rivers"), "line-width": byZoom(from("rivers"), 0.6, 14, 3), "line-opacity": ink.strength("rivers") } });
   add("buildings", { type: "fill", source: "omt", "source-layer": "building", paint: { "fill-color": color("buildings"), "fill-opacity": ink.strength("buildings") } });
 
-  // Borders, roads, rail.
-  add("regions", { type: "line", source: "omt", "source-layer": "boundary", filter: ["all", ["==", ["get", "admin_level"], 4], ["!", ["to-boolean", ["get", "maritime"]]]], paint: { "line-color": color("regions"), "line-width": 0.8, "line-dasharray": [3, 2], "line-opacity": ink.strength("regions") } });
+  // Borders, roads, rail. On satellite pictures the ones chosen for it stay visible.
+  const pictures = layers.length;
+  add("regions", { type: "line", source: "omt", "source-layer": "boundary", filter: ["all", ["==", ["get", "admin_level"], 4], ["!", ["to-boolean", ["get", "maritime"]]]], paint: { "line-color": ink.line("regions"), "line-width": 0.8, "line-dasharray": [3, 2], "line-opacity": ink.strength("regions") } });
   // Platforms and corridors are parts of buildings, not ways across the land.
-  add("paths", { type: "line", source: "omt", "source-layer": "transportation", filter: ["all", classIn("path"), ["!", ["in", ["get", "subclass"], ["literal", ["platform", "corridor"]]]]], paint: { "line-color": color("paths"), "line-width": byZoom(12, 0.7, 17, 2), "line-dasharray": [3, 1.5], "line-opacity": ink.strength("paths") } });
-  add("roadsMinor", { type: "line", source: "omt", "source-layer": "transportation", filter: classIn("tertiary", "minor", "service"), layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": color("roadsMinor"), "line-width": byZoom(from("roadsMinor"), 0.5, 16, 5), "line-opacity": ink.strength("roadsMinor") } });
-  add("roadsMajor", { type: "line", source: "omt", "source-layer": "transportation", filter: classIn("motorway", "trunk", "primary", "secondary"), layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": color("roadsMajor"), "line-width": byZoom(from("roadsMajor"), 0.4, 10, 1.6, 16, 8), "line-opacity": ink.strength("roadsMajor") } });
-  add("rail", { type: "line", source: "omt", "source-layer": "transportation", filter: classIn("rail", "transit"), paint: { "line-color": color("rail"), "line-width": byZoom(from("rail"), 0.7, 14, 2.4), "line-opacity": ink.strength("rail") } });
-  add("ferries", { type: "line", source: "omt", "source-layer": "transportation", filter: classIn("ferry"), paint: { "line-color": color("ferries"), "line-width": byZoom(4, 0.7, 14, 1.6), "line-dasharray": [4, 3], "line-opacity": ink.strength("ferries") } });
-  add("borders", { type: "line", source: "omt", "source-layer": "boundary", filter: ["all", ["==", ["get", "admin_level"], 2], ["!", ["to-boolean", ["get", "maritime"]]]], paint: { "line-color": color("borders"), "line-width": byZoom(2, 0.8, 8, 1.6), "line-opacity": ink.strength("borders", 1, 0) } });
+  add("paths", { type: "line", source: "omt", "source-layer": "transportation", filter: ["all", classIn("path"), ["!", ["in", ["get", "subclass"], ["literal", ["platform", "corridor"]]]]], paint: { "line-color": ink.line("paths"), "line-width": byZoom(12, 0.7, 17, 2), "line-dasharray": [3, 1.5], "line-opacity": ink.strength("paths") } });
+  add("roadsMinor", { type: "line", source: "omt", "source-layer": "transportation", filter: classIn("tertiary", "minor", "service"), layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ink.line("roadsMinor"), "line-width": byZoom(from("roadsMinor"), 0.5, 16, 5), "line-opacity": ink.strength("roadsMinor") } });
+  add("roadsMajor", { type: "line", source: "omt", "source-layer": "transportation", filter: classIn("motorway", "trunk", "primary", "secondary"), layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ink.line("roadsMajor"), "line-width": byZoom(from("roadsMajor"), 0.4, 10, 1.6, 16, 8), "line-opacity": ink.strength("roadsMajor") } });
+  add("rail", { type: "line", source: "omt", "source-layer": "transportation", filter: classIn("rail", "transit"), paint: { "line-color": ink.line("rail"), "line-width": byZoom(from("rail"), 0.7, 14, 2.4), "line-opacity": ink.strength("rail") } });
+  add("ferries", { type: "line", source: "omt", "source-layer": "transportation", filter: classIn("ferry"), paint: { "line-color": ink.line("ferries"), "line-width": byZoom(4, 0.7, 14, 1.6), "line-dasharray": [4, 3], "line-opacity": ink.strength("ferries") } });
+  add("borders", { type: "line", source: "omt", "source-layer": "boundary", filter: ["all", ["==", ["get", "admin_level"], 2], ["!", ["to-boolean", ["get", "maritime"]]]], paint: { "line-color": ink.line("borders"), "line-width": byZoom(2, 0.8, 8, 1.6), "line-opacity": ink.strength("borders", 1, 0) } });
+  // The pictures lie over the street map, so it shows where one is missing. Nothing is loaded from where they are gone.
+  if (ink.shows("satellite")) {
+    const above = (layer: LayerSpecification) => onTop(theme, layer.id.split("-")[0] as LayerId);
+    const lines = layers.splice(pictures);
+    layers.push(
+      ...lines.filter((layer) => !above(layer)),
+      { id: "satellite", type: "raster", source: "satellite", ...ink.zooms("satellite"), paint: { "raster-opacity": ink.strength("satellite"), "raster-fade-duration": 0 } },
+      ...lines.filter(above),
+    );
+  }
   return layers;
 }
 
 /** Names go above the route so they stay readable. */
 function nameLayers(theme: MapTheme, ink: Ink): LayerSpecification[] {
   const from = (id: LayerId) => theme.layers[id].minZoom;
-  const color = (id: LayerId) => ink.color((look) => look.layers[id].color);
-  const land = ink.color((look) => look.land);
+  const color = ink.name;
+  const land = ink.paper();
   const k = theme.labels.size;
   const size = (id: LayerId, small: number, big: number) => byZoom(from(id), small * k, from(id) + 8, big * k);
   const name = nameIn(theme.labels);
@@ -294,7 +358,7 @@ function nameLayers(theme: MapTheme, ink: Ink): LayerSpecification[] {
   const add = (id: LayerId, layer: LayerBody, suffix = "") => {
     if (ink.shows(id)) layers.push(...withLevels({ ...layer, id: id + suffix, ...ink.zooms(id) } as LayerSpecification));
   };
-  add("waterNames", { type: "symbol", source: "omt", "source-layer": "water_name", layout: { "text-field": name, "text-font": ITALIC, "text-size": 12 * k, "text-letter-spacing": 0.15, "text-max-width": 8 }, paint: { ...text("waterNames"), "text-halo-color": color("water") } });
+  add("waterNames", { type: "symbol", source: "omt", "source-layer": "water_name", layout: { "text-field": name, "text-font": ITALIC, "text-size": 12 * k, "text-letter-spacing": 0.15, "text-max-width": 8 }, paint: { ...text("waterNames"), "text-halo-color": ink.paper((look) => look.layers.water.color) } });
   add("streetNames", { type: "symbol", source: "omt", "source-layer": "transportation_name", filter: ["!", ["in", ["get", "class"], ["literal", ["rail", "transit", "ferry"]]]], layout: { "symbol-placement": "line", "text-field": LOCAL, "text-font": REGULAR, "text-size": size("streetNames", 10, 14), "text-max-angle": 30 }, paint: text("streetNames") });
   add("districtNames", { type: "symbol", source: "omt", "source-layer": "place", filter: classIn("suburb", "quarter", "neighbourhood"), layout: { "text-field": LOCAL, "text-font": BOLD, "text-size": size("districtNames", 10, 13), "text-transform": "uppercase", "text-letter-spacing": 0.1, "text-max-width": 7 }, paint: text("districtNames") });
   // Peaks: a triangle on the spot, the name and the height below. All one text, so nothing shows half; the highest are placed first.
@@ -302,7 +366,7 @@ function nameLayers(theme: MapTheme, ink: Ink): LayerSpecification[] {
   add("peaks", { type: "symbol", source: "omt", "source-layer": "mountain_peak", filter: ["all", classIn("peak", "volcano"), ["has", "name"]], layout: { "text-field": ["format", "▲\n", { "font-scale": 0.9 }, name, {}, height, { "font-scale": 0.85 }], "text-font": REGULAR, "text-size": size("peaks", 10, 13), "text-anchor": "top", "text-offset": [0, -0.5], "text-line-height": 1.1, "text-max-width": 8, "text-padding": 6, "symbol-sort-key": ["-", 0, ["to-number", ["get", "ele"], 0]] }, paint: text("peaks") });
   // Stations and airports: a dot with the name next to it.
   const stations: FilterSpecification = ["all", ["==", ["get", "class"], "railway"], ["in", ["get", "subclass"], ["literal", ["station", "halt"]]]];
-  add("stationNames", { type: "circle", source: "omt", "source-layer": "poi", filter: stations, paint: { "circle-radius": byZoom(from("stationNames"), 2.5, 14, 5), "circle-color": land, "circle-stroke-color": ink.color(({ layers: { rail, stationNames } }) => (rail.show ? rail : stationNames).color), "circle-stroke-width": 1.8, "circle-opacity": ink.strength("stationNames"), "circle-stroke-opacity": ink.strength("stationNames") } }, "-dots");
+  add("stationNames", { type: "circle", source: "omt", "source-layer": "poi", filter: stations, paint: { "circle-radius": byZoom(from("stationNames"), 2.5, 14, 5), "circle-color": land, "circle-stroke-color": ink.name(theme.layers.rail.show ? "rail" : "stationNames"), "circle-stroke-width": 1.8, "circle-opacity": ink.strength("stationNames"), "circle-stroke-opacity": ink.strength("stationNames") } }, "-dots");
   add("stationNames", { type: "symbol", source: "omt", "source-layer": "poi", filter: stations, layout: { "text-field": name, "text-font": REGULAR, "text-size": size("stationNames", 10, 13), "text-anchor": "left", "text-offset": [0.7, 0], "text-optional": true }, paint: text("stationNames") });
   add("airports", { type: "circle", source: "omt", "source-layer": "aerodrome_label", paint: { "circle-radius": 4, "circle-color": color("airports"), "circle-stroke-color": land, "circle-stroke-width": 1.5, "circle-opacity": ink.strength("airports"), "circle-stroke-opacity": ink.strength("airports") } }, "-dots");
   add("airports", { type: "symbol", source: "omt", "source-layer": "aerodrome_label", layout: { "text-field": name, "text-font": ITALIC, "text-size": size("airports", 10, 13), "text-anchor": "left", "text-offset": [0.7, 0], "text-optional": true }, paint: text("airports") });
@@ -315,8 +379,8 @@ function nameLayers(theme: MapTheme, ink: Ink): LayerSpecification[] {
 /** Layers for the trip itself. Their data comes from the functions below. */
 function tripLayers(theme: MapTheme, ink: Ink, extras: Look3D): LayerSpecification[] {
   // Stop names use the city name color.
-  const text = ink.color((look) => look.layers.cityNames.color);
-  const land = ink.color((look) => look.land);
+  const text = ink.name("cityNames");
+  const land = ink.paper();
   // Opacity of the part of the route that is still ahead, set per feature.
   const opacity: ExpressionSpecification = ["get", "opacity"];
   const width: ExpressionSpecification = ["get", "width"];
@@ -420,6 +484,7 @@ export function buildStyle(theme: MapTheme, view: "flat" | "globe", data: TripDa
       omt: { type: "vector", url: TILES, attribution: ATTRIBUTION },
       ...(theme.layers.hillshade.show || theme.layers.heightColors.show ? { dem: { type: "raster-dem", tiles: [DEM], tileSize: 256, maxzoom: 14, encoding: "terrarium", attribution: DEM_ATTRIBUTION } } : {}),
       ...(theme.layers.contours.show ? { contours: { type: "vector", tiles: [contourTiles(theme.layers.contours.spacing)], maxzoom: contourSteps(theme.layers.contours.spacing).at(-1)!.level, attribution: DEM_ATTRIBUTION } } : {}),
+      ...(theme.layers.satellite.show ? { satellite: { type: "raster", tiles: [IMAGERY], tileSize: IMAGERY_TILE, maxzoom: IMAGERY_LEVEL, attribution: IMAGERY_ATTRIBUTION } } : {}),
       route: { type: "geojson", data: data.route ?? emptyCollection() },
       stops: { type: "geojson", data: data.stops ?? emptyCollection() },
       pictures: { type: "geojson", data: data.pictures ?? emptyCollection() },
@@ -448,6 +513,8 @@ export function steadyTilt(map: maplibregl.Map) {
   const done = new WeakSet<object>();
   const apply = () => {
     for (const id of Object.keys(TILE_SOURCES)) {
+      // Pictures have nothing that pops in: MapLibre's own choice loads up to half as many and keeps the foreground sharper.
+      if (id === "satellite") continue;
       const source = map.getSource(id);
       if (!source || done.has(source)) continue;
       done.add(source);
@@ -740,6 +807,9 @@ export const legEnds = (project: Project, teamIndex: number, legIndex: number) =
 
 const usesHeights = ({ layers }: MapTheme) => layers.hillshade.show || layers.heightColors.show || layers.contours.show;
 
-/** Credits for the video: map data, and elevation data whenever hill shading, height colors, contour lines or terrain use it. */
+/**
+ * Credits for the video: map data, elevation data whenever hill shading, height colors, contour lines or terrain use it,
+ * and the satellite pictures on a line of their own.
+ */
 export const attributionFor = (theme: MapTheme, terrain = false) =>
-  (usesHeights(theme) || terrain ? `${ATTRIBUTION} · ${DEM_ATTRIBUTION}` : ATTRIBUTION);
+  (usesHeights(theme) || terrain ? `${ATTRIBUTION} · ${DEM_ATTRIBUTION}` : ATTRIBUTION) + (theme.layers.satellite.show ? `\n${IMAGERY_ATTRIBUTION}` : "");

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { exampleProject } from "../../../src/model/example";
 import { FORMAT, MAX_STOPS, MAX_TEAMS, readProject, readStyle, serializeProject, serializeStyle, moveStopInTeam, removeStopFromTeam, createStop, emptyProject, joinOptions, STYLE_FORMAT } from "../../../src/model/project";
-import { PRESETS, defaultTheme, themeFromPreset, untilOf, type LayerId } from "../../../src/model/themes";
+import { PRESETS, defaultTheme, themeFromPreset, untilOf, withStreetMap, type LayerId } from "../../../src/model/themes";
 
 const stop = (id: string, name: string, lat = 50, lng = 8) => ({ id, name, lat, lng });
 const file = (extra: object = {}) => ({
@@ -108,7 +108,7 @@ describe("saving", () => {
 });
 
 describe("map layers a file doesn't have", () => {
-  const added: LayerId[] = ["heightColors", "contours", "ground", "paths", "ferries", "peaks"];
+  const added: LayerId[] = ["heightColors", "contours", "satellite", "ground", "paths", "ferries", "peaks"];
   /** A look saved before these layers and the "until" zoom existed. */
   const older = (preset: string) => {
     const theme = JSON.parse(JSON.stringify(themeFromPreset(preset, "detailed")));
@@ -118,7 +118,7 @@ describe("map layers a file doesn't have", () => {
   };
 
   it("stay off in saved trips and styles, while a new look follows its style", () => {
-    expect(added.filter((id) => themeFromPreset("outdoor").layers[id].show || themeFromPreset("relief").layers[id].show)).toEqual(added);
+    expect(added.filter((id) => themeFromPreset("outdoor").layers[id].show || themeFromPreset("relief").layers[id].show || themeFromPreset("satellite").layers[id].show)).toEqual(added);
     for (const preset of Object.keys(PRESETS)) {
       const theme = older(preset);
       const read = [
@@ -134,6 +134,20 @@ describe("map layers a file doesn't have", () => {
       }
       expect(read[0].layers.rail.show).toBe(true);
     }
+  });
+
+  it("the satellite pictures' fade, what lies on them and the street map under them survive a file, and bad ones don't", () => {
+    let theme = themeFromPreset("satellite");
+    Object.assign(theme.layers.satellite, { until: null, opacity: 0.6 });
+    Object.assign(theme.layers.satellite.imagery!, { fade: 3, curve: "linear", roads: true, borders: false });
+    theme = withStreetMap(theme, "ink");
+    expect([theme.preset, theme.land, theme.layers.satellite.until]).toEqual(["satellite", PRESETS.ink.palette.land, null]);
+    const again = readStyle(JSON.parse(JSON.stringify(serializeStyle("x", theme)))).theme;
+    expect(JSON.stringify(again)).toBe(JSON.stringify(theme));
+    const read = (satellite: unknown, preset = "satellite") => readStyle({ format: STYLE_FORMAT, version: 1, name: "x", theme: { preset, layers: { satellite } } }).theme.layers.satellite;
+    expect(read({ show: true, until: "x", imagery: { fade: 99, curve: "x", roads: 1, under: "x" } })).toMatchObject({ until: 12, imagery: { fade: 5, curve: "ease", roads: false, borders: true, under: "satellite" } });
+    // A saved style from before the pictures: its street map is its own.
+    expect(read(undefined, "saved:Mine")).toMatchObject({ show: false, imagery: { under: "" } });
   });
 
   it("a layer's end zoom, colors, spacing, light and summit height survive a file, and bad ones don't", () => {

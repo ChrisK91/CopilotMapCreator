@@ -162,6 +162,18 @@
       "layer": "unit",
       "file": "tests/unit/view/map-style.test.ts",
       "title": "colors the land by height under everything else; the sea stays the water's, and low land is no sea"
+    },
+    {
+      "pitfall": "Names halfway between white and dark are grey on grey",
+      "layer": "unit",
+      "file": "tests/unit/view/map-style.test.ts",
+      "title": "names, their outline and the route's change color where the street map takes over, never halfway to grey"
+    },
+    {
+      "pitfall": "Asking again for a failed satellite tile must not break drawing",
+      "layer": "browser",
+      "file": "tests/browser/specs/creator-export.spec.ts",
+      "title": "the street map shows where they are missing"
     }
   ]
 }

@@ -16,7 +16,7 @@ The editing side of the app: stops and legs in the list, bend points and runs, t
 - **The ⋯ menu** groups *Trip* (new, open, save, share, History & versions, trip from photos), *Extras* (Teams, Arrival photos, Steps to a video) and *Appearance*.
 - **History & versions** lists undo steps and keeps named versions.
 - **Map labels:** *Local*, *Translated* (22 Latin, Greek and Cyrillic languages, via `name:xx` with a fallback) or *Both*. The app itself stays in English.
-- **Style:** presets, place-name size and detail level, projection (including globe), hill shading, height colors, contour lines, mountain peaks, natural ground (glaciers, rock, sand, wetland), ferries, paths, a start and end zoom per layer, and pictures placed on the map.
+- **Style:** presets, place-name size and detail level, projection (including globe), hill shading, height colors, contour lines, mountain peaks, satellite pictures (with a street map close up), natural ground (glaciers, rock, sand, wetland), ferries, paths, a start and end zoom per layer, and pictures placed on the map.
 
 - Map gestures on touch screens (MapLibre built-ins, always on): double tap zooms in, two-finger tap zooms out (double tap is off while adding stops, where it adds stops; the two-finger tap still zooms out via `EditorMap`), pinch, double tap and slide with one finger, drag to pan, two fingers up or down to tilt, two fingers twisting to turn.
 - Map control bar on computers: zoom, compass (click: north and level), tilt and turn buttons. Hidden on phones.

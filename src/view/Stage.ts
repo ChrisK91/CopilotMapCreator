@@ -366,9 +366,13 @@ export class Stage {
       const tiles = list.flatMap((entry) => (entry.source === source && entry.tile ? [entry.tile] : []));
       for (const tile of manager._inViewTiles.getAllTiles()) {
         const { z, x, y } = tile.tileID.canonical;
-        if (tiles.some((one) => one.z === z && one.x === x && one.y === y)) this.failed.delete(tile);
+        if (!tiles.some((one) => one.z === z && one.x === x && one.y === y)) continue;
+        this.failed.delete(tile);
+        // `refreshTiles` would mark a picture that never came as an old one, and drawing it without a texture
+        // throws. Other kinds of tiles must not go this way: they would wait for a load that has ended.
+        if (own.type === "raster" && tile.state === "errored") void manager._reloadTile(tile.tileID.key, "loading");
       }
-      this.map.refreshTiles(source, tiles);
+      if (own.type !== "raster") this.map.refreshTiles(source, tiles);
     }
   }
 
