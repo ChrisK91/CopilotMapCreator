@@ -163,7 +163,7 @@ test("leg cards: one open at a time, kept when the list is drawn again, edited i
   await expect(moves.locator(".card-detail").nth(0)).toContainText("zoom 7.5");
   await expect(moves.locator(".item-card > details").nth(0)).toHaveAttribute("open", "");
   await watch(detours);
-  await expect(bar.locator(".phone-title", { hasText: "Camera detour 1 ·" })).toBeVisible();
+  await expect(bar.locator(".phone-title", { hasText: "Detour 1 ·" })).toBeVisible();
   await closePreview(page);
   await openLegPanel(leg, "Timing");
   await watch(waits);

@@ -173,7 +173,8 @@ export function setupPlayer() {
     }
     $("#range-text").textContent = range
       ? `Exports ${exact(range.from)} – ${exact(range.to)} (${(range.to - range.from).toFixed(1)} s)`
-      : "Move to where the clip starts and press Set in (I), then where it ends: Set out (O).";
+      : `Move to where the clip starts and press Set in${playhead.covers ? "" : " (I)"}, then where it ends: Set out${playhead.covers ? "" : " (O)"}.`;
+    $("#range-text").classList.toggle("is-empty", !range);
     $("#clear-range").hidden = !range;
     if (range) { rangeBar.dataset.from = range.from.toFixed(4); rangeBar.dataset.to = range.to.toFixed(4); }
     else { delete rangeBar.dataset.from; delete rangeBar.dataset.to; }
@@ -868,6 +869,7 @@ export function setupPlayer() {
     if (change === "load" || change === "history") closeMenuOf(addHere);
     // Another trip starts at its beginning, on the map.
     if (change === "load") {
+      pickOnBar(null);
       close(false);
       time = 0;
       part = null;

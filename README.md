@@ -48,11 +48,12 @@ That's it. Everything else is optional and stays out of the way until you need i
 
 ## When you want more
 
-The simple path stays simple. The extras sit in folded sections, menus and the preview.
+The simple path stays simple. The extras sit in folded sections, menus and the timeline.
 
 | | |
 |---|---|
-| **Camera** | Presets (Calm overview, Close follow, Chase cam, Cinematic), or set zoom, marker position, look-ahead and how steady it stays on winding roads yourself. Each leg can follow the marker, show the whole leg or look at a fixed place. Add camera moves at any moment from the preview. |
+| **Camera** | Presets (Calm overview, Close follow, Chase cam, Cinematic), or set zoom, marker position, look-ahead and how steady it stays on winding roads yourself. Each leg can follow the marker, show the whole leg or look at a fixed place. Add camera moves, detours and waits at any moment with *Add at …*. |
+| **Timeline** | The whole video under the map. Click a moment to see it, switch between *Map* and *Video* while you edit, and drag legs and pauses longer or shorter. Say how long the video should be (e.g. 30 seconds) and it fits. A close-up shows everything on one leg, and *Items* shows camera moves, waits and detours on the map; drag them in either. On a phone, tap the timeline in the preview and use − and +. |
 | **3D** | Tilt the map, turn it with the route, add terrain and 3D buildings. The camera glides smoothly over ridges and valleys, and planes fly in an arc. |
 | **Teams** | Several markers race at once. Routes split and join, a leaderboard keeps score (by progress, or by points you give for challenges and penalties), and events like "Penalty: flat tyre" show as banners. The camera can switch from one team to another at any moment, and fly over to a team that has news. |
 | **Trip clock** | Give legs real times of day. Teams can wait, start late and meet up. |

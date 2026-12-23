@@ -202,7 +202,7 @@ for (const size of [{ width: 390, height: 844 }, { width: 362, height: 780 }]) t
   expect(Number(await page.getAttribute("#scrubber", "data-time"))).toBeGreaterThan(at);
   await fits("wait");
   await card.getByRole("button", { name: "Next item" }).tap();
-  await expect(title).toHaveText(/^Camera detour 1 · /);
+  await expect(title).toHaveText(/^Detour 1 · /);
   await fits("detour");
 
   // A tap on a leg picks it and seeks, a drag that begins on a mark only seeks.
@@ -268,6 +268,17 @@ test("a phone's card stays with its item, and says when the camera is elsewhere"
   const [a, b] = data.teams.map((team: any) => team.id);
   Object.assign(data.video, { follow: a, switches: [{ at: 12, follow: b }, { at: 20, follow: a }, { at: 30, follow: b }] });
   await loadProject(page, data);
+  // Under the map of a small phone: a tap on a leg's edge (up to half of a short leg) picks the leg too, its line leaves
+  // the map enough room for Preview, and another trip starts with nothing picked.
+  const size = page.viewportSize()!, line = page.locator("#timeline .timeline-detail");
+  await page.setViewportSize({ width: 362, height: 700 });
+  await page.locator('#timeline .timeline-row.is-active .segment-handle[data-handle=leg]').first().tap();
+  await expect(line).toBeVisible();
+  const [map, preview] = await Promise.all(["#editor-map", "#preview-button"].map(async (id) => (await page.locator(id).boundingBox())!));
+  expect(map.y + map.height).toBeGreaterThan(preview.y + preview.height);
+  await loadProject(page, data);
+  await expect(line).toBeHidden();
+  await page.setViewportSize(size);
   await page.locator("#preview-button").tap();
   await settle(page);
   await page.locator("#play-button").tap();

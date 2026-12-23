@@ -54,6 +54,8 @@ test("marks, key, hover, a mark opens its card and shows its moment, keyboard", 
   const key = await page.locator(".popover-key").innerText();
   for (const w of ["Stripes: the marker stands still", "Wait on the way", "Pause at the stop", "Camera move", "Camera detour", "Camera follows another team", "Points given here", "Event shown here"]) expect(key).toContain(w);
   for (const w of ["zoom in for a moment", "circle the stop", "Travelling together", "Waiting at the stop", "Seconds set by you"]) expect(key).not.toContain(w);
+  // Its last line has no icon and takes the whole width, not the icon's column.
+  expect((await page.locator(".popover-key .popover-note span").boundingBox())!.height).toBeLessThan(24);
   await page.keyboard.press("Escape");
 
   // Hover names a mark at once; a click opens its card and moves the play head to where it can be seen, with no step between.
@@ -142,10 +144,10 @@ test("play head: seek on the bar, ring on the map, Map | Video, keys, editing wh
   const length = () => page.locator("#time").innerText().then((text) => seconds(text.split("/")[1].trim()));
   const leg = await openLeg(page, 3);
   await leg.locator('.leg-duration button[aria-label^="More"]').click({ clickCount: 2 });
-  expect(await length()).toBe(total + 1);
+  await expect.poll(length).toBe(total + 1);
   await settle(page);
   await page.click("#undo-button");
-  expect(await length()).toBe(total);
+  await expect.poll(length).toBe(total);
   await expect(page.locator("#play-button")).toHaveAttribute("aria-label", "Pause");
   // The slider says the moment and takes the arrow keys, one frame each; the last frame is the end.
   await page.locator("#scrubber").focus();

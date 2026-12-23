@@ -1721,8 +1721,8 @@ export function setupEditor() {
       case "geometry": {
         drawRoute();
         // Estimated times depend on the routed distances.
-        if (retimed || clockMode()) drawTimeline();
-        if (clockMode()) {
+        if (retimed || clockMode()) {
+          drawTimeline();
           renderSummary($("#summary"), project(), activeTeam(), activeSchedule());
           updateLegTimes(list, activeTeam().legs, activeSchedule());
         }

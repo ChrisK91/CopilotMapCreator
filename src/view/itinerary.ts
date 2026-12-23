@@ -7,7 +7,7 @@ import { waitMost } from "../model/timelineEdit";
 import { onPlayhead, playhead, type PictureView } from "../model/playhead";
 import { cleanMark, MAX_CAMERA_KEYS, MAX_STOP_PHOTOS, MAX_TEAMS, sharedWith, teamStops, type JoinOption } from "../model/project";
 import { formatClock, type LegTimes } from "../model/clock";
-import { projectDuration, totalDuration } from "../model/timeline";
+import { projectDuration } from "../model/timeline";
 import { cutCandidates, partTeam } from "../model/parts";
 import { sectionsOf, type Section } from "../model/sections";
 import type { CameraKey, Leg, LegMode, MapPicture, Project, Stop, Team, VideoCamera, VideoSettings } from "../model/types";
@@ -15,7 +15,7 @@ import { drop, h, previewCovers, removeButton, segmented, stepper } from "./dom"
 import { cardGroup, forgetCard, itemCard, openCard, type CardKind } from "./itemCard";
 import type { ItemMoments } from "../model/itemMoment";
 import { icon, type IconName } from "./icons";
-import { legTimesText } from "./timelineMarks";
+import { legTimesText, videoClock } from "./timelineMarks";
 import { stopsField } from "./stopsField";
 import { MAX_CAMERA_STOPS, newOrbit } from "../model/cameraStops";
 import { MAX_PITCH } from "../model/view3d";
@@ -903,14 +903,13 @@ function waitsField(leg: Leg, index: number, actions: ItineraryActions, movesCha
             openCard(cardLeg, "wait", leg.waits.filter((other) => other.at < wait.at).length);
           }) }),
         h("span", { class: "hint" }, "for"),
-        stepper({ value: wait.seconds, min: 0.5, max: () => waitMost(leg.waits, leg.waits.indexOf(wait), actions.runSeconds(index)), step: 0.5, unit: "s", label: `How long wait ${k + 1} is`, onChange: (value) => { nextWait.seconds = value; change(() => { wait.seconds = value; }, false); } }),
-        removeButton(`Remove wait ${k + 1}`, () => { forgetCard(cardLeg); change(() => { leg.waits.splice(k, 1); }); }, "key-remove")),
+        stepper({ value: wait.seconds, min: 0.5, max: () => waitMost(leg.waits, leg.waits.indexOf(wait), actions.runSeconds(index)), step: 0.5, unit: "s", label: `How long wait ${k + 1} is`, onChange: (value) => { nextWait.seconds = value; change(() => { wait.seconds = value; }, false); } })),
       h("div", { class: "key-line" }, (() => {
         // A caption shows as a banner while the marker waits ("Lunch in Lyon").
         const caption = h("input", { type: "text", class: "wait-note", maxLength: WAIT_NOTE, value: wait.note, placeholder: "Caption (optional)", "aria-label": `Caption of wait ${k + 1}`,
           on: { change: () => change(() => { wait.note = caption.value.trim().slice(0, WAIT_NOTE); }, false) } }) as HTMLInputElement;
         return caption;
-      })()),
+      })(), removeButton(`Remove wait ${k + 1}`, () => { forgetCard(cardLeg); change(() => { leg.waits.splice(k, 1); }); }, "key-remove")),
       costLine(k));
   add.addEventListener("click", () => {
     // A new wait goes halfway between the last one and the end of the way, at a free 5 % step.
@@ -1552,13 +1551,17 @@ export function updateLegNotes(list: HTMLElement, legs: Leg[], states: LegStates
   });
 }
 
-/** "3 stops · 0:24" above the list. */
+/** "3 stops · 0:24" above the list: the team's stops, and the length of the video (trip clock: the team's times). */
 export function renderSummary(summary: HTMLElement, project: Project, team: Team, schedule: LegTimes[] | null) {
   const stops = team.stopIds.length;
   const label = `${stops} stop${stops === 1 ? "" : "s"}`;
   if (!stops) summary.textContent = "No stops yet";
   else if (schedule?.length) summary.textContent = `${label} · ${formatClock(schedule[0].depart)}–${formatClock(schedule[schedule.length - 1].arrive)}`;
-  else summary.textContent = `${label} · ${formatTime(project.teams.length > 1 ? projectDuration(project) : totalDuration(team.legs))}`;
+  else {
+    // The whole video, opening and ending included, as in the dock: two different totals would be a riddle.
+    const seconds = projectDuration(project);
+    summary.textContent = seconds ? `${label} · ${videoClock(seconds + project.video.intro + project.video.outro)}` : label;
+  }
 }
 
 // --- Teams ---------------------------------------------------------------------

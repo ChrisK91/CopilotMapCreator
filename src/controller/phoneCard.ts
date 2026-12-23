@@ -311,7 +311,7 @@ export function setupPhoneCard(root: HTMLElement, hooks: CardHooks) {
     if (circles && !flat) rows.push(row("Turns", number({ value: stop.view.turnBy ?? ORBIT_TURN, min: -360, max: 360, step: 15, unit: "°", skipZero: true, label: `How far ${name} circles`,
       describe: (value) => `${turnSide(value)} ${mapTurnWords(value)}`, onChange: (value) => edit((need) => { stop.view.turnBy = value; fitOrbitBack(mode, stop, need); }) }, () => stop.view.turnBy ?? ORBIT_TURN)));
     return {
-      icon: MARK_ICONS[stop.view.look === "marker" ? "zoom" : circles ? "circle" : "hold"], title: `Camera detour ${index + 1} · ${legName(t, first)}`, panel: true,
+      icon: MARK_ICONS[stop.view.look === "marker" ? "zoom" : circles ? "circle" : "hold"], title: `Detour ${index + 1} · ${legName(t, first)}`, panel: true,
       what: () => (stop.view.look === "marker" ? "Zooms in, then back to the route" : flat ? "Pushes in on the stop (flat video)" : circles ? "Circles the stop" : stop.view.name ? `Looks at ${stop.view.name}` : "Holds a view, then back to the route"),
       rows, notes: [unseen(t, stop.view.look, () => timed()?.start ?? hooks.time()), orbitNote, backNote],
       remove: { label: `Remove ${name}`, run: () => { drop(leg.cameraStops, stop); edited(); } },

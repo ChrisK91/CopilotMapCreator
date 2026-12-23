@@ -574,6 +574,7 @@ svg.icon { flex: none; }
 .range-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 0 12px 10px; font-size: var(--text-md); }
 .range-bar[hidden] { display: none; }
 .range-text { font-family: var(--mono); color: var(--muted); }
+.range-text.is-empty { color: var(--muted); font: 500 var(--text-sm)/1.4 var(--font); }
 .bar-break { flex-basis: 100%; height: 0; }
 /* The points row of "Add at …": a team, how many and why, then what was given here with its trash can. */
 .stop-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -766,7 +767,7 @@ a.menu-item { display: block; color: inherit; text-decoration: none; }
 .segment-wait { position: absolute; top: 9px; bottom: 9px; border-radius: 3px; background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--team-color) 45%, transparent) 0 3px, transparent 3px 6px); }
 .join { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 8px; margin-top: 10px; padding: 10px 10px 10px 0; border: 2px dashed var(--dash); border-radius: var(--radius); }
 .join-icon { justify-self: center; padding-top: 2px; font-size: var(--text-2xl); color: var(--muted); }
-.join-body { display: grid; gap: 4px; min-width: 0; }
+.join-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; }
 .join .inline-form { margin: 0; }
 .join select { flex: 1; min-width: 0; }
 .empty { display: grid; gap: 10px; justify-items: start; padding: 18px; border: 2px dashed var(--dash); border-radius: var(--radius); color: var(--muted); font-size: var(--text-base); line-height: 1.45; }
@@ -940,6 +941,8 @@ a.menu-item { display: block; color: inherit; text-decoration: none; }
 .closeup-team { flex: none; max-width: 140px; overflow: hidden; padding-left: 6px; border-left: 4px solid var(--team-color); font-size: var(--text-sm); font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
 .closeup-says { flex: 0 100 auto; min-width: 0; overflow: hidden; font: 500 var(--text-sm) var(--mono); color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
 .closeup-times { display: inline-flex; flex: none; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border: var(--border-soft) solid var(--field-line); border-radius: var(--radius-md); background: var(--card); color: var(--ink); font: 500 var(--text-sm) var(--mono); white-space: nowrap; cursor: pointer; }
+/* No room for both: the times say when, the lanes how long. */
+@container player (max-width: 700px) { .closeup-times ~ .closeup-says { display: none; } }
 .closeup-times:hover { border-color: var(--ink); }
 .closeup-pager { display: flex; flex: none; align-items: center; gap: 2px; margin-left: auto; color: var(--muted); font-size: var(--text-sm); white-space: nowrap; }
 .closeup-step { width: 26px; height: 26px; }
@@ -1195,6 +1198,7 @@ a.menu-item { display: block; color: inherit; text-decoration: none; }
 .popover-title { margin: 4px 8px 6px; overflow: hidden; font-size: var(--text-xs); font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
 .popover-item, .popover-text { display: grid; grid-template-columns: 22px 1fr; align-items: start; gap: 8px; margin: 0; padding: 9px 10px 9px 6px; border: 0; border-radius: var(--radius-md); background: none; font-size: var(--text-base); font-weight: 700; line-height: 1.3; text-align: left; }
 .popover-item { cursor: pointer; }
+.popover-note { grid-template-columns: 1fr; padding-left: 8px; font-size: var(--text-sm); font-weight: 500; color: var(--muted); }
 .popover-item:hover, .popover-item:focus-visible { background: var(--paper); outline-offset: -2px; }
 .popover-item small, .popover-text small { display: block; margin-top: 1px; font-size: var(--text-sm); font-weight: 500; color: var(--muted); }
 .popover-icon { justify-self: center; font-size: var(--text-lg); line-height: 1.3; }
@@ -1210,7 +1214,7 @@ a.menu-item { display: block; color: inherit; text-decoration: none; }
 .map-stage:has(> .frame-guide:not([hidden])) { overflow: clip; }
 .frame-guide { position: absolute; inset: 64px 16px 44px; z-index: 1; display: grid; place-items: center; pointer-events: none; }
 .frame-box { position: relative; border: 2px dashed var(--on-map); border-radius: 4px; box-shadow: 0 0 0 9999px var(--scrim-soft); }
-.frame-label { position: absolute; left: 6px; top: 6px; padding: 2px 8px; border-radius: var(--radius-pill); background: var(--scrim-strong); color: var(--on-map); font: 500 var(--text-xs) var(--mono); }
+.frame-label { position: absolute; left: 6px; top: 6px; white-space: nowrap; padding: 2px 8px; border-radius: var(--radius-pill); background: var(--scrim-strong); color: var(--on-map); font: 500 var(--text-xs) var(--mono); }
 /* Where a following camera keeps the marker, and how far it looks ahead (Video → Camera). */
 .frame-marker { position: absolute; width: 0; height: 0; transition: left var(--quick), top var(--quick); }
 .frame-marker::before { content: ""; position: absolute; left: -8px; top: -8px; width: 16px; height: 16px; border: 2px solid var(--on-map); border-radius: 50%; background: var(--accent); }
@@ -1307,7 +1311,7 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1.5px so
 .exports-section { display: grid; gap: 8px; justify-items: start; padding: 12px 0; border-top: 1px solid var(--line); }
 .exports-section h3 { margin: 0; font-size: var(--text-md); }
 .exports-section .hint { margin: 0; }
-.exports-section .switches { display: grid; gap: 0; }
+.exports-section .switches { grid-template-columns: 1fr; gap: 0; }
 .exports-panel .button-row { display: flex; flex-wrap: wrap; gap: 8px; }
 #part-select { max-width: 260px; }
 @media (max-width: 760px) {
@@ -1400,9 +1404,9 @@ details[open] > .card-line .card-chevron { transform: rotate(180deg); }
 .stop-map-turn { flex: 1 1 6em; min-width: 0; margin: 0; }
 .camera-stop .stop-note { margin: 0; }
 .camera-stop .hint-warn svg.icon, .phone-card .orbit-note svg.icon { vertical-align: -3px; margin-right: 4px; }
-.stop-use { display: inline-flex; align-items: center; gap: 4px; }
+.stop-use { display: inline-flex; align-items: center; gap: 6px; }
 .stop-more > summary { margin: 0; }
-.stop-more[open] { display: grid; gap: 6px; }
+.camera-stop .stop-more > :not(summary) { margin-top: 6px; }
 .zoom-end { display: flex; align-items: center; gap: 6px; }
 .mini-label { font: 500 var(--text-sm) var(--mono); color: var(--muted); }
 .shot-field .inline-form { margin: 4px 0 0; }
@@ -1498,6 +1502,8 @@ details[open] > .card-line .card-chevron { transform: rotate(180deg); }
   .stop-mark .tl-chip { left: -10px; bottom: 3px; }
   .tl-cluster { top: 2px; height: 20px; min-width: 20px; line-height: 20px; }
   .tl-value { display: none; }
+  /* What is picked needs the room of the title and the other teams, or a small phone has no map left. */
+  .timeline.has-teams:has(> .timeline-detail:not([hidden])) :is(.timeline-head, .timeline-row:not(.is-active)) { display: none; }
   /* Labels by free width: number and seconds; the emoji where there is room; the number alone when narrow. */
   .segment-name, .segment-icon, .segment-together { display: none; }
   .segment-label { gap: 4px; padding: 0 6px; }
@@ -1562,7 +1568,7 @@ details[open] > .card-line .card-chevron { transform: rotate(180deg); }
 /* On its side there is little height: everything to press in one row, the bar and one line of words under it. */
 @media (max-height: 500px) {
   [data-view="video"] :is(.player-follow, .player-tools > *) { order: 0; flex: none; }
-  [data-view="video"] .player-bar select { flex: none; width: 88px; padding-left: 10px; }
+  [data-view="video"] .player-bar select { flex: 1 0 88px; width: 88px; max-width: 176px; padding-left: 10px; }
   [data-view="video"] .player-info { flex-wrap: nowrap; }
   [data-view="video"] .picture-area { min-height: 0; }
   [data-view="video"] .timeline-lane { height: 28px; }
@@ -1665,8 +1671,12 @@ details[open] > .card-line .card-chevron { transform: rotate(180deg); }
 .segmented.is-inherited { border-color: var(--field-line); }
 .segmented.is-inherited input:checked + span { background: var(--paper); color: var(--muted); box-shadow: none; outline: 1.5px dashed var(--muted); outline-offset: -1px; }
 .segmented.is-inherited input:focus-visible + span { outline: 3px solid var(--focus); }
+/* The teams' choices have long names and long options: the label gets a line of its own. */
+:is(#follow-field, #news-field, #overlap-field) { grid-template-columns: 1fr; }
+#panel-video > .hint + .field { margin-top: 14px; }
+/* Switches with long words, one or two of them: a line each. */
+#marker-style-field .switches, .switches:has(> #marker-perspective-field) { grid-template-columns: 1fr; }
 /* Segments as wide as their words, so four of them fit a phone; in the drawer they fill their column. */
-@media (max-width: 760px) { #overlap-field { grid-template-columns: 1fr; } }
 .segmented-fit label { flex: 1 1 auto; }
 .segmented-fit span { padding-inline: 8px; white-space: nowrap; }
 /* When a camera move happens around its point: a line of its own, as wide as the card. */

@@ -99,7 +99,7 @@ export function showMenu(anchor: HTMLElement | { x: number; y: number }, items: 
   const children: HTMLElement[] = [];
   for (const item of items) {
     if (!item.action) {
-      children.push(h("p", { class: "popover-text" }, item.icon ? h("span", { class: "popover-icon", "aria-hidden": "true" }, item.icon) : null, h("span", {}, item.label, item.detail ? h("small", {}, item.detail) : null)));
+      children.push(h("p", { class: item.icon ? "popover-text" : "popover-text popover-note" }, item.icon ? h("span", { class: "popover-icon", "aria-hidden": "true" }, item.icon) : null, h("span", {}, item.label, item.detail ? h("small", {}, item.detail) : null)));
       continue;
     }
     const button = h("button", {

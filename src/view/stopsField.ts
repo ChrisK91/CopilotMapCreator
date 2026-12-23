@@ -191,7 +191,7 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
       const how = h("span", { class: "hint stop-use-how" }, actions.pictureView()
         ? `Move the map there first${previewCovers() ? " (above the sheet)" : ", or the play head in the video"}: what the video's frame shows is taken.${previewCovers() ? "" : " Or drag its frame on the map (Items)."}`
         : "Show the trip on the map first.");
-      const use = h("button", { type: "button", class: "link-button stop-use", disabled: !actions.pictureView(),
+      const use = h("button", { type: "button", class: "button button-small button-light stop-use", disabled: !actions.pictureView(),
         title: actions.pictureView() ? "Take what the picture shows: the map inside the video's frame, or the video" : "Show the trip on the map first",
         on: { click: () => {
           const taken = actions.pictureView();

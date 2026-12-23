@@ -495,6 +495,12 @@
               </div>
             </div>
           </div>
+          <div class="range-bar video-only" id="range-bar" hidden>
+            <button class="button button-light button-small" id="mark-in" type="button" title="The clip starts here (I)">⇤ Set in</button>
+            <button class="button button-light button-small" id="mark-out" type="button" title="The clip ends here (O)">Set out ⇥</button>
+            <span class="range-text" id="range-text" role="status" aria-live="polite"></span>
+            <button class="link-button" id="clear-range" type="button" hidden>Whole video again</button>
+          </div>
           <!-- The close-up of one leg: drawn by view/legLanes.ts, except the play head over its lanes. -->
           <section class="leg-closeup" id="leg-closeup" aria-label="Close-up of a leg" hidden>
             <div class="closeup-head"></div>
@@ -505,12 +511,6 @@
               <div class="closeup-plane" aria-hidden="true"><span class="playhead"><span class="playhead-line"></span></span></div>
             </div>
           </section>
-          <div class="range-bar video-only" id="range-bar" hidden>
-            <button class="button button-light button-small" id="mark-in" type="button" title="The clip starts here (I)">⇤ Set in</button>
-            <span class="range-text" id="range-text" role="status" aria-live="polite"></span>
-            <button class="button button-light button-small" id="mark-out" type="button" title="The clip ends here (O)">Set out ⇥</button>
-            <button class="link-button" id="clear-range" type="button" hidden>Whole video again</button>
-          </div>
           <!-- Under the bar: the camera readout and the export estimate. -->
           <div class="player-info video-only"><span class="time camera-zoom" id="camera-zoom" title="Camera zoom at this moment"></span><p class="export-status" id="export-status" role="status" aria-live="polite"></p></div>
           <p class="hint bar-hint video-only">Drag along the bar to move the play head. Tap a leg or a mark to change it.</p>

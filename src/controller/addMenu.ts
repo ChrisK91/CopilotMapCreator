@@ -49,7 +49,7 @@ export function openAddMenu(anchor: HTMLElement, hooks: AddMenuHooks) {
   const items: MenuItem[] = [];
   if (move.spot?.key) items.push(here(`Camera move ${teams[move.spot.team].legs[move.spot.leg].keys.indexOf(move.spot.key) + 1}`, "videocam", move.spot.team, move.spot.leg, "move", teams[move.spot.team].legs[move.spot.leg].keys.indexOf(move.spot.key)));
   if (wait.spot && wait.spot.inWait !== null) items.push(here(`Wait ${wait.spot.inWait + 1}`, "hourglass_empty", wait.spot.team, wait.spot.leg, "wait", wait.spot.inWait));
-  if (detour.spot?.inStop) items.push(here(`Camera detour ${detour.spot.inStop.index + 1}`, "alt_route", detour.spot.team, detour.spot.leg, "detour", detour.spot.inStop.index));
+  if (detour.spot?.inStop) items.push(here(`Detour ${detour.spot.inStop.index + 1}`, "alt_route", detour.spot.team, detour.spot.leg, "detour", detour.spot.inStop.index));
   const add = (offer: Add): MenuItem => ({ label: offer.label, detail: offer.detail, icon: icon(offer.icon, 18), action: () => {
     const item = offer.run();
     if (item) hooks.show(item);

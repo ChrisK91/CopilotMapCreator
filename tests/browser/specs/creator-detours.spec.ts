@@ -64,7 +64,7 @@ test("creator detours: the preview's bar and the detours in the leg list", async
   expect(await bar.innerText()).not.toContain("Remove camera");
   expect(await bar.locator('input[aria-label="How long camera detour 1 stays"]').evaluate((i) => i.parentElement!.matches(".sfield") && i.parentElement!.querySelector(".stepper-unit")?.textContent === "s")).toBe(true);
   const inBar = await bar.innerText();
-  expect(inBar).toContain("Camera detour 1 · leg to");
+  expect(inBar).toContain("Detour 1 · leg to");
   expect(inBar).toContain("Stays");
   expect(inBar).toContain("Back in");
   expect(await bar.evaluate(SAME_LINE, ["Stays", "Back in"])).toEqual([]);
@@ -354,7 +354,7 @@ test.describe("on a phone", () => {
     expect(await pbar.evaluate(SAME_LINE, ["Stays", "Back in", "Turns"])).toEqual([]);
     expect(await pbar.evaluate((b) => b.scrollWidth <= b.clientWidth + 1)).toBe(true);
     expect(await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")).toBe(true);
-    expect(await pbar.innerText()).toContain("Camera detour 1 ·");
+    expect(await pbar.innerText()).toContain("Detour 1 ·");
     // The detour is edited in one card; every control in the bar is a 44 px target; the video keeps its share of the height.
     const card = await pbar.locator(".phone-card-box").count();
     const smallCard = await pbar.evaluate((b) => Array.from(b.querySelectorAll("button:not(.link-button), select, input")).filter((x) => (x as HTMLElement).offsetParent && ((x.closest(".sfield") || x) as Element).getBoundingClientRect().height < 43.5).map((x) => (x.getAttribute("aria-label") || x.textContent!.trim()) + " " + Math.round(x.getBoundingClientRect().height)));

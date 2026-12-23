@@ -137,7 +137,7 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
   const rowsKinds = keyRows(project, allMarks, schedules);
   const keyButton = rowsKinds.length ? h("button", {
     type: "button", class: "icon-button timeline-key", "aria-label": "What the marks mean", title: "What the marks mean", "aria-haspopup": "menu",
-    on: { click: () => showMenu(keyButton!, [...rowsKinds, { label: "Tap a mark to see it or change it.", icon: "" }, ...(previewCovers() && largerScreenSeen() ? [{ label: LARGER_SCREEN, icon: "" }] : [])], "What the marks mean · only those in this trip", { className: "popover-key" }) },
+    on: { click: () => showMenu(keyButton!, [...rowsKinds, { label: `${onBar() ? "Tap" : "Click"} a mark to see it or change it.`, icon: "" }, ...(previewCovers() && largerScreenSeen() ? [{ label: LARGER_SCREEN, icon: "" }] : [])], "What the marks mean", { className: "popover-key" }) },
   }, icon("info", 20)) : null;
   const headTotal = schedules
     ? (() => { const all = schedules.flat(); return `${formatClock(Math.min(...all.map((x) => x.depart)))}–${formatClock(Math.max(...all.map((x) => x.arrive)))}`; })()
@@ -408,19 +408,21 @@ function lengthHandle(project: Project, item: LengthItem, name: string, track: H
   const value = lengthOf(project, item);
   const { min, max } = lengthRange(project, item);
   const auto = item.kind === "leg" && project.teams[item.team].legs[item.leg].autoDuration;
+  let pressed = NaN;
   return h("button", {
     type: "button", class: `segment-handle${extra}`, role: "slider", style, "data-key": handleKey(item), "data-handle": item.kind,
     "aria-label": name, "aria-valuemin": min, "aria-valuemax": max, "aria-valuenow": value, "aria-valuetext": `${value} seconds${auto ? ", automatic" : ""}`,
     title: `${name}: ${secs(value)}. Drag, or press ← →; with Alt in tenths of a second`,
     on: {
-      click: (event: Event) => event.stopPropagation(),
+      // Under a phone's map the edge covers up to half of a short leg: a tap on it picks the leg, like one beside it.
+      click: (event: MouseEvent) => { if (!isPhone() || item.kind !== "leg" || Math.abs(event.clientX - pressed) > 3) event.stopPropagation(); },
       keydown: (event: KeyboardEvent) => {
         const direction = ({ ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 } as const)[event.key];
         if (!direction || event.ctrlKey || event.metaKey) return;
         event.preventDefault();
         actions.step(item, direction, event.altKey);
       },
-      pointerdown: (event: PointerEvent) => actions.hold(item, event, track.clientWidth),
+      pointerdown: (event: PointerEvent) => { pressed = event.clientX; actions.hold(item, event, track.clientWidth); },
     },
   });
 }

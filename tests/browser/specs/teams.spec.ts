@@ -160,6 +160,8 @@ test("camera switches in the close-up: picked, dragged and by keyboard, one sele
   await item.click();
   await expect(row).toBeVisible();
   await expect(row).toHaveClass(/is-picked/);
+  // The teams' settings beside it have long names: none breaks into two lines.
+  expect(await page.locator("#panel-video > .field > .field-label").evaluateAll((els) => els.filter((e) => (e as HTMLElement).offsetHeight > 24).map((e) => e.textContent))).toEqual([]);
   await expect(item).toHaveClass(/is-picked/);
   await expect(page.locator("#timeline .tl-mark.is-picked[data-kind=follow]")).toHaveCount(1);
   const at = async () => (await saveProject(page)).video.switches[0].at;
