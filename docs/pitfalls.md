@@ -38,6 +38,7 @@ CLAUDE.md (section 3) keeps only the general lessons; these are the area-specifi
 - **The map can't avoid the moving marker** (it is on the overlay): keep stop names clear of it by offset, sized by the marker.
 - **Never hand the moving marker's data to a map style.** `Stage.setLook` used to pass the last frame's `traveler` data into `buildStyle`, which left a frozen copy of the marker on the map (preview, export), most visible with a team's own emoji marker.
 - **A line over the date line needs longitudes that go on past ±180** (`acrossDateLine`): a jump from 179 to −179 is drawn all the way back round the world, in flat and globe views. On the overlay, an arc gets a gap at the flat view's seam (`crossesSeam`).
+- **Never subtract two longitudes directly: use `wrappedLongitudeDelta`.** A plain difference across the date line is about 360° too much: the arrow marker pointed backwards for a few frames there, and two teams on either side of it counted as a world apart. `map.project` doesn't wrap either: on the flat map the marker left the screen while the camera was on the other side, so the overlay moves it to the camera's copy of the world first.
 
 ## 3D and terrain
 

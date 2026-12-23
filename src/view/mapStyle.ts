@@ -1,7 +1,7 @@
 import type * as maplibregl from "maplibre-gl";
 import type { ExpressionSpecification, FilterSpecification, LayerSpecification, StyleSpecification, SymbolLayerSpecification } from "maplibre-gl";
 import type { Camera } from "../model/camera";
-import { acrossDateLine } from "../model/geo";
+import { acrossDateLine, normalizeLongitude, wrappedLongitudeDelta } from "../model/geo";
 import { legKey, stopById } from "../model/project";
 import type { Route } from "../model/Route";
 import { LAYERS, type LayerId } from "../model/themes";
@@ -530,13 +530,16 @@ const smoothstep = (x: number) => {
 export function travelerData(marks: TravelerMark[], size: number, camera: Camera | null, overlap: Overlap = "side"): GeoJSON.FeatureCollection {
   const spacing = 44 * size;
   const scale = camera ? 512 * 2 ** camera.zoom : 0;
-  const toPixel = ([lat, lng]: LatLng): [number, number] => {
+  // Longitudes around the camera, so markers on both sides of the date line are neighbours.
+  const middleLng = camera?.center[1] ?? 0;
+  const toPixel = ([lat, place]: LatLng): [number, number] => {
+    const lng = middleLng + wrappedLongitudeDelta(middleLng, place);
     const sin = Math.sin((lat * Math.PI) / 180);
     return [((lng + 180) / 360) * scale, (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * scale];
   };
   const toLatLng = ([x, y]: [number, number]): LatLng => {
     const n = Math.PI - (2 * Math.PI * y) / scale;
-    return [(180 / Math.PI) * Math.atan(Math.sinh(n)), (x / scale) * 360 - 180];
+    return [(180 / Math.PI) * Math.atan(Math.sinh(n)), normalizeLongitude((x / scale) * 360 - 180)];
   };
   const count = marks.length;
   const pixels = marks.map((mark) => toPixel(mark.point));

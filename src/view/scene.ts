@@ -1,6 +1,6 @@
 import { fitPoints, mix, overviewFrame, pixelsPerMeter, project as project2d, sceneCamera, SHOT_MOVE, sightLine, teamsZoomLimit, turnAbout, turnBetween, wholeZoom, zoomAbout, type Camera, type FrameSize, type TeamState } from "../model/camera";
 import { cameraAngle, isFree, MAX_PITCH, terrainOn } from "../model/view3d";
-import { pathKm } from "../model/geo";
+import { pathKm, wrappedLongitudeDelta } from "../model/geo";
 import { MODES } from "../model/modes";
 import { legKey } from "../model/project";
 import { Route } from "../model/Route";
@@ -631,13 +631,15 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     const a = route.pointAt(Math.max(from, progress - reach));
     const b = route.pointAt(Math.min(to, progress + reach));
     if (a[0] === b[0] && a[1] === b[1]) return 0;
-    const ahead: LatLng = [here[0] + (b[0] - a[0]) * 0.05, here[1] + (b[1] - a[1]) * 0.05];
+    // The short way round: across the date line the plain difference points back round the world.
+    const eastward = wrappedLongitudeDelta(a[1], b[1]);
+    const ahead: LatLng = [here[0] + (b[0] - a[0]) * 0.05, here[1] + eastward * 0.05];
     const p = project2d(camera, here, frame);
     const q = project2d(camera, ahead, frame);
     if (p && q && (p[0] !== q[0] || p[1] !== q[1])) return (Math.atan2(q[0] - p[0], p[1] - q[1]) * 180) / Math.PI;
     // Behind the camera: the compass direction, turned by the camera.
     const north = b[0] - a[0];
-    const east = (b[1] - a[1]) * Math.cos((here[0] * Math.PI) / 180);
+    const east = eastward * Math.cos((here[0] * Math.PI) / 180);
     return (Math.atan2(east, north) * 180) / Math.PI - camera.bearing;
   };
   const quiet = phase.intro !== null || phase.outro !== null;

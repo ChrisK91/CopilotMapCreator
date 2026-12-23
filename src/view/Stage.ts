@@ -1,4 +1,4 @@
-import { crossesSeam } from "../model/geo";
+import { crossesSeam, wrappedLongitudeDelta } from "../model/geo";
 import { perspectiveScale, projectRaised, sightLine, type Camera, type FrameSize } from "../model/camera";
 import type { LatLng } from "../model/types";
 import * as maplibregl from "maplibre-gl";
@@ -261,9 +261,13 @@ export class Stage {
    * camera looks at, which is only the ground while it is 0 (a camera rising with a plane isn't).
    */
   private onGround(point: LatLng, toScreen = this.raised()): { x: number; y: number } {
-    if (this.map.getTerrain() || !this.map.getCenterElevation()) return this.map.project([point[1], point[0]]);
+    // The copy of the world the camera is over: the flat map puts a marker on the other side of the
+    // date line a whole world away.
+    const middle = this.map.getCenter().lng;
+    const onMap = () => this.map.project([middle + wrappedLongitudeDelta(middle, point[1]), point[0]]);
+    if (this.map.getTerrain() || !this.map.getCenterElevation()) return onMap();
     const at = toScreen(point, 0);
-    return at ? { x: at[0], y: at[1] } : this.map.project([point[1], point[0]]);
+    return at ? { x: at[0], y: at[1] } : onMap();
   }
 
   /** Resolves once the map has drawn everything for the current frame (false after a timeout). */
