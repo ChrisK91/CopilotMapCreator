@@ -37,6 +37,7 @@ CLAUDE.md (section 3) keeps only the general lessons; these are the area-specifi
 - **Don't draw the moving marker as a GeoJSON layer.** MapLibre processes source data in a worker, so the marker trails the camera by a frame or more. It jumped by 33 px per frame at zoom 9 and was mostly off screen at zoom 15. It is now drawn on the overlay canvas (`Stage.placeMarkers`, `map.project` right after `jumpTo`). Syncing the camera to data events made it worse, so that approach was dropped.
 - **The map can't avoid the moving marker** (it is on the overlay): keep stop names clear of it by offset, sized by the marker.
 - **Never hand the moving marker's data to a map style.** `Stage.setLook` used to pass the last frame's `traveler` data into `buildStyle`, which left a frozen copy of the marker on the map (preview, export), most visible with a team's own emoji marker.
+- **A line over the date line needs longitudes that go on past ±180** (`acrossDateLine`): a jump from 179 to −179 is drawn all the way back round the world, in flat and globe views. On the overlay, an arc gets a gap at the flat view's seam (`crossesSeam`).
 
 ## 3D and terrain
 

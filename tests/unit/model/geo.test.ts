@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closestWithin, easedProgress, greatCirclePath, normalizeLongitude, pathKm, sampleCoordinates, splitAtWaypoints, uneasedProgress, validPoint, wrappedLongitudeDelta } from "../../../src/model/geo";
+import { closestWithin, crossesSeam, easedProgress, greatCirclePath, normalizeLongitude, pathKm, sampleCoordinates, splitAtWaypoints, uneasedProgress, validPoint, wrappedLongitudeDelta } from "../../../src/model/geo";
 import type { LatLng } from "../../../src/model/types";
 
 describe("geo", () => {
@@ -13,6 +13,13 @@ describe("geo", () => {
     expect(wrappedLongitudeDelta(-170, 170)).toBe(-20);
     expect(normalizeLongitude(190)).toBe(-170);
     expect(normalizeLongitude(-190)).toBe(170);
+  });
+
+  it("a flight's arc has its gap only where it comes back in on the other side of the view", () => {
+    expect(crossesSeam(13, -168, -166)).toBe(true);
+    expect(crossesSeam(-166, 13, 15)).toBe(true);
+    expect(crossesSeam(180, 179, -179)).toBe(false);
+    expect(crossesSeam(13, 179, -179)).toBe(false);
   });
 
   it("pathKm measures Berlin to Prague at about 280 km", () => {

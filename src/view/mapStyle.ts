@@ -1,6 +1,7 @@
 import type * as maplibregl from "maplibre-gl";
 import type { ExpressionSpecification, FilterSpecification, LayerSpecification, StyleSpecification, SymbolLayerSpecification } from "maplibre-gl";
 import type { Camera } from "../model/camera";
+import { acrossDateLine } from "../model/geo";
 import { legKey, stopById } from "../model/project";
 import type { Route } from "../model/Route";
 import { LAYERS, type LayerId } from "../model/themes";
@@ -412,7 +413,7 @@ function blend(a: string, b: string, share: number) {
 const line = (coordinates: LatLng[], properties: object): GeoJSON.Feature => ({
   type: "Feature",
   properties,
-  geometry: { type: "LineString", coordinates: coordinates.map(([lat, lng]) => [lng, lat]) },
+  geometry: { type: "LineString", coordinates: acrossDateLine(coordinates).map(([lat, lng]) => [lng, lat]) },
 });
 
 const point = ([lat, lng]: LatLng, properties: object): GeoJSON.Feature => ({

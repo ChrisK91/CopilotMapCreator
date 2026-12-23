@@ -1,7 +1,7 @@
 import * as maplibregl from "maplibre-gl";
 import { zoomName } from "../model/cameraPresets";
 import { fitPoints, type Camera } from "../model/camera";
-import { wrappedLongitudeDelta } from "../model/geo";
+import { acrossDateLine } from "../model/geo";
 import type { LatLng, MapPicture, MapTheme, Project, VideoSettings } from "../model/types";
 import { MAX_PITCH, styleExtras, type View3DMode } from "../model/view3d";
 import { icon, type IconName } from "./icons";
@@ -187,9 +187,7 @@ export class EditorMap {
 
   /** The stretch of the way the picked camera move takes (empty: none). */
   showStretch(points: LatLng[]) {
-    let last = points[0]?.[1] ?? 0;
-    // The short way across the date line.
-    const coordinates = points.map(([lat, lng]) => { last += wrappedLongitudeDelta(last, lng); return [last, lat]; });
+    const coordinates = acrossDateLine(points).map(([lat, lng]) => [lng, lat]);
     const next: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: points.length > 1 ? [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates } }] : [] };
     if (JSON.stringify(next) === JSON.stringify(this.stretch)) return;
     this.stretch = next;

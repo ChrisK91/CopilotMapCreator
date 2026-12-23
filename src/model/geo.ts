@@ -13,6 +13,16 @@ export function normalizeLongitude(longitude: number): number {
   return ((longitude + 540) % 360) - 180;
 }
 
+/** A line's points with longitudes that go on past ±180 instead of jumping, so a map draws it across the date line, not back round the world. */
+export function acrossDateLine(points: LatLng[]): LatLng[] {
+  let last = points[0]?.[1] ?? 0;
+  return points.map(([lat, lng]): LatLng => { last += wrappedLongitudeDelta(last, lng); return [lat, last]; });
+}
+
+/** Whether the way between two neighbouring points passes behind the camera's far side of the world, where a flat view has its seam. */
+export const crossesSeam = (center: number, from: number, to: number) =>
+  Math.abs(wrappedLongitudeDelta(center, to) - wrappedLongitudeDelta(center, from)) > 180;
+
 export function greatCirclePath(points: LatLng[]): LatLng[] {
   if (points.length < 2) return points.slice();
   const path: LatLng[] = [points[0]];

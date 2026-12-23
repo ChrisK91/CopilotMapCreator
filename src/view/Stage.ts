@@ -1,3 +1,4 @@
+import { crossesSeam } from "../model/geo";
 import { perspectiveScale, projectRaised, sightLine, type Camera, type FrameSize } from "../model/camera";
 import type { LatLng } from "../model/types";
 import * as maplibregl from "maplibre-gl";
@@ -179,8 +180,10 @@ export class Stage {
   private lines(frame: FrameState): ScreenLine[] {
     if (!frame.arcs.length) return [];
     const toScreen = this.raised();
+    const center = this.map.getCenter().lng;
     return frame.arcs.map((arc) => ({
-      points: arc.points.map((point, i) => toScreen(point, arc.heights[i])),
+      // A gap where the arc leaves one side of the world and comes back in on the other, not a line across the frame.
+      points: arc.points.map((point, i) => (i && crossesSeam(center, arc.points[i - 1][1], point[1]) ? null : toScreen(point, arc.heights[i]))),
       color: arc.color, width: arc.width, line: arc.line, ahead: arc.ahead,
       split: arc.travelled * (arc.points.length - 1),
     }));
