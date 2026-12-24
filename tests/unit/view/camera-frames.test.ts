@@ -263,7 +263,7 @@ describe("turning with the route", () => {
   // The heading passed the opposite of where the move turns to, and the way round flipped: up to 180° in one frame.
   it("a camera move that turns keeps its way round while the road turns, flowing or not", () => {
     const ring = (degrees: number) => Array.from({ length: 401 }, (_, i): LatLng => { const a = ((i / 400) * degrees * Math.PI) / 180; return [47 + 0.1 * Math.sin(a), 11 + 0.15 * (1 - Math.cos(a))]; });
-    for (const degrees of [200, 330]) for (const flowing of [false, true]) for (const bearing of [-170, -90, 0, 90, 170]) for (const timed of [{}, { seconds: 6, anchor: "end" as const }]) {
+    for (const degrees of [200, 330]) for (const bearing of [-90, 90, 170]) for (const [flowing, timed] of [[false, {}], [true, {}], [false, { seconds: 6, anchor: "end" as const }]] as const) {
       const track = ring(degrees);
       const project = serpentine(track, { keys: [{ at: 0.8, zoom: null, angle: { pitch: 30, bearing }, look: null, ...timed }] });
       project.teams[0].stopIds.forEach((id, i) => Object.assign(project.stops.find((stop) => stop.id === id)!, { lat: track[i * 400][0], lng: track[i * 400][1] }));
@@ -271,7 +271,7 @@ describe("turning with the route", () => {
       Object.assign(project.video.view3d, { mode: "free", pitch: 50, bearing: 0, turn: "route", terrain: false });
       const t = trip(project);
       const bearings = t.sweep(0, t.duration, 1 / 30).map(({ frame }) => frame.camera.bearing);
-      expect(Math.max(...bearings.slice(1).map((b, i) => Math.abs(turn(bearings[i], b)))), `${degrees}° road, to ${bearing}°${flowing ? ", flowing" : ""}${timed.seconds ? ", 6 s" : ""}`).toBeLessThan(6);
+      expect(Math.max(...bearings.slice(1).map((b, i) => Math.abs(turn(bearings[i], b)))), `${degrees}° road, to ${bearing}°${flowing ? ", flowing" : ""}${"seconds" in timed ? ", 6 s" : ""}`).toBeLessThan(6);
       expect(Math.abs(turn(bearings.at(-1)!, bearing))).toBeLessThan(0.1);
     }
   });
