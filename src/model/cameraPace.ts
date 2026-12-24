@@ -130,9 +130,11 @@ export function cameraPace(project: Project, timeline: Timeline, route: Route, t
     run.landing = asked && !fast ? 1 : 0;
   });
 
+  /** A time that is surely on the chain's own legs: right at its ends, rounding can make it the leg before or after. */
+  const inside = (chain: Chain, time: number) => Math.max(chain.start + 1e-6, Math.min(chain.end - 1e-6, time));
   /** The zoom the legs of a chain ask for at a time, moving on from one to the next. */
   const wantedIn = (chain: Chain, time: number) => {
-    const at = Math.max(chain.start, Math.min(chain.end - 1e-6, time));
+    const at = inside(chain, time);
     const { run, blend, legIndex, legT } = momentAt(at);
     const i = Math.max(0, chain.runs.filter(({ first }) => first <= (run?.first ?? legIndex)).length - 1);
     const own = chain.runs[i];
@@ -163,7 +165,7 @@ export function cameraPace(project: Project, timeline: Timeline, route: Route, t
     const k = Math.max(Math.floor(chain.start / STEP), Math.min(Math.ceil(chain.end / STEP), step));
     let value = known.get(k);
     if (!value) {
-      const time = Math.max(chain.start, Math.min(chain.end - 1e-6, k * STEP));
+      const time = inside(chain, k * STEP);
       const wanted = wantedIn(chain, time);
       const progress = progressAt(time);
       let zoom = speedLimit(wanted, route, progress, speedIn(chain, time), maxSpeed);
@@ -196,7 +198,7 @@ export function cameraPace(project: Project, timeline: Timeline, route: Route, t
     const own = frame.free ? legs[run.first].angle?.bearing : null;
     const turn = own ?? (frame.turnWithRoute ? "route" : frame.bearing);
     if (turn !== "route") return turn;
-    const at = Math.max(run.start, Math.min(run.arrive - 1e-6, time));
+    const at = Math.max(run.start + 1e-6, Math.min(run.arrive - 1e-6, time));
     // At least the stretch the marker covers in about three seconds, so a close, fast view doesn't swing with every bend.
     const half = Math.min(SWEEP_SECONDS, (run.arrive - run.start) / 2 - 1e-6);
     const middle = Math.max(run.start + half, Math.min(run.arrive - half - 1e-6, at));
@@ -213,12 +215,12 @@ export function cameraPace(project: Project, timeline: Timeline, route: Route, t
     const k = Math.max(Math.floor(chain.start / STEP), Math.min(Math.ceil(chain.end / STEP), step));
     let heading = known.get(k);
     if (heading === undefined) {
-      const time = Math.max(chain.start, Math.min(chain.end - 1e-6, k * STEP));
+      const time = inside(chain, k * STEP);
       const moment = momentAt(time);
       const i = Math.max(0, chain.runs.indexOf(within(moment)!));
       heading = facing(chain.runs[i], time);
       const next = chain.runs[i + 1];
-      const to = next && moment.blend > 0 ? facing(next, next.start) : null;
+      const to = next && moment.blend > 0 ? facing(next, next.start + 1e-6) : null;
       if (heading !== null && to !== null) {
         // The way round it has at the stop: half a turn would flip with every bend before it.
         const turn = turnBetween(facing(chain.runs[i], chain.runs[i].arrive) ?? heading, to);

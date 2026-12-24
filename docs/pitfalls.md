@@ -19,6 +19,9 @@ CLAUDE.md (section 3) keeps only the general lessons; these are the area-specifi
 - `keepInView` pulls the camera towards the marker. Camera steps set `camera.shot` so they aren't pulled; without that, an island showed at zoom 2.
 - A fixed camera must be static. It used to zoom out frame by frame (9 → 5.3 → 8 …).
 - **The fast-leg zoom-out wavered across tile levels** (9.02, 8.98, 9.02 … with "Close follow"), switching map detail back and forth. The speed limit now takes the fastest pace within ±2 s (`SPEED_HOLD`), holds a zoom up to 0.2 below a whole number on it (`steadyLevel`), and zooms within 0.001 of a whole number count as it (`wholeZoom`: 5.9999 switched levels too). Close follow on the solo demo: 24 → 12 switches, all of them real zooms.
+- **At a turning point (up a path and down the same one) a heading taken across the stop flipped by 145–170° in one frame**: both ends of the window are nearly the same place. The heading looks only along its own leg and is averaged over time on a fixed grid (`model/cameraPace.ts`).
+- **Right at a stop, rounding can put a time on the leg before or after**: a camera worked out "at the start of the next leg" was the end of the last one, two zoom levels off. Ask a millionth of a second inside (`inside` in `model/cameraPace.ts`).
+- **Letting the speed limit go at every paused stop wavered** (9 → 11 → 9 at each one): only before a much slower leg or with a zoom on arrival.
 
 ### Map style and tiles
 

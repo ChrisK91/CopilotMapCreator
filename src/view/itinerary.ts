@@ -1176,7 +1176,7 @@ function legOwnSettings(leg: Leg, actions: ItineraryActions): string {
     leg.line !== "solid" ? `${leg.line} line` : "",
     EASING_WORDS[leg.easing] ?? "",
     leg.curve ? `${CURVE_INFO[leg.curve].label.toLowerCase()} camera` : "",
-    leg.blend !== null && leg.hold <= 0 ? "own moving on" : "",
+    leg.blend !== null && leg.hold < MOVE_ON ? "own moving on" : "",
     leg.overlap !== "auto" && actions.teamsEnabled() ? OVERLAP_NAMES[leg.overlap].toLowerCase() : "",
   ].filter(Boolean);
   return own.length ? own.join(" · ") : "video settings";

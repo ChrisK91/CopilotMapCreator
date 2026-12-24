@@ -403,7 +403,7 @@ function legCamera(index: number, progress: number, legs: Leg[], route: Route, f
   const wanted = zoomAlong(leg, legT, baseZoom, moves);
   // The speed limit and the way it faces look at the seconds around: the scene works them out (model/cameraPace.ts).
   const zoom = angle ? angle.zoom : paced ?? wanted;
-  let heading = angle ? angle.bearing : turn === "route" ? way !== undefined ? way : headingAt(route, progress, zoom, 260, 0, from, to) : null;
+  let heading = angle ? angle.bearing : way != null ? way : turn === "route" ? headingAt(route, progress, zoom, 260, 0, from, to) : null;
   // Camera moves can also tilt and turn (Free 3D), from the angle the leg has at its start.
   let keyPitch = pitch;
   if (!angle && frame.free && keys.some((key) => key.angle)) {
@@ -623,7 +623,8 @@ export function cameraAt(moment: Moment, legs: Leg[], route: Route, frame: Frame
   if (shot && moment.pause !== undefined) {
     const view = shotCamera(shot, route, frame);
     const curve = cameraCurve(legs[i], frame.camera);
-    const toShot = mix(current, view, ease(curve, moment.pause / SHOT_MOVE), frame);
+    // The step is free of the marker pull: it starts from where the pull had the camera, or it snapped as the pause began.
+    const toShot = mix(keepInView(current, [route.pointAt(moment.progress)], frame), view, ease(curve, moment.pause / SHOT_MOVE), frame);
     const away = ease(curve, (moment.pause - (1 - SHOT_MOVE)) / SHOT_MOVE);
     return { ...(next && away > 0 ? mix(view, next, away, frame) : toShot), shot: true };
   }

@@ -226,6 +226,28 @@ describe("turning with the route", () => {
     expect(total).toBeGreaterThan(120);
   });
 
+  // Right at a stop, rounding put "the start of the next leg" at the end of the last one: 2 zoom levels off, in one frame.
+  it("legs with their own zoom and turn go over without a jump, whatever the pause between them", () => {
+    const project = serpentine([]);
+    const team = project.teams[0];
+    const spots: LatLng[] = [[47, 11], [47.3, 11.4], [47.2, 11.9], [47.6, 11.5], [44, 20]];
+    project.stops = spots.map(([lat, lng], i) => createStop(`S${i}`, lat, lng));
+    team.stopIds = project.stops.map((stop) => stop.id);
+    const base = { ...team.legs[0], mode: "road" as const, track: null };
+    const angle = (bearing: number | "route") => ({ pitch: 40, bearing });
+    team.legs = [{ ...base, duration: 3, hold: 1.9 }, { ...base, duration: 3, hold: 2, zoom: 14, angle: angle(200) }, { ...base, duration: 12, hold: 1.9, zoom: 9, angle: angle("route") }, { ...base, mode: "flight", duration: 12, angle: angle(90) }];
+    Object.assign(project.video.camera, { zoom: 11, maxSpeed: 480 });
+    Object.assign(project.video.view3d, { mode: "free", pitch: 50, bearing: 30, turn: "fixed", terrain: false });
+    const t = trip(project);
+    const cameras = t.sweep(0, t.duration, 1 / 30).map(({ frame }) => frame.camera);
+    const jolt = (step: (a: (typeof cameras)[0], b: (typeof cameras)[0]) => number) => {
+      const steps = cameras.slice(1).map((camera, i) => step(cameras[i], camera));
+      return Math.max(...steps.slice(1).map((value, i) => Math.abs(value - steps[i])));
+    };
+    expect(jolt((a, b) => b.zoom - a.zoom)).toBeLessThan(0.1);
+    expect(jolt((a, b) => turn(a.bearing, b.bearing))).toBeLessThan(3);
+  });
+
   // Up a path and down the same one: what was just before the top and just after it are opposite directions, and the
   // heading across it flipped by 145° in one frame.
   it("at the top of a way there and back the camera swings round", () => {
