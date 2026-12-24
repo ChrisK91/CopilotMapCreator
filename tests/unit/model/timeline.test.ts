@@ -62,7 +62,7 @@ describe("timeline in seconds mode", () => {
     team.legs[0].hold = 0.1;
     expect([8, 9.1].map(blend)).toEqual([0, expect.closeTo(0.5, 1)]);
     // A camera step has the pause for itself.
-    team.legs[0].shot = { kind: "trip" };
+    team.legs[0].shot = { kind: "trip", name: "", bounds: null };
     expect(blend(9.99)).toBe(0);
   });
 
