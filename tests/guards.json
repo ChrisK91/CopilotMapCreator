@@ -234,6 +234,12 @@
       "layer": "unit",
       "file": "tests/unit/controller/routing.test.ts",
       "title": "an answer for the trip before a change neither shows on the new trip nor replaces the change's note"
+    },
+    {
+      "pitfall": "An arrow key worked from the view drawn last, so fast keys lost a step",
+      "layer": "browser",
+      "file": "tests/browser/specs/map-controls.spec.ts",
+      "title": "every key of a fast row counts"
     }
   ]
 }

@@ -35,8 +35,8 @@ export interface ViewFrameActions {
   press(event: PointerEvent, box: HTMLElement, pull: Pull): void;
   /** Stops a press that hasn't become a drag yet (a second finger). False while one is dragged. */
   drop(): boolean;
-  /** An arrow key: by this many pixels on the map. */
-  nudge(center: LatLng): void;
+  /** An arrow key. `moved` gives a view's middle after it: the next key can come before this one is drawn, so it is for the view as it is by then. */
+  nudge(moved: (view: View) => LatLng): void;
   zoom(direction: 1 | -1, fine: boolean): void;
   /** Enter: on in the card. */
   open(): void;
@@ -135,7 +135,7 @@ export class ViewFrame {
   }
 
   /** The frame's corners and middle in the copy of the world the map shows. */
-  private spots({ view, frame }: ViewFrameState): { corners: Spot[]; middle: Spot } {
+  private spots({ view, frame }: Pick<ViewFrameState, "view" | "frame">): { corners: Spot[]; middle: Spot } {
     const middle = toWorld(view.center);
     const [corners, [there]] = [frameCorners(view, frame), [middle]].map((spots) => nearestCopy(spots, middle[0], toWorld([0, this.map.getCenter().lng])[0]));
     return { corners, middle: there };
@@ -231,8 +231,11 @@ export class ViewFrame {
     event.stopPropagation();
     if (closer) return this.actions.zoom(closer, event.altKey);
     const by = event.altKey ? NUDGE.fine : NUDGE.step;
+    const { frame } = this.state;
     const surface = this.surface();
-    const at = surface.onScreen(this.spots(this.state).middle);
-    if (at) this.actions.nudge(movedView(this.state.view, surface.ground(at), surface.ground({ x: at.x + way[0] * by, y: at.y + way[1] * by })));
+    this.actions.nudge((view) => {
+      const at = surface.onScreen(this.spots({ view, frame }).middle);
+      return at ? movedView(view, surface.ground(at), surface.ground({ x: at.x + way[0] * by, y: at.y + way[1] * by })) : view.center;
+    });
   }
 }

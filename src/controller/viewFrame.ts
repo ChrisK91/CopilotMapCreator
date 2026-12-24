@@ -39,6 +39,7 @@ export function setupViewFrame(editorMap: EditorMap, hooks: ViewFrameHooks) {
   let press: { item: MarkItem; project: Project; event: PointerEvent; box: HTMLElement; pull: Pull; next: Next; dragged: boolean } | null = null;
 
   const stopOf = (project: Project, { team, leg, index }: MarkItem) => project.teams[team].legs[leg].cameraStops[index];
+  const viewNow = (item: MarkItem) => stopPlaceCamera(store.project.video, stopOf(store.project, item).view);
   const gone = () => !press || press.project !== store.project || !hasMark(store.project, press.item) || stopOf(store.project, press.item).view.look !== "place";
 
   const frame = new ViewFrame(editorMap.map, {
@@ -54,8 +55,8 @@ export function setupViewFrame(editorMap: EditorMap, hooks: ViewFrameHooks) {
       release();
       return true;
     },
-    nudge: (center) => step({ center }),
-    zoom(direction, fine) { if (shown) step({ zoom: steppedZoom(stopPlaceCamera(store.project.video, stopOf(store.project, shown.item).view), direction, fine) }); },
+    nudge(moved) { if (shown) step({ center: moved(viewNow(shown.item)) }); },
+    zoom(direction, fine) { if (shown) step({ zoom: steppedZoom(viewNow(shown.item), direction, fine) }); },
     open: () => { if (shown) hooks.open(shown.item); },
   });
 

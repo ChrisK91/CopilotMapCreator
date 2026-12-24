@@ -308,6 +308,11 @@ test("a detour's view is a frame on the map: drag, pull a corner, cancel, a fing
   const keyed = await box();
   expect(Math.round(keyed.x + keyed.width / 2 - now.x - now.width / 2)).toBe(10);
   expect(await middle(page.locator(".pin").nth(1))).toEqual(pin);
+  // Two keys before the map has drawn the first.
+  await label.evaluate((button) => { for (const key of ["ArrowLeft", "ArrowUp"]) button.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+  await settle(page);
+  const back = await box();
+  expect([back.x - keyed.x, back.y - keyed.y].map(Math.round), "every key of a fast row counts").toEqual([-10, -10]);
 
   // Out of sight, its label waits at the edge of the map and leads there.
   await page.getByRole("region", { name: "Map" }).first().focus();

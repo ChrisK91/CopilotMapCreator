@@ -88,7 +88,8 @@ export class Stage {
       const ground = this.map.getTerrain() ? this.map.queryTerrainElevation([eye.point[1], eye.point[0]]) : null;
       this.root.dataset.clearance = ground !== null ? (this.map.getCenterElevation() + eye.above - ground).toFixed(0) : "";
       this.root.dataset.moved = String(Math.abs(this.map.getZoom() - zoom) > 0.01 || Math.abs(this.map.getPitch() - pitch) > 0.1);
-      this.root.dataset.idle = String(Number(this.root.dataset.idle ?? 0) + 1);
+      // Which frame all this is about: while the video plays, the map also comes to rest between its frames.
+      this.root.dataset.idle = this.root.dataset.frame;
     });
     // Give the frame its default size right away; otherwise a 16:9 preview would stay 0 × 0.
     this.setSize(this.width, this.height);
@@ -152,6 +153,7 @@ export class Stage {
 
   render(frame: FrameState) {
     this.last = frame;
+    this.root.dataset.frame = String(Number(this.root.dataset.frame ?? 0) + 1);
     preloadImages(frame.images);
     this.data = frame.data;
     this.applyData();
