@@ -350,3 +350,69 @@ test("zoom on arrival: a pause comes along, one Undo takes both back; too fast f
   await closePreview(page);
   expect(await saved()).toMatchObject({ hold: 5.5, cameraStops: [{ at: 1, hold: 2, view: { look: "marker" } }] });
 });
+
+test("moving on to the next leg: automatic, own start and curve, back; moves too close together spread with one tap", async ({ app: page }) => {
+  await creatorStart(page);
+  const trip = await saveProject(page);
+  Object.assign(trip.video, { intro: 0, outro: 0 });
+  Object.assign(trip.video.view3d, { mode: "free" });
+  Object.assign(trip.video.camera, { mode: "follow", zoom: 8, maxSpeed: 0 });
+  const team = trip.teams[0];
+  trip.teams = [team];
+  const move = (at: number, bearing: number) => ({ at, zoom: null, angle: { pitch: 50, bearing }, look: null });
+  Object.assign(team.legs[0], { duration: 4, autoDuration: false, easing: "linear", hold: 0, zoom: 12, keys: [], waits: [], cameraStops: [], shot: null });
+  Object.assign(team.legs[1], { duration: 6, autoDuration: false, easing: "linear", hold: 0, zoom: 6, keys: [move(0.5, 0), move(0.55, 150)], waits: [], cameraStops: [], shot: null });
+  await loadProject(page, trip);
+  const saved = async (i: number) => (await saveProject(page)).teams[0].legs[i];
+  const undo = async () => { await page.click("#undo-button"); await settle(page); };
+
+  let leg = await openLeg(page, 0);
+  await openLegPanel(leg, "Camera");
+  const on = leg.locator(".move-on");
+  const takes = on.getByLabel("Seconds in which the camera moves on to the next leg", { exact: true });
+  await expect(takes).toHaveValue("1.5");
+  await expect(on).toContainText("auto");
+  await expect(on.locator(".move-on-words")).toHaveText(/^Starts 1\.5\s*s before the marker arrives, at 6[23]\s*% of the leg\.$/);
+  await on.getByRole("button", { name: /^More Seconds/ }).click();
+  await expect(takes).toHaveValue("2");
+  await expect(on.locator(".move-on-words")).toContainText("Starts 2");
+  await on.locator(".curve-chip").click();
+  await page.getByRole("menuitemradio", { name: /Snappy/ }).click();
+  await expect(leg.locator(".leg-more-value")).toContainText("moves on in 2 s");
+  expect(await saved(0)).toMatchObject({ moveOn: 2, moveOnCurve: "snappy" });
+  // Too short: it says so, with the way back. With a pause the same number counts from when the marker sets off again.
+  await takes.fill("0.5"); await takes.press("Enter");
+  await expect(on.locator(".hint-warn")).toContainText(/Zooms [456](\.\d)?\s*levels in 0\.5\s*s: very fast/);
+  await on.getByRole("button", { name: "Make it automatic" }).click();
+  await expect(on.locator(".hint-warn")).toBeHidden();
+  await expect(takes).toHaveValue("1.5");
+  expect((await saved(0)).moveOn).toBeNull();
+  await undo();
+  expect((await saved(0)).moveOn).toBe(0.5);
+
+  // The note is on the second move's card; one tap spreads them, one Undo takes it back.
+  leg = await openLeg(page, 1);
+  await openLegPanel(leg, "Camera");
+  await openItemCard(leg.locator(".camera-moves"), 1);
+  const haste = leg.locator(".move-haste:visible");
+  await expect(haste).toHaveCount(1);
+  await expect(haste).toContainText(/Turns 150°\s*in 0\.3\s*s: very fast/);
+  await haste.getByRole("button", { name: "Spread the moves" }).click();
+  await expect(haste).toHaveCount(0);
+  await expect(page.locator("#status")).toContainText("Spread the camera moves");
+  await settle(page);
+  expect((await saved(1)).keys[1].at).toBeGreaterThan(0.7);
+  await undo();
+  expect((await saved(1)).keys.map((key: any) => key.at)).toEqual([0.5, 0.55]);
+  // Where the preview covers the editor, the move's card under it says the same.
+  await page.setViewportSize(COVERED);
+  await openPreview(page);
+  await page.locator("#timeline .tl-cluster").click();
+  const card = page.locator("#phone-card");
+  await card.getByRole("button", { name: "Next item" }).click();
+  await card.getByRole("button", { name: "Spread the moves" }).click();
+  await expect(card.locator(".move-haste")).toBeHidden();
+  await settle(page);
+  await closePreview(page);
+  expect((await saved(1)).keys[1].at).toBeGreaterThan(0.7);
+});

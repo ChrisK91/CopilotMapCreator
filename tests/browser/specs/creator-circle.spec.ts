@@ -355,12 +355,12 @@ test("creator circle: the preview bar's notes, the notes of an open leg, the 3D 
   const movesOn = openedLeg.locator(".field", { hasText: "Moves on" });
   expect(await fold.innerText()).toContain("sets off before the circle ends");
   // A pause under 2 s still begins the move on before the arrival; a longer one doesn't.
-  await expect(movesOn).toBeVisible();
+  await expect(movesOn).toContainText("before the marker arrives");
   await setIn(openedLeg.locator('input[aria-label="Pause at end"]'), 6);
-  await expect(movesOn).toBeHidden();
+  await expect(movesOn).toContainText("Holds still in the pause");
   await expect(async () => expect(await fold.innerText()).not.toContain("sets off before the circle ends")).toPass({ timeout: 5000 });
   await setIn(openedLeg.locator('input[aria-label="Pause at end"]'), 0);
-  await expect(movesOn).toBeVisible();
+  await expect(movesOn).toContainText("before the marker arrives");
   await expect(async () => expect(await fold.innerText()).toContain("sets off before the circle ends")).toPass({ timeout: 5000 });
   // "The marker sets off before the circle ends": one tap gives the leg the pause the circle needs.
   const pauseFix = fold.locator(".stop-fix");
