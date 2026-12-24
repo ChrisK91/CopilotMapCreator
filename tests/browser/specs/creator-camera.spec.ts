@@ -381,8 +381,8 @@ test("moving on to the next leg: automatic, own start and curve, back; moves too
   await expect(takes).toHaveValue("1.5");
   await expect(on).toContainText("auto");
   await expect(on.locator(".move-on-words")).toHaveText(/^Starts 1\.5\s*s before the marker arrives, at 6[23]\s*% of the leg\.$/);
-  await on.getByRole("button", { name: /^More Seconds/ }).click();
-  await expect(takes).toHaveValue("2");
+  await takes.fill("2"); await takes.press("Enter");
+  await expect(on.locator(".stepper-words"), "typed, it isn't automatic any more").toHaveText("");
   await expect(on.locator(".move-on-words")).toContainText("Starts 2");
   await on.locator(".curve-chip").click();
   await page.getByRole("menuitemradio", { name: /Snappy/ }).click();
@@ -390,7 +390,6 @@ test("moving on to the next leg: automatic, own start and curve, back; moves too
   expect(await saved(0)).toMatchObject({ moveOn: 2, moveOnCurve: "snappy" });
   // Too short: it says so, with the way back. With a pause the same number counts from when the marker sets off again.
   await takes.fill("0.5"); await takes.press("Enter");
-  await expect(on.locator(".stepper-words")).toHaveText("");
   await expect(on.locator(".hint-warn")).toContainText(/Zooms [456](\.\d)?\s*levels in 0\.5\s*s: very fast/);
   await on.getByRole("button", { name: "Make it automatic" }).click();
   await expect(on.locator(".hint-warn")).toBeHidden();
