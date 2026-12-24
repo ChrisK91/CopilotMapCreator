@@ -470,6 +470,9 @@ svg.icon { flex: none; }
 }
 /* Icons in buttons: center the glyph box itself; emoji fonts add uneven space around glyphs. */
 .mode-icon, .leg-icon, .icon-button, .button-round { display: inline-grid; place-items: center; line-height: 1; font-family: var(--font), var(--emoji); }
+/* On the globe nothing shows through the planet (MapLibre leaves what is behind it at a fifth; on terrain that helps to find a stop behind a mountain). */
+.is-globe .maplibregl-marker-covered { opacity: 0 !important; pointer-events: none; }
+.is-globe .maplibregl-marker-covered * { pointer-events: none; }
 .pin, .stop-badge { line-height: 1; font-variant-numeric: tabular-nums; }
 
 /* "Working…" chip over the map while a server is busy. */
@@ -1446,6 +1449,7 @@ details[open] > .card-line .card-chevron { transform: rotate(180deg); }
 .camera-stop .stop-more > :not(summary) { margin-top: 6px; }
 .zoom-end { display: flex; align-items: center; gap: 6px; }
 .mini-label { font: 500 var(--text-sm) var(--mono); color: var(--muted); }
+.clock-at:empty { display: none; }
 .shot-field .inline-form { margin: 4px 0 0; }
 .part-options { display: grid; gap: 0; }
 .part-options .hint { margin: 2px 0 0; }

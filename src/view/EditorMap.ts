@@ -1,7 +1,8 @@
 import * as maplibregl from "maplibre-gl";
 import { zoomName } from "../model/cameraPresets";
 import { fitPoints, type Camera } from "../model/camera";
-import { acrossDateLine, boxToReveal } from "../model/geo";
+import { acrossDateLine, boxAround, boxToReveal } from "../model/geo";
+import { globeView } from "../model/globe";
 import type { LatLng, MapPicture, MapTheme, Project, VideoSettings } from "../model/types";
 import { MAX_PITCH, styleExtras, type View3DMode } from "../model/view3d";
 import { icon, type IconName } from "./icons";
@@ -39,6 +40,16 @@ const STRETCH_LAYERS = [
   { id: `${STRETCH}-line`, type: "line", source: STRETCH, layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#161512", "line-width": 9 } },
   { id: `${STRETCH}-dots`, type: "line", source: STRETCH, layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#ffffff", "line-width": 4, "line-dasharray": [0, 2.2] } },
 ] satisfies maplibregl.LayerSpecification[];
+
+/** Whether the planet hides a place on the editor map as it is now (never on a flat map, nor where the globe has become one). */
+export function behindGlobe(map: maplibregl.Map): (at: LatLng) => boolean {
+  if (map.getProjection()?.type !== "globe") return () => false;
+  const { lat, lng } = map.getCenter();
+  const { clientWidth: width, clientHeight: height } = map.getContainer();
+  const [pitch, bearing] = [map.getPitch(), map.getBearing()];
+  const view = globeView({ center: [lat, lng], zoom: map.getZoom(), pitch, bearing }, { width, height, insetTop: 0, pitch, bearing });
+  return (at) => (view(at)?.clear ?? -1) < 0;
+}
 
 /** The interactive map in the editor: shows all routes and lets you place and drag stops and pictures. */
 export class EditorMap {
@@ -175,6 +186,7 @@ export class EditorMap {
     cancelAnimationFrame(this.pendingLook);
     this.pendingLook = requestAnimationFrame(() => {
       const style = buildStyle(theme, video.view, this.data, styleExtras(video), words);
+      this.map.getContainer().classList.toggle("is-globe", video.view === "globe");
       style.sources[STRETCH] = { type: "geojson", data: this.stretch };
       style.layers.push(...STRETCH_LAYERS);
       // Many video settings (follow, captions, pace) don't change the map: skip the restyle.
@@ -341,14 +353,17 @@ export class EditorMap {
     if (!reveal || !stopId) return;
     const pin = this.pins.get(stopId);
     const marker = this.markers.find((candidate) => candidate.getElement() === pin);
-    if (marker && !this.map.getBounds().contains(marker.getLngLat())) this.map.easeTo({ center: marker.getLngLat(), duration: 500 });
+    if (!marker) return;
+    const { lat, lng } = marker.getLngLat();
+    if (!this.map.getBounds().contains([lng, lat]) || behindGlobe(this.map)([lat, lng])) this.map.easeTo({ center: marker.getLngLat(), duration: 500 });
   }
 
   /** Moves the map so these points are in view, if they aren't already. */
   reveal(points: LatLng[]) {
     if (!points.length) return;
     const bounds = this.map.getBounds();
-    const box = boxToReveal(points, { west: bounds.getWest(), south: bounds.getSouth(), east: bounds.getEast(), north: bounds.getNorth() });
+    const box = boxToReveal(points, { west: bounds.getWest(), south: bounds.getSouth(), east: bounds.getEast(), north: bounds.getNorth() })
+      ?? (points.some(behindGlobe(this.map)) ? boxAround(points) : null);
     if (!box) return;
     this.map.fitBounds([box.west, box.south, box.east, box.north], { padding: 60, maxZoom: Math.max(this.map.getZoom(), 6), duration: 500 });
   }

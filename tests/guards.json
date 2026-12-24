@@ -222,6 +222,12 @@
       "layer": "unit",
       "file": "tests/unit/model/looks.test.ts",
       "title": "night on the trip clock: 20:00 to 6:00 over the legs' looks and under a moment's; none that would only flash"
+    },
+    {
+      "pitfall": "The editor's pins showed through the globe (MapLibre's opacityWhenCovered)",
+      "layer": "browser",
+      "file": "tests/browser/specs/map-controls.spec.ts",
+      "title": "on the globe nothing of the editor map shows through the planet, and what is picked there turns to the front"
     }
   ]
 }

@@ -22,14 +22,18 @@ export function acrossDateLine(points: LatLng[]): LatLng[] {
 /** A box on the map in degrees; `east` goes on past 180 across the date line. */
 export interface GeoBox { west: number; south: number; east: number; north: number }
 
+/** The box around points, the short way round from one to the next. */
+export function boxAround(points: LatLng[]): GeoBox {
+  const lats = points.map(([lat]) => lat);
+  const lngs = acrossDateLine(points).map(([, lng]) => lng);
+  return { west: Math.min(...lngs), south: Math.min(...lats), east: Math.max(...lngs), north: Math.max(...lats) };
+}
 /** The box to show so that all points are in view, or null if `view` shows them already. The short way round, also across the date line. */
 export function boxToReveal(points: LatLng[], view: GeoBox): GeoBox | null {
   const middle = (view.west + (view.east < view.west ? view.east + 360 : view.east)) / 2;
   const half = Math.abs(middle - view.west);
   if (points.every(([lat, lng]) => lat >= view.south && lat <= view.north && Math.abs(wrappedLongitudeDelta(middle, lng)) <= half)) return null;
-  const lats = points.map(([lat]) => lat);
-  const lngs = acrossDateLine(points).map(([, lng]) => lng);
-  return { west: Math.min(...lngs), south: Math.min(...lats), east: Math.max(...lngs), north: Math.max(...lats) };
+  return boxAround(points);
 }
 
 /** Whether the way between two neighbouring points passes behind the camera's far side of the world, where a flat view has its seam. */

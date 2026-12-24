@@ -1,7 +1,9 @@
 import type { Locator, Page } from "@playwright/test";
+import { serializeProject } from "../../../src/model/project";
+import { demo } from "../../fixtures/demo";
 import { creatorDetourTrip, creatorTrip } from "../creator";
 import { expect, test } from "../fixtures";
-import { COVERED, loadProject, mapSettled, openLeg, routeReady, saveProject, settle } from "../helpers";
+import { COVERED, loadProject, mapSettled, openLeg, openStop, routeReady, saveProject, settle } from "../helpers";
 
 // The map's control bar (desktop): tilting or turning by hand switches the video to Free 3D.
 test("control bar tilts and turns the editor map and switches to Free 3D", async ({ app: page }) => {
@@ -320,4 +322,37 @@ test("a detour's view is a frame on the map: drag, pull a corner, cancel, a fing
   await page.mouse.move(centre.x, centre.y);
   await expect(line).toHaveClass(/is-held/);
   await expect(async () => { await page.mouse.wheel(0, -400); await mapSettled(page); expect(await line.getAttribute("class")).not.toContain("is-held"); }).toPass();
+});
+
+test("on the globe nothing of the editor map shows through the planet, and what is picked there turns to the front", async ({ app: page }) => {
+  const project = demo("solo");
+  project.video.view = "globe";
+  // Around the world, back to where it began.
+  const places = [[50, 10], [40, 30], [-20, 150], [0, -150], [50, 10]];
+  const [stop] = project.stops, [team] = project.teams;
+  project.stops = places.map(([lat, lng], i) => ({ ...structuredClone(stop), id: `s${i}`, name: `S${i}`, lat, lng }));
+  team.stopIds = project.stops.map(({ id }) => id);
+  team.legs = places.slice(1).map(() => ({ ...structuredClone(team.legs[0]), mode: "line" as const }));
+  team.legs[2].waits = [{ at: 0.5, seconds: 1, note: "" }];
+  await loadProject(page, serializeProject(project));
+  await mapSettled(page);
+  /** How much each pin shows, and whether a click where it is would hit it. */
+  const seen = () => page.locator(".map-stage .maplibregl-marker.pin").evaluateAll((pins) => pins.map((pin) => {
+    const { x, y, width, height } = pin.getBoundingClientRect();
+    return [getComputedStyle(pin).opacity, document.elementFromPoint(x + width / 2, y + height / 2) === pin].join(" ");
+  }));
+  await expect.poll(async () => (await seen()).slice(1, 4)).toEqual(["1 true", "0 false", "0 false"]);
+  // Its items neither; the keyboard brings one to the front.
+  await page.click("#items-button");
+  const item = page.locator(".map-item-marker").first();
+  await expect(item).toHaveCSS("opacity", "0");
+  await page.locator(".stop-badge").first().focus();
+  await page.keyboard.press("Shift");
+  await item.locator("button").focus();
+  await expect(item).toHaveCSS("opacity", "1");
+  await page.click("#fit-button");
+  await expect(item).toHaveCSS("opacity", "0");
+  await openStop(page, 2);
+  await mapSettled(page);
+  await expect.poll(async () => (await seen())[2]).toBe("1 true");
 });
