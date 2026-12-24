@@ -101,7 +101,11 @@ describe("a look for a leg", () => {
     expect(trip(project).frame(6).look).toBeNull();
     expect(trip(project).frame(6).overlay.attribution).not.toContain("EOX");
     const none = looksTrip([null, null]).project;
+    // Behind the map: space around the globe; under a flat one its own land, for a pixel that tilted terrain misses at the top.
+    none.video.view = "globe";
     expect(trip(none).frame(1)).toMatchObject({ look: null, space: none.theme.space });
+    none.video.view = "flat";
+    expect(trip(none).frame(1).space).toBe(none.theme.land);
   });
 });
 

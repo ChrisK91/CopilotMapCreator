@@ -479,6 +479,12 @@ export function steadyTilt(map: maplibregl.Map) {
 }
 
 /**
+ * The color behind the map: space around the globe. A flat map fills the frame, but tilted terrain can miss a pixel at
+ * its top edge, a dark line there in a single frame: in the land's color nobody sees it.
+ */
+export const behindMap = (look: MapTheme, view: VideoSettings["view"]) => (view === "globe" ? look.space : look.land);
+
+/**
  * What the video settings add to the style: terrain (its exaggeration, or null), extruded
  * buildings, and where stop names sit (`markerSize`: the moving marker's size, 0 = none).
  */

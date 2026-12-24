@@ -12,7 +12,7 @@ import { stopById } from "../model/project";
 import type { Aspect, LatLng, Project } from "../model/types";
 import { eventLength, MOVE_ON, photosLength, type Moment } from "../model/timeline";
 import { mixColors } from "./ink";
-import { FADE_LEVELS, attributionFor, groundOnly, legEnds, videoTheme, pictureData, routeData, stopData, travelerData, type TripData } from "./mapStyle";
+import { FADE_LEVELS, attributionFor, behindMap, groundOnly, legEnds, videoTheme, pictureData, routeData, stopData, travelerData, type TripData } from "./mapStyle";
 import type { OverlayInfo } from "./overlay";
 import { hasOwnMarker, markerLook, markerName, markerSettings } from "./marker";
 import { legRuns } from "../model/runs";
@@ -50,6 +50,7 @@ export interface FrameState {
   camera: Camera;
   data: Required<TripData>;
   overlay: OverlayInfo;
+  /** What shows where the map draws nothing (`behindMap`). */
   space: string;
   /** Pictures used in this frame, so they can be decoded before drawing. */
   images: string[];
@@ -1205,7 +1206,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       event: null, stats: null, photo: null, clock: null, toast: null,
       attribution: video.credits ? attributionFor(look ? shownLooks(project, lookSteps) : theme, terrainOn(video) && !groundOnly(video.layers)) : "",
     },
-    space: look ? mixColors(looks.map((one) => one.theme.space), look.shares) : videoTheme(theme, video.layers, video.keyColor).space,
+    space: look ? mixColors(looks.map((one) => behindMap(one.theme, video.view)), look.shares) : behindMap(videoTheme(theme, video.layers, video.keyColor), video.view),
     images,
   };
 }
