@@ -691,9 +691,9 @@ function emojiField(icon: HTMLInputElement, actions: ItineraryActions) {
 
 /** "Use this camera for the 3 later Flight legs"; not there without any, or while they and this leg have only the video's. */
 function laterCameraButton(leg: Leg, index: number, actions: ItineraryActions) {
-  const button = h("button", { type: "button", class: "link-button shape-from", title: "View, zoom, zoom on arrival, motion and angle. Their other camera moves, detours and camera steps stay.",
+  const button = h("button", { type: "button", class: "link-button later-camera", title: "View, zoom, zoom on arrival, motion and angle. Their other camera moves, detours and camera steps stay.",
     on: { click: () => { if (button.getAttribute("aria-disabled") !== "true") actions.useCameraLater(index); } } });
-  const element = h("div", { class: "field-wide shape-from-field" }, button);
+  const element = h("div", { class: "field-wide later-camera-field" }, button);
   const refresh = () => {
     const { later, other } = actions.laterCameras(index);
     const legs = `${later === 1 ? "later" : `${later} later`} ${MODES[leg.mode].label} leg${later === 1 ? "" : "s"}`;

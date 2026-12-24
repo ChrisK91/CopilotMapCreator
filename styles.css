@@ -372,13 +372,13 @@ svg.icon { flex: none; }
 .leg-details .file-button { margin: 0 0 6px; }
 .emoji-input { width: 100%; font-size: var(--text-2xl); }
 .inline-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px; }
-.shape-from-field { display: grid; gap: 4px; justify-items: start; }
+.shape-from-field, .later-camera-field { display: grid; gap: 4px; justify-items: start; }
 .shape-from-field select { justify-self: stretch; }
 .shape-from-field .hint { margin: 0; }
 /* A rare action: quiet, so the marker shape stays the loudest thing in Look. */
-.shape-from-field .shape-from { color: var(--muted); font-size: var(--text-sm); font-weight: 600; text-underline-offset: 2px; }
-.shape-from-field .shape-from[aria-disabled=true] { text-decoration: none; cursor: default; }
-.shape-from-field .shape-from:hover { color: var(--ink); }
+.shape-from-field .shape-from, .later-camera-field .later-camera { color: var(--muted); font-size: var(--text-sm); font-weight: 600; text-underline-offset: 2px; }
+.later-camera-field .later-camera[aria-disabled=true] { text-decoration: none; cursor: default; }
+.shape-from-field .shape-from:hover, .later-camera-field .later-camera:hover { color: var(--ink); }
 .inline-form input { flex: 1; }
 .inline-form .hint { flex-basis: 100%; margin: 0; }
 
