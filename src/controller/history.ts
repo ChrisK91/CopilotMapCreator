@@ -81,6 +81,10 @@ export function describeChange(before: string, after: string): string {
   return "Change";
 }
 
+/** What the next structural edit is called in the history list, where its snapshots alone don't tell. */
+let stepName = "";
+export function nameStep(label: string) { stepName = label; }
+
 function record(label?: string) {
   const next = snapshot();
   if (next === current) return;
@@ -196,7 +200,10 @@ export function setupHistory() {
     // Structural edits (stops, teams, loading) are one undo step each. Quick style tweaks,
     // like dragging a color or typing a title, are grouped into one step.
     if (change === "look") { markPending("history", true); timer = window.setTimeout(() => { timer = 0; markPending("history", false); record(); }, 500); }
-    else record(change === "load" ? "Opened a trip" : undefined);
+    else {
+      record(stepName || (change === "load" ? "Opened a trip" : undefined));
+      stepName = "";
+    }
     $<HTMLButtonElement>("#undo-button").disabled = false;
   });
   setUndoHandler(undo);

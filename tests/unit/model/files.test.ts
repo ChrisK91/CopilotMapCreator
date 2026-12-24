@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 import { MAX_TRACK_POINTS } from "../../../src/model/project";
-import { parseGpx } from "../../../src/model/gpx";
+import { parseGpx, sortTracks } from "../../../src/model/gpx";
 import { crc32, zip } from "../../../src/model/zip";
 import { startFrame, timecodeLabel } from "../../../src/model/timecode";
 
@@ -82,6 +82,12 @@ describe("GPX", () => {
   });
   it("rejects what is not XML", () => {
     expect(() => parseGpx("<gpx><trk>")).toThrow(/not valid GPX/);
+  });
+  it("puts several files in the order they were recorded, else by name", () => {
+    const file = (name: string, time: string) => ({ ...parseGpx(gpx(`<trk><trkseg><trkpt lat="1" lon="1">${time && `<time>${time}</time>`}</trkpt><trkpt lat="2" lon="2"/></trkseg></trk>`)), file: name });
+    const order = (...files: ReturnType<typeof file>[]) => sortTracks(files).map((track) => track.file);
+    expect(order(file("a.gpx", "2026-05-02T09:00:00Z"), file("b.gpx", "2026-05-01T09:00:00Z"))).toEqual(["b.gpx", "a.gpx"]);
+    expect(order(file("day 10.gpx", ""), file("day 2.gpx", "2026-05-01T09:00:00Z"))).toEqual(["day 2.gpx", "day 10.gpx"]);
   });
   it("thins out long tracks", () => {
     const long = parseGpx(gpx(`<trk><trkseg>${pts("trkpt", 5000)}</trkseg></trk>`));

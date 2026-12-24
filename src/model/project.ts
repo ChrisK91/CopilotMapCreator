@@ -9,8 +9,9 @@ import { defaultView3D, EXAGGERATION_RANGE, MAX_ARC, MAX_PITCH, normalizeBearing
 import { CONTOUR_SPACINGS, type ContourSpacing } from "./contours";
 import { readCurve } from "./easing";
 import { defaultLookChange, defaultNight, MAIN_LOOK, MAX_LOOK_MOMENTS, MAX_LOOKS, MAX_LOOK_OFFSET, MAX_LOOK_SECONDS } from "./looks";
-import { validPoint } from "./geo";
-import { MODES, defaultLeg } from "./modes";
+import { samePlace, validPoint } from "./geo";
+import { MODES, defaultLeg, legExtras } from "./modes";
+import { legRuns } from "./runs";
 import { HILL_LIGHTS, LAYERS, LAYER_IDS, MAX_ZOOM, PRESETS, defaultTheme, themeFromPreset, type LayerId, LABEL_LANGUAGES, FADE_RANGE, TOP_RANGE, type HillLight } from "./themes";
 import type { Aspect, Award, VideoCamera, CameraKey, CameraStop, StopView, CameraShot, Leg, LegAngle, LegWait, LatLng, LegMode, LookChange, LookMoment, MapLook, MapPicture, MapTheme, MarkerFine, MarkerShape, NightLook, Project, StartView, Stop, Team, TimingSettings, VideoSettings } from "./types";
 
@@ -845,46 +846,91 @@ export function removeTeam(project: Project, index: number): Team {
 
 // --- Moving and removing stops ------------------------------------------------
 // A stop keeps the leg that leads to it: moved, it takes that leg along, so a flight stays the
-// flight to the same airport. A leg whose start changed can't keep a GPX track (it no longer
-// fits) or its timetable times (they were for the old way).
+// flight to the same airport. A leg whose start changed can't keep its timetable times (they were
+// for the old way), nor a GPX track, unless the track begins at the new start too.
+// `stops` are the project's: without them nothing is known to be near, and every changed leg counts as moved.
 
-/** Puts the leg's start somewhere new: drops what only fitted the old way. True if a GPX track was dropped. */
-function newStart(leg: Leg): boolean {
+/** Where a stop is, if known. */
+const placeOf = (stops: Stop[], id: string | undefined): LatLng | null => {
+  const stop = stops.find((candidate) => candidate.id === id);
+  return stop ? [stop.lat, stop.lng] : null;
+};
+
+/** Puts the leg's start (and `end`, when that changed too) somewhere new: drops what only fitted the old way. True if a GPX track was dropped. */
+function newStart(leg: Leg, start: LatLng | null, end?: LatLng | null): boolean {
   leg.depart = null;
   leg.arrive = null;
   if (leg.mode !== "gpx") return false;
+  const { track } = leg;
+  const fits = (place: LatLng | null, point: LatLng) => place !== null && samePlace(place, point);
+  if (track && fits(start, track[0]) && (end === undefined || fits(end, track[track.length - 1]))) return false;
   leg.mode = "line";
   leg.track = null;
   return true;
 }
 
 /** Moves stop `from` to position `to`. Returns the number of GPX tracks that no longer fit. */
-export function moveStopInTeam(team: Team, from: number, to: number): number {
+export function moveStopInTeam(team: Team, from: number, to: number, stops: Stop[] = []): number {
   const order = team.stopIds.map((_, i) => i);
   order.splice(to, 0, ...order.splice(from, 1));
+  const place = (stop: number) => placeOf(stops, team.stopIds[stop]);
   const incoming = team.stopIds.map((_, i) => (i > 0 ? team.legs[i - 1] : null));
   // The stop that is now first has no leg to it; its old leg goes to the old first stop.
   const spare = incoming[order[0]];
   let dropped = 0;
   team.legs = order.slice(1).map((stop, j) => {
-    const leg = incoming[stop] ?? spare ?? defaultLeg(team.legs[0]?.mode ?? "road");
-    // The leg now starts at a different stop than before.
-    if (order[j] !== stop - 1 && newStart(leg)) dropped += 1;
+    const own = incoming[stop];
+    const leg = own ?? spare ?? defaultLeg(team.legs[0]?.mode ?? "road");
+    // The leg now starts at a different stop than before (the spare one ends at another, too).
+    if (order[j] !== stop - 1 && newStart(leg, place(order[j]), own ? undefined : place(stop))) dropped += 1;
     return leg;
   });
   team.stopIds = order.map((i) => team.stopIds[i]);
   return dropped;
 }
 
-/** Removes stop `index`; the leg to it goes too. Returns the number of GPX tracks that no longer fit. */
-export function removeStopFromTeam(team: Team, index: number): number {
-  team.stopIds.splice(index, 1);
-  if (!team.legs.length) return 0;
+/** What went with a removed stop. */
+export interface RemovedStop {
+  /** The leg after it lost its GPX track, which no longer fits. */
+  track: boolean;
+  /** What the leg that went had, in words ("1 camera detour", "an event"). */
+  lost: string[];
+}
+
+/**
+ * Removes stop `index`; the leg to it goes too. Where the leg after it goes nowhere (two stops at the same place, as
+ * between two GPX files), that one goes instead, so the leg to the stop keeps its track and settings. When a leg that
+ * goes nowhere goes, its pause, event and camera step stay with the leg before, which arrives at the same place.
+ */
+export function removeStopFromTeam(team: Team, index: number, stops: Stop[] = []): RemovedStop {
+  if (!team.legs.length) {
+    team.stopIds.splice(index, 1);
+    return { track: false, lost: [] };
+  }
+  const place = (stop: number) => placeOf(stops, team.stopIds[stop]);
+  const nowhere = (leg: number) => {
+    const [from, to] = [place(leg), place(leg + 1)];
+    return Boolean(team.legs[leg]) && !team.legs[leg].track && from !== null && to !== null && samePlace(from, to);
+  };
+  // A bend point has no pause or event, and its legs belong together: they aren't taken apart.
+  const visible = (stop: number) => stops.find((candidate) => candidate.id === team.stopIds[stop])?.showMarker !== false;
   // The first stop has no leg to it: its leg away goes instead.
-  team.legs.splice(Math.max(0, index - 1), 1);
+  const drop = index === 0 || (nowhere(index) && visible(index + 1)) ? index : index - 1;
+  const short = nowhere(drop);
+  const run = legRuns({ stops }, team)[drop];
+  const gone: Leg = { ...team.legs[drop] };
+  const before = team.legs[drop - 1];
+  if (short && before && visible(drop === index ? index + 1 : drop)) {
+    before.hold = Math.max(before.hold, gone.hold);
+    if (!before.event) { before.event = gone.event; gone.event = ""; }
+    // A camera step and a circle in the same pause would both play.
+    if (!before.shot && !before.cameraStops.some((stop) => stop.at >= 1 && stop.view.look === "stop")) { before.shot = gone.shot; gone.shot = null; }
+  }
+  team.stopIds.splice(index, 1);
+  team.legs.splice(drop, 1);
   // In the middle, the next leg now starts at the stop before.
-  const next = index > 0 ? team.legs[index - 1] : undefined;
-  return next && index < team.stopIds.length && newStart(next) ? 1 : 0;
+  const next = drop < index ? team.legs[drop] : undefined;
+  return { track: !short && next !== undefined && newStart(next, place(index - 1)), lost: legExtras(gone, true, run.first === run.last) };
 }
 
 /** A start or end view from a file; anything that isn't a clear view means "the whole trip". */

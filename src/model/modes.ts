@@ -68,3 +68,20 @@ export function changeMode(leg: Leg, mode: LegMode): void {
   if (leg.line === before.line) leg.line = after.line;
   leg.mode = mode;
 }
+
+/**
+ * What goes with a leg besides its mode and lengths, in words. `own`: what is this leg's alone; `shared`: what the legs
+ * joined at bend points have in common, gone only when all of them are.
+ */
+export function legExtras(leg: Leg, own: boolean, shared: boolean): string[] {
+  const count = (n: number, one: string) => (n ? `${n} ${one}${n === 1 ? "" : "s"}` : "");
+  const look = MODES[leg.mode];
+  return [
+    ...(shared ? [
+      count(leg.keys.length, "camera move"), count(leg.cameraStops.length, "camera detour"), count(leg.waits.length, "wait"),
+      leg.camera !== "auto" || leg.zoom !== null || leg.zoomEnd !== null || leg.angle || leg.curve || leg.flowing !== null ? "its own camera" : "",
+      leg.icon !== look.icon || leg.line !== look.line || leg.markerShape !== "auto" || leg.look ? "its own look" : "",
+    ] : []),
+    ...(own ? [leg.shot ? "a camera step" : "", leg.event ? "an event" : "", leg.points.length ? "points" : "", leg.track ? "a GPX track" : ""] : []),
+  ].filter(Boolean);
+}

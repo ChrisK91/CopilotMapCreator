@@ -1448,7 +1448,7 @@ function emptyState(project: Project, team: Team, actions: ItineraryActions) {
       option("🔍", "Search a place", "Type a city, a station, a list like “Berlin; Prague” or a flight number.", actions.focusSearch),
       option("✦", "Start from the demo", "A ready-made trip to look at and change.", () => actions.loadExample("solo")),
       option("📷", "From your photos", "Pick holiday photos: where and when they were taken becomes the route.", actions.fromPhotos),
-      option("⤒", "Import GPX", "A track from your watch, phone or a route planner.", actions.importGpx)),
+      option("⤒", "Import GPX", "Tracks from your watch, phone or a route planner.", actions.importGpx)),
     actions.teamsEnabled() ? h("button", { type: "button", class: "link-button", on: { click: () => actions.loadExample("race") } }, "Or start from the team race demo") : null,
     h("p", { class: "hint" }, "You can also right-click the map (long-press on phones) to put a stop right there."));
 }

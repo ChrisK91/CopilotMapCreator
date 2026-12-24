@@ -126,11 +126,11 @@ test("creator detours: the preview's bar and the detours in the leg list", async
     const mark = e.getBoundingClientRect(), leg = document.querySelector("#timeline .segment")!.getBoundingClientRect();
     return Math.abs(mark.left - leg.left - leg.width / 2) / leg.width;
   })).toBeLessThan(0.02);
-  // Removing a stop removes the leg to it with its camera stops, and says so.
+  // Removing a stop removes the leg to it with what it had, and says so.
   const withStop = { ...cs, teams: [{ ...cs.teams[0], legs: [{ ...cs.teams[0].legs[0], cameraStops: [zoomStop(0.5)] }, ...cs.teams[0].legs.slice(1)] }] };
   await loadProject(page, withStop);
   await stopMenu(page, 1, "Remove stop");
-  await expect(page.locator("#status")).toContainText("camera detour went with the leg");
+  await expect(page.locator("#status")).toContainText("camera detour went with it");
   // A bend point shown again splits the leg: the camera stops stay with the first part only.
   const bent = clone(cs);
   const hidden = bent.teams[0].stopIds[1];

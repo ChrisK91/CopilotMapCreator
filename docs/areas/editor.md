@@ -8,7 +8,8 @@ The editing side of the app: stops and legs in the list, bend points and runs, t
   - Stops and legs alternate in the list.
   - Each leg has a travel mode, an emoji, a colour, a line style and width, a camera, a zoom, a pause, a motion curve and an optional GPX track.
   - Hidden stops (`showMarker: false`) are **bend points**. The legs on both sides form a run that plays as one leg: one easing curve, pace shared by distance, one caption, and the camera blend, pause, camera step and event only at the run's end (`model/runs.ts`). Changing one part changes the run (`syncRun`).
-  - A moved stop brings its incoming leg along; a removed stop keeps the leg into the next one.
+  - A moved stop brings its incoming leg along; a removed stop keeps the leg into the next one. A GPX track that begins at the new start stays, and the status names what went with a removed stop.
+  - *Import GPX tracks* takes several files at once, in the order they were recorded. A track that begins where the trip ends (within 50 m) goes on from that stop; Undo takes back only the join.
   - Right-click or long-press the map to add a stop; on the route also *Wait here* and *Camera move here* (timeline.md → Items on the map). "Edit on map" lets you drag pins and add bend points.
   - A stop can have up to six arrival photos (a slideshow during the pause).
 - **Status line:** "Route ready.", notes with Undo and errors show on every tab.
@@ -85,7 +86,14 @@ Each undo step carries a label from `describeChange` ("Added a stop", "Changed a
 
 ### Reordering stops
 
-A moved stop brings the leg that leads to it (`moveStopInTeam`); removing a stop keeps the leg into the next one (`removeStopFromTeam`). A leg whose start changed loses its clock times, and a GPX leg whose ends changed falls back to a straight line, because its track no longer fits; the status says so and offers Undo.
+A moved stop brings the leg that leads to it (`moveStopInTeam`); removing a stop keeps the leg into the next one (`removeStopFromTeam`). A leg whose start changed loses its clock times, and a GPX leg falls back to a straight line, because its track no longer fits, unless the track begins within 50 m of the new start (`samePlace` in `model/geo.ts`, also the trip check's "starts and ends at the same place"); the status says so and offers Undo.
+
+- **A leg that goes nowhere** (its two stops within 50 m, no track: the free leg between two GPX files) goes first: removing the stop before it takes that leg, not the track that leads there. Its pause (the longer one counts), event and camera step stay with the leg before, which ends at the same place, unless that leg has its own (or circles the stop, which would play with the step). Not where that would end a leg at a bend point.
+- **What went with the stop** (`lost` of `removeStopFromTeam`, in the words of `legExtras`, which the trip text's check uses too): camera moves, detours, waits, its own camera or look (only when no other part of the run keeps them), camera step, event, points and track, and the stop's photos when nobody goes there any more.
+
+### GPX files
+
+`importTrips` (`controller/editor.ts`) reads the files, puts them in order (`sortTracks` in `model/gpx.ts`: by the first time in each, or all by file name when one has none) and makes two undo steps: `addTracks` adds each as a start stop, a GPX leg and an end stop, with a free leg leading there; `joinTracks` then removes each start stop that lies within 50 m of the stop before it (`removeStopFromTeam`). No stop is moved, and the marker doesn't jump: `Route` draws the few metres between as part of the leg before. A file that can't be read is named in the status, the others are imported. `nameStep` (`controller/history.ts`) names the steps in the history.
 
 ### Map gestures and the control bar
 

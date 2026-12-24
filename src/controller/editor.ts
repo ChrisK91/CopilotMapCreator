@@ -9,7 +9,7 @@ import { VIEW3D_EVENT } from "../view/stylePanel";
 import { mountCameraMotion } from "../view/curvePicker";
 import { exampleProject } from "../model/example";
 import { rememberPaths } from "../services/routing";
-import { parseGpx, MAX_GPX_BYTES } from "../model/gpx";
+import { addTracks, joinTracks, parseGpx, sortTracks, MAX_GPX_BYTES, type Track } from "../model/gpx";
 import { changeMode, defaultLeg } from "../model/modes";
 import { ARROW_STEADY, createStop, createTeam, joinOptions, joinTeam, legKey, moveStopInTeam, removeStopFromTeam, MARKER_FINE, MAX_PICTURES, MAX_STOP_PHOTOS, MAX_STOPS, newId, pruneStops, removeTeam, stopById, syncSharedLeg, teamStops, usesShape } from "../model/project";
 import { onPlayhead, pictures, pictureView, playhead } from "../model/playhead";
@@ -63,7 +63,7 @@ import { DETOUR_KINDS, momentWords, timeOfDay, videoClock, type TimelineMark } f
 import { legView, type LegItem } from "../view/legItems";
 import { videoLengthField } from "../view/videoLength";
 import { knownPaths, legStates, retryRouting, routeState, scheduleRouting } from "./routing";
-import { absorb, settle } from "./history";
+import { absorb, nameStep, settle } from "./history";
 import { setupLengths } from "./lengths";
 import { legTimes, openTimes, refreshTimesPanel } from "./legTimes";
 import { setupMapItems } from "./mapItems";
@@ -228,10 +228,14 @@ function dropStop(stopId: string, lat: number, lng: number) {
   notify("route");
 }
 
+async function readGpx(file: File) {
+  if (file.size > MAX_GPX_BYTES) throw new Error("GPX files can be up to 5 MB.");
+  return parseGpx(await file.text());
+}
+
 async function loadLegGpx(legIndex: number, file: File) {
   try {
-    if (file.size > MAX_GPX_BYTES) throw new Error("GPX files can be up to 5 MB.");
-    const { points } = parseGpx(await file.text());
+    const { points } = await readGpx(file);
     const team = activeTeam();
     const stops = teamStops(project(), team);
     const leg = team.legs[legIndex];
@@ -248,27 +252,39 @@ async function loadLegGpx(legIndex: number, file: File) {
   }
 }
 
-/** Adds a GPX file as new stops at the end of the active team's trip, joined by a GPX leg. */
-async function importTrip(file: File) {
-  try {
-    if (file.size > MAX_GPX_BYTES) throw new Error("GPX files can be up to 5 MB.");
-    const { name, points } = parseGpx(await file.text());
-    if (project().stops.length + 2 > MAX_STOPS) throw new Error(`A trip can have up to ${MAX_STOPS} stops.`);
-    const team = activeTeam();
-    const start = createStop(`${name} start`, ...points[0]);
-    const end = createStop(`${name} end`, ...points[points.length - 1]);
-    project().stops.push(start, end);
-    if (team.stopIds.length) team.legs.push(defaultLeg("line"));
-    team.stopIds.push(start.id, end.id);
-    const leg = defaultLeg("gpx", 12);
-    leg.track = points;
-    team.legs.push(leg);
-    setStatus(`Imported “${name}” (${points.length} points).`);
-    fitNext = true;
-    notify("route");
-  } catch (error) {
-    setStatus((error as Error).message);
+/**
+ * Adds GPX files as new stops at the end of the active team's trip, each joined by a GPX leg, in the order they were
+ * recorded. A track that begins where the trip ends goes on from that stop. The joins are an undo step of their own:
+ * Undo takes back only them, and the files stay.
+ */
+async function importTrips(files: File[]) {
+  const tracks: (Track & { file: string })[] = [];
+  const failed: string[] = [];
+  for (const file of files) {
+    try {
+      tracks.push({ ...(await readGpx(file)), file: file.name });
+    } catch (error) {
+      failed.push(files.length > 1 ? `${file.name}: ${(error as Error).message}` : (error as Error).message);
+    }
   }
+  const problems = failed.length ? ` ${failed.join(" ")}` : "";
+  if (!tracks.length) { setStatus(problems.trim()); return; }
+  if (project().stops.length + 2 * tracks.length > MAX_STOPS) { setStatus(`A trip can have up to ${MAX_STOPS} stops.`); return; }
+  const team = activeTeam();
+  const starts = addTracks(project(), team, sortTracks(tracks));
+  const [{ name, points }] = tracks;
+  const imported = tracks.length > 1 ? `Imported ${tracks.length} tracks.` : `Imported “${name}” (${points.length} points).`;
+  setStatus(`${imported}${problems}`);
+  fitNext = true;
+  nameStep(tracks.length > 1 ? `Imported ${tracks.length} GPX tracks` : "Imported a GPX track");
+  notify("route");
+  const joined = joinTracks(project(), team, starts);
+  if (!joined.length) return;
+  const away = (metres: number) => (metres < 1 ? "less than 1 m" : `${metres} m`);
+  const farthest = Math.max(...joined.map(({ metres }) => metres));
+  setStatus(`${tracks.length > 1 ? `${imported} ` : ""}Joined ${joined.length > 1 ? `${joined.length} where they meet (up to ${away(farthest)} apart)` : `to ${joined[0].to.name} (${away(farthest)} apart)`}.${problems}`, true);
+  nameStep("Joined GPX tracks");
+  notify("route");
 }
 
 async function choosePicture(apply: (image: string) => void) {
@@ -809,9 +825,9 @@ export function setupEditor() {
 
   const tripInput = $<HTMLInputElement>("#gpx-trip");
   tripInput.addEventListener("change", () => {
-    const file = tripInput.files?.[0];
+    const files = Array.from(tripInput.files ?? []);
     tripInput.value = "";
-    if (file) importTrip(file);
+    if (files.length) importTrips(files);
   });
 
   // --- Actions for the views ---
@@ -858,7 +874,7 @@ export function setupEditor() {
     moveStop(from, to) {
       const team = activeTeam();
       const name = stopById(project(), team.stopIds[from])?.name ?? "The stop";
-      const dropped = moveStopInTeam(team, from, to);
+      const dropped = moveStopInTeam(team, from, to, project().stops);
       selected = null;
       setInsertAfter(null);
       notify("route");
@@ -868,15 +884,15 @@ export function setupEditor() {
       selected = null;
       setInsertAfter(null);
       const team = activeTeam();
-      const name = stopById(project(), team.stopIds[index])?.name ?? "Stop";
-      // The leg to the stop goes with it, and so do its camera stops (a bend point's run keeps its copies).
-      const gone = team.legs.length ? team.legs[Math.max(0, index - 1)].cameraStops.length : 0;
-      const visible = stopById(project(), team.stopIds[index])?.showMarker !== false;
-      const dropped = removeStopFromTeam(team, index);
+      const stop = stopById(project(), team.stopIds[index]);
+      const { track, lost } = removeStopFromTeam(team, index, project().stops);
       pruneStops(project());
+      // Its photos stay while the trip, or another team, still goes there.
+      const photos = stop && !project().stops.includes(stop) ? stop.photos.length : 0;
+      if (photos) lost.push(photos === 1 ? "a photo" : `${photos} photos`);
       notify("route");
-      const stopsNote = gone && visible ? ` Its camera detour${gone === 1 ? "" : "s"} went with the leg.` : "";
-      setStatus(`Removed ${name}.${dropped ? " The GPX track after it no longer fitted and is now a straight line." : ""}${stopsNote}`, true);
+      const went = lost.length > 1 ? `${lost.slice(0, -1).join(", ")} and ${lost.at(-1)}` : lost[0];
+      setStatus(`Removed ${stop?.name ?? "Stop"}.${track ? " The GPX track after it no longer fitted and is now a straight line." : ""}${went ? ` ${went[0].toUpperCase()}${went.slice(1)} went with it.` : ""}`, true);
     },
     findAgain: (stop) => search.replaceStop(stop),
     addAfter: (index) => setInsertAfter(index),

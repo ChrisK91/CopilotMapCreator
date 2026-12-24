@@ -1,5 +1,5 @@
 import type { LegTimes } from "./clock";
-import { pathKm } from "./geo";
+import { samePlace } from "./geo";
 import { teamStops } from "./project";
 import type { Project } from "./types";
 
@@ -42,7 +42,7 @@ export function checkTrip(
       if (schedules?.[t]?.[i]?.conflict) issues.push({ level: "warn", text: `${who}${legName(i)} leaves before it can (times were moved).`, target: { kind: "leg", team: t, index: i } });
       const from = stops[i];
       const to = stops[i + 1];
-      if (from && to && leg.mode !== "gpx" && pathKm([[from.lat, from.lng], [to.lat, to.lng]]) < 0.05) {
+      if (from && to && leg.mode !== "gpx" && samePlace([from.lat, from.lng], [to.lat, to.lng])) {
         issues.push({ level: "info", text: `${who}${legName(i)} starts and ends at the same place.`, target: { kind: "leg", team: t, index: i } });
       }
     });
