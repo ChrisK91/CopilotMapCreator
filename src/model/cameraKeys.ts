@@ -14,7 +14,7 @@ import type { CameraKey, LatLng, Leg, Project, Team } from "./types";
 
 /**
  * Two moves at the same point would be a hard cut: the nearest free step of `grid` instead,
- * searching outwards (later first) from `wanted`, between 1 % and 99 % of the leg.
+ * searching outwards (later first) from `wanted`, between 1 % and 99 % of the leg (or at 100 %, on arrival, when that is `wanted`).
  */
 export function freeKeyAt(keys: CameraKey[], wanted: number, grid = 0.05, except?: CameraKey): number | null {
   // A move dragged on the timeline can lie between two steps: moves are at least 1 % apart, as when a file is read.
@@ -24,7 +24,7 @@ export function freeKeyAt(keys: CameraKey[], wanted: number, grid = 0.05, except
     for (const at of [wanted + step * grid, wanted - step * grid]) {
       const rounded = Math.round(at / grid) * grid;
       const clean = Math.round(rounded * 1000) / 1000;
-      if (clean >= Math.max(0.01, grid) && clean <= Math.min(0.99, 1 - grid) && !taken(clean)) return clean;
+      if (clean >= Math.max(0.01, grid) && clean <= (wanted >= 1 ? 1 : Math.min(0.99, 1 - grid)) && !taken(clean)) return clean;
     }
   }
   return null;
@@ -113,7 +113,8 @@ export function moveSpot(project: Project, timeline: Timeline, at: number, part:
   }
   const share = Math.max(0.01, Math.min(0.99, run.t));
   // An existing move at (about) this point is edited instead of adding a second one.
-  const key = leg.keys.find((candidate) => Math.abs(candidate.at - share) < 0.006) ?? null;
+  const near = (at: number) => leg.keys.find((candidate) => Math.abs(candidate.at - at) < 0.006);
+  const key = near(Math.max(0.01, run.t)) ?? near(share) ?? null;
   return { ok: true, team, leg: run.first, at: key?.at ?? share, zoom: key?.zoom ?? zoomAlong(leg, share, (routes[team] ? legZoom(leg, { camera: project.video.camera }, routes[team], run) : leg.zoom ?? project.video.camera.zoom ?? 6), pace(leg, project.video.camera)), key };
 }
 

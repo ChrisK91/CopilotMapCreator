@@ -455,12 +455,12 @@ function legCamera(index: number, progress: number, legs: Leg[], route: Route, f
 
 /**
  * The zoom a following leg asks for at `t` (a share of its run): from its own zoom through its
- * camera moves to `zoomEnd`, before the speed limit lowers it. `how` is the pace of its moves
+ * camera moves, before the speed limit lowers it. `how` is the pace of its moves
  * (a curve name alone: no flowing, progress shares).
  */
 export function zoomAlong(leg: Leg, t: number, baseZoom: number, how: Pace | string = "ease") {
   const p = typeof how === "string" ? { curve: how, flowing: false } : how;
-  const points = track(leg, p, baseZoom, leg.keys.flatMap((key) => (key.zoom === null ? [] : [{ key, value: key.zoom }])), leg.zoomEnd === null ? undefined : leg.zoomEnd);
+  const points = track(leg, p, baseZoom, leg.keys.flatMap((key) => (key.zoom === null ? [] : [{ key, value: key.zoom }])));
   const x = trackNow(leg, p, t);
   if (p.flowing) return flow(points, x);
   const { a, b, s } = between(points, x, p.curve);

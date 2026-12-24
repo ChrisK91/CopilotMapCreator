@@ -48,6 +48,7 @@ import { pickImage, pickImages } from "../view/images";
 import { MOMENT_EVENT, PICK_EVENT, PLAY_EVENT, SECTION_TEAM_EVENT, SEEK_EVENT, SHOW_EVENT, WATCH_EVENT } from "./player";
 import { setupCloseup } from "./closeup";
 import { MOVES_EVENT, moveOffer, reasons, waitOffer, type Add, type Item, type Now } from "./moment";
+import { cameraPace, tooFast } from "../model/cameraPace";
 import { cameraElsewhere, itemMoments, whyUnseen } from "../model/itemMoment";
 import { forgetCard, itemId, keepPicks, onPick, openCard, pickedItem, samePick, VIDEO, type ItemKind } from "../view/itemCard";
 import { tidySwitches } from "../model/follow";
@@ -1082,6 +1083,42 @@ export function setupEditor() {
       const run = legRuns(project(), activeTeam())[index];
       if (!run) return null;
       return pauseAt(buildTimeline(project(), store.routes, store.paths), store.activeTeam, run.last);
+    },
+    arrivalZoom(index) {
+      const { legs } = activeTeam();
+      const last = legRuns(project(), activeTeam())[index]?.last ?? index;
+      const own = legs[index].zoom ?? videoZoom(index);
+      const next = legs[last + 1] ? legs[last + 1].zoom ?? videoZoom(last + 1) : 0;
+      return Math.min(18, Math.round((next > own ? next : own + 2) * 2) / 2);
+    },
+    zoomShown(index) {
+      const none = { leg: null, arrival: null, moves: [] };
+      const p = project();
+      const t = store.activeTeam;
+      const run = legRuns(p, activeTeam())[index];
+      const route = store.routes[t];
+      const lead = run && activeTeam().legs[run.first];
+      // With every team in view the frame is the teams'; and a route still on its way has other legs.
+      if (!lead || !p.video.camera.maxSpeed || (p.teams.length > 1 && !p.teams.some((team) => team.id === p.video.follow)) || !route || route.isEmpty || route.legStarts.length !== activeTeam().legs.length + 1) return none;
+      const timeline = buildTimeline(p, store.routes, store.paths);
+      const pace = cameraPace(p, timeline, route, t, frameSize(p));
+      const { at: arrive, hold } = timeline.arrivals.find((arrival) => arrival.team === t && arrival.leg === run.last)!;
+      const middle = arrive - runSeconds(p, activeTeam(), timeline.schedules?.[t] ?? null, run.first) / 2;
+      const moves = itemMoments(p, timeline, t, index).moves;
+      const set = lead.zoom ?? p.video.camera.zoom;
+      return {
+        // (While a camera move is changing the zoom, its own note counts.)
+        leg: set !== null && Math.abs((pace.wanted(middle) ?? set) - set) < 0.05 ? tooFast(pace, middle) : null,
+        // In a pause it still comes to rest: whether the zoom is there at any moment of it.
+        arrival: [0, 0.25, 0.5, 0.75].map((share) => tooFast(pace, arrive - 1e-3 + share * hold, lead.keys.at(-1)?.zoom ?? undefined)).reduce((best, now) => (best && (!now || now.shown > best.shown) ? now : best)),
+        moves: lead.keys.map((key, k) => (key.zoom === null || moves[k] === null ? null : tooFast(pace, moves[k]!))),
+      };
+    },
+    keepZooms() {
+      project().video.camera.maxSpeed = 0;
+      refreshForms();
+      setStatus("Every leg now keeps the zoom you set (Video tab → Fast legs).", true);
+      notify("look");
     },
     stopEndsVideo(index) {
       const run = legRuns(project(), activeTeam())[index];

@@ -71,6 +71,14 @@ describe("camera move tracks", () => {
     for (let t = 0; t <= 1; t += 0.01) { const v = flowing(t); expect(v).toBeGreaterThanOrEqual(last - 1e-12); expect(v).toBeLessThanOrEqual(12 + 1e-9); last = v; }
   });
 
+  it("flowing keeps the length of a move that has one: it rests until the move begins", () => {
+    const l = leg([key(0.3, 8), key(1, 12, { seconds: 3, anchor: "end" })]);
+    const flowing = (raw: number) => zoomAlong(l, raw, 6, { ...timed(raw), flowing: true });
+    expect([0.3, 0.5, 0.7].map(flowing)).toEqual([8, 8, 8]);
+    expect(flowing(0.85)).toBeCloseTo(10, 6);
+    expect(flowing(1)).toBe(12);
+  });
+
   it("flowing turns the short way round and settles at the ends", () => {
     const points = unwrapTurns([
       { at: 0, value: { pitch: 0, bearing: 170 }, from: 0, to: 0, settles: false },

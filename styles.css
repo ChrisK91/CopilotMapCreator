@@ -1447,7 +1447,8 @@ details[open] > .card-line .card-chevron { transform: rotate(180deg); }
 .stop-use { display: inline-flex; align-items: center; gap: 6px; }
 .stop-more > summary { margin: 0; }
 .camera-stop .stop-more > :not(summary) { margin-top: 6px; }
-.zoom-end { display: flex; align-items: center; gap: 6px; }
+.zoom-end { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.zoom-end[hidden] { display: none; }
 .mini-label { font: 500 var(--text-sm) var(--mono); color: var(--muted); }
 .clock-at:empty { display: none; }
 .shot-field .inline-form { margin: 4px 0 0; }

@@ -43,7 +43,8 @@ export function itemMoments(project: Project, timeline: Timeline, t: number, ind
     moves: lead.keys.map((key, k) => {
       const share = shares.find((move) => move.index === k)?.time;
       if (share === undefined || !arrival) return null;
-      const time = arrival.at - seconds + share * seconds;
+      // One on arrival: just before it, where the marker still travels.
+      const time = Math.min(arrival.at - 1e-3, arrival.at - seconds + share * seconds);
       const spot = moveSpot(project, timeline, time, null, t);
       return inView(time) && spot.ok && spot.key === key ? time : null;
     }),

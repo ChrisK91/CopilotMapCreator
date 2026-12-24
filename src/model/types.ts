@@ -63,8 +63,6 @@ export interface Leg {
   arrive: number | null;
   /** Free 3D only: this leg's own tilt and turn ("route" = face the way the marker travels); null = the video's. */
   angle: LegAngle | null;
-  /** Follow camera: the zoom it ends the leg at (changes smoothly from `zoom`); null = no change. */
-  zoomEnd: number | null;
   /** Shown as a caption when the marker arrives at the end of the leg, e.g. "🎯 Challenge: find a pretzel" ("" = none). */
   event: string;
   /** Camera shot after arriving: during the pause (or wait) the camera shows this, then moves on. */

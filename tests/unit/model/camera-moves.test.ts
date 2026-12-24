@@ -17,9 +17,10 @@ describe("camera moves along a leg (keys)", () => {
     expect(freeKeyAt([key(0.5)], 0.5)).toBe(0.55);
     expect(freeKeyAt([key(0.5), key(0.55)], 0.5)).toBe(0.45);
   });
-  it("moves stay between 1 % and 99 %, and a full leg has no room", () => {
+  it("moves stay between 1 % and 99 % (100 %, on arrival, when that is asked for), and a full leg has no room", () => {
     expect(freeKeyAt([], 0)).toBe(0.05);
-    expect(freeKeyAt([], 1)).toBe(0.95);
+    expect(freeKeyAt([], 0.99)).toBe(0.95);
+    expect(freeKeyAt([], 1)).toBe(1);
     const full = Array.from({ length: 19 }, (_, i) => key(0.05 * (i + 1)));
     expect(freeKeyAt(full, 0.5)).toBeNull();
   });

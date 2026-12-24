@@ -12,7 +12,7 @@ import { endingSeconds } from "../model/ending";
 import { cutCandidates, partTeam } from "../model/parts";
 import { sectionsOf, type Section } from "../model/sections";
 import type { CameraKey, Leg, LegMode, MapPicture, Project, Stop, Team, VideoCamera, VideoSettings } from "../model/types";
-import { drop, h, previewCovers, removeButton, segmented, stepper } from "./dom";
+import { drop, h, previewCovers, removeButton, segmented, setStatus, stepper } from "./dom";
 import { lookChangeFold, lookSelect, type LookActions } from "./lookField";
 import { changesAt, lookById } from "../model/looks";
 import { nameOf } from "../model/themes";
@@ -33,6 +33,9 @@ import { flagCode } from "./flags";
 
 /** The stop or leg that is open in the list (and highlighted on the map). */
 export type Selection = { kind: "stop" | "leg"; index: number } | null;
+
+/** The zoom that was set and the one the speed limit shows instead; null when it shows as set. */
+type ZoomShown = { wanted: number; shown: number } | null;
 
 export interface ItineraryActions {
   /** A stop or leg was opened (or the open one closed, `null`) in the list. */
@@ -100,6 +103,12 @@ export interface ItineraryActions {
   stopInfo(index: number): { start: number | null; away: number; skipped: string; room: number | null }[];
   /** The pause (or the trip clock's wait) at the end of leg `index`'s run, in video seconds; null without one. */
   stopPause(index: number): number | null;
+  /** The zoom a new "Zoom on arrival" gets: the next leg's when that is closer, else two levels closer. */
+  arrivalZoom(index: number): number;
+  /** Where the leg is too fast for the zoom that was set: halfway, on arrival and at each camera move (the zoom set and the one that shows). */
+  zoomShown(index: number): { leg: ZoomShown; arrival: ZoomShown; moves: ZoomShown[] };
+  /** "Fast legs" of the Video tab: every zoom shows as it was set. */
+  keepZooms(): void;
   /** Whether the pause at the end of leg `index`'s run is the end of the video (no ending after it). */
   stopEndsVideo(index: number): boolean;
   /** The video's 3D mode (circling a stop needs a tilted view). */
@@ -461,8 +470,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
   // Grouped by what they change: how the leg looks, what the camera does, and the timing.
   const group = (title: string, ...children: (HTMLElement | null | false)[]) =>
     h("div", { class: "detail-group" }, h("h3", {}, title), h("div", { class: "detail-grid" }, ...children));
-  const zoomEnd = zoomEndField(leg, index, actions);
-  const moves = keysField(leg, index, actions);
+  const moves = keysField(leg, index, actions, () => arrivalZoom?.draw());
   // Camera stops live on the first leg of a run (legs joined at bend points): edit that one.
   const leadIndex = actions.runStart(index);
   // "After arriving" can be a circle round the stop, which is a camera stop: each refreshes the other.
@@ -501,7 +509,11 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
       look();
     } },
   });
-  const zoomField = h("div", { class: "field field-wide", hidden: mode() === "overview" }, h("span", { class: "field-label" }, "Zoom"), zoomRow, zoomEnd);
+  // (On the last leg of a run: a bend point is no arrival.)
+  const arrivalZoom = endsAtBend ? null : arrivalZoomField(leg, index, actions, setPause, () => moves.refresh());
+  const zoomSpeed = speedNote(actions, () => actions.zoomShown(index).leg);
+  zoomSpeed.refresh();
+  const zoomField = h("div", { class: "field field-wide", hidden: mode() === "overview" }, h("span", { class: "field-label" }, "Zoom"), zoomRow, zoomSpeed.element, arrivalZoom);
   const camera = segmented<Leg["camera"]>({ value: leg.camera, label: "View of this leg", inherited: "auto", choices: [
     { value: "auto", text: `Video (${video.mode === "follow" ? "follow" : "whole leg"})`, title: "The video's setting" },
     { value: "follow", text: "Follow", title: "Follow the marker" }, { value: "overview", text: "Whole leg", title: "Show the whole leg" },
@@ -509,7 +521,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
   onChange: (value) => {
     leg.camera = value;
     placeForm.hidden = leg.camera !== "fixed";
-    zoomEnd.hidden = mode() !== "follow";
+    arrivalZoom?.refresh();
     moves.refresh();
     // "Whole leg" fits the leg into the frame, so a zoom would do nothing there.
     zoomField.hidden = mode() === "overview";
@@ -574,7 +586,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
       field("Teams close together", inherits(select("overlap", [["auto", `Video (${OVERLAP_NAMES[actions.videoLegDefaults().overlap]})`], ["group", OVERLAP_NAMES.group], ["side", OVERLAP_NAMES.side], ["combine", OVERLAP_NAMES.combine]])), true),
       actions.pointsOn() ? pointsField(leg, index, actions) : null) : null,
   );
-  legRefreshers.add({ root, run: () => { stops.refreshNotes(); moves.refreshNotes(); waits.refreshNote(); movesOn.hidden = leg.hold >= MOVE_ON; drawValue(); } });
+  legRefreshers.add({ root, run: () => { stops.refreshNotes(); moves.refreshNotes(); waits.refreshNote(); zoomSpeed.refresh(); arrivalZoom?.refresh(); movesOn.hidden = leg.hold >= MOVE_ON; drawValue(); } });
   return Object.assign(root, { pauseItem, eventItem });
 }
 
@@ -671,24 +683,73 @@ function emojiField(icon: HTMLInputElement, actions: ItineraryActions) {
         " ", h("button", { type: "button", class: "link-button", on: { click: showSettings } }, "Marker settings")))));
 }
 
-/** Follow camera: optionally a different zoom at the end of the leg (out after a city, in on an airport). */
-function zoomEndField(leg: Leg, index: number, actions: ItineraryActions) {
-  const changed = () => actions.legChanged(index, false);
+/** "Too fast for zoom 10: shows 7.2", with the way out for every leg; hidden while the zoom shows. */
+function speedNote(actions: ItineraryActions, get: () => { wanted: number; shown: number } | null) {
+  const words = h("span");
+  const element = h("p", { class: "hint speed-note", hidden: true }, words,
+    h("button", { type: "button", class: "link-button", title: "Video tab → Fast legs", on: { click: () => actions.keepZooms() } }, "Keep my zoom for all legs"));
+  const refresh = () => {
+    const fast = get();
+    element.hidden = !fast;
+    if (fast) words.textContent = `Too fast for zoom ${fast.wanted}: shows ${fast.shown}. `;
+  };
+  return { element, refresh };
+}
+
+/** Follow camera: a zoom that is reached as the marker arrives, e.g. in on the airport: the camera move at 100 % of the leg. */
+function arrivalZoomField(leg: Leg, index: number, actions: ItineraryActions, setPause: ((seconds: number) => void) | null, movesChanged: () => void) {
   const video = actions.videoCamera();
-  const baseZoom = () => leg.zoom ?? actions.videoZoom(index);
-  const end = h("span", { class: "zoom-end", hidden: leg.zoomEnd === null },
-    h("span", { class: "mini-label" }, "→ at the end"),
-    stepper({ value: leg.zoomEnd ?? baseZoom(), min: 1, max: 18, step: 0.5, label: "Zoom at the end of the leg", describe: zoomName, onChange: (value) => { leg.zoomEnd = value; changed(); } }));
-  const box = h("input", { type: "checkbox", checked: leg.zoomEnd !== null, on: { change: () => {
-    leg.zoomEnd = box.checked ? Math.max(1, baseZoom() - 2) : null;
-    end.hidden = !box.checked;
-    (end.querySelector("input") as HTMLInputElement).value = String(leg.zoomEnd ?? baseZoom());
-    const words = end.querySelector("output");
-    if (words) words.value = zoomName(leg.zoomEnd ?? baseZoom());
+  const changed = () => { actions.legChanged(index, false); movesChanged(); };
+  const current = () => leg.keys.find((key) => key.at >= 1 && key.zoom !== null) ?? null;
+  const box = h("input", { type: "checkbox" });
+  const controls = h("div", { class: "zoom-end" });
+  const note = h("p", { class: "hint", hidden: true });
+  const speed = speedNote(actions, () => (current() ? actions.zoomShown(index).arrival : null));
+  const root = h("div", { class: "zoom-change" }, h("label", { class: "switch" }, box, h("span", {}, "Zoom on arrival")), controls, note, speed.element);
+  const refresh = () => {
+    root.hidden = (leg.camera === "auto" ? video.mode : leg.camera) !== "follow";
+    const key = current();
+    const full = !key && leg.keys.length >= MAX_CAMERA_KEYS && !leg.keys.some((other) => other.at >= 1);
+    // The next leg's camera begins to move on at the arrival with 2 s of pause, before it with less.
+    const short = key && actions.legsAfter(index) > 0 && (actions.stopPause(index) ?? 0) < MOVE_ON;
+    note.textContent = full ? `This leg already has ${MAX_CAMERA_KEYS} camera moves: remove one first.`
+      : short ? `The camera moves on before it is all there: ${actions.schedule() ? "wait longer here (2 s of video)" : `pause ${MOVE_ON} s or more`}.` : "";
+    note.hidden = !note.textContent;
+    box.disabled = full;
+    speed.refresh();
+  };
+  const draw = () => {
+    const key = current();
+    box.checked = Boolean(key);
+    controls.hidden = !key;
+    controls.replaceChildren(...(key ? [
+      stepper({ value: key.zoom!, min: 1, max: 18, step: 0.5, label: "Zoom on arrival", describe: zoomName, onChange: (value) => { key.zoom = value; changed(); } }),
+      h("span", { class: "mini-label" }, "takes"),
+      moveTiming(key, "the zoom on arrival", changed).takes] : []));
+    refresh();
+  };
+  box.addEventListener("change", () => {
+    const key = current();
+    let added = false;
+    if (!box.checked) {
+      if (key && !key.angle && !key.look) drop(leg.keys, key);
+      else if (key) key.zoom = null;
+    } else {
+      const zoom = actions.arrivalZoom(index);
+      const there = leg.keys.find((other) => other.at >= 1);
+      if (there) there.zoom = zoom;
+      else leg.keys.push({ at: 1, zoom, angle: null, look: leg.keys.at(-1)?.look ?? null, seconds: 3, anchor: "end" });
+      // It needs a moment to be seen before the camera moves on.
+      if (setPause && actions.legsAfter(index) > 0 && leg.hold < MOVE_ON) { setPause(MOVE_ON); added = true; }
+    }
+    // The cards of the other moves have new numbers.
+    forgetCard(actions.cardKey(index));
     changed();
-  } } });
-  // Only the following camera travels, so only it can change its zoom on the way.
-  return h("div", { class: "zoom-change", hidden: (leg.camera === "auto" ? video.mode : leg.camera) !== "follow" }, h("label", { class: "switch" }, box, h("span", {}, "Zoom changes along the leg")), end);
+    draw();
+    if (added) setStatus(`Added a pause of ${MOVE_ON} s, so that the zoom is seen before the camera moves on.`, true);
+  });
+  draw();
+  return Object.assign(root, { refresh, draw });
 }
 
 /**
@@ -696,22 +757,26 @@ function zoomEndField(leg: Leg, index: number, actions: ItineraryActions) {
  * new zoom, a new angle (Free 3D) or a place to look at, from the move before; after the last
  * it holds. Each is a one-line card (`itemCard`) that opens its editor.
  */
-function keysField(leg: Leg, index: number, actions: ItineraryActions) {
-  const changed = () => actions.legChanged(index, false);
+function keysField(leg: Leg, index: number, actions: ItineraryActions, arrivalChanged: () => void) {
+  const changed = () => { actions.legChanged(index, false); arrivalChanged(); };
   const video = actions.videoCamera();
   const follows = () => (leg.camera === "auto" ? video.mode : leg.camera) === "follow";
   const list = h("div", { class: "camera-keys" });
   const add = h("button", { type: "button", class: "button button-small", "aria-label": "Add a camera move" }, "＋ Add a move");
   const cardLeg = actions.cardKey(index);
   let cards: ReturnType<typeof keyRow>[] = [];
+  let speeds: ReturnType<typeof speedNote>[] = [];
   /** The cards' lines, and whether the video shows each: in place, so a stepper keeps its focus. */
   const refreshNotes = () => {
     if (!cards.length) return;
     const { moves } = actions.moments(index);
-    cards.forEach((card, k) => { card.refresh(); card.canWatch(moves[k] != null); });
+    const shown = actions.zoomShown(index).moves;
+    cards.forEach((card, k) => { card.refresh(); card.canWatch(moves[k] != null); card.warn(Boolean(shown[k])); });
+    speeds.forEach((speed) => speed.refresh());
   };
   const draw = () => {
     add.hidden = leg.keys.length >= MAX_CAMERA_KEYS;
+    speeds = leg.keys.map((_, k) => speedNote(actions, () => actions.zoomShown(index).moves[k] ?? null));
     cards = leg.keys.map((key, k) => keyRow(key, k));
     list.replaceChildren(...cards);
     refreshNotes();
@@ -719,7 +784,7 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
   // With waits along the leg, moves are placed in its time, so one can happen while the marker waits.
   const inTime = () => (leg.waits.length ? " of the time" : "");
   const says = (key: CameraKey, k: number) => ({
-    title: `Move ${k + 1} · ${Math.round(key.at * 100)} %${inTime()}`,
+    title: `Move ${k + 1} · ${key.at >= 1 ? "on arrival" : `${Math.round(key.at * 100)} %${inTime()}`}`,
     detail: [key.zoom !== null ? `zoom ${key.zoom} (${zoomName(key.zoom)})` : "", key.angle && actions.freeView() ? `tilt ${key.angle.pitch}°, turn ${key.angle.bearing}°` : "",
       key.look ? `looks at ${key.look.name}` : "", key.seconds ? `takes ${key.seconds} s` : ""].filter(Boolean).join(" · ") || "follows the marker",
   });
@@ -797,7 +862,7 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
       const at = actions.moments(index).moves[k];
       if (at != null) actions.playStretch(movePlay(leg, key, actions.runSeconds(index), at));
     } } }, icon("play_arrow", 18), "Play this move");
-    const atStepper = stepper({ value: Math.round(key.at * 100), min: 1, max: 99, step: 1, unit: "%", label: `Where move ${k + 1} is, in % of the leg${leg.waits.length ? "'s time" : ""}`,
+    const atStepper = stepper({ value: Math.round(key.at * 100), min: 1, max: 100, step: 1, unit: "%", label: `Where move ${k + 1} is, in % of the leg${leg.waits.length ? "'s time" : ""}`,
       onChange: (value) => {
         // Moving past another move swaps their order; landing on one takes the next free step.
         key.at = freeKeyAt(leg.keys, value / 100, 0.01, key) ?? key.at;
@@ -813,6 +878,7 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
       cardRow("At", [atStepper, leg.waits.length ? h("span", { class: "hint card-where moves-in-time", title: "This leg has waits: moves are placed in its time, so a move can happen while the marker waits." }, "of the leg's time") : null,
         removeButton(`Remove move ${k + 1}`, () => { leg.keys.splice(k, 1); forgetCard(cardLeg); changed(); draw(); }, "key-remove")]),
       cardRow(cardSwitch(zoomBox, "Zoom"), zoomStepper),
+      speeds[k].element,
       cardRow("Looks at", [target, placeForm]),
       cardRow("Takes", timing.takes),
       cardRow("Timing", timing.anchors),
@@ -821,7 +887,7 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions) {
   };
   add.addEventListener("click", () => {
     // A new move goes halfway between the last one and the end of the leg, at a free step,
-    // and zooms out a little, so it does something visible at once (like "Zoom changes along the leg").
+    // and zooms out a little, so it does something visible at once.
     const last = leg.keys.at(-1)?.at ?? 0;
     const at = freeKeyAt(leg.keys, Math.min(0.95, (last + 1) / 2));
     if (at === null) return;
@@ -1105,7 +1171,6 @@ function legOwnSettings(leg: Leg, actions: ItineraryActions): string {
   const own = [
     leg.camera !== "auto" ? CAMERA_WORDS[leg.camera] : "",
     leg.zoom !== null ? `zoom ${leg.zoom}` : "",
-    leg.zoomEnd !== null ? `zoom ${leg.zoomEnd} at the end` : "",
     leg.angle && actions.freeView() ? "own angle" : "",
     leg.markerShape !== "auto" ? `${SHAPE_NAMES[leg.markerShape].toLowerCase()} marker` : "",
     leg.line !== "solid" ? `${leg.line} line` : "",

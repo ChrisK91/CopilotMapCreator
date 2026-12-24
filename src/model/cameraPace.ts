@@ -28,7 +28,7 @@ const SPEED_HOLD = [0, -2, -1, 1, 2];
  * pace of the moment (`NOW` seconds around), which falls as the marker slows, and the map may scroll twice as fast.
  */
 const LANDING = 3;
-const NOW = 0.3;
+const NOW = 0.1;
 /** The next leg is much slower: under this share of the pace. */
 const SLOWER = 0.5;
 
@@ -67,6 +67,8 @@ interface Chain {
 export interface CameraPace {
   /** The following camera's zoom at a time of the whole video, the move on to the next leg included; undefined where the camera doesn't follow or there is no limit. */
   zoom(time: number): number | undefined;
+  /** The same without the limit. */
+  wanted(time: number): number | undefined;
   /** The way the camera faces when it turns with the route, averaged, the move on to the next leg included unless a pause holds the camera; null where the way goes nowhere. */
   heading(time: number): number | null;
   /** Whether `heading` is all there is to the turn at the end of a run (no camera moves that turn it, no pause). */
@@ -228,12 +230,11 @@ export function cameraPace(project: Project, timeline: Timeline, route: Route, t
     return heading;
   };
 
-  const zoomAt = (time: number) => {
+  const zoomAt = (time: number, own = maxSpeed > 0 ? zoomIn : wantedIn) => {
     const moment = momentAt(time);
     const run = within(moment);
     const chain = run && chainOf.get(run);
     if (!chain) return undefined;
-    const own = maxSpeed > 0 ? zoomIn : wantedIn;
     const { blend } = moment;
     // In the pause after a chain the camera holds, then moves on to the next one's zoom.
     return time > chain.end && chain.next && blend > 0 ? own(chain, time) + (own(chain.next, time) - own(chain, time)) * blend : own(chain, time);
@@ -241,6 +242,7 @@ export function cameraPace(project: Project, timeline: Timeline, route: Route, t
 
   return {
     zoom: (time) => (maxSpeed > 0 ? zoomAt(time) : undefined),
+    wanted: (time) => zoomAt(time, wantedIn),
     heading(time) {
       const run = within(momentAt(time));
       const chain = run && chainOf.get(run);
@@ -266,6 +268,13 @@ export function cameraPace(project: Project, timeline: Timeline, route: Route, t
       return Boolean(next && ![run!, next].some(({ first }) => legs[first].keys.some((key) => key.angle)));
     },
   };
+}
+
+/** The zoom asked for at a time (or `wanted`) and the one that shows, when the leg is too fast for it (from half a level on); null when it shows. */
+export function tooFast(pace: CameraPace, time: number, wanted = pace.wanted(time)): { wanted: number; shown: number } | null {
+  const shown = pace.zoom(time);
+  if (wanted === undefined || shown === undefined || wanted - shown < 0.5) return null;
+  return { wanted: Math.round(wanted * 10) / 10, shown: Math.round(shown * 10) / 10 };
 }
 
 /** Whether a leg's camera turns with the route. */

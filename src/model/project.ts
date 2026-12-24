@@ -219,10 +219,10 @@ function readLeg(raw: any): Leg {
     depart: raw.depart == null ? null : number(raw.depart, 0, MAX_DAYS * 1440 - 1, 0),
     arrive: raw.arrive == null ? null : number(raw.arrive, 0, MAX_DAYS * 1440 - 1, 0),
     angle: readAngle(raw.angle),
-    zoomEnd: raw.zoomEnd == null ? null : number(raw.zoomEnd, 1, 18, 6),
     shot: readShot(raw.shot),
     event: text(raw.event, 80).trim(),
-    keys: readKeys(raw.keys),
+    // Files from before "Zoom on arrival" had the zoom at the end on its own (`zoomEnd`): it is a move at 100 %.
+    keys: readKeys(typeof raw.zoomEnd === "number" && (!Array.isArray(raw.keys) || raw.keys.length < MAX_CAMERA_KEYS) ? [...(Array.isArray(raw.keys) ? raw.keys : []), { at: 1, zoom: raw.zoomEnd }] : raw.keys),
     waits: readWaits(raw.waits),
     points: readAwards(raw.points),
     cameraStops: readCameraStops(raw.cameraStops),
@@ -294,13 +294,21 @@ export const stopsClash = (a: number, b: number) => Math.abs(a - b) < STOP_APART
 /** Most camera moves along one leg. */
 export const MAX_CAMERA_KEYS = 8;
 
+/** Two moves (sorted) at the same point would be a hard cut: the later one moves on a little, and from the arrival (1) the earlier ones back. */
+export function spreadMoves<T extends { at: number }>(keys: T[]): T[] {
+  const round = (at: number) => Math.round(at * 1e6) / 1e6;
+  keys.forEach((key, i) => { if (i > 0 && key.at - keys[i - 1].at < 0.01 - 1e-9) key.at = Math.min(1, round(keys[i - 1].at + 0.01)); });
+  for (let i = keys.length - 2; i >= 0; i -= 1) if (keys[i + 1].at - keys[i].at < 0.01 - 1e-9) keys[i].at = round(keys[i + 1].at - 0.01);
+  return keys;
+}
+
 /** Camera moves along a leg: valid ones only, at most `MAX_CAMERA_KEYS`, sorted. */
 function readKeys(raw: unknown): CameraKey[] {
   if (!Array.isArray(raw)) return [];
-  return raw.filter((key) => key && typeof key === "object" && typeof key.at === "number" && Number.isFinite(key.at))
+  const keys = raw.filter((key) => key && typeof key === "object" && typeof key.at === "number" && Number.isFinite(key.at))
     .slice(0, MAX_CAMERA_KEYS)
     .map((key): CameraKey => ({
-      at: number(key.at, 0.01, 0.99, 0.5),
+      at: number(key.at, 0.01, 1, 0.5),
       zoom: typeof key.zoom === "number" ? number(key.zoom, 1, 18, 6) : null,
       angle: key.angle && typeof key.angle === "object"
         ? { pitch: number(key.angle.pitch, 0, MAX_PITCH, 45), bearing: normalizeBearing(number(key.angle.bearing, -360, 360, 0)) }
@@ -308,9 +316,8 @@ function readKeys(raw: unknown): CameraKey[] {
       look: key.look && validPoint(key.look.lat, key.look.lng) ? { name: text(key.look.name, 100), lat: key.look.lat, lng: key.look.lng } : null,
       ...(typeof key.seconds === "number" && key.seconds > 0 ? { seconds: number(key.seconds, MIN_MOVE_SECONDS, MAX_MOVE_SECONDS, 2), anchor: oneOf(key.anchor, ["end", "centre", "start"] as const, "end") } : {}),
     }))
-    .sort((a, b) => a.at - b.at)
-    // Two moves at the same point would be a hard cut: the later one moves on a little.
-    .map((key, i, keys) => (i > 0 && key.at - keys[i - 1].at < 0.01 - 1e-9 ? Object.assign(key, { at: Math.min(0.99, keys[i - 1].at + 0.01) }) : key));
+    .sort((a, b) => a.at - b.at);
+  return spreadMoves(keys);
 }
 
 /**

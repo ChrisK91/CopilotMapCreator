@@ -26,6 +26,13 @@ describe("reading project files", () => {
     expect(() => readProject(file({ teams: Array.from({ length: MAX_TEAMS + 1 }, () => ({ stopIds: [] })) }))).toThrow();
   });
 
+  it("a zoom at the end of a leg becomes a camera move on arrival, which keeps its place among moves that are close", () => {
+    const legs = [{ mode: "rail", zoomEnd: 9, keys: [{ at: 0.4, zoom: 7 }] }, { mode: "walk", keys: [{ at: 1, zoom: 12, seconds: 3 }, { at: 0.995, zoom: 5 }] }];
+    const [first, second] = readProject(file({ teams: [{ id: "team-1", name: "Bears", stopIds: ["a", "b", "c"], legs }] })).teams[0].legs;
+    expect(first.keys.map(({ at, zoom, seconds }) => [at, zoom, seconds])).toEqual([[0.4, 7, undefined], [1, 9, undefined]]);
+    expect(second.keys.map(({ at, zoom }) => [at, zoom])).toEqual([[0.99, 5], [1, 12]]);
+  });
+
   it("opens a version 3 file: stops get new ids, teams follow them, legs read their settings", () => {
     const project = readProject(file());
     expect(project.stops.map((s) => s.name)).toEqual(["A", "B", "C"]);

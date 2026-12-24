@@ -21,7 +21,7 @@ function serpentine(track: LatLng[], extra: Partial<Leg> = {}): Project {
   const [a, b] = team.stopIds.map((id) => project.stops.find((stop) => stop.id === id)!);
   Object.assign(a, { lat: 47.0, lng: 11.0 });
   Object.assign(b, { lat: 47.3, lng: 11.0 });
-  team.legs = [Object.assign(team.legs[0], { mode: "gpx", track, duration: 20, autoDuration: false, hold: 0, camera: "auto", zoom: null, keys: [], zoomEnd: null, shot: null, event: "" }, extra)];
+  team.legs = [Object.assign(team.legs[0], { mode: "gpx", track, duration: 20, autoDuration: false, hold: 0, camera: "auto", zoom: null, keys: [], shot: null, event: "" }, extra)];
   Object.assign(project.video, { intro: 0, outro: 0 });
   Object.assign(project.video.camera, { mode: "follow", zoom: 12, lookAhead: 0, offsetX: 0, offsetY: 0, maxSpeed: 0 });
   return project;

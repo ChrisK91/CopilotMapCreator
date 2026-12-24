@@ -37,7 +37,7 @@ test("damping, marker path and the preview contract", async ({ app: page }) => {
   const track = Array.from({ length: 401 }, (_, i) => [47.0 + (i * 0.3) / 400, 11.0 + 0.027 * Math.sin((i / 400) * 2 * Math.PI * 22)]);
   const leg = team.legs[0];
   team.legs = [leg];
-  Object.assign(leg, { mode: "gpx", track, duration: 20, autoDuration: false, hold: 0, camera: "auto", zoom: null, keys: [], zoomEnd: null, shot: null, event: "" });
+  Object.assign(leg, { mode: "gpx", track, duration: 20, autoDuration: false, hold: 0, camera: "auto", zoom: null, keys: [], shot: null, event: "" });
   Object.assign(data.video, { intro: 0, outro: 0 });
   Object.assign(data.video.camera, { mode: "follow", zoom: 12, lookAhead: 0, offsetX: 0, offsetY: 0, maxSpeed: 0, damping: 2.5 });
   await loadProject(page, data);

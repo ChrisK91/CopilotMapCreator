@@ -240,7 +240,7 @@ export function placeAtTime(lead: Lead, kind: MarkKind, index: number, time: num
 
 const placesOf = (lead: Leg, kind: MarkKind): { at: number }[] => (kind === "wait" ? lead.waits : kind === "move" ? lead.keys : lead.cameraStops);
 /** How near each kind may come to its neighbour and to the leg's ends, as when a file is read. */
-const LIMITS = { wait: { min: WAIT_APART, max: 1 - WAIT_APART, apart: WAIT_APART }, move: { min: 0.01, max: 0.99, apart: 0.01 }, detour: { min: 0.01, max: 1, apart: STOP_APART } };
+const LIMITS = { wait: { min: WAIT_APART, max: 1 - WAIT_APART, apart: WAIT_APART }, move: { min: 0.01, max: 1, apart: 0.01 }, detour: { min: 0.01, max: 1, apart: STOP_APART } };
 function placeLimits(lead: Leg, { kind, index }: MarkItem) {
   const list = placesOf(lead, kind);
   const { min, max, apart } = LIMITS[kind];

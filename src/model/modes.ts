@@ -47,7 +47,6 @@ export function defaultLeg(mode: LegMode = "road", duration = 6): Leg {
     depart: null,
     arrive: null,
     angle: null,
-    zoomEnd: null,
     keys: [],
     waits: [],
     points: [],
@@ -79,7 +78,7 @@ export function legExtras(leg: Leg, own: boolean, shared: boolean): string[] {
   return [
     ...(shared ? [
       count(leg.keys.length, "camera move"), count(leg.cameraStops.length, "camera detour"), count(leg.waits.length, "wait"),
-      leg.camera !== "auto" || leg.zoom !== null || leg.zoomEnd !== null || leg.angle || leg.curve || leg.flowing !== null ? "its own camera" : "",
+      leg.camera !== "auto" || leg.zoom !== null || leg.angle || leg.curve || leg.flowing !== null ? "its own camera" : "",
       leg.icon !== look.icon || leg.line !== look.line || leg.markerShape !== "auto" || leg.look ? "its own look" : "",
     ] : []),
     ...(own ? [leg.shot ? "a camera step" : "", leg.event ? "an event" : "", leg.points.length ? "points" : "", leg.track ? "a GPX track" : ""] : []),

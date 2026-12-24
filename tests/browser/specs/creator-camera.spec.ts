@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "../fixtures";
-import { creatorTrip, scrubSeconds } from "../creator";
-import { closePreview, COMPUTER, COVERED, MAGENTA_MARKER, countPixels, loadProject, openLeg, openPreview, routeReady, saveProject, setBound, settle, stageIdle, stopMenu, openLegPanel, openItemCard, pickSegment } from "../helpers";
+import { creatorStart, creatorTrip, scrubSeconds } from "../creator";
+import { addHere, closePreview, COMPUTER, COVERED, MAGENTA_MARKER, countPixels, loadProject, openLeg, openPreview, routeReady, saveProject, setBound, settle, stageIdle, stopMenu, openLegPanel, openItemCard, pickSegment } from "../helpers";
 
 const cameraZoom = async (page: any) => Number((await page.innerText("#camera-zoom")).split("Zoom ")[1].split(" ")[0]);
 
@@ -249,4 +249,59 @@ test("creator camera: presets, frame guide, moves, waits, looking away", async (
   const before = await pinkAt(0.4), looking = await pinkAt(3.5);
   expect(before, "marker pixels before").toBeGreaterThan(0);
   expect(looking, "marker pixels while looking away (looking at a place lets the marker leave the frame)").toBe(0);
+});
+
+// A flight and then a short drive: zoom in on arrival, with the pause it needs, and what the speed limit makes of a zoom.
+test("zoom on arrival: a pause comes along, one Undo takes both back; too fast for the zoom", async ({ app: page }) => {
+  await creatorStart(page);
+  const trip = await saveProject(page);
+  Object.assign(trip.video, { intro: 0, outro: 0 });
+  Object.assign(trip.video.camera, { mode: "follow", zoom: null, maxSpeed: 480 });
+  trip.stops = trip.stops.slice(0, 3);
+  [[50, 8.5], [25.2, 55.3], [25.25, 55.4]].forEach(([lat, lng], i) => Object.assign(trip.stops[i], { lat, lng, showMarker: true }));
+  const team = trip.teams[0];
+  trip.teams = [team];
+  team.stopIds = trip.stops.map((stop: any) => stop.id);
+  const plain = { hold: 0, keys: [], waits: [], cameraStops: [], shot: null, event: "", autoDuration: false, zoom: null, camera: "auto", blend: null, track: null };
+  team.legs = [{ ...team.legs[0], ...plain, mode: "flight", duration: 8 }, { ...team.legs[0], ...plain, mode: "flight", duration: 4, zoom: 11 }];
+  await loadProject(page, trip);
+  await openLeg(page, 0);
+  await openLegPanel(page.locator(".leg").nth(0), "Camera");
+  const leg = page.locator(".leg.is-open");
+  const arrival = leg.locator(".zoom-change");
+  const box = arrival.getByLabel("Zoom on arrival").first();
+  await box.check();
+  await settle(page);
+  // The next leg's zoom, over 3 s, and 2 s to see it.
+  const saved = async () => (await saveProject(page)).teams[0].legs[0];
+  await expect(page.locator("#status")).toContainText("Added a pause of 2 s");
+  await expect(page.locator("#status").getByRole("button", { name: "Undo" })).toBeVisible();
+  expect(await saved()).toMatchObject({ hold: 2, keys: [{ at: 1, zoom: 11, seconds: 3, anchor: "end" }] });
+  await expect(leg.locator(".camera-key")).toContainText("on arrival");
+  await expect(arrival.locator(".speed-note")).toBeHidden();
+  await page.click("#undo-button");
+  await settle(page);
+  expect(await saved()).toMatchObject({ hold: 0, keys: [] });
+
+  // A zoom of 10 all the way is too fast, and says what shows instead.
+  await loadProject(page, { ...trip, teams: [{ ...team, legs: [{ ...team.legs[0], zoom: 10 }, team.legs[1]] }] });
+  await openLeg(page, 0);
+  await openLegPanel(page.locator(".leg").nth(0), "Camera");
+  const note = leg.locator(".speed-note").first();
+  await expect(note).toContainText(/Too fast for zoom 10: shows [3-7]/);
+  await note.getByRole("button", { name: "Keep my zoom for all legs" }).click();
+  await settle(page);
+  await expect(leg.locator(".speed-note:visible")).toHaveCount(0);
+  expect((await saveProject(page)).video.camera.maxSpeed).toBe(0);
+
+  // "Zoom in" during a pause of 4 s: it is over before the camera moves on, so the pause gets longer.
+  await loadProject(page, { ...trip, teams: [{ ...team, legs: [{ ...team.legs[0], hold: 4 }, team.legs[1]] }] });
+  await openPreview(page);
+  await page.click("#play-button");
+  await scrubSeconds(page, 9, 16);
+  await addHere(page, /Zoom in/);
+  await expect(page.locator("#status")).toContainText("The pause is now 5.5 s");
+  await settle(page);
+  await closePreview(page);
+  expect(await saved()).toMatchObject({ hold: 5.5, cameraStops: [{ at: 1, hold: 2, view: { look: "marker" } }] });
 });
