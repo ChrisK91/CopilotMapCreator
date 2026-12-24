@@ -70,7 +70,7 @@ export interface CurveChipOptions {
   get: () => Easing | null;
   set: (curve: Easing | null) => void;
   /** A first menu item that gives the choice back, e.g. "Video (Smooth)" (its curve gives the picture). */
-  inherit?: () => { label: string; curve: Easing };
+  inherit?: () => { label: string; curve: Easing; detail?: string };
   /** The control's accessible name: "Camera motion". */
   label: string;
   title?: string;
@@ -79,10 +79,15 @@ export interface CurveChipOptions {
 /** The chip. Call `sync()` when the value changed elsewhere (undo, loading a file). */
 export function curveChip(options: CurveChipOptions) {
   const button = h("button", { type: "button", class: "button button-light button-small curve-chip", "aria-haspopup": "menu" });
+  let drawn = "";
   const sync = () => {
     const current = options.get();
     const shown: Easing = current ?? options.inherit?.().curve ?? "ease";
     const name = current ? CURVE_INFO[current].label : options.inherit ? options.inherit().label : CURVE_INFO[shown].label;
+    // Unchanged: left alone. A press on the chip takes the focus from a number field, whose change draws the card anew;
+    // with new contents under the pointer the press would be no click.
+    if (drawn === `${current}|${shown}|${name}`) return;
+    drawn = `${current}|${shown}|${name}`;
     button.replaceChildren(curveThumb(shown), h("span", { class: "curve-name" }, name), h("span", { class: "curve-caret", "aria-hidden": "true" }, "▾"));
     button.setAttribute("aria-label", `${options.label}: ${name}${current ? `, ${CURVE_INFO[current].detail}` : ""}`);
     button.title = options.title ?? `${options.label}: ${name}`;
@@ -93,7 +98,7 @@ export function curveChip(options: CurveChipOptions) {
     const list: MenuItem[] = [];
     if (options.inherit) {
       const inherited = options.inherit();
-      list.push({ label: inherited.label, detail: "Follows the video's setting.", icon: curveThumb(inherited.curve, 40, 28, true), checked: current === null, action: () => { options.set(null); sync(); } });
+      list.push({ label: inherited.label, detail: inherited.detail ?? "Follows the video's setting.", icon: curveThumb(inherited.curve, 40, 28, true), checked: current === null, action: () => { options.set(null); sync(); } });
     }
     for (const id of EASING_IDS) list.push({ label: CURVE_INFO[id].label, detail: CURVE_INFO[id].detail, icon: curveThumb(id, 40, 28, true), checked: current === id, action: () => { options.set(id); sync(); } });
     return list;
