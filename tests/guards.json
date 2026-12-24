@@ -228,6 +228,12 @@
       "layer": "browser",
       "file": "tests/browser/specs/map-controls.spec.ts",
       "title": "on the globe nothing of the editor map shows through the planet, and what is picked there turns to the front"
+    },
+    {
+      "pitfall": "A late route answer for the trip before a change replaced the change's note",
+      "layer": "unit",
+      "file": "tests/unit/controller/routing.test.ts",
+      "title": "an answer for the trip before a change neither shows on the new trip nor replaces the change's note"
     }
   ]
 }
