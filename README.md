@@ -31,7 +31,7 @@ Click one to open it in better quality.
 
 [![Road trip through Portugal](docs/readme/road-trip.webp)](docs/readme/road-trip.mp4)
 
-**Round the world.** One traveller, three continents, 51 seconds. Trains, planes that fly in an arc over the globe and a rental car, with chapter titles, photos, a bento break near Mount Fuji, a circle around Kyoto and a short detour of the camera to look at Big Sur. The map changes on the way: satellite pictures from far, a street map when the camera gets close to Kyoto, a relief map for Highway 1 and a night look for the flight home. At the end the globe turns once, because a trip like this doesn't fit on one side. The [script](docs/readme/round-the-world.md) says what happens when, and the [project file](docs/readme/round-the-world.project.json) opens in the app if you want to take it apart.
+**Round the world.** One traveller, three continents, 71 seconds. Trains, planes that fly in an arc over the globe and a rental car, with chapter titles, photos, a bento break near Mount Fuji, a circle around Kyoto and a short detour of the camera to look at Big Sur. The map changes on the way: satellite pictures from far, a street map when the camera gets close to Kyoto, a relief map for Highway 1 and a sunset in Los Angeles and a night look for the flight home. At the end the globe turns once, because a trip like this doesn't fit on one side. The [script](docs/readme/round-the-world.md) says what happens when, and the [project file](docs/readme/round-the-world.project.json) opens in the app if you want to take it apart.
 
 [![Round the world](docs/readme/round-the-world.webp)](docs/readme/round-the-world.mp4)
 
