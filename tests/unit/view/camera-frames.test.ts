@@ -87,6 +87,49 @@ describe("fast legs", () => {
     expect(wavers, `${changes.length} level changes in ${t.duration.toFixed(0)} s`).toBeLessThanOrEqual(1);
   });
 
+  /** A flight of 4000 km at zoom 10, then a drive of 7 km: every frame of it. */
+  const landing = (pause: number, curve = "ease") => {
+    const project = serpentine([]);
+    const team = project.teams[0];
+    const [a, b] = team.stopIds.map((id) => project.stops.find((stop) => stop.id === id)!);
+    const c = createStop("C", 25.05, 55.05);
+    project.stops.push(c);
+    Object.assign(a, { lat: 50, lng: 8 });
+    Object.assign(b, { lat: 25, lng: 55 });
+    team.stopIds.push(c.id);
+    team.legs = [{ ...team.legs[0], mode: "flight", track: null, zoom: 10, duration: 10, hold: pause, easing: curve }, { ...team.legs[0], mode: "road", track: null, zoom: 12, duration: 4 }];
+    project.video.camera.maxSpeed = 480;
+    const t = trip(project);
+    const cameras = t.sweep(0, t.duration, 1 / 30).map(({ frame }) => frame.camera);
+    const rush = cameras.slice(1).map((camera, i) => Math.abs(camera.zoom - cameras[i].zoom) * 30);
+    return { cameras, at: (time: number) => cameras[Math.round(time * 30)].zoom, rush: Math.max(...rush), jolt: Math.max(...rush.slice(1).map((step, i) => Math.abs(step - rush[i]))) };
+  };
+  it("a fast leg lands on the zoom that was set when a much slower one follows, without a rush", () => {
+    const { at, rush, jolt } = landing(3);
+    expect(at(5)).toBeLessThan(6);
+    expect(Math.abs(at(10.2) - 10)).toBeLessThan(0.5);
+    expect(at(11)).toBeCloseTo(at(10.9), 3); // the pause holds it
+    expect(rush).toBeLessThan(5);
+    expect(jolt).toBeLessThan(1);
+    // Without a pause, and at a steady pace (where the limit stays until the marker has arrived), too.
+    for (const other of [landing(0), landing(3, "linear")]) {
+      expect(other.rush).toBeLessThan(5.5);
+      expect(other.jolt).toBeLessThan(1.2);
+    }
+  });
+
+  it("pauses between legs of the same pace keep the zoom", () => {
+    const project = demo("solo");
+    project.teams[0].legs.forEach((leg) => Object.assign(leg, { autoDuration: true, camera: "auto", zoom: null, hold: 3 }));
+    applyPreset(project.video, CAMERA_PRESETS.find((preset) => preset.id === "close")!);
+    Object.assign(project.video, { intro: 0, outro: 0 });
+    applyPace(project, routed(project).paths);
+    const t = trip(project);
+    const zooms = t.sweep(0, t.duration, 1 / 30).map(({ frame }) => frame.camera.zoom);
+    expect(zooms.filter((zoom, i) => i > 0 && Math.floor(zoom + 1e-6) !== Math.floor(zooms[i - 1] + 1e-6)).length).toBeLessThanOrEqual(3);
+    expect(Math.max(...zooms.slice(1).map((zoom, i) => Math.abs(zoom - zooms[i]) * 30))).toBeLessThan(1);
+  });
+
   it("a close camera zooms out on a fast leg, unless the zoom is kept", () => {
     const project = demo("solo");
     Object.assign(project.video, { intro: 0, outro: 0, headline: "", subtitle: "" });
@@ -181,6 +224,31 @@ describe("turning with the route", () => {
     const total = Math.abs(bearings.slice(1).reduce((sum, bearing, i) => sum + turn(bearings[i], bearing), 0));
     expect(Math.max(...steps), `turned ${total.toFixed(0)}°`).toBeLessThan(25);
     expect(total).toBeGreaterThan(120);
+  });
+
+  // Up a path and down the same one: what was just before the top and just after it are opposite directions, and the
+  // heading across it flipped by 145° in one frame.
+  it("at the top of a way there and back the camera swings round", () => {
+    const up = Array.from({ length: 201 }, (_, i): LatLng => [47.0 + (i * 0.02) / 200, 11.0 + 0.001 * Math.sin((i / 200) * 9)]);
+    const down = [...up].reverse();
+    const steps = (legs: LatLng[][], pause: number) => {
+      const project = serpentine(up);
+      const team = project.teams[0];
+      const [a, b] = team.stopIds.map((id) => project.stops.find((stop) => stop.id === id)!);
+      const c = createStop("C", 47.0, 11.0);
+      project.stops.push(c);
+      Object.assign(a, { lat: 47.0, lng: 11.0 });
+      Object.assign(b, legs.length > 1 ? { lat: up[200][0], lng: up[200][1] } : { lat: 47.0, lng: 11.0 });
+      if (legs.length > 1) team.stopIds.push(c.id);
+      team.legs = legs.map((track, i) => ({ ...team.legs[0], track, duration: legs.length > 1 ? 6 : 12, hold: i ? 0 : pause }));
+      Object.assign(project.video.camera, { zoom: 15, maxSpeed: 480 });
+      Object.assign(project.video.view3d, { mode: "free", pitch: 50, bearing: 0, turn: "route", terrain: false });
+      const t = trip(project);
+      const bearings = t.sweep(0, t.duration, 1 / 30).map(({ frame }) => frame.camera.bearing);
+      return bearings.slice(1).map((bearing, i) => Math.abs(turn(bearings[i], bearing)));
+    };
+    for (const pause of [0, 0.3, 3]) expect(Math.max(...steps([up, down], pause)), `pause ${pause}`).toBeLessThan(8);
+    expect(Math.max(...steps([[...up, ...down.slice(1)]], 0)), "in one track").toBeLessThan(8);
   });
 });
 

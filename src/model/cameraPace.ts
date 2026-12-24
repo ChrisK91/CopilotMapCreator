@@ -1,0 +1,272 @@
+import { headingAt, legMode, legZoom, speedLimit, turnBetween, zoomAlong, type FrameSize } from "./camera";
+import { pace } from "./cameraTracks";
+import type { Timeline } from "./clock";
+import { ease } from "./easing";
+import type { Route } from "./Route";
+import { legRuns } from "./runs";
+import type { Leg, Project } from "./types";
+import { runSeconds } from "./waits";
+import { MOVE_ON, type Moment } from "./timeline";
+
+// How a following camera takes the pace of the trip, over time: the zoom under the speed limit ("Fast legs") and the
+// way it faces when it turns with the route. Both look some seconds around each moment, so both are smooth curves of
+// the video's time: worked out on a fixed grid and averaged with weights that fade to nothing at the ends. They depend
+// on nothing but the trip, so preview, scrubbing and export agree.
+
+/** Seconds between the moments that are averaged. */
+const STEP = 0.1;
+/** The limited zoom is averaged over this many seconds before and after, so it never moves in a rush. */
+const ZOOM_SPAN = 1.5;
+/** The heading, too: at the turning point of a way there and back it swings round instead of flipping. */
+const HEADING_SPAN = 1.25;
+/** The pace at a moment is taken over this many seconds before and after. */
+const SWEEP_SECONDS = 1.5;
+/** The speed limit also looks at the pace this many seconds around (the fastest counts). */
+const SPEED_HOLD = [0, -2, -1, 1, 2];
+/**
+ * Seconds before an arrival over which the camera goes down to the zoom that was set: the limit then counts only the
+ * pace of the moment (`NOW` seconds around), which falls as the marker slows, and the map may scroll twice as fast.
+ */
+const LANDING = 3;
+const NOW = 0.3;
+/** The next leg is much slower: under this share of the pace. */
+const SLOWER = 0.5;
+
+/** One run of a team's legs in the video's time. */
+interface Stretch {
+  first: number;
+  last: number;
+  start: number;
+  arrive: number;
+  until: number;
+  follow: boolean;
+  /** 0..1: how far the camera goes down to the zoom that was set as it arrives. */
+  landing: number;
+  /** The next run is so much slower that the pace before it doesn't count there. From when on. */
+  slowsFrom: number | null;
+  /** Progress at both ends. */
+  from: number;
+  to: number;
+  /** Its zoom before moves and limit. */
+  zoom: number;
+}
+
+/**
+ * Runs without a real pause between them: the camera goes through them in one movement. The limit looks across their
+ * stops, and the zoom is averaged across them. Before and after a pause the camera holds still, so nothing is.
+ */
+interface Chain {
+  runs: Stretch[];
+  start: number;
+  /** The last arrival. */
+  end: number;
+  /** The chain the camera moves on to at the end of the pause (null: a view that isn't limited, a camera step, the end). */
+  next: Chain | null;
+}
+
+export interface CameraPace {
+  /** The following camera's zoom at a time of the whole video, the move on to the next leg included; undefined where the camera doesn't follow or there is no limit. */
+  zoom(time: number): number | undefined;
+  /** The way the camera faces when it turns with the route, averaged, the move on to the next leg included unless a pause holds the camera; null where the way goes nowhere. */
+  heading(time: number): number | null;
+  /** Whether `heading` is all there is to the turn at the end of a run (no camera moves that turn it, no pause). */
+  turnsOn(time: number): boolean;
+}
+
+/** `lastLeg`: the last leg of a part of the video; the camera stays with it. */
+export function cameraPace(project: Project, timeline: Timeline, route: Route, t: number, frame: FrameSize, lastLeg: number | null = null): CameraPace {
+  const team = project.teams[t];
+  const { legs } = team;
+  const maxSpeed = frame.camera?.maxSpeed ?? 0;
+  const runs = [...new Set(legRuns(project, team))].filter((run) => lastLeg === null || run.first <= lastLeg);
+  const arrivals = timeline.arrivals.filter((arrival) => arrival.team === t);
+  const stretches = runs.map((run): Stretch => {
+    const { at, hold } = arrivals[run.last];
+    const lead = legs[run.first];
+    return {
+      first: run.first, last: run.last, start: at - runSeconds(project, team, timeline.schedules?.[t] ?? null, run.first), arrive: at, until: at + hold,
+      follow: legMode(lead, frame) === "follow", landing: 0, slowsFrom: null, from: route.legStarts[run.first], to: route.legStarts[run.last + 1], zoom: legZoom(lead, frame, route, run),
+    };
+  });
+  const momentAt = (time: number) => timeline.team(t, time).moment;
+  const progressAt = (time: number) => momentAt(time).progress;
+  const speedOf = ({ start, arrive, from, to }: Stretch) => (to - from) / Math.max(1e-6, arrive - start);
+  /** The run the marker is on, by its own moment: rounding never puts a frame at the end of one on the next. */
+  const within = ({ run, legIndex }: Moment) => stretches.filter(({ first }) => first <= (run?.first ?? legIndex)).at(-1) as Stretch | undefined;
+
+  // --- The zoom ---
+
+  const chains: Chain[] = [];
+  const chainOf = new Map<Stretch, Chain>();
+  stretches.forEach((run, i) => {
+    if (!run.follow) return;
+    const before = stretches[i - 1];
+    const pause = before ? before.until - before.arrive : 0;
+    const through = before?.follow && pause < MOVE_ON && !(pause > 0 && legs[before.last].shot);
+    let chain = chains.at(-1);
+    if (chain && through) {
+      chain.runs.push(run);
+      chain.end = run.arrive;
+    } else {
+      const last = chain;
+      chain = { runs: [run], start: run.start, end: run.arrive, next: null };
+      if (last && before?.follow && !legs[before.last].shot) last.next = chain;
+      chains.push(chain);
+    }
+    chainOf.set(run, chain);
+  });
+  stretches.forEach((run, i) => {
+    const next = stretches[i + 1] as Stretch | undefined;
+    const slower = Boolean(next && speedOf(next) < SLOWER * speedOf(run));
+    // Still at (nearly) full pace as it arrives (a steady motion): there is no slowing down to go with. After it the
+    // camera waits until the last of that pace is out of the picture.
+    const fast = (run.to - progressAt(run.arrive - NOW)) / NOW > SLOWER * speedOf(run);
+    if (slower) run.slowsFrom = run.arrive + (fast ? ZOOM_SPAN : 0);
+    // Where a zoom is asked for on arrival, or a much slower leg follows, the camera goes down to it. Elsewhere it
+    // does when the pause gives it time to be seen: in and straight out again would only waver.
+    const asked = slower || legs[run.first].keys.some((key) => key.at >= 1 && key.zoom !== null);
+    run.landing = asked && !fast ? 1 : 0;
+  });
+
+  /** The zoom the legs of a chain ask for at a time, moving on from one to the next. */
+  const wantedIn = (chain: Chain, time: number) => {
+    const at = Math.max(chain.start, Math.min(chain.end - 1e-6, time));
+    const { run, blend, legIndex, legT } = momentAt(at);
+    const i = Math.max(0, chain.runs.filter(({ first }) => first <= (run?.first ?? legIndex)).length - 1);
+    const own = chain.runs[i];
+    const lead = legs[own.first];
+    const zoom = zoomAlong(lead, run?.t ?? legT, own.zoom, pace(lead, frame.camera, run?.raw !== undefined && run.seconds ? { raw: run.raw, seconds: run.seconds } : undefined));
+    const next = chain.runs[i + 1];
+    return next ? zoom + (next.zoom - zoom) * blend : zoom;
+  };
+  /** How fast the marker goes around a time (progress per second), as the limit counts it; `now`: just then. */
+  const speedIn = (chain: Chain, time: number, now = false) => {
+    const at = Math.max(chain.start, Math.min(chain.end, time));
+    // The pace of a leg before a much slower one ends at the arrival.
+    let low = chain.runs[0].from;
+    for (const run of chain.runs) if (run.slowsFrom !== null && at >= run.slowsFrom) low = run.to;
+    const high = chain.runs.at(-1)!.to;
+    const progress = (when: number) => Math.max(low, Math.min(high, progressAt(when)));
+    if (now) return (progress(at + NOW) - progress(at - NOW)) / (2 * NOW);
+    // The fastest pace within a few seconds: the zoom stays out through short slow-downs instead of wavering in and
+    // out (and across tile levels) with every change of pace.
+    return Math.max(...SPEED_HOLD.map((offset) => progress(at + offset + SWEEP_SECONDS) - progress(at + offset - SWEEP_SECONDS))) / (2 * SWEEP_SECONDS);
+  };
+  const limits = new Map<Chain, Map<number, { zoom: number; under: number }>>();
+  /** The limited zoom on the grid, and how far it is under the one asked for. */
+  const limitedAt = (chain: Chain, step: number) => {
+    let known = limits.get(chain);
+    if (!known) limits.set(chain, (known = new Map()));
+    // Before the chain and after it, it stays as it is at the ends.
+    const k = Math.max(Math.floor(chain.start / STEP), Math.min(Math.ceil(chain.end / STEP), step));
+    let value = known.get(k);
+    if (!value) {
+      const time = Math.max(chain.start, Math.min(chain.end - 1e-6, k * STEP));
+      const wanted = wantedIn(chain, time);
+      const progress = progressAt(time);
+      let zoom = speedLimit(wanted, route, progress, speedIn(chain, time), maxSpeed);
+      const { landing, arrive, start } = chain.runs.find((run) => time < run.arrive) ?? chain.runs.at(-1)!;
+      const near = landing * ease("ease", 1 - (arrive - time) / Math.min(LANDING, (arrive - start) / 2));
+      if (near > 0) zoom += (speedLimit(wanted, route, progress, speedIn(chain, time, true), 1.6 * maxSpeed) - zoom) * near;
+      known.set(k, (value = { zoom, under: wanted - zoom }));
+    }
+    return value;
+  };
+  const zoomIn = (chain: Chain, time: number) => {
+    const wanted = wantedIn(chain, time);
+    let [zoom, under, weights] = [0, 0, 0];
+    for (let k = Math.ceil((time - ZOOM_SPAN) / STEP); k * STEP <= time + ZOOM_SPAN; k += 1) {
+      const weight = 1 + Math.cos((Math.PI * (k * STEP - time)) / ZOOM_SPAN);
+      const near = limitedAt(chain, k);
+      zoom += near.zoom * weight;
+      under += near.under * weight;
+      weights += weight;
+    }
+    // Where nothing is limited, the zoom is exactly what was asked for.
+    const limited = ease("ease", under / weights / 0.3);
+    return wanted + (zoom / weights - wanted) * limited;
+  };
+
+  // --- The heading ---
+
+  /** The way a run's camera faces at a time: along the way, or the leg's (or the video's) own turn. */
+  const facing = (run: Stretch, time: number): number | null => {
+    const own = frame.free ? legs[run.first].angle?.bearing : null;
+    const turn = own ?? (frame.turnWithRoute ? "route" : frame.bearing);
+    if (turn !== "route") return turn;
+    const at = Math.max(run.start, Math.min(run.arrive - 1e-6, time));
+    // At least the stretch the marker covers in about three seconds, so a close, fast view doesn't swing with every bend.
+    const half = Math.min(SWEEP_SECONDS, (run.arrive - run.start) / 2 - 1e-6);
+    const middle = Math.max(run.start + half, Math.min(run.arrive - half - 1e-6, at));
+    const sweep = Math.abs(progressAt(middle + half) - progressAt(middle - half)) / 2;
+    // Only along its own leg: at the top of a way up and down, the way across the stop goes nowhere, and what was
+    // just before and just after it are opposite directions.
+    return headingAt(route, progressAt(at), zoomAt(at) ?? run.zoom, 260, sweep, run.from, run.to);
+  };
+  const headings = new Map<Chain, Map<number, number | null>>();
+  /** The way the camera faces on the grid, moving on from one leg to the next like the zoom. */
+  const headingOn = (chain: Chain, step: number) => {
+    let known = headings.get(chain);
+    if (!known) headings.set(chain, (known = new Map()));
+    const k = Math.max(Math.floor(chain.start / STEP), Math.min(Math.ceil(chain.end / STEP), step));
+    let heading = known.get(k);
+    if (heading === undefined) {
+      const time = Math.max(chain.start, Math.min(chain.end - 1e-6, k * STEP));
+      const moment = momentAt(time);
+      const i = Math.max(0, chain.runs.indexOf(within(moment)!));
+      heading = facing(chain.runs[i], time);
+      const next = chain.runs[i + 1];
+      const to = next && moment.blend > 0 ? facing(next, next.start) : null;
+      if (heading !== null && to !== null) {
+        // The way round it has at the stop: half a turn would flip with every bend before it.
+        const turn = turnBetween(facing(chain.runs[i], chain.runs[i].arrive) ?? heading, to);
+        const here = turnBetween(heading, to);
+        heading += (here + 360 * Math.round((turn - here) / 360)) * moment.blend;
+      }
+      known.set(k, heading);
+    }
+    return heading;
+  };
+
+  const zoomAt = (time: number) => {
+    const moment = momentAt(time);
+    const run = within(moment);
+    const chain = run && chainOf.get(run);
+    if (!chain) return undefined;
+    const own = maxSpeed > 0 ? zoomIn : wantedIn;
+    const { blend } = moment;
+    // In the pause after a chain the camera holds, then moves on to the next one's zoom.
+    return time > chain.end && chain.next && blend > 0 ? own(chain, time) + (own(chain.next, time) - own(chain, time)) * blend : own(chain, time);
+  };
+
+  return {
+    zoom: (time) => (maxSpeed > 0 ? zoomAt(time) : undefined),
+    heading(time) {
+      const run = within(momentAt(time));
+      const chain = run && chainOf.get(run);
+      if (!chain) return null;
+      let [before, turned, sum, weights]: [number | null, number, number, number] = [null, 0, 0, 0];
+      for (let k = Math.ceil((time - HEADING_SPAN) / STEP); k * STEP <= time + HEADING_SPAN; k += 1) {
+        const next = headingOn(chain, k);
+        // Right at a turning point the way goes nowhere.
+        if (next === null) continue;
+        // The steps between the grid's own values are the same for every frame, so the way round never flips.
+        turned = before === null ? next : turned + turnBetween(before, next);
+        before = next;
+        const weight = 1 + Math.cos((Math.PI * (k * STEP - time)) / HEADING_SPAN);
+        sum += turned * weight;
+        weights += weight;
+      }
+      return weights ? sum / weights : null;
+    },
+    turnsOn(time) {
+      const run = within(momentAt(time));
+      const chain = run && chainOf.get(run);
+      const next = chain && chain.runs[chain.runs.indexOf(run!) + 1];
+      return Boolean(next && ![run!, next].some(({ first }) => legs[first].keys.some((key) => key.angle)));
+    },
+  };
+}
+
+/** Whether a leg's camera turns with the route. */
+export const turnsWithRoute = (legs: Leg[], frame: FrameSize) => Boolean(frame.turnWithRoute || (frame.free && legs.some((leg) => leg.angle?.bearing === "route")));

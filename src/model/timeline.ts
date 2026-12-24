@@ -27,10 +27,11 @@ export interface Moment {
   pause?: number;
   /** Video seconds since the leg started (for fading the marker into the leg's look). */
   elapsed?: number;
-  /** Half the route progress covered between 1.5 s before and after (set by the scene for chase views). */
-  sweep?: number;
-  /** Route progress per second around this moment (set by the scene for the speed limit). */
-  speed?: number;
+  /** The following camera's zoom under the speed limit, and the way it faces turning with the route (set by the scene, model/cameraPace.ts). */
+  zoom?: number;
+  heading?: number | null;
+  /** `heading` includes the turn to the next leg. */
+  turnsOn?: boolean;
   /**
    * Route progress at evenly spaced times from `damping` seconds before to after this moment
    * (set by the scene when the camera is damped); the camera aims at their weighted average.
