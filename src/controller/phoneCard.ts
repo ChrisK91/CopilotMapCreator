@@ -1,6 +1,7 @@
 import { buildTimeline, type Timeline } from "../model/clock";
 import { CURVE_INFO, curveChip } from "../view/curvePicker";
 import { cameraElsewhere, whyUnseen } from "../model/itemMoment";
+import { applyCalm, calmSaid, movesHaste } from "../model/calmMoves";
 import { movePlay, moveSpan, takeView } from "../model/cameraKeys";
 import { ORBIT_TURN, orbitBackText, orbitMotion, orbitNeed, pauseAt, setOrbit, setStopHold, timedStops, turnSide, mapTurnWords, ZOOM_STOP } from "../model/cameraStops";
 import { zoomName } from "../model/cameraPresets";
@@ -18,11 +19,12 @@ import { fitCircle } from "../model/pause";
 import { editWaits, gaveLonger, longerBy, nextWait, runSeconds, WAIT_NOTE, waitTimes, waitWords } from "../model/waits";
 import type { Project } from "../model/types";
 import { chooseEnding, drawEndingChoice, endingHint } from "../view/endingField";
-import { $, drop, h, removeButton, segmented, stepper } from "../view/dom";
+import { $, drop, h, removeButton, segmented, setStatus, stepper } from "../view/dom";
 import { icon, type IconName } from "../view/icons";
 import { dropUntouched, lookSelect } from "../view/lookField";
 import { moveStrip } from "../view/moveStrip";
 import { moveTiming } from "../view/moveTiming";
+import { frameSize } from "../view/scene";
 import { capNote, flatNote, orbitControls, orbitWaitWarning, showWarning } from "../view/stopsField";
 import { barPick, MARK_ICONS, markMoment, onBarPick, pickOnBar } from "../view/timelineBar";
 import { barSteps, DETOUR_KINDS, videoClock, type BarStep } from "../view/timelineMarks";
@@ -209,6 +211,23 @@ export function setupPhoneCard(root: HTMLElement, hooks: CardHooks) {
     /** The camera's zoom there, while the move doesn't change it. */
     const zoom = () => key.zoom ?? Math.round((pictures.video?.zoom ?? 8) * 2) / 2;
     const point = () => { const step = stepNow(); return step ? step.time : hooks.time(); };
+    // "Turns 150° in 0.4 s: very fast. Spread the moves."
+    const haste = h("p", { class: "hint hint-warn move-haste", role: "status" });
+    const hasteNow = () => movesHaste(store.project, timelineNow(), store.routes[t], t, first, frameSize(store.project));
+    const drawHaste = () => {
+      const { words, fix } = hasteNow();
+      showWarning(haste, { text: words[index] && `${words[index]} `, ...(fix ? { fix: { words: fix.label, after: ".", run: () => {
+        const now = hasteNow().fix;
+        if (!now) return;
+        settle();
+        applyCalm(store.project, t, first, now);
+        changed();
+        setStatus(calmSaid(now), true);
+        showItem();
+      } } } : {}) });
+    };
+    drawHaste();
+    refreshers.push(drawHaste);
     return {
       icon: "videocam", title: `Move ${index + 1} · ${legName(t, first)}`, panel: true,
       rows: [
@@ -217,7 +236,7 @@ export function setupPhoneCard(root: HTMLElement, hooks: CardHooks) {
         row("Zoom", number({ value: zoom(), min: 1, max: 18, step: 0.5, label: `Zoom of ${name}`, describe: zoomName, onChange: (value) => { key.zoom = value; edited(); } }, zoom)),
         more(() => CURVE_INFO[cameraCurve(leg, store.project.video.camera)].label.toLowerCase(), timingRow, row("Camera", looks), row("View", useView, taken), away, row("Motion", motion), strip),
       ],
-      notes: [unseen(t, "move", point)],
+      notes: [haste, unseen(t, "move", point)],
       remove: { label: `Remove ${name}`, run: () => { drop(leg.keys, key); edited(); } },
       play: () => movePlay(leg, key, seconds(), point()),
     };

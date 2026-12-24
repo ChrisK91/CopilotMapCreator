@@ -1,6 +1,6 @@
 import { dropArrivalZoom, zoomOnArrival } from "../model/laterCamera";
 import { MODES, MODE_ORDER } from "../model/modes";
-import { freeKeyAt, insertKey, movePlay, takeView } from "../model/cameraKeys";
+import { freeKeyAt, insertKey, movePlay, newMoveAt, takeView } from "../model/cameraKeys";
 import { zoomName } from "../model/cameraPresets";
 import { MAX_AWARDS } from "../model/points";
 import { editWaits, freeWaitAt, gaveLonger, longerBy, MAX_WAITS, nextWait, WAIT_NOTE, waitCost, waitWords } from "../model/waits";
@@ -21,12 +21,13 @@ import { cardGroup, cardRow, cardSwitch, forgetCard, itemCard, openCard, type Ca
 import type { ItemMoments } from "../model/itemMoment";
 import { icon, type IconName } from "./icons";
 import { legTimesText, videoClock } from "./timelineMarks";
-import { flatNote, stopsField } from "./stopsField";
+import { flatNote, showWarning, stopsField } from "./stopsField";
 import { MAX_CAMERA_STOPS, newOrbit } from "../model/cameraStops";
 import { ownPause, type PauseFor } from "../model/pause";
 import { MAX_PITCH } from "../model/view3d";
 import { showMenu, type MenuItem } from "./popover";
 import { CURVE_INFO, curveChip } from "./curvePicker";
+import { moveOnField, type MoveOnNow } from "./moveOnField";
 import { moveTiming } from "./moveTiming";
 import { SHAPES, SHAPE_NAMES } from "./markerShape";
 import { decodedImage } from "./images";
@@ -115,6 +116,12 @@ export interface ItineraryActions {
   arrivalZoom(index: number): number;
   /** Where the leg is too fast for the zoom that was set: halfway, on arrival and at each camera move (the zoom set and the one that shows). */
   zoomShown(index: number): { leg: ZoomShown; arrival: ZoomShown; moves: ZoomShown[] };
+  /** What is very fast about the leg's camera moves (per move, "" for nothing), and the words on what helps. */
+  movesHaste(index: number): { words: string[]; fix: { label: string } | null };
+  /** Does what helps (one undo step). */
+  calmMoves(index: number): void;
+  /** The camera's move on at the end of leg `index`'s run; null on the last leg. */
+  movesOn(index: number): MoveOnNow | null;
   /** "Fast legs" of the Video tab: every zoom shows as it was set. */
   keepZooms(): void;
   /** After a change of camera detours: the pause or the wait follows (`fitCircle`; `grown`: the circle that needs more or less time now), and the status says so, with Undo. */
@@ -535,15 +542,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
     { value: "auto", text: `Video (${video.flowing ? "on" : "off"})`, title: "The video's setting" },
     { value: "on", text: "On", title: "The camera glides from move to move" }, { value: "off", text: "Off", title: "The camera settles at every move" }],
   onChange: (value) => { leg.flowing = value === "auto" ? null : value === "on"; look(); } });
-  const blendSelect = h("select", {
-    "aria-label": "When the camera moves on to the next leg",
-    on: { change: () => { leg.blend = blendSelect.value === "auto" ? null : Number(blendSelect.value); look(); } },
-  }, ...([["auto", `Video (last ${Math.round(video.blend * 100)} %)`], ["0.1", "Late (last 10 %)"], ["0.2", "Normal (last 20 %)"], ["0.35", "Early (last 35 %)"], ["0.5", "Very early (last half)"]] as const)
-    .map(([value, text]) => h("option", { value, selected: value === "auto" ? leg.blend === null : leg.blend === Number(value) }, text)));
-  const blend = inherits(blendSelect);
-  // Not with a pause of 2 s or more: the camera moves on at its end. It follows the pause stepper through `refreshOpenLegs`.
-  const movesOn = field("Moves on", blend, true);
-  movesOn.hidden = leg.hold >= MOVE_ON;
+  const movesOn = endsAtBend ? null : moveOnField(leg, index, actions, look);
   const shapeSource = actions.markerTeam().team.markerShape !== "auto" ? "Team" : "Video";
   // "From this leg on": the shape (or the default) for every later leg too, in one go.
   const shapeFrom = h("button", { type: "button", class: "link-button shape-from", on: { click: () => actions.setShapeFrom(index) } });
@@ -569,6 +568,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
       groupField("View", camera, true),
       placeForm,
       zoomField,
+      movesOn,
       field("Camera motion", curveChip({
         label: "Camera motion for this leg", title: "How the camera speeds up and slows down in this leg: moves, detours, camera step and moving on",
         get: () => leg.curve, set: (curve) => { leg.curve = curve; look(); },
@@ -581,7 +581,6 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
       h("p", { class: "hint field-wide" }, actions.followsAll()
         ? "The camera keeps every team in view: this leg's camera can widen the frame, its zoom is the closest it goes. Its tilt and turn apply when the camera follows this team (Video tab)."
         : `Moves change how the camera follows; detours take it away and bring it back. ${previewCovers() ? "Play on a card, or a tap on the bar in the preview, edits them as you watch." : "“Add at …” under the map puts one at the play head."}`),
-      endsAtBend ? null : movesOn,
       endsAtBend ? null : (shot = shotField(leg, index, lead ?? leg, leadIndex, actions, () => stops.refresh())),
       actions.freeView() ? angleFields(leg, index, actions, inherits) : null,
       later.element),
@@ -592,7 +591,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
       field("Teams close together", inherits(select("overlap", [["auto", `Video (${OVERLAP_NAMES[actions.videoLegDefaults().overlap]})`], ["group", OVERLAP_NAMES.group], ["side", OVERLAP_NAMES.side], ["combine", OVERLAP_NAMES.combine]])), true),
       actions.pointsOn() ? pointsField(leg, index, actions) : null) : null,
   );
-  legRefreshers.add({ root, run: () => { stops.refreshNotes(); moves.refreshNotes(); waits.refreshNote(); zoomSpeed.refresh(); arrivalZoom?.refresh(); later.refresh(); movesOn.hidden = leg.hold >= MOVE_ON; drawPause(); drawValue(); } });
+  legRefreshers.add({ root, run: () => { stops.refreshNotes(); moves.refreshNotes(); waits.refreshNote(); zoomSpeed.refresh(); arrivalZoom?.refresh(); later.refresh(); movesOn?.refresh(); drawPause(); drawValue(); } });
   return Object.assign(root, { pauseItem, eventItem });
 }
 
@@ -691,7 +690,7 @@ function emojiField(icon: HTMLInputElement, actions: ItineraryActions) {
 
 /** "Use this camera for the 3 later Flight legs"; not there without any, or while they and this leg have only the video's. */
 function laterCameraButton(leg: Leg, index: number, actions: ItineraryActions) {
-  const button = h("button", { type: "button", class: "link-button later-camera", title: "View, zoom, zoom on arrival, motion and angle. Their other camera moves, detours and camera steps stay.",
+  const button = h("button", { type: "button", class: "link-button later-camera", title: "View, zoom, zoom on arrival, moving on, motion and angle. Their other camera moves, detours and camera steps stay.",
     on: { click: () => { if (button.getAttribute("aria-disabled") !== "true") actions.useCameraLater(index); } } });
   const element = h("div", { class: "field-wide later-camera-field" }, button);
   const refresh = () => {
@@ -735,10 +734,11 @@ function arrivalZoomField(leg: Leg, index: number, actions: ItineraryActions, mo
     // Puts the dot on the tab, like a value of its own.
     root.classList.toggle("is-own", Boolean(key));
     const full = !key && leg.keys.length >= MAX_CAMERA_KEYS && !leg.keys.some((other) => other.at >= 1);
-    // The next leg's camera begins to move on at the arrival with 2 s of pause, before it with less.
-    const short = key && actions.legsAfter(index) > 0 && (actions.stopPause(index) ?? 0) < MOVE_ON;
+    // The next leg's camera begins to move on at the arrival with 2 s of pause (or what was set), before it with less.
+    const next = key ? actions.movesOn(index) : null;
+    const short = next && next.seconds > next.pause + 0.05 ? Math.max(next.seconds, leg.moveOn === null ? MOVE_ON : 0) : 0;
     note.textContent = full ? `This leg already has ${MAX_CAMERA_KEYS} camera moves: remove one first.`
-      : short ? `The camera moves on before it is all there: ${actions.schedule() ? "wait longer here (2 s of video)" : `pause ${MOVE_ON} s or more`}.` : "";
+      : short ? `The camera moves on before it is all there: ${actions.schedule() ? `wait longer here (${short} s of video)` : `pause ${short} s or more`}${leg.moveOn !== null ? ", or let it move on in less time" : ""}.` : "";
     note.hidden = !note.textContent;
     box.disabled = full;
     speed.refresh();
@@ -793,17 +793,26 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions, arrivalCh
   const cardLeg = actions.cardKey(index);
   let cards: ReturnType<typeof keyRow>[] = [];
   let speeds: ReturnType<typeof speedNote>[] = [];
+  /** "Turns 150° in 0.4 s: very fast. Spread the moves." */
+  let hastes: HTMLElement[] = [];
   /** The cards' lines, and whether the video shows each: in place, so a stepper keeps its focus. */
   const refreshNotes = () => {
     if (!cards.length) return;
     const { moves } = actions.moments(index);
     const shown = actions.zoomShown(index).moves;
-    cards.forEach((card, k) => { card.refresh(); card.canWatch(moves[k] != null); card.warn(Boolean(shown[k])); });
+    const { words, fix } = actions.movesHaste(index);
+    cards.forEach((card, k) => {
+      card.refresh();
+      card.canWatch(moves[k] != null);
+      card.warn(Boolean(shown[k] || words[k]));
+      showWarning(hastes[k], { text: words[k] && `${words[k]} `, ...(fix ? { fix: { words: fix.label, after: ".", run: () => { actions.calmMoves(index); draw(); arrivalChanged(); } } } : {}) });
+    });
     speeds.forEach((speed) => speed.refresh());
   };
   const draw = () => {
     add.hidden = leg.keys.length >= MAX_CAMERA_KEYS;
     speeds = leg.keys.map((_, k) => speedNote(actions, () => actions.zoomShown(index).moves[k] ?? null));
+    hastes = leg.keys.map(() => h("p", { class: "hint hint-warn move-haste", role: "status", hidden: true }));
     cards = leg.keys.map((key, k) => keyRow(key, k));
     list.replaceChildren(...cards);
     refreshNotes();
@@ -906,6 +915,7 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions, arrivalCh
         removeButton(`Remove move ${k + 1}`, () => { leg.keys.splice(k, 1); forgetCard(cardLeg); changed(); draw(); }, "key-remove")]),
       cardRow(cardSwitch(zoomBox, "Zoom"), zoomStepper),
       speeds[k].element,
+      hastes[k],
       cardRow("Looks at", [target, placeForm]),
       cardRow("Takes", timing.takes),
       cardRow("Timing", timing.anchors),
@@ -913,12 +923,10 @@ function keysField(leg: Leg, index: number, actions: ItineraryActions, arrivalCh
       h("div", { class: "key-line move-tools" }, useView, play), away);
   };
   add.addEventListener("click", () => {
-    // A new move goes halfway between the last one and the end of the leg, at a free step,
-    // and zooms out a little, so it does something visible at once.
-    const last = leg.keys.at(-1)?.at ?? 0;
-    const at = freeKeyAt(leg.keys, Math.min(0.95, (last + 1) / 2));
+    // A new move goes where there is the most room, and zooms out a little, so it does something visible at once.
+    const at = newMoveAt(leg.keys);
     if (at === null) return;
-    insertKey(leg, at, { zoom: Math.max(1, zoomBefore(at) - 2), angle: null, look: leg.keys.at(-1)?.look ?? null });
+    insertKey(leg, at, { zoom: Math.max(1, zoomBefore(at) - 2), angle: null, look: [...leg.keys].reverse().find((key) => key.at <= at)?.look ?? null });
     openCard(cardLeg, "move", leg.keys.findIndex((key) => key.at === at));
     changed();
     draw();
@@ -1210,7 +1218,7 @@ function legOwnSettings(leg: Leg, actions: ItineraryActions): string {
     leg.line !== "solid" ? `${leg.line} line` : "",
     EASING_WORDS[leg.easing] ?? "",
     leg.curve ? `${CURVE_INFO[leg.curve].label.toLowerCase()} camera` : "",
-    leg.blend !== null && leg.hold < MOVE_ON ? "own moving on" : "",
+    leg.moveOn !== null ? `moves on in ${leg.moveOn} s` : leg.moveOnCurve || (leg.blend !== null && leg.hold < MOVE_ON) ? "own moving on" : "",
     leg.overlap !== "auto" && actions.teamsEnabled() ? OVERLAP_NAMES[leg.overlap].toLowerCase() : "",
   ].filter(Boolean);
   return own.length ? own.join(" · ") : "video settings";

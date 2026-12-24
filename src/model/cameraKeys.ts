@@ -30,6 +30,17 @@ export function freeKeyAt(keys: CameraKey[], wanted: number, grid = 0.05, except
   return null;
 }
 
+/**
+ * Where "Add a move" puts one: in the middle of the longest stretch without a move (the last of them), so that move
+ * after move doesn't end up ever closer to the end of the leg.
+ */
+export function newMoveAt(keys: CameraKey[]): number | null {
+  const points = [0, ...keys.map((key) => key.at), 1];
+  let [from, to] = [0, 0];
+  points.slice(1).forEach((point, i) => { if (point - points[i] >= to - from - 1e-6) [from, to] = [points[i], point]; });
+  return freeKeyAt(keys, Math.min(0.95, (from + to) / 2));
+}
+
 /** What "Use this view" takes from the camera on screen. `looks`: look at its centre instead of following the marker. */
 export interface ViewTaken { center: LatLng; zoom: number; pitch: number; bearing: number }
 

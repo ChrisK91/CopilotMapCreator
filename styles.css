@@ -1449,7 +1449,10 @@ details[open] > .card-line .card-chevron { transform: rotate(180deg); }
 .card-control > .card-where { order: 1; flex-basis: 100%; }
 .stop-map-turn { flex: 1 1 6em; min-width: 0; margin: 0; }
 .camera-stop .stop-note { margin: 0; }
-.camera-stop .hint-warn svg.icon, .phone-card :is(.orbit-note, .pause-note) svg.icon { vertical-align: -3px; margin-right: 4px; }
+.move-on-row .stepper-input { flex: none; }
+.move-on-says { display: flex; align-items: center; gap: 4px; margin-top: -4px; }
+.move-on .hint { margin: 0; }
+.camera-stop .hint-warn svg.icon, .move-haste svg.icon, .move-on .hint-warn svg.icon, .phone-card :is(.orbit-note, .pause-note) svg.icon { vertical-align: -3px; margin-right: 4px; }
 .stop-use { display: inline-flex; align-items: center; gap: 6px; }
 .stop-more > summary { margin: 0; }
 .camera-stop .stop-more > :not(summary) { margin-top: 6px; }
@@ -1711,6 +1714,7 @@ details[open] > .card-line .card-chevron { transform: rotate(180deg); }
   .leg-drawer .segmented span { padding-block: 10px; }
   .card-line { min-height: 48px; }
   .card-preview { top: 2px; width: 44px; height: 44px; }
+  .move-on-play { width: 44px; height: 44px; }
   .item-card:has(> .card-preview:not([hidden])) .card-line { margin-right: 46px; }
 }
 

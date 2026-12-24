@@ -1,4 +1,4 @@
-import { frameSize, SHORT_SIDE } from "../view/scene";
+import { describeFrame, frameSize, SHORT_SIDE } from "../view/scene";
 import { renderVideoSummaries } from "../view/videoSummary";
 import { onFlagReady } from "../view/flags";
 import { buildTimeline, formatClock, teamSchedule, travelMinutes } from "../model/clock";
@@ -49,11 +49,13 @@ import { pickImage, pickImages } from "../view/images";
 import { MOMENT_EVENT, PICK_EVENT, PLAY_EVENT, SECTION_TEAM_EVENT, SEEK_EVENT, SHOW_EVENT, WATCH_EVENT } from "./player";
 import { setupCloseup } from "./closeup";
 import { MOVES_EVENT, moveOffer, reasons, waitOffer, type Add, type Item, type Now } from "./moment";
+import { applyCalm, calmSaid, hasteWords, isRush, movesHaste } from "../model/calmMoves";
 import { cameraPace, tooFast } from "../model/cameraPace";
+import { moveOnSeconds } from "../model/timeline";
 import { cameraElsewhere, itemMoments, whyUnseen } from "../model/itemMoment";
 import { forgetCard, itemId, keepPicks, onPick, openCard, pickedItem, samePick, VIDEO, type ItemKind } from "../view/itemCard";
 import { tidySwitches } from "../model/follow";
-import { autoZoom, markerLeaves } from "../model/camera";
+import { autoZoom, markerLeaves, turnBetween } from "../model/camera";
 import { hasPicture, markerLook, markerPreview, markerSettings } from "../view/marker";
 import { SHAPES, SHAPE_HINTS, SHAPE_NAMES } from "../view/markerShape";
 import { closeLegSettings, openLegSettings, openTeamSettings, refreshOpenLegs, renderItinerary, renderPictures, renderSummary, renderTeams, updateLegNotes, updateLegTimes, updateSectionInfos, type ItineraryActions, type PictureActions, type Selection, type TeamActions } from "../view/itinerary";
@@ -1159,6 +1161,40 @@ export function setupEditor() {
         arrival,
         moves: lead.keys.map((key, k) => (key.zoom === null || moves[k] === null ? null : key.at >= 1 ? arrival : tooFast(pace, moves[k]!))),
       };
+    },
+    movesHaste: (index) => movesHaste(project(), buildTimeline(project(), store.routes, store.paths), store.routes[store.activeTeam], store.activeTeam, index, frameSize(project())),
+    calmMoves(index) {
+      const p = project();
+      const { fix } = movesHaste(p, buildTimeline(p, store.routes, store.paths), store.routes[store.activeTeam], store.activeTeam, index, frameSize(p));
+      if (!fix) return;
+      settle();
+      applyCalm(p, store.activeTeam, index, fix);
+      if (fix.seconds === null) notify("look");
+      else lengths.written();
+      setStatus(calmSaid(fix), true);
+    },
+    movesOn(index) {
+      const p = project();
+      const t = store.activeTeam;
+      const { legs } = activeTeam();
+      const run = legRuns(p, activeTeam())[index];
+      if (!run || run.last >= legs.length - 1) return null;
+      const timeline = buildTimeline(p, store.routes, store.paths);
+      const { at: arrive, hold: pause } = timeline.arrivals.find((arrival) => arrival.team === t && arrival.leg === run.last)!;
+      const travel = runSeconds(p, activeTeam(), timeline.schedules?.[t] ?? null, run.first);
+      const last = legs[run.last];
+      const seconds = moveOnSeconds(last, travel, pause, p.video.camera);
+      const ends = arrive + pause;
+      let fast = "";
+      // Said only of what was set by hand, and when automatic would be calmer.
+      const route = store.routes[t];
+      if (last.moveOn !== null && seconds < moveOnSeconds({ ...last, moveOn: null }, travel, pause, p.video.camera) && !cameraElsewhere(p, t, ends) && route && !route.isEmpty && route.legStarts.length === legs.length + 1) {
+        const [from, to] = [ends - seconds, ends + 1e-3].map((time) => describeFrame(p, store.routes, store.paths, time).camera);
+        const [zoom, turn, tilt] = [Math.abs(to.zoom - from.zoom), Math.abs(turnBetween(from.bearing, to.bearing)), Math.abs(to.pitch - from.pitch)];
+        const rush = { zoom: isRush("zoom", zoom, seconds) ? zoom : 0, turn: isRush("turn", turn, seconds) ? turn : 0, tilt: isRush("turn", tilt, seconds) ? tilt : 0 };
+        if (rush.zoom || rush.turn || rush.tilt) fast = hasteWords({ ...rush, seconds });
+      }
+      return { seconds, travel, pause, ends, step: Boolean(last.shot) && pause > 0, fast };
     },
     keepZooms() {
       project().video.camera.maxSpeed = 0;
