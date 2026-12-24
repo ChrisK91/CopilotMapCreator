@@ -260,6 +260,22 @@ describe("turning with the route", () => {
     expect(total).toBeGreaterThan(120);
   });
 
+  // The heading passed the opposite of where the move turns to, and the way round flipped: up to 180° in one frame.
+  it("a camera move that turns keeps its way round while the road turns, flowing or not", () => {
+    const ring = (degrees: number) => Array.from({ length: 401 }, (_, i): LatLng => { const a = ((i / 400) * degrees * Math.PI) / 180; return [47 + 0.1 * Math.sin(a), 11 + 0.15 * (1 - Math.cos(a))]; });
+    for (const degrees of [200, 330]) for (const flowing of [false, true]) for (const bearing of [-170, -90, 0, 90, 170]) for (const timed of [{}, { seconds: 6, anchor: "end" as const }]) {
+      const track = ring(degrees);
+      const project = serpentine(track, { keys: [{ at: 0.8, zoom: null, angle: { pitch: 30, bearing }, look: null, ...timed }] });
+      project.teams[0].stopIds.forEach((id, i) => Object.assign(project.stops.find((stop) => stop.id === id)!, { lat: track[i * 400][0], lng: track[i * 400][1] }));
+      project.video.camera.flowing = flowing;
+      Object.assign(project.video.view3d, { mode: "free", pitch: 50, bearing: 0, turn: "route", terrain: false });
+      const t = trip(project);
+      const bearings = t.sweep(0, t.duration, 1 / 30).map(({ frame }) => frame.camera.bearing);
+      expect(Math.max(...bearings.slice(1).map((b, i) => Math.abs(turn(bearings[i], b)))), `${degrees}° road, to ${bearing}°${flowing ? ", flowing" : ""}${timed.seconds ? ", 6 s" : ""}`).toBeLessThan(6);
+      expect(Math.abs(turn(bearings.at(-1)!, bearing))).toBeLessThan(0.1);
+    }
+  });
+
   // Right at a stop, rounding put "the start of the next leg" at the end of the last one: 2 zoom levels off, in one frame.
   it("legs with their own zoom and turn go over without a jump, whatever the pause between them", () => {
     const project = serpentine([]);
@@ -349,15 +365,15 @@ describe("nothing to snap or breathe for", () => {
     return { list, fastest: Math.max(...rates.map(Math.abs)), kink: Math.max(...rates.slice(1).map((rate, i) => Math.abs(rate - rates[i]))) };
   };
   /** A flight of 4 s straight into a short drive. */
-  const landing = (easing: Leg["easing"], hold: number, camera: Leg["camera"] = "overview") => {
+  const landing = (easing: Leg["easing"], hold: number, camera: Leg["camera"] = "overview", first: Leg["camera"] = "follow", limit = 480) => {
     const project = demo("solo");
     const team = project.teams[0];
     team.stopIds = team.stopIds.slice(0, 3);
     team.stopIds.forEach((id, i) => Object.assign(project.stops.find((stop) => stop.id === id)!, [{ lat: 25.25, lng: 55.36 }, { lat: -4.67, lng: 55.52 }, { lat: -4.62, lng: 55.45 }][i]));
     const plain = { autoDuration: false, zoom: null, keys: [], waits: [], cameraStops: [], shot: null, event: "" };
-    team.legs = [Object.assign(team.legs[0], plain, { mode: "flight", duration: 4, easing, hold, camera: "follow" }), Object.assign(team.legs[1], plain, { mode: "road", duration: 5, hold: 0, camera })];
+    team.legs = [Object.assign(team.legs[0], plain, { mode: "flight", duration: 4, easing, hold, camera: first }), Object.assign(team.legs[1], plain, { mode: "road", duration: 5, hold: 0, camera })];
     Object.assign(project.video, { intro: 0, outro: 0 });
-    Object.assign(project.video.camera, { zoom: 10, lookAhead: 0, offsetX: 0, offsetY: 0, maxSpeed: 480 });
+    Object.assign(project.video.camera, { zoom: 10, lookAhead: 0, offsetX: 0, offsetY: 0, maxSpeed: limit });
     return trip(project);
   };
 
@@ -370,6 +386,14 @@ describe("nothing to snap or breathe for", () => {
       // It is there after two seconds, and stands still from then on.
       const after = list.slice(Math.round(30 * (4 + Math.max(hold, 2) + 0.1)));
       expect(Math.max(...after) - Math.min(...after)).toBeLessThan(1e-6);
+    }
+  });
+
+  it("from a whole fast leg into another close view, or without a speed limit into a following one, too", () => {
+    for (const [camera, limit] of [["overview", 480], ["fixed", 480], ["follow", 0]] as const) for (const easing of ["linear", "ease"] as const) for (const hold of [0, 1]) {
+      const { fastest, kink } = zooms(landing(easing, hold, camera, "overview", limit));
+      expect(fastest, `${camera}, ${easing}, ${hold} s`).toBeLessThan(11);
+      expect(kink, `${camera}, ${easing}, ${hold} s`).toBeLessThan(2);
     }
   });
 

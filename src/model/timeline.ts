@@ -30,6 +30,8 @@ export interface Moment {
   /** The following camera's zoom under the speed limit, and the way it faces turning with the route (set by the scene, model/cameraPace.ts). */
   zoom?: number;
   heading?: number | null;
+  /** The way it faced as the run's first camera move that turns set off: the move keeps the way round it began with. */
+  turnBegan?: number | null;
   /** `heading` includes the turn to the next leg. */
   turnsOn?: boolean;
   /**

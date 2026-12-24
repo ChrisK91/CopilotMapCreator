@@ -364,7 +364,7 @@ function dampedCenter(route: Route, progress: number, ahead: number, zoom: numbe
  * (legs joined at bend points): "whole leg" and "fixed" frame all of it, and a zoom change
  * spans it (`legT` is the progress through the run).
  */
-function legCamera(index: number, progress: number, legs: Leg[], route: Route, frame: FrameSize, legT = 0, run: Run = { first: index, last: index }, { angle, zoom: paced, heading: way, trail, steady, timing }: { angle?: Pick<Camera, "zoom" | "pitch" | "bearing">; zoom?: number; heading?: number | null; trail?: number[]; steady?: number; timing?: { raw: number; seconds: number } } = {}): Camera {
+function legCamera(index: number, progress: number, legs: Leg[], route: Route, frame: FrameSize, legT = 0, run: Run = { first: index, last: index }, { angle, zoom: paced, heading: way, began, trail, steady, timing }: { angle?: Pick<Camera, "zoom" | "pitch" | "bearing">; zoom?: number; heading?: number | null; began?: number | null; trail?: number[]; steady?: number; timing?: { raw: number; seconds: number } } = {}): Camera {
   const leg = legs[index];
   const from = route.legStarts[run.first];
   const to = route.legStarts[run.last + 1];
@@ -411,14 +411,15 @@ function legCamera(index: number, progress: number, legs: Leg[], route: Route, f
     const start = { pitch, bearing: heading ?? bearing };
     const points = track(leg, moves, start, keys.flatMap((key) => (key.angle ? [{ key, value: key.angle }] : [])));
     const x = trackNow(leg, moves, legT);
+    const turns = unwrapTurns(points, began);
     if (moves.flowing) {
-      const turns = unwrapTurns(points);
       keyPitch = flow(points.map((point) => ({ ...point, value: point.value.pitch })), x);
       heading = flow(turns, x);
     } else {
       const turning = between(points, x, curve);
       keyPitch = turning.a.pitch + (turning.b.pitch - turning.a.pitch) * turning.s;
-      heading = turning.a.bearing + shortTurn(turning.a.bearing, turning.b.bearing) * turning.s;
+      const round = between(turns, x, curve);
+      heading = round.a + (round.b - round.a) * round.s;
     }
   }
   const look = frame.camera;
@@ -617,7 +618,7 @@ export function cameraAt(moment: Moment, legs: Leg[], route: Route, frame: Frame
   const i = moment.legIndex;
   const blend = moment.moved ?? moment.blend;
   const run = moment.run ?? { first: i, last: i, t: moment.legT, next: i + 1 < legs.length ? { first: i + 1, last: i + 1 } : null };
-  const motion = { zoom: moment.zoom, heading: moment.heading, trail: moment.trail, steady: moment.steady, timing: run.raw !== undefined && run.seconds ? { raw: run.raw, seconds: run.seconds } : undefined };
+  const motion = { zoom: moment.zoom, heading: moment.heading, began: moment.turnBegan, trail: moment.trail, steady: moment.steady, timing: run.raw !== undefined && run.seconds ? { raw: run.raw, seconds: run.seconds } : undefined };
   const current = legCamera(i, moment.progress, legs, route, frame, run.t, run, motion);
   // The camera moves on to the next run (the next leg the viewer sees), not into a bend point.
   const nextRun = run.next;

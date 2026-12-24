@@ -1,5 +1,5 @@
 import { headingAt, legMode, legZoom, speedLimit, turnBetween, zoomAlong, type FrameSize } from "./camera";
-import { pace } from "./cameraTracks";
+import { pace, track } from "./cameraTracks";
 import type { Timeline } from "./clock";
 import { ease } from "./easing";
 import type { Route } from "./Route";
@@ -86,6 +86,8 @@ export interface CameraPace {
   heading(time: number): number | null;
   /** How many of the `damping` seconds before and after a time the camera's steadying averages: fewer near a stop it holds at. */
   steady(time: number, damping: number): number;
+  /** The heading as the first camera move of the run at `time` that turns the camera set off; null without one. */
+  turnBegan(time: number): number | null;
   /** Whether `heading` is all there is to the turn at the end of a run (no camera moves that turn it, no pause). */
   turnsOn(time: number): boolean;
 }
@@ -263,26 +265,61 @@ export function cameraPace(project: Project, timeline: Timeline, route: Route, t
     return time > chain.end && chain.next && blend > 0 ? own(chain, time) + (own(chain.next, time) - own(chain, time)) * blend : own(chain, time);
   };
 
+  /** When the first camera move of a run that turns the camera sets off (one without a length: with the leg), or null. */
+  const turnsFrom = (run: Stretch): number | null => {
+    const lead = legs[run.first];
+    const seconds = run.arrive - run.start;
+    const first = track(lead, pace(lead, frame.camera, { raw: 0, seconds }), 0, lead.keys.flatMap((key) => (key.angle ? [{ key, value: 0 }] : [])))[1];
+    return first ? run.start + 1e-6 + first.from * seconds : null;
+  };
+  const wholes = new Map<Chain, number[]>();
+  /** The heading on the grid counted on from the start of the chain, past ±180 as it turns. */
+  const countedOn = (chain: Chain, step: number) => {
+    const from = Math.floor(chain.start / STEP);
+    const turned = wholes.get(chain) ?? [headingOn(chain, from) ?? 0];
+    wholes.set(chain, turned);
+    const k = Math.max(0, Math.min(Math.ceil(chain.end / STEP), step) - from);
+    while (turned.length <= k) {
+      const last = turned.at(-1)!;
+      const next = headingOn(chain, from + turned.length);
+      turned.push(next === null ? last : last + turnBetween(last, next));
+    }
+    return turned[k];
+  };
+  const headingAtTime = (time: number): number | null => {
+    const run = within(momentAt(time));
+    const chain = run && chainOf.get(run);
+    if (!chain) return null;
+    // A camera move that turns goes from here to its own turn: how far that is depends on how often it went round.
+    const counts = legs[run.first].keys.some((key) => key.angle);
+    let [before, turned, sum, weights]: [number | null, number, number, number] = [null, 0, 0, 0];
+    for (let k = Math.ceil((time - HEADING_SPAN) / STEP); k * STEP <= time + HEADING_SPAN; k += 1) {
+      const next = headingOn(chain, k);
+      // Right at a turning point the way goes nowhere.
+      if (next === null) continue;
+      // The steps between the grid's own values are the same for every frame, so the way round never flips.
+      turned = before === null ? (counts ? countedOn(chain, k) : next) : turned + turnBetween(before, next);
+      before = next;
+      const weight = 1 + Math.cos((Math.PI * (k * STEP - time)) / HEADING_SPAN);
+      sum += turned * weight;
+      weights += weight;
+    }
+    return weights ? sum / weights : null;
+  };
+  const began = new Map<Stretch, number | null>();
+
   return {
     zoom: (time) => (maxSpeed > 0 ? zoomAt(time) : undefined),
     wanted: (time) => zoomAt(time, wantedIn),
-    heading(time) {
+    heading: headingAtTime,
+    turnBegan(time) {
       const run = within(momentAt(time));
-      const chain = run && chainOf.get(run);
-      if (!chain) return null;
-      let [before, turned, sum, weights]: [number | null, number, number, number] = [null, 0, 0, 0];
-      for (let k = Math.ceil((time - HEADING_SPAN) / STEP); k * STEP <= time + HEADING_SPAN; k += 1) {
-        const next = headingOn(chain, k);
-        // Right at a turning point the way goes nowhere.
-        if (next === null) continue;
-        // The steps between the grid's own values are the same for every frame, so the way round never flips.
-        turned = before === null ? next : turned + turnBetween(before, next);
-        before = next;
-        const weight = 1 + Math.cos((Math.PI * (k * STEP - time)) / HEADING_SPAN);
-        sum += turned * weight;
-        weights += weight;
+      if (!run) return null;
+      if (!began.has(run)) {
+        const from = turnsFrom(run);
+        began.set(run, from === null ? null : headingAtTime(from));
       }
-      return weights ? sum / weights : null;
+      return began.get(run)!;
     },
     steady(time, damping) {
       let seconds = damping;

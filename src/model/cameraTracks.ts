@@ -112,11 +112,16 @@ export function flow(track: TrackPoint<number>[], x: number): number {
 /** Degrees from one turn to another, the short way round. */
 export const shortTurn = (from: number, to: number) => ((((to - from) % 360) + 540) % 360) - 180;
 
-/** Turns made continuous: each one reached the short way round from the one before. */
-export function unwrapTurns(points: TrackPoint<{ pitch: number; bearing: number }>[]): TrackPoint<number>[] {
+/**
+ * Turns made continuous: each one reached the short way round from the one before. The first bearing can turn with the
+ * route meanwhile; with `began`, where it was as the first move set off (both counted on past ±180), the way round
+ * stays the one it began with.
+ */
+export function unwrapTurns(points: TrackPoint<{ pitch: number; bearing: number }>[], began?: number | null): TrackPoint<number>[] {
   let last = points[0].value.bearing;
   return points.map((point, i) => {
-    last = i === 0 ? point.value.bearing : last + shortTurn(last, point.value.bearing);
+    if (i === 1 && began != null) last = began;
+    if (i > 0) last += shortTurn(last, point.value.bearing);
     return { ...point, value: last };
   });
 }

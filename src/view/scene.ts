@@ -205,6 +205,8 @@ const CALM_SPAN = 1;
 const CALM_EDGE = 0.92;
 /** Of a fast leg's move on into a view that stands still, how much of the part before the arrival it leaves out. */
 const SETTLE_LATER = 0.4;
+/** After a long one it begins at most this many seconds before the arrival: any earlier it would be there before the marker. */
+const SETTLE_BEFORE = 1.2;
 
 /** How long a meet-up stays highlighted (video seconds). */
 const MEETUP_SECONDS = 2.2;
@@ -317,7 +319,9 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     const route = routes[t];
     const next = legRuns(project, teams[t])[last + 1];
     const arrival = timeline.arrivals.find((item) => item.team === t && item.leg === last)!;
-    if (!next || legs[last].shot || arrival.hold >= MOVE_ON || legMode(legs[last], frame) !== "follow" || legMode(legs[next.first], frame) === "follow") return null;
+    const follows = (leg: number) => legMode(legs[leg], frame) === "follow";
+    // (From a following camera to the next one the marker is in the picture all the time; into one, the speed limit comes in with it.)
+    if (!next || legs[last].shot || arrival.hold >= MOVE_ON || follows(next.first) && (follows(last) || (frame.camera?.maxSpeed ?? 0) > 0)) return null;
     // (A part of the video opens on the view as it is.)
     if (part && ((t === part.team && part.lastLeg === last) || part.start > arrival.at - 1e-3)) return null;
     const { start, end } = moveOnTimes(t, last, arrival.at);
@@ -334,7 +338,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     const rush = easeCurve("ease", tooClose(start) / 1.5) * (1 - easeCurve("ease", (arrival.at - there - 0.5) / 0.7));
     if (!(rush > 0)) return null;
     const travel = timeline.arrivals.find((item) => item.team === t && item.leg === next.last)!.at - end;
-    return { start, begin: start + (arrival.at - start) * rush * SETTLE_LATER, leaves: end - 2e-6, end: end + rush * Math.min(MOVE_ON - arrival.hold, travel / 2) };
+    return { start, begin: start + Math.max((arrival.at - start) * SETTLE_LATER, arrival.at - start - SETTLE_BEFORE) * rush, leaves: end - 2e-6, end: end + rush * Math.min(MOVE_ON - arrival.hold, travel / 2) };
   });
   const steadied = (moment: Moment, t: number, at: number, seconds: number, damping: number) => {
     const half = Math.ceil(damping / DAMPING_STEP);
@@ -398,7 +402,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     const turns = turnsWithRoute(legs, frame);
     const limited = (frame.camera?.maxSpeed ?? 0) > 0;
     if (limited) moment.zoom = paceOf(t).zoom(at);
-    if (turns) Object.assign(moment, { heading: paceOf(t).heading(at), turnsOn: paceOf(t).turnsOn(at) });
+    if (turns) Object.assign(moment, { heading: paceOf(t).heading(at), turnsOn: paceOf(t).turnsOn(at), turnBegan: paceOf(t).turnBegan(at) });
     // The move on goes to the camera the next run really has when it starts, and keeps turning the way
     // it began (see `mix`): it gets the moment just before it started.
     if ((limited || turns || damping > 0) && !edge && moment.run?.next && (moment.blend > 0 || (moment.pause !== undefined && legs[moment.run.last].shot))) {
