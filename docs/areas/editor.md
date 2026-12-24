@@ -10,6 +10,7 @@ The editing side of the app: stops and legs in the list, bend points and runs, t
   - Hidden stops (`showMarker: false`) are **bend points**. The legs on both sides form a run that plays as one leg: one easing curve, pace shared by distance, one caption, and the camera blend, pause, camera step and event only at the run's end (`model/runs.ts`). Changing one part changes the run (`syncRun`).
   - A moved stop brings its incoming leg along; a removed stop keeps the leg into the next one. A GPX track that begins at the new start stays, and the status names what went with a removed stop.
   - *Import GPX tracks* takes several files at once, in the order they were recorded. A track that begins where the trip ends (within 50 m) goes on from that stop; Undo takes back only the join.
+  - **A stop on a GPX track:** *Make a stop on the track* in the leg's card offers the highest point (or the place farthest from the start) and the play head; *Stop here* in *Add at …* and *Make a stop here* in the route's right-click (or long-press) menu put one anywhere else. The leg is cut in two, one undo step, and the video goes on as before.
   - Right-click or long-press the map to add a stop; on the route also *Wait here* and *Camera move here* (timeline.md → Items on the map). "Edit on map" lets you drag pins and add bend points.
   - A stop can have up to six arrival photos (a slideshow during the pause).
 - **Status line:** "Route ready.", notes with Undo and errors show on every tab.
@@ -94,6 +95,16 @@ A moved stop brings the leg that leads to it (`moveStopInTeam`); removing a stop
 ### GPX files
 
 `importTrips` (`controller/editor.ts`) reads the files, puts them in order (`sortTracks` in `model/gpx.ts`: by the first time in each, or all by file name when one has none) and makes two undo steps: `addTracks` adds each as a start stop, a GPX leg and an end stop, with a free leg leading there; `joinTracks` then removes each start stop that lies within 50 m of the stop before it (`removeStopFromTeam`). No stop is moved: the track that stays is led to the stop (`meetStop` in `model/project.ts`, also when a stop is moved or removed), so the marker waits on the pin and walks the few metres between. A file that can't be read is named in the status, the others are imported. `nameStep` (`controller/history.ts`) names the steps in the history.
+
+### A stop on a GPX track
+
+`splitTrackLeg` (`model/splitTrack.ts`) cuts the leg; `makeTrackStop` (`controller/trackStop.ts`) is what the leg's card, *Add at …* and the map's menu call. `insertStop` isn't used: it gives the new legs what a bend point needs, and detours would go. The summit comes from the file's heights (`leg.top`, read by `parseGpx`); without them it is the point farthest from the start (`turningPlace`), and neither is offered next to an end. On the map, up and down lie on each other: the open leg's play head says which pass is meant, else the first.
+
+- **The second half** keeps the pause, the event and the camera step; `leg.autoPause` goes with the pause. Moves, waits, detours and points go to their half, with new shares.
+- **The camera is where it was.** Both halves keep an automatic zoom as their own (each would get another one for its length); a fixed view keeps its place. A move under way at the cut ends there with what it had reached, and the second half goes on from it. A place looked at stays: a move at 0 % of the second half, which only holds a `look`. *Whole leg* shows each half.
+- **At the cut:** a wait within 1.5 % of it becomes the pause of the new stop, with its caption as the event and its circle on arrival. The marker comes to rest there like at any stop, unless the motion is *Steady*.
+- **Lengths:** automatic ones are worked out again; seconds set by hand are divided by distance, with each half's waits. On the trip clock the time of day at the cut is typed in as the arrival.
+- **Teams** that share the leg get the same stop, each with its own items. The routes of the halves are known at once, so the map never shows a gap.
 
 ### Map gestures and the control bar
 

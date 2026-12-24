@@ -19,6 +19,7 @@ import type { IconName } from "../view/icons";
 import type { CardKind } from "../view/itemCard";
 import { dropUntouched } from "../view/lookField";
 import { savedStyles } from "./style";
+import { makeTrackStop, playheadOnTrack } from "./trackStop";
 
 // What can be added at a moment of the video, and why not: camera moves, waits, detours, camera switches, map looks
 // and points. "Add at 0:27.2" (phones: "Add" in the preview; controller/addMenu.ts) and the map's menu offer them.
@@ -43,7 +44,7 @@ export interface Item {
   team: number;
   leg: number;
   /** A map look is the video's: `index` is its number in `video.lookMoments`. */
-  kind: CardKind | "look";
+  kind: CardKind | "look" | "leg";
   index: number;
   /** The moment to show it at, in seconds of the whole video. */
   time: number;
@@ -209,6 +210,21 @@ export function detourOffer(now: Now): Offer<Extract<StopSpot, { ok: true }>> {
     },
   });
   return { spot, adds, why: notes.join(" ") || undefined };
+}
+
+/** A stop on the GPX track where the marker is then; nothing to say elsewhere: other legs get stops from the map. */
+export function trackStopOffer(now: Now): Offer {
+  const t = shownTeam(now);
+  const team = store.project.teams[t];
+  if (!team?.legs.length || phaseOf(now)) return { adds: [] };
+  const leg = timelineNow().team(t, now.time).moment.legIndex;
+  const share = playheadOnTrack(t, leg, now.time);
+  if (share === null) return { adds: [] };
+  return { adds: [{ icon: "place", label: "Stop here", detail: "Cuts the GPX track in two; the marker can wait here", run() {
+    const made = makeTrackStop(t, leg, share);
+    // Just before it gets there: a circle can be added right away.
+    return made && { team: t, leg, kind: "leg", index: 0, time: Math.max(0, made.time - 0.05), note: `“${made.stop.name}” is a stop now. Add → Circle the stop turns the camera round it.` };
+  } }] };
 }
 
 /** Who the camera follows at a moment, and the switch that is there (null: none yet); null with one team. */

@@ -56,6 +56,8 @@ export interface Leg {
   fixed: { name: string; lat: number; lng: number } | null;
   /** Track for `mode: "gpx"`. */
   track: LatLng[] | null;
+  /** The track's highest point, when its file has heights: *Make a stop on the track* offers it. */
+  top?: LatLng;
   /** How this team's marker meets other teams' markers on this leg; "auto" uses the video setting. */
   overlap: Overlap | "auto";
   /** The marker's shape on this leg; "auto" uses the video setting. */
@@ -186,6 +188,7 @@ export interface Award {
 
 /** One camera move along a leg: where (share of the leg, or of a leg with bend points) and what it sets (null = unchanged). */
 export interface CameraKey {
+  /** (0: only on the way on from a stop made on a track, for the place the camera looked at there.) */
   at: number;
   zoom: number | null;
   /** Free 3D only: tilt and turn. */

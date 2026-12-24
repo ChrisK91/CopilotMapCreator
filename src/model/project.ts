@@ -221,6 +221,7 @@ function readLeg(raw: any): Leg {
     flowing: typeof raw.flowing === "boolean" ? raw.flowing : null,
     fixed,
     track: mode === "gpx" ? track(raw.track) : null,
+    ...(mode === "gpx" && Array.isArray(raw.top) && validPoint(raw.top[0], raw.top[1]) ? { top: [raw.top[0], raw.top[1]] as LatLng } : {}),
     // Minutes after midnight of the first day; later days are possible (trips from photos).
     depart: raw.depart == null ? null : number(raw.depart, 0, MAX_DAYS * 1440 - 1, 0),
     arrive: raw.arrive == null ? null : number(raw.arrive, 0, MAX_DAYS * 1440 - 1, 0),
@@ -325,7 +326,8 @@ function readKeys(raw: unknown): CameraKey[] {
   const keys = raw.filter((key) => key && typeof key === "object" && typeof key.at === "number" && Number.isFinite(key.at))
     .slice(0, MAX_CAMERA_KEYS)
     .map((key): CameraKey => ({
-      at: number(key.at, 0.01, 1, 0.5),
+      // At 0 it only says where the camera looks from the start on.
+      at: number(key.at, key.look ? 0 : 0.01, 1, 0.5),
       zoom: typeof key.zoom === "number" ? number(key.zoom, 1, 18, 6) : null,
       angle: key.angle && typeof key.angle === "object"
         ? { pitch: number(key.angle.pitch, 0, MAX_PITCH, 45), bearing: normalizeBearing(number(key.angle.bearing, -360, 360, 0)) }
@@ -794,7 +796,7 @@ function sameStretch(project: Project, team: Team, index: number) {
 export function syncSharedLeg(project: Project, team: Team, index: number) {
   const source = team.legs[index];
   for (const { leg } of sameStretch(project, team, index)) {
-    Object.assign(leg, { mode: source.mode, track: source.track ? source.track.slice() : null, color: source.color, line: source.line, width: source.width });
+    Object.assign(leg, { mode: source.mode, track: source.track ? source.track.slice() : null, top: source.top, color: source.color, line: source.line, width: source.width });
   }
 }
 

@@ -30,7 +30,7 @@ const inTime = (leg: Pick<Leg, "keys">, p: Pace) => p.raw !== undefined && !!p.s
 
 /** Where along a track (the eased progress, or in time) the pace is now, and a move's point on it. */
 export const trackNow = (leg: Pick<Leg, "keys">, p: Pace, t: number) => (inTime(leg, p) ? p.raw! : t);
-const keyPoint = (leg: Pick<Leg, "keys" | "waits" | "easing">, p: Pace, key: CameraKey) => (inTime(leg, p) && !leg.waits.length ? unease(leg.easing, key.at) : key.at);
+const keyPoint = (leg: Pick<Leg, "keys" | "waits" | "easing">, p: Pace, key: CameraKey) => (inTime(leg, p) && !leg.waits.length && key.at > 0 ? unease(leg.easing, key.at) : key.at);
 
 /**
  * The track of one property: `base` at the start, then each move that sets it. `settles`: the move has its own

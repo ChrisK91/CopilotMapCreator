@@ -1,3 +1,4 @@
+import { dropArrivalZoom, zoomOnArrival } from "../model/laterCamera";
 import { MODES, MODE_ORDER } from "../model/modes";
 import { freeKeyAt, insertKey, movePlay, takeView } from "../model/cameraKeys";
 import { zoomName } from "../model/cameraPresets";
@@ -24,7 +25,7 @@ import { stopsField } from "./stopsField";
 import { MAX_CAMERA_STOPS, newOrbit } from "../model/cameraStops";
 import { ownPause, type PauseFor } from "../model/pause";
 import { MAX_PITCH } from "../model/view3d";
-import { showMenu } from "./popover";
+import { showMenu, type MenuItem } from "./popover";
 import { CURVE_INFO, curveChip } from "./curvePicker";
 import { moveTiming } from "./moveTiming";
 import { SHAPES, SHAPE_NAMES } from "./markerShape";
@@ -71,6 +72,12 @@ export interface ItineraryActions {
   /** Back to automatic seconds (a run of legs joined at bend points as a whole). */
   autoDuration(legIndex: number): void;
   loadGpx(legIndex: number, file: File): void;
+  /** Where a stop can go on the leg's GPX track: its highest or farthest place, and the play head. */
+  trackStops(legIndex: number): { label: string; detail: string; add(): void }[];
+  /** Later legs that travel like this one: how many, and how many of them have another camera. */
+  laterCameras(legIndex: number): { later: number; other: number };
+  /** Gives them this leg's camera (one undo step). */
+  useCameraLater(legIndex: number): void;
   findPlace(query: string): Promise<{ name: string; lat: number; lng: number }>;
   /** A place's area for a camera shot (e.g. "Mallorca"): its name and bounds. */
   findArea(query: string): Promise<{ name: string; bounds: [number, number, number, number] }>;
@@ -550,6 +557,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
   drawShapeFrom();
   const shapeField = (_leg: Leg, at: number, from: ItineraryActions, control: HTMLElement) => (from.legsAfter(at) > 0
     ? h("div", { class: "shape-from-field" }, control, shapeFrom) : control);
+  const later = laterCameraButton(leg, index, actions);
   const root = h("div", { class: "leg-details" },
     group("Look",
       emojiField(emoji, actions),
@@ -575,7 +583,8 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
         : `Moves change how the camera follows; detours take it away and bring it back. ${previewCovers() ? "Play on a card, or a tap on the bar in the preview, edits them as you watch." : "“Add at …” under the map puts one at the play head."}`),
       endsAtBend ? null : movesOn,
       endsAtBend ? null : (shot = shotField(leg, index, lead ?? leg, leadIndex, actions, () => stops.refresh())),
-      actions.freeView() ? angleFields(leg, index, actions, inherits) : null),
+      actions.freeView() ? angleFields(leg, index, actions, inherits) : null,
+      later.element),
     group("Timing",
       field("Marker motion", curveChip({ label: "Marker motion", title: "How the marker speeds up and slows down along this leg", get: () => leg.easing, set: (curve) => { leg.easing = curve ?? "ease"; look(); } })),
       waits),
@@ -583,7 +592,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
       field("Teams close together", inherits(select("overlap", [["auto", `Video (${OVERLAP_NAMES[actions.videoLegDefaults().overlap]})`], ["group", OVERLAP_NAMES.group], ["side", OVERLAP_NAMES.side], ["combine", OVERLAP_NAMES.combine]])), true),
       actions.pointsOn() ? pointsField(leg, index, actions) : null) : null,
   );
-  legRefreshers.add({ root, run: () => { stops.refreshNotes(); moves.refreshNotes(); waits.refreshNote(); zoomSpeed.refresh(); arrivalZoom?.refresh(); movesOn.hidden = leg.hold >= MOVE_ON; drawPause(); drawValue(); } });
+  legRefreshers.add({ root, run: () => { stops.refreshNotes(); moves.refreshNotes(); waits.refreshNote(); zoomSpeed.refresh(); arrivalZoom?.refresh(); later.refresh(); movesOn.hidden = leg.hold >= MOVE_ON; drawPause(); drawValue(); } });
   return Object.assign(root, { pauseItem, eventItem });
 }
 
@@ -680,6 +689,23 @@ function emojiField(icon: HTMLInputElement, actions: ItineraryActions) {
         " ", h("button", { type: "button", class: "link-button", on: { click: showSettings } }, "Marker settings")))));
 }
 
+/** "Use this camera for the 3 later Flight legs"; not there without any, or while they and this leg have only the video's. */
+function laterCameraButton(leg: Leg, index: number, actions: ItineraryActions) {
+  const button = h("button", { type: "button", class: "link-button shape-from", title: "View, zoom, zoom on arrival, motion and angle. Their other camera moves, detours and camera steps stay.",
+    on: { click: () => { if (button.getAttribute("aria-disabled") !== "true") actions.useCameraLater(index); } } });
+  const element = h("div", { class: "field-wide shape-from-field" }, button);
+  const refresh = () => {
+    const { later, other } = actions.laterCameras(index);
+    const legs = `${later === 1 ? "later" : `${later} later`} ${MODES[leg.mode].label} leg${later === 1 ? "" : "s"}`;
+    element.hidden = !later || (!other && !button.textContent);
+    button.setAttribute("aria-disabled", String(!other));
+    if (later) button.textContent = other ? `Use this camera for the ${legs} too` : `The ${legs} ${later === 1 ? "has" : "have"} this camera too`;
+    if (!other && element.hidden) button.textContent = "";
+  };
+  refresh();
+  return { element, refresh };
+}
+
 /** "Too fast for zoom 10: shows 7.2", with the way out for every leg; hidden while the zoom shows. */
 function speedNote(actions: ItineraryActions, get: () => { wanted: number; shown: number } | null) {
   const words = h("span");
@@ -692,9 +718,6 @@ function speedNote(actions: ItineraryActions, get: () => { wanted: number; shown
   };
   return { element, refresh };
 }
-
-/** The camera move that zooms on arrival, if the leg has one. */
-const zoomOnArrival = (leg: Leg) => leg.keys.find((key) => key.at >= 1 && key.zoom !== null) ?? null;
 
 /** Follow camera: a zoom that is reached as the marker arrives, e.g. in on the airport: the camera move at 100 % of the leg. */
 function arrivalZoomField(leg: Leg, index: number, actions: ItineraryActions, movesChanged: () => void) {
@@ -734,10 +757,7 @@ function arrivalZoomField(leg: Leg, index: number, actions: ItineraryActions, mo
     const key = current();
     let said = "";
     if (!box.checked) {
-      // A place it only goes on looking at, from the move before, isn't a move.
-      const same = key?.look && JSON.stringify(leg.keys[leg.keys.indexOf(key) - 1]?.look) === JSON.stringify(key.look);
-      if (key && !key.angle && (!key.look || same)) drop(leg.keys, key);
-      else if (key) key.zoom = null;
+      dropArrivalZoom(leg);
       // The pause that came along goes too, as far as nothing else needs it.
       said = actions.fitPause(index);
       if (!said && leg.autoPause) said = `The pause of ${leg.hold} s stays for the ${leg.event ? "event" : "camera after arriving"}.`;
@@ -1304,11 +1324,27 @@ function legBody(team: Team, leg: Leg, index: number, states: LegStates, actions
     run ? h("p", { class: "hint leg-run-note" }, `Part of one leg from ${run.from} to ${run.to} through bend points: its look, camera and motion apply to all of it${run.endsAtBend ? ", and it pauses only at the end" : ""}.`) : null,
     h("p", { class: noteClass, "data-leg-note": index, role: "status" }, note, states.failed.has(index) ? " " : null, states.failed.has(index) ? retryButton() : null),
     leg.mode === "gpx" ? h("label", { class: "file-button" }, gpxInput, leg.track ? `GPX loaded (${leg.track.length} points) · replace` : "Load GPX track for this leg") : null,
+    leg.mode === "gpx" && leg.track ? trackStopButton(index, actions) : null,
     h("div", { class: "leg-info" }, h("div", { class: "leg-info-item" }, h("span", { class: "field-label" }, times ? "Times" : "Duration"), duration), body.pauseItem, body.eventItem(),
       editTarget("look", h("div", { class: "leg-info-item leg-look" }, h("span", { class: "field-label" }, "Map look"), lookField, lookHidden, lookFold))),
     opener,
     drawer,
   );
+}
+
+/**
+ * "Make a stop on the track": the summit of a way up and down in one file. A menu, because a finger doesn't hit a summit
+ * on the map: the track's highest (or farthest) place, and where the play head is.
+ */
+function trackStopButton(index: number, actions: ItineraryActions) {
+  const button = h("button", { type: "button", class: "track-stop-button", "aria-haspopup": "menu", on: { click: () => {
+    const places = actions.trackStops(index);
+    showMenu(button, [
+      ...places.map(({ label, detail, add }): MenuItem => ({ label, detail, icon: icon("place", 18), action: add })),
+      { label: "", detail: `Anywhere else: ${previewCovers() ? "stop the preview there, then Add → Stop here; or hold a finger on the track on the map" : "move the play head there, or right-click the track on the map"}.`, icon: icon("info", 16) },
+    ], "Cuts this leg in two", { start: true });
+  } } }, icon("place", 18), "Make a stop on the track");
+  return button;
 }
 
 /** Whether the leg cards show how the look changes (kept for the next leg). */

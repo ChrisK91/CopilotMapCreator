@@ -7,6 +7,7 @@ import {
   orbitMotion, orbitNeed, orbitPause, orbitSpeedText, orbitStayFor, orbitTurnBack, orbitUnwind, reconcileStops, orbitWait, setOrbit, stopFlyOut, turnSide,
 } from "../../../src/model/cameraStops";
 import { fitCircle, fitPause, settlePauses } from "../../../src/model/pause";
+import { laterCameras, useCameraLater } from "../../../src/model/laterCamera";
 import type { CameraKey, CameraStop, Leg } from "../../../src/model/types";
 import { defaultLeg } from "../../../src/model/modes";
 
@@ -335,5 +336,35 @@ describe("move span", () => {
     expect(span.from).toBeCloseTo(0.2);
     expect(span.to).toBeCloseTo(0.6);
     expect(span.points).toHaveLength(2);
+  });
+});
+
+describe("this leg's camera for later legs", () => {
+  it("goes to later legs of the same travel mode, with the zoom on arrival and its pause; their own moves, detours and steps stay", () => {
+    const project = emptyProject();
+    const team = project.teams[0];
+    const stops = Array.from({ length: 6 }, (_, i) => createStop(`S${i}`, 47 + i, 11));
+    project.stops.push(...stops);
+    team.stopIds = stops.map((stop) => stop.id);
+    team.legs = [defaultLeg("flight"), defaultLeg("flight"), defaultLeg("walk"), defaultLeg("flight"), defaultLeg("flight")];
+    const [early, source, walk, later, last] = team.legs;
+    expect(laterCameras(project, team, 1)).toEqual({ later: 2, other: 0 });
+    Object.assign(source, { camera: "follow", zoom: 6, curve: "gentle", flowing: true, blend: 0.35, angle: { pitch: 40, bearing: 30 }, keys: [{ ...key(0.4), zoom: 7 }, { ...key(1), zoom: 10, angle: null, look: null, seconds: 4, anchor: "end" }] });
+    const detour = { ...orbit(2), at: 0.5 };
+    Object.assign(later, { keys: [{ ...key(0.3), zoom: 5, look: null }], cameraStops: [detour], shot: { kind: "trip", name: "", bounds: null }, hold: 2 });
+    last.keys = Array.from({ length: MAX_CAMERA_KEYS }, (_, i) => ({ ...key(0.1 * (i + 1)), zoom: 5, look: null }));
+    expect(laterCameras(project, team, 1)).toEqual({ later: 2, other: 2 });
+    expect(useCameraLater(project, team, 1)).toEqual({ changed: 2, full: 1 });
+    expect(later).toMatchObject({ camera: "follow", zoom: 6, curve: "gentle", flowing: true, blend: 0.35, angle: { pitch: 40, bearing: 30 }, cameraStops: [detour], shot: { kind: "trip" }, hold: 5 });
+    expect(later.keys.map(({ at, zoom, seconds }) => [at, zoom, seconds])).toEqual([[0.3, 5, undefined], [1, 10, 4]]);
+    expect(later.angle).not.toBe(source.angle);
+    expect(last.keys).toHaveLength(MAX_CAMERA_KEYS);
+    for (const other of [early, walk]) expect(other).toMatchObject({ camera: "auto", zoom: null, keys: [] });
+    // Back to the video's camera: the zoom on arrival and what it added to the pause go, too.
+    Object.assign(source, { ...defaultLeg("flight"), keys: [] });
+    useCameraLater(project, team, 1);
+    expect(later).toMatchObject({ camera: "auto", zoom: null, angle: null, hold: 2 });
+    expect(later.keys).toHaveLength(1);
+    expect(laterCameras(project, team, 1)).toEqual({ later: 2, other: 0 });
   });
 });

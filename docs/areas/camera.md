@@ -10,6 +10,7 @@ The route camera: the video-wide camera that legs inherit, leg cameras (follow, 
 - **Camera steps** (*After arriving*) show an area or the whole trip during the pause at the end of a leg.
 - **A pause holds the camera**; it moves on to the next leg in the pause's last 2 seconds. Without a pause it does so over the end of the leg (*Moves on*).
 - The camera follows one team or keeps all teams in view; with all teams in view, each leg's camera still widens the frame, and tilt and turn stay the video's (the UI says so).
+- ***Use this camera for the … later … legs too*** (a leg's Camera tab): view, zoom, zoom on arrival, motion, moving on and angle for every later leg with the same travel mode (`model/laterCamera.ts`). Their other moves, detours and camera steps stay, and a fixed view looks at each leg's own place.
 - **Fast legs:** a following camera zooms out when the map would scroll too fast; "Keep my zoom" turns it off. Before a much slower leg, or with a zoom on arrival, it lands on the zoom that was set. Where a zoom can't show, the leg says so ("Too fast for zoom 10: shows 7.2") and offers *Keep my zoom for all legs*.
 - **Start view** (Opening & ending → *Opening starts on* → *Use the map's view*): the opening starts on your view instead of the whole trip. It needs an opening.
 - **Ending shows** (Opening & ending; phones: the preview's *Ending* card): *Automatic*, *Turning globe* (globe only), *The map's view* or *The last stop*, all with the distance card.

@@ -68,6 +68,9 @@ describe("GPX", () => {
     expect(track.name).toBe("Alpine hike");
     expect(track.points).toHaveLength(5);
     expect(track.points[0]).toEqual([47, 11]);
+    expect(track.top).toBeUndefined();
+    const heights = [900, 1500, 1200].map((ele, i) => `<trkpt lat="${47 + i}" lon="11"><ele>${ele}</ele></trkpt>`).join("");
+    expect(parseGpx(gpx(`<trk><trkseg>${heights}</trkseg></trk>`)).top).toEqual([48, 11]);
   });
   it("falls back to route points, then way points, and to a default name", () => {
     expect(parseGpx(gpx(`<rte>${pts("rtept", 3)}</rte>`)).points).toHaveLength(3);

@@ -11,8 +11,8 @@ import { mountCameraMotion } from "../view/curvePicker";
 import { exampleProject } from "../model/example";
 import { rememberPaths } from "../services/routing";
 import { addTracks, joinTracks, parseGpx, sortTracks, MAX_GPX_BYTES, type Track } from "../model/gpx";
-import { changeMode, defaultLeg } from "../model/modes";
-import { ARROW_STEADY, createStop, createTeam, joinOptions, joinTeam, legKey, moveStopInTeam, removeStopFromTeam, MARKER_FINE, MAX_PICTURES, MAX_STOP_PHOTOS, MAX_STOPS, newId, pruneStops, removeTeam, stopById, syncSharedLeg, teamStops, usesShape } from "../model/project";
+import { changeMode, defaultLeg, MODES } from "../model/modes";
+import { ARROW_STEADY, createStop, createTeam, joinOptions, joinTeam, legKey, moveStopInTeam, removeStopFromTeam, MARKER_FINE, MAX_CAMERA_KEYS, MAX_PICTURES, MAX_STOP_PHOTOS, MAX_STOPS, newId, pruneStops, removeTeam, stopById, syncSharedLeg, teamStops, usesShape } from "../model/project";
 import { onPlayhead, pictures, pictureView, playhead } from "../model/playhead";
 import { activeTeam, allRoutePoints, notify, onChange, photosEnabled, store, teamsEnabled, type Change } from "../model/store";
 import type { Leg, LegMode, Project, Stop, Team, LatLng } from "../model/types";
@@ -70,6 +70,8 @@ import { absorb, nameStep, settle } from "./history";
 import { setupLengths } from "./lengths";
 import { legTimes, openTimes, refreshTimesPanel } from "./legTimes";
 import { setupMapItems } from "./mapItems";
+import { laterCameras, useCameraLater } from "../model/laterCamera";
+import { makeTrackStop, noTrackStop, playheadOnTrack, trackPlace } from "./trackStop";
 
 const project = () => store.project;
 const clockMode = () => project().timing.mode === "clock";
@@ -179,7 +181,7 @@ function insertStop(teamIndex: number, legIndex: number, lat: number, lng: numbe
   const clicked = project().teams[teamIndex];
   if (!clicked?.legs[legIndex]) return;
   if (clicked.legs[legIndex].mode === "gpx") {
-    setStatus("GPX legs follow their track and can't be split.");
+    setStatus("A GPX leg follows its track, so it can't be bent. Right-click the track to make a stop on it.");
     return;
   }
   if (project().stops.length >= MAX_STOPS) return;
@@ -238,12 +240,14 @@ async function readGpx(file: File) {
 
 async function loadLegGpx(legIndex: number, file: File) {
   try {
-    const { points } = await readGpx(file);
+    const { points, top } = await readGpx(file);
     const team = activeTeam();
     const stops = teamStops(project(), team);
     const leg = team.legs[legIndex];
     changeMode(leg, "gpx");
     leg.track = points;
+    if (top) leg.top = top;
+    else delete leg.top;
     syncSharedLeg(project(), team, legIndex);
     // The stops move to the ends of the track so the route stays connected.
     [stops[legIndex].lat, stops[legIndex].lng] = points[0];
@@ -1026,6 +1030,29 @@ export function setupEditor() {
       notify("route");
     },
     loadGpx: loadLegGpx,
+    trackStops(index) {
+      const t = store.activeTeam;
+      const leg = activeTeam().legs[index];
+      const open = (share: number, name?: string) => () => {
+        const made = makeTrackStop(t, index, share, name);
+        if (!made) return;
+        showAt(made.time);
+        // The leg to it: its pause and "After arriving" are what comes next.
+        openInList(t, { kind: "leg", index });
+      };
+      const place = trackPlace(leg);
+      const now = playheadOnTrack(t, index, playhead.time);
+      return [
+        ...(place ? [{ label: place.label, detail: `${place.km.toFixed(1)} km from the start${place.label === "Turning point" ? ": the farthest place from there" : ""}`, add: open(place.share, place.label) }] : []),
+        ...(now !== null ? [{ label: "At the play head", detail: `${Math.round(now * 100)}\u00a0% of the way · ${saysTime(playhead.time)}`, add: open(now) }] : []),
+      ];
+    },
+    laterCameras: (index) => laterCameras(project(), activeTeam(), index),
+    useCameraLater(index) {
+      const { changed, full } = useCameraLater(project(), activeTeam(), index);
+      setStatus(`${changed} later ${MODES[activeTeam().legs[index].mode].label} leg${changed === 1 ? " has" : "s have"} this camera now.${full ? ` ${full} already had ${MAX_CAMERA_KEYS} camera moves, so without the zoom on arrival.` : ""}`, true);
+      notify("look");
+    },
     findArea: async (query) => {
       const place = await lookupPlace(query);
       // Without an outline from the search, a small area around the place.
@@ -1333,7 +1360,7 @@ export function setupEditor() {
   /** A phone's preview: the item is picked on the bar, which shows its team. */
   function pickOnPhone(team: number, leg: number, kind: string, index: number) {
     if (team !== store.activeTeam) teamActions.select(team);
-    pickOnBar({ team, id: kind === "look" ? `look:${index}` : `${kind}:${legRuns(project(), project().teams[team])[leg]?.first ?? leg}:${index}` });
+    pickOnBar({ team, id: kind === "leg" ? `leg:${legRuns(project(), project().teams[team])[leg]?.first ?? leg}` : kind === "look" ? `look:${index}` : `${kind}:${legRuns(project(), project().teams[team])[leg]?.first ?? leg}:${index}` });
   }
   /** A mark on the bar: its card, and the moment the video shows it. */
   function pickMark(mark: TimelineMark, keyboard: boolean) {
@@ -1609,7 +1636,15 @@ export function setupEditor() {
     const way = wayOn(project(), timeline, route, t, index);
     if (!way) return [];
     const [from, to] = [route.legStarts[index], route.legStarts[index + 1]];
-    const spot = route.nearest([lat, lng], null, editorMap.map.getZoom(), from, to);
+    const zoom = editorMap.map.getZoom();
+    let spot = route.nearest([lat, lng], null, zoom, from, to);
+    // Up and down the same way: the pass the play head is on, while it is on the open leg.
+    if (open >= 0) {
+      const { legIndex: on, progress } = timeline.team(t, playhead.time).moment;
+      const near = on === index ? route.nearest([lat, lng], progress, zoom, from, to) : spot;
+      const [a, b] = [spot, near].map((at) => editorMap.map.project([...route.pointAt(at)].reverse() as [number, number]));
+      if (Math.hypot(a.x - b.x, a.y - b.y) <= 10) spot = near;
+    }
     const first = legRuns(project(), project().teams[t])[index].first;
     const time = timeAtSpot(project(), timeline, way, t, first, spot);
     const now: Now = { at: time, part: null, time, view: null, team: t };
@@ -1628,6 +1663,11 @@ export function setupEditor() {
     const there = (label: string, kind: "wait" | "move", k: number) => items.push({ icon: icon(kind === "wait" ? "hourglass_empty" : "videocam", 18), label: `${label} ${k + 1}`, detail: "Here already: open its card", action: () => show({ team: t, leg: first, kind, index: k, time }) });
     if (wait.spot && wait.spot.inWait !== null) there("Wait", "wait", wait.spot.inWait);
     if (move.spot?.key) there("Camera move", "move", project().teams[t].legs[first].keys.indexOf(move.spot.key));
+    const share = (spot - from) / Math.max(1e-9, to - from);
+    if (project().teams[t].legs[index].track && !noTrackStop(t, index, share)) items.unshift({
+      icon: icon("place", 18), label: "Make a stop here", detail: `Cuts the track in two at ${at}`,
+      action: () => { markTip("map-menu"); const made = makeTrackStop(t, index, share); if (made) { showAt(made.time); openInList(t, { kind: "leg", index }, false); } },
+    });
     const why = reasons(now, move, wait, { adds: [] });
     if (why) items.push({ label: "", detail: why, icon: icon("info", 16) });
     return items;
@@ -1658,7 +1698,8 @@ export function setupEditor() {
         items.push({ icon: "↳", label: `Add after ${nameAt(after)}`, action: () => { here(); addStopHere(lat, lng, after, renamed); } });
       }
       if (near?.kind === "leg") {
-        items.push({ icon: "○", label: "Bend the route here", detail: "The route passes this point; no stop, no pause", action: () => { here(); insertStop(near.teamIndex, near.legIndex, lat, lng); } });
+        // (A GPX leg follows its track: it can get a stop there, below, but no bend.)
+        if (project().teams[near.teamIndex].legs[near.legIndex].mode !== "gpx") items.push({ icon: "○", label: "Bend the route here", detail: "The route passes this point; no stop, no pause", action: () => { here(); insertStop(near.teamIndex, near.legIndex, lat, lng); } });
         items.push(...momentItems(near, lat, lng));
       }
     }

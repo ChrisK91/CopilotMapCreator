@@ -7,7 +7,7 @@ import { h, removeButton, stepper } from "../view/dom";
 import { icon } from "../view/icons";
 import { isStyle, pickedLook, SAVED, sayPictureLimits, STYLE } from "../view/lookField";
 import { showMenu, showPanel, type MenuItem } from "../view/popover";
-import { detourOffer, dropLook, dropSwitch, followFrom, followHere, lookFrom, looksHere, moveOffer, pointsHere, reasons, waitOffer, whereOf, type Add, type Item, type Now } from "./moment";
+import { detourOffer, dropLook, dropSwitch, followFrom, followHere, lookFrom, looksHere, moveOffer, pointsHere, reasons, trackStopOffer, waitOffer, whereOf, type Add, type Item, type Now } from "./moment";
 import { savedStyles } from "./style";
 
 // "Add at 0:27.2" in the dock (phones: "Add" in the preview): everything that can go at the play head, and what is
@@ -59,7 +59,7 @@ export function openAddMenu(anchor: HTMLElement, hooks: AddMenuHooks) {
     const item = offer.run();
     if (item) hooks.show(item);
   } });
-  items.push(...[...move.adds, ...wait.adds, ...detour.adds].map(add));
+  items.push(...[...move.adds, ...wait.adds, ...detour.adds, ...trackStopOffer(now).adds].map(add));
 
   const follow = followHere(now);
   if (follow) {

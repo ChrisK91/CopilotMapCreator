@@ -5,6 +5,7 @@ Keyframed camera moves on a following leg (`leg.keys`) and waits along a leg (`l
 ## Requirements
 
 - **Camera moves** (a following leg's "Camera moves" cards): at a point of the leg the camera eases to a new zoom, angle (Free 3D) or place to look at, from the move before, and holds after the last. Looking at a place lets the marker leave the frame.
+- A move at 0 % only holds a place to look at, from before a cut GPX track (editor.md).
 - A move at 100 % happens on arrival: *Zoom on arrival* in the leg's Camera tab makes one (camera.md).
 - Camera moves show as ticks on the timeline; in the close-up of a leg moves and waits can be dragged (timeline.md → Dragging in the close-up).
 - **Use this view** (on a move's card, also in a phone's preview): sets the move to what the picture shows, the map or the video: its zoom, in Free 3D tilt and turn, and with *A place…* its middle. In a phone's preview **Follows marker | Looks here** switches whether the move looks at the middle of that view (a place) or stays on the marker. Tilt, turn and zoom ease together.
