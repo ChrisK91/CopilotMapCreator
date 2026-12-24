@@ -7,7 +7,6 @@ Feature ideas and open work, roughly by area. Nothing here is promised; the owne
 - **Tilting while circling a stop.** A circle (🔄) turns at the tilt the camera has; changing the tilt during it is still open (a place stop in Free 3D can have its own tilt).
 - **Pick a place by name for the start.** The opening can start on the map's view (Opening & ending → Opening starts on); searching a place for it, with a name, is still open.
 - **Place search for a camera detour's view** (desktop, expert). A detour's view is set with "Use this view" or by dragging its frame on the map (*Items*); searching for a place to look at, as a leg's *Area* does, is still open.
-- **Easing for zooms at the end of a leg** (for later). Moving on to the next leg already has a length (20 % of the leg by default, 5–50 %; in a pause its last 2 s) and a curve, per video or leg. Check frame by frame why the zoom still feels abrupt there, for example on short legs, where that share is only a moment, or when the two legs' zooms differ a lot.
 
 ## Editor and timeline
 
