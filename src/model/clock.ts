@@ -2,7 +2,7 @@ import { endingSeconds } from "./ending";
 import { legKm } from "./geo";
 import { waitedProgress } from "./waits";
 import { Route } from "./Route";
-import { blendCurve, momentAt, totalDuration, type Moment } from "./timeline";
+import { momentAt, moveOn, totalDuration, type Moment } from "./timeline";
 import { legRuns, singleRuns, type Run } from "./runs";
 import type { LatLng, Leg, LegMode, Project, Team } from "./types";
 
@@ -18,9 +18,6 @@ export const dayOf = (minutes: number) => Math.floor(minutes / DAY);
 export const DEFAULT_START = 9 * 60;
 /** A quiet stretch never takes longer than this in the video when skipping is on (seconds). */
 const QUIET_MAX = 0.8;
-/** Share of a leg's travel used to move the camera on when no wait follows. */
-const BLEND_SHARE = 0.2;
-
 /** Rough average speeds (km/h) for estimates; flights add time for getting on and off. */
 const SPEED: Record<LegMode, number> = { road: 65, bike: 16, walk: 4.5, rail: 90, flight: 650, boat: 25, line: 40, gpx: 12 };
 const EXTRA_MINUTES: Partial<Record<LegMode, number>> = { flight: 60, boat: 10 };
@@ -287,11 +284,6 @@ export function buildTimeline(project: Project, routes: Route[], paths: LatLng[]
   };
 }
 
-const smooth = (t: number) => {
-  const x = Math.max(0, Math.min(1, t));
-  return x * x * (3 - 2 * x);
-};
-
 type MainTimeline = Omit<Timeline, "phase">;
 const NO_ROUTE = new Route([]);
 
@@ -352,22 +344,23 @@ function buildMainTimeline(project: Project, routes: Route[], paths: LatLng[][][
         let k = run.first;
         while (k < run.last && reached >= times[k].arrive) k += 1;
         const legT = Math.max(0, Math.min(1, (reached - times[k].depart) / Math.max(1e-6, times[k].arrive - times[k].depart)));
-        // Without a wait at the next stop, the camera moves on during the last part of the leg.
-        const share = legs[run.last].blend ?? project.video.camera.blend;
-        const blend = next && next.depart <= arrive ? blendCurve((raw - (1 - share)) / share, legs[run.last].curve ?? project.video.camera.blendCurve) : 0;
+        // Without a wait at the next stop (or a very short one), the camera moves on during the last part of the leg.
+        const [from, to] = [map.toVideo(depart), map.toVideo(arrive)];
+        const blend = next ? moveOn(time - from, to - from, map.toVideo(next.depart) - to, legs[run.last], project.video.camera) : 0;
         return {
-          moment: { time, legIndex: k, legT, progress: at(k) + (at(k + 1) - at(k)) * legT, blend, elapsed: time - map.toVideo(depart), run: { first: run.first, last: run.last, t: lead.waits.length ? Math.max(0, raw) : eased, next: nextRun, raw: Math.max(0, raw), seconds: map.toVideo(arrive) - map.toVideo(depart) } },
+          moment: { time, legIndex: k, legT, progress: at(k) + (at(k + 1) - at(k)) * legT, blend, elapsed: time - from, run: { first: run.first, last: run.last, t: lead.waits.length ? Math.max(0, raw) : eased, next: nextRun, raw: Math.max(0, raw), seconds: to - from } },
           waiting: null,
         };
       }
       i = run.last;
       if (next && trip < next.depart) {
-        // Waiting at the stop between leg i and i + 1; the camera moves on during the wait.
-        const from = map.toVideo(arrive);
-        const until = map.toVideo(next.depart);
-        const blend = blendCurve((time - from) / Math.max(1e-6, until - from), legs[run.last].curve ?? project.video.camera.blendCurve);
+        // Waiting at the stop between leg i and i + 1: the camera holds, then moves on.
+        const [start, from, until] = [depart, arrive, next.depart].map((minutes) => map.toVideo(minutes));
+        const blend = moveOn(time - start, from - start, until - from, legs[run.last], project.video.camera);
+        const pause = Math.min(1, (time - from) / Math.max(1e-6, until - from));
         return {
-          moment: { time, legIndex: i, legT: 1, progress: at(i + 1), blend, pause: Math.min(1, (time - from) / Math.max(1e-6, until - from)), run: { first: run.first, last: run.last, t: 1, next: nextRun } },
+          // (`raw` and `seconds` too: camera moves that take their own time are measured in the leg's.)
+          moment: { time, legIndex: i, legT: 1, progress: at(i + 1), blend, pause, elapsed: time - start, run: { first: run.first, last: run.last, t: 1, next: nextRun, raw: 1, seconds: from - start } },
           waiting: next.depart - trip,
         };
       }

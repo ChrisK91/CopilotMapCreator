@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { expect, it, vi } from "vitest";
+import { beforeAll, expect, it, vi } from "vitest";
 import { themeFromPreset } from "../../../src/model/themes";
 import { lookKeys } from "../../../src/view/ink";
 import { straightTrip } from "../../fixtures/trip";
@@ -21,14 +21,21 @@ vi.mock("maplibre-gl", () => {
     getPitch() { return 0; }
     getBearing() { return 0; }
     getCenterElevation() { return 0; }
-    project() { return { x: 0, y: 0 }; }
+    /** Where the ground is on screen, and what the map says once it has come to rest. */
+    ground = { x: 0, y: 0 };
+    project() { return this.ground; }
+    idle = () => {};
+    on(event: string, run: () => void) { if (event === "idle") this.idle = run; }
   }
   return { Map, addProtocol: () => {} };
 });
+// An icon without a real canvas.
+vi.mock("../../../src/view/images", async (original) => ({ ...await original<object>(), iconCanvas: () => document.createElement("canvas"), preloadImages: () => {} }));
 vi.mock("../../../src/view/overlay", () => ({ drawOverlay: () => {} }));
 
+beforeAll(() => { HTMLCanvasElement.prototype.getContext = (() => ({ clearRect() {}, setTransform() {} })) as never; });
+
 it("a restyle keeps the looks and the levels of the frame that shows", async () => {
-  HTMLCanvasElement.prototype.getContext = (() => ({ clearRect() {}, setTransform() {} })) as never;
   const { Stage } = await import("../../../src/view/Stage");
   const { project, team } = straightTrip([4, 4]);
   project.video.intro = 0;
@@ -49,4 +56,18 @@ it("a restyle keeps the looks and the levels of the frame that shows", async () 
   expect(map.state[lookKeys(1).share], "the style starts at its own state").not.toBe(0.5);
   map.waiting.forEach((run) => run());
   expect(map.state).toEqual(shown);
+});
+
+it("the marker goes with ground that arrives after its frame", async () => {
+  const { Stage } = await import("../../../src/view/Stage");
+  const { project } = straightTrip([4, 4]);
+  const stage = new Stage(document.createElement("div"));
+  const map = stage.map as unknown as { ground: { x: number; y: number }; idle: () => void };
+  map.ground = { x: 100, y: 300 };
+  stage.render(trip(project).frame(5));
+  expect(stage.root.dataset.markerAt).toBe("100.00,300.00");
+  // A jump to a tilted view while paused: its terrain comes in now, and no other frame is drawn after it.
+  map.ground = { x: 100, y: 185 };
+  map.idle();
+  expect(stage.root.dataset.markerAt).toBe("100.00,185.00");
 });

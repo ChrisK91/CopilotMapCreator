@@ -1,15 +1,17 @@
 import type { Timeline } from "../model/clock";
 import { buildTimeline } from "../model/clock";
 import { cameraTeam, insertKey, moveSpot, waitSpot, type MoveSpot, type WaitSpot } from "../model/cameraKeys";
-import { insertStop, newOrbit, replaceShot, STOP_FLY, STOP_HOLD, stopSpot, timedStops, ZOOM_STOP, type StopSpot } from "../model/cameraStops";
+import { fitStay, insertStop, newOrbit, replaceShot, STOP_FLY, STOP_HOLD, stopSpot, timedStops, ZOOM_STOP, type StopSpot } from "../model/cameraStops";
 import { followAt, tidySwitches } from "../model/follow";
 import { LOOKS_APART, lookIn, lookPlan, lookShown, lookWords, MAIN_LOOK, MAX_LOOK_MOMENTS, noMap } from "../model/looks";
 import type { Part } from "../model/parts";
 import type { PictureView } from "../model/playhead";
 import { MAX_AWARDS, timedAwards } from "../model/points";
-import { MAX_CAMERA_KEYS, stopById } from "../model/project";
-import { syncRun } from "../model/runs";
+import { MAX_CAMERA_KEYS, stopById, stopsClash } from "../model/project";
+import { legRuns, syncRun } from "../model/runs";
 import { notify, store } from "../model/store";
+import { fitCircle, fitPause } from "../model/pause";
+import { MOVE_ON } from "../model/timeline";
 import type { CameraStop } from "../model/types";
 import { editWaits, nextWait, waitTimes } from "../model/waits";
 import { drop, setStatus } from "../view/dom";
@@ -17,6 +19,7 @@ import type { IconName } from "../view/icons";
 import type { CardKind } from "../view/itemCard";
 import { dropUntouched } from "../view/lookField";
 import { savedStyles } from "./style";
+import { makeTrackStop, noTrackStop, playheadOnTrack } from "./trackStop";
 
 // What can be added at a moment of the video, and why not: camera moves, waits, detours, camera switches, map looks
 // and points. "Add at 0:27.2" (phones: "Add" in the preview; controller/addMenu.ts) and the map's menu offer them.
@@ -41,7 +44,7 @@ export interface Item {
   team: number;
   leg: number;
   /** A map look is the video's: `index` is its number in `video.lookMoments`. */
-  kind: CardKind | "look";
+  kind: CardKind | "look" | "leg";
   index: number;
   /** The moment to show it at, in seconds of the whole video. */
   time: number;
@@ -149,44 +152,81 @@ export function detourOffer(now: Now): Offer<Extract<StopSpot, { ok: true }>> {
   const add = (stop: CameraStop): Item | null => {
     const added = insertStop(leg, stop);
     if (!added) return null;
+    // A circle makes the marker wait for it.
+    const note = fitCircle(project, team, spot.leg, added, timelineNow().schedules?.[spot.team] ?? null) || undefined;
     syncRun(project, team, spot.leg);
     changed();
     const index = leg.cameraStops.indexOf(added);
     // Shown while it holds, so its view is on screen.
     const timed = timedStops(project, timelineNow()).find((other) => other.team === spot.team && other.leg === spot.leg && other.index === index);
-    return { team: spot.team, leg: spot.leg, kind: "detour", index, time: timed ? timed.start + timed.flyIn + 0.02 : now.time };
+    return { team: spot.team, leg: spot.leg, kind: "detour", index, time: timed ? timed.start + timed.flyIn + 0.02 : now.time, note };
+  };
+  /**
+   * The same in a pause: its stay fits in, or the pause gets longer (not on the trip clock, whose times say how long
+   * it is). A zoom on the marker is over before the camera moves on; a view elsewhere can fly back meanwhile.
+   */
+  const addFitted = (stop: CameraStop, least: number): Item | null => {
+    if (spot.pause === null) return add(stop);
+    const last = legRuns(project, team)[spot.leg].last;
+    const movesOn = stop.view.look === "marker" && last < team.legs.length - 1;
+    const fit = fitStay(spot.pause, stop.hold, least, spot.endsVideo ? stop.flyOut : movesOn ? MOVE_ON : 0);
+    const clock = project.timing.mode === "clock";
+    const hold = fit.lengthen !== null && clock ? Math.max(0.5, stop.hold - (fit.lengthen - spot.pause)) : fit.hold;
+    if (fit.lengthen !== null) fitPause(project, team, spot.leg, fit.lengthen);
+    const item = add({ ...stop, hold: round(hold, 1) });
+    if (item && fit.lengthen !== null && !clock) setStatus(`The pause is now ${team.legs[last].hold} s, so that the detour fits in.`, true);
+    return item;
   };
   const followsOne = project.teams.length < 2 || project.teams.some((other) => other.id === followAt(project.video, now.time).to);
   const { pause } = spot;
   const { view } = now;
+  // The camera circles a stop while the marker waits there, starting on arrival: offered in the pause, and just before
+  // the arrival (not on the trip clock, whose times say how long the marker waits).
+  const circles = pause !== null || (spot.at >= 0.95 && project.timing.mode === "seconds" && !leg.cameraStops.some((stop) => stopsClash(stop.at, 1)));
   const flat = project.video.view3d.mode === "2d";
   // Zooming on the marker and circling need the camera on one team: hidden otherwise, the reason says why.
   const notes = [
     ...(followsOne ? [] : [pause !== null ? "Zoom in and Circle need one team in view: choose it in Follow." : "Zoom in needs one team in view: choose it in Follow."]),
-    ...(followsOne && pause !== null && flat ? ["Flat video: the camera pushes in instead of circling."] : []),
+    ...(followsOne && circles && flat ? ["Flat video: the camera pushes in instead of circling."] : []),
   ];
   const adds: Add[] = [];
   if (view) adds.push({
     icon: "alt_route", label: "Hold this view", detail: `The camera goes to what you see for ${STOP_HOLD} s, then back`,
-    run: () => add({ at: spot.at, hold: STOP_HOLD, flyIn: STOP_FLY, flyOut: STOP_FLY,
-      view: { look: "place", center: [round(view.center[0], 6), round(view.center[1], 6)], zoom: round(view.zoom, 2), pitch: round(view.pitch, 1), bearing: round(view.bearing, 1) } }),
+    run: () => addFitted({ at: spot.at, hold: STOP_HOLD, flyIn: STOP_FLY, flyOut: STOP_FLY,
+      view: { look: "place", center: [round(view.center[0], 6), round(view.center[1], 6)], zoom: round(view.zoom, 2), pitch: round(view.pitch, 1), bearing: round(view.bearing, 1) } }, 2),
   });
   if (followsOne) adds.push({
     icon: "zoom_in", label: "Zoom in", detail: `Closer to the marker for ${ZOOM_STOP.hold} s, then back`,
-    run: () => add({ at: spot.at, hold: ZOOM_STOP.hold, flyIn: STOP_FLY, flyOut: STOP_FLY, view: { look: "marker", zoomBy: ZOOM_STOP.by } }),
+    run: () => addFitted({ at: spot.at, hold: ZOOM_STOP.hold, flyIn: STOP_FLY, flyOut: STOP_FLY, view: { look: "marker", zoomBy: ZOOM_STOP.by } }, 1),
   });
-  // Only while the marker waits at a stop: the camera circles it, starting on arrival.
-  if (followsOne && pause !== null) adds.push({
-    icon: "360", label: "Circle the stop", detail: "While the marker waits here, then back",
+  if (followsOne && circles) adds.push({
+    icon: "360", label: "Circle the stop", detail: pause === null ? "On arrival; adds the pause for it" : "While the marker waits here, then back",
     run() {
       // A camera step in the same pause would play under the circle: the circle replaces it.
       const replaced = replaceShot(project, team, spot.leg);
-      const item = add(newOrbit(project.video.view3d.mode, pause, spot.endsVideo));
-      if (replaced) setStatus(`The camera now circles the stop: it replaced the camera step (${replaced}).`, true);
-      return item;
+      const item = add(newOrbit(project.video.view3d.mode, pause ?? (team.legs[legRuns(project, team)[spot.leg].last].hold || null)));
+      const step = replaced ? `The camera now circles the stop: it replaced the camera step (${replaced}).` : "";
+      return item && { ...item, note: [step, item.note].filter(Boolean).join(" ") || undefined };
     },
   });
   return { spot, adds, why: notes.join(" ") || undefined };
+}
+
+/** A stop on the GPX track where the marker is then; nothing to say elsewhere: other legs get stops from the map. */
+export function trackStopOffer(now: Now): Offer {
+  const t = shownTeam(now);
+  const team = store.project.teams[t];
+  if (!team?.legs.length || phaseOf(now)) return { adds: [] };
+  const leg = timelineNow().team(t, now.time).moment.legIndex;
+  const share = playheadOnTrack(t, leg, now.time);
+  if (share === null) return { adds: [] };
+  const why = noTrackStop(t, leg, share);
+  if (why) return { adds: [], why };
+  return { adds: [{ icon: "place", label: "Stop here", detail: "Cuts the GPX track in two; the marker can wait here", run() {
+    const made = makeTrackStop(t, leg, share);
+    // Just before it gets there: a circle can be added right away.
+    return made && { team: t, leg, kind: "leg", index: 0, time: Math.max(0, made.time - 0.05), note: `“${made.stop.name}” is a stop now. Add → Circle the stop turns the camera round it.` };
+  } }] };
 }
 
 /** Who the camera follows at a moment, and the switch that is there (null: none yet); null with one team. */

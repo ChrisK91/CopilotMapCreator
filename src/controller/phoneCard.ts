@@ -1,8 +1,9 @@
 import { buildTimeline, type Timeline } from "../model/clock";
 import { CURVE_INFO, curveChip } from "../view/curvePicker";
 import { cameraElsewhere, whyUnseen } from "../model/itemMoment";
+import { applyCalm, calmSaid, movesHaste } from "../model/calmMoves";
 import { movePlay, moveSpan, takeView } from "../model/cameraKeys";
-import { fitOrbitBack, ORBIT_TURN, orbitBackText, orbitMotion, orbitNeed, timedStops, turnSide, mapTurnWords, ZOOM_STOP } from "../model/cameraStops";
+import { ORBIT_TURN, orbitBackText, orbitMotion, orbitNeed, pauseAt, setOrbit, setStopHold, timedStops, turnSide, mapTurnWords, ZOOM_STOP } from "../model/cameraStops";
 import { zoomName } from "../model/cameraPresets";
 import { cameraCurve } from "../model/easing";
 import { endingSeconds } from "../model/ending";
@@ -14,15 +15,17 @@ import { stopById } from "../model/project";
 import { legRuns, syncRun } from "../model/runs";
 import { notify, store } from "../model/store";
 import { autoLength, isAutoLength, lengthOf, lengthRange, placeOf, setLength, setPlace, setsOff, stepLength, stepPlace, waitMost, type LengthItem, type MarkItem } from "../model/timelineEdit";
+import { fitCircle } from "../model/pause";
 import { editWaits, gaveLonger, longerBy, nextWait, runSeconds, WAIT_NOTE, waitTimes, waitWords } from "../model/waits";
 import type { Project } from "../model/types";
 import { chooseEnding, drawEndingChoice, endingHint } from "../view/endingField";
-import { $, drop, h, removeButton, segmented, stepper } from "../view/dom";
+import { $, drop, h, removeButton, segmented, setStatus, stepper } from "../view/dom";
 import { icon, type IconName } from "../view/icons";
 import { dropUntouched, lookSelect } from "../view/lookField";
 import { moveStrip } from "../view/moveStrip";
 import { moveTiming } from "../view/moveTiming";
-import { capNote } from "../view/stopsField";
+import { frameSize } from "../view/scene";
+import { capNote, flatNote, orbitControls, orbitWaitWarning, showWarning } from "../view/stopsField";
 import { barPick, MARK_ICONS, markMoment, onBarPick, pickOnBar } from "../view/timelineBar";
 import { barSteps, DETOUR_KINDS, videoClock, type BarStep } from "../view/timelineMarks";
 import { largerScreenTip } from "../view/tips";
@@ -70,8 +73,8 @@ export function setupPhoneCard(root: HTMLElement, hooks: CardHooks) {
   const tip = h("div", { class: "tip phone-tip", role: "note", hidden: true });
   root.replaceChildren(box, tip);
 
-  /** What the card shows now; another item in its place, or another project object (undo, a file), needs new controls. */
-  let drawn: { id: string; team: number; project: unknown; item: object | null } | null = null;
+  /** What the card shows now; another item in its place, or another project object (undo, a file) or 3D mode (a circle's rows), needs new controls. */
+  let drawn: { id: string; team: number; project: unknown; mode: string; item: object | null } | null = null;
   /** Brings the values up to date in place, so the button under the finger stays. */
   let refreshers: (() => void)[] = [];
   /** What depends on the play head too. */
@@ -208,6 +211,23 @@ export function setupPhoneCard(root: HTMLElement, hooks: CardHooks) {
     /** The camera's zoom there, while the move doesn't change it. */
     const zoom = () => key.zoom ?? Math.round((pictures.video?.zoom ?? 8) * 2) / 2;
     const point = () => { const step = stepNow(); return step ? step.time : hooks.time(); };
+    // "Turns 150° in 0.4 s: very fast. Spread the moves."
+    const haste = h("p", { class: "hint hint-warn move-haste", role: "status" });
+    const hasteNow = () => movesHaste(store.project, timelineNow(), store.routes[t], t, first, frameSize(store.project));
+    const drawHaste = () => {
+      const { words, fix } = hasteNow();
+      showWarning(haste, { text: words[index] && `${words[index]} `, ...(fix ? { fix: { words: fix.label, after: ".", run: () => {
+        const now = hasteNow().fix;
+        if (!now) return;
+        settle();
+        applyCalm(store.project, t, first, now);
+        changed();
+        setStatus(calmSaid(now), true);
+        showItem();
+      } } } : {}) });
+    };
+    drawHaste();
+    refreshers.push(drawHaste);
     return {
       icon: "videocam", title: `Move ${index + 1} · ${legName(t, first)}`, panel: true,
       rows: [
@@ -216,7 +236,7 @@ export function setupPhoneCard(root: HTMLElement, hooks: CardHooks) {
         row("Zoom", number({ value: zoom(), min: 1, max: 18, step: 0.5, label: `Zoom of ${name}`, describe: zoomName, onChange: (value) => { key.zoom = value; edited(); } }, zoom)),
         more(() => CURVE_INFO[cameraCurve(leg, store.project.video.camera)].label.toLowerCase(), timingRow, row("Camera", looks), row("View", useView, taken), away, row("Motion", motion), strip),
       ],
-      notes: [unseen(t, "move", point)],
+      notes: [haste, unseen(t, "move", point)],
       remove: { label: `Remove ${name}`, run: () => { drop(leg.keys, key); edited(); } },
       play: () => movePlay(leg, key, seconds(), point()),
     };
@@ -264,7 +284,7 @@ export function setupPhoneCard(root: HTMLElement, hooks: CardHooks) {
       rows: [
         placeRow(() => "Starts at", `when ${name} starts`, { kind: "wait", team: t, leg: first, index }),
         // The next new wait is as long as the last one set.
-        row("Stays", number({ value: stays(), min: 0.5, max: () => waitMost(leg.waits, index, seconds()), step: 0.5, unit: "s", label: `How long ${name} is`, onChange: (value) => { nextWait.seconds = value; edit((waits) => { waits[index].seconds = value; }); } }, stays)),
+        row("Stays", number({ value: stays(), min: 0.5, max: () => waitMost(leg.waits, index, seconds()), step: 0.5, unit: "s", label: `How long ${name} is`, onChange: (value) => { nextWait.seconds = value; edit((waits) => { waits[index].seconds = value; delete waits[index].auto; }); } }, stays)),
         row("Caption", caption),
       ],
       notes: [h("p", { class: "hint wait-cost" }, words, longer)],
@@ -283,8 +303,10 @@ export function setupPhoneCard(root: HTMLElement, hooks: CardHooks) {
     const timed = () => timedStops(project, timelineNow()).find((other) => other.team === t && other.leg === first && other.index === index);
     const edited = () => { syncRun(project, team, first); changed(); };
     /** Changes the stop; the moment on screen stays in it (back to where it holds, if it moved out). */
-    const edit = (mutate: (need: number) => void) => {
-      mutate(orbitNeed(mode, stop));
+    const edit = (mutate: () => void, time = true) => {
+      mutate();
+      // A circle's pause goes with it (`time`: the change was one of its times).
+      fitCircle(project, team, first, time ? stop : null, timelineNow().schedules?.[t] ?? null);
       edited();
       const now = timed();
       if (now && (hooks.time() < now.start || hooks.time() >= now.end)) showItem();
@@ -298,29 +320,43 @@ export function setupPhoneCard(root: HTMLElement, hooks: CardHooks) {
     const orbitNote = h("span", { class: "hint hint-warn orbit-note", role: "status" });
     /** A circle's way back as it plays, when it is longer than the stepper says. */
     const backNote = h("span", { class: "hint orbit-back", role: "status" });
+    /** The marker sets off before the circle ends, with the pause it needs as a one-tap fix. */
+    const waitNote = h("span", { class: "hint hint-warn pause-note", role: "status" });
+    const setPause = project.timing.mode === "clock" ? null : () => edit(() => {});
+    const last = () => legRuns(project, team)[first].last;
     const drawNotes = () => {
-      capNote(orbitNote, mode, stop, (hold) => edit((need) => { stop.hold = hold; fitOrbitBack(mode, stop, need); }));
+      // A circle that doesn't play needs no pause: the card says why it doesn't.
+      const plays = !whyUnseen(project, t, timed()?.start ?? hooks.time(), stop.view.look);
+      showWarning(waitNote, !plays ? { text: "" } : orbitWaitWarning(mode, leg, stop, pauseAt(timelineNow(), t, last()), last() < team.legs.length - 1, setPause));
+      capNote(orbitNote, mode, stop, (hold) => edit(() => setStopHold(mode, stop, hold)));
       backNote.textContent = circles ? orbitBackText(mode, stop) : "";
       backNote.hidden = !backNote.textContent;
     };
     drawNotes();
     const back = stepper({ value: stop.flyOut, min: backMin, max: 5, step: 0.5, unit: "s", label: `How long ${name} takes back to the route`, onChange: (value) => edit(() => { stop.flyOut = value; }) });
     refreshers.push(drawNotes, () => back.setValue(stop.flyOut, backMin()));
-    const rows = [
+    const rows: HTMLElement[] = [
       placeRow(() => "Starts at", `when ${name} starts`, { kind: "detour", team: t, leg: first, index }),
-      row("Stays", number({ value: stop.hold, min: 0, max: 30, step: 0.5, unit: "s", label: `How long ${name} stays`, onChange: (value) => edit((need) => { stop.hold = value; fitOrbitBack(mode, stop, need); }) }, () => stop.hold)),
+      row("Stays", number({ value: stop.hold, min: 0, max: 30, step: 0.5, unit: "s", label: `How long ${name} stays`, onChange: (value) => edit(() => setStopHold(mode, stop, value)) }, () => stop.hold)),
       row("Back in", back),
     ];
     // Zooming or turning by nothing does nothing: the steppers step over zero.
     if (stop.view.look === "marker") rows.push(row("Zoom", number({ value: stop.view.zoomBy ?? ZOOM_STOP.by, min: -4, max: 6, step: 0.5, skipZero: true, label: `How much closer ${name} zooms`,
       describe: (value) => `${value > 0 ? "+" : ""}${value}`, onChange: (value) => edit(() => { stop.view.zoomBy = value; }) }, () => stop.view.zoomBy ?? ZOOM_STOP.by)));
     if (circles && !flat) rows.push(row("Turns", number({ value: stop.view.turnBy ?? ORBIT_TURN, min: -360, max: 360, step: 15, unit: "°", skipZero: true, label: `How far ${name} circles`,
-      describe: (value) => `${turnSide(value)} ${mapTurnWords(value)}`, onChange: (value) => edit((need) => { stop.view.turnBy = value; fitOrbitBack(mode, stop, need); }) }, () => stop.view.turnBy ?? ORBIT_TURN)));
+      describe: (value) => `${turnSide(value)} ${mapTurnWords(value)}`, onChange: (value) => edit(() => setOrbit(mode, stop, { turnBy: value })) }, () => stop.view.turnBy ?? ORBIT_TURN)));
+    if (circles) {
+      const controls = orbitControls(mode, stop, name, (change) => edit(() => setOrbit(mode, stop, change), "speed" in change), () => cameraCurve(leg, project.video.camera));
+      refreshers.push(controls.refresh);
+      rows.push(...(flat ? [] : [row("Speed", controls.speed)]), more(() => CURVE_INFO[stop.view.curve ?? cameraCurve(leg, project.video.camera)].label.toLowerCase(), row("Motion", controls.motion)));
+    }
+    /** "Circles the stop while the marker waits 5 s". */
+    const waits = () => { const pause = stop.at >= 1 ? pauseAt(timelineNow(), t, last()) : null; return pause ? ` while the marker waits ${Math.round(pause * 10) / 10} s` : ""; };
     return {
       icon: MARK_ICONS[stop.view.look === "marker" ? "zoom" : circles ? "circle" : "hold"], title: `Detour ${index + 1} · ${legName(t, first)}`, panel: true,
-      what: () => (stop.view.look === "marker" ? "Zooms in, then back to the route" : flat ? "Pushes in on the stop (flat video)" : circles ? "Circles the stop" : stop.view.name ? `Looks at ${stop.view.name}` : "Holds a view, then back to the route"),
-      rows, notes: [unseen(t, stop.view.look, () => timed()?.start ?? hooks.time()), orbitNote, backNote],
-      remove: { label: `Remove ${name}`, run: () => { drop(leg.cameraStops, stop); edited(); } },
+      what: () => (stop.view.look === "marker" ? "Zooms in, then back to the route" : flat ? `Pushes in on the stop${waits()}` : circles ? `Circles the stop${waits()}` : stop.view.name ? `Looks at ${stop.view.name}` : "Holds a view, then back to the route"),
+      rows, notes: [unseen(t, stop.view.look, () => timed()?.start ?? hooks.time()), orbitNote, waitNote, backNote, flat ? flatNote("span", "flat-note") : null],
+      remove: { label: `Remove ${name}`, run: () => { drop(leg.cameraStops, stop); fitCircle(project, team, first, null, timelineNow().schedules?.[t] ?? null); edited(); } },
       play: () => { const now = timed(); return { from: (now?.start ?? hooks.time()) - 0.5, to: (now?.end ?? hooks.time()) + 0.5 }; },
     };
   }
@@ -529,7 +565,7 @@ export function setupPhoneCard(root: HTMLElement, hooks: CardHooks) {
     const index = list.findIndex((step) => step.id === pick.id);
     // The item is gone (removed, undone).
     if (index < 0) { hide(); pickOnBar(null); return; }
-    if (drawn && drawn.id === pick.id && drawn.team === pick.team && drawn.project === store.project && drawn.item === itemOf(list[index], pick.team)) {
+    if (drawn && drawn.id === pick.id && drawn.team === pick.team && drawn.project === store.project && drawn.mode === store.project.video.view3d.mode && drawn.item === itemOf(list[index], pick.team)) {
       [...refreshers, ...watchers].forEach((refresh) => refresh());
       return;
     }
@@ -537,7 +573,7 @@ export function setupPhoneCard(root: HTMLElement, hooks: CardHooks) {
     if (drawn?.id !== pick.id || drawn.team !== pick.team || (drawn.project === store.project && drawn.item !== item)) { taps = 0; tip.hidden = true; }
     refreshers = [];
     watchers = [];
-    drawn = { id: pick.id, team: pick.team, project: store.project, item };
+    drawn = { id: pick.id, team: pick.team, project: store.project, mode: store.project.video.view3d.mode, item };
     const body = bodyOf(list[index], pick.team);
     if (!body) { hide(); return; }
     const round = (label: string, name: IconName, className: string, click: () => void) => h("button", { type: "button", class: `phone-round ${className}`, "aria-label": label, title: label, on: { click } }, icon(name, 20));
@@ -553,7 +589,7 @@ export function setupPhoneCard(root: HTMLElement, hooks: CardHooks) {
     box.replaceChildren(
       h("div", { class: "phone-title" }, body.icon ? icon(body.icon, 20) : h("span", { class: "timeline-detail-emoji", "aria-hidden": "true" }, body.emoji ?? ""), h("strong", {}, body.title),
         round("Close", "close", "phone-close", () => { pickOnBar(null); $("#add-button").focus(); })),
-      ...[note ? h("p", { class: "phone-what", role: "status" }, note) : null, what, ...body.rows, ...(body.notes ?? [])].filter((node): node is HTMLElement => Boolean(node)),
+      ...[note ? h("p", { class: "phone-what phone-note", role: "status" }, note) : null, what, ...body.rows, ...(body.notes ?? [])].filter((node): node is HTMLElement => Boolean(node)),
       h("div", { class: "phone-actions" },
         round("Previous item", "chevron_left", "phone-previous", () => go(-1)),
         round("Next item", "chevron_right", "phone-next", () => go(1)),
@@ -574,10 +610,14 @@ export function setupPhoneCard(root: HTMLElement, hooks: CardHooks) {
   // After the third change in a row with − and + on one item: finer control is on a larger screen. Once, below the card.
   let before = "";
   const valueNear = (event: Event) => { const field = (event.target as HTMLElement).closest(".stepper-button")?.parentElement?.querySelector<HTMLElement>(".sfield"); return field ? field.querySelector("input")?.value ?? field.textContent ?? "" : null; };
+  // What was said about adding the item is over with the first change.
+  const dropNote = () => box.querySelector(".phone-note")?.remove();
+  box.addEventListener("change", dropNote);
   box.addEventListener("click", (event) => { before = valueNear(event) ?? ""; }, true);
   box.addEventListener("click", (event) => {
     const now = valueNear(event);
     if (now === null || now === before) return;
+    dropNote();
     taps += 1;
     if (taps === HINT_AFTER && largerScreenTip(tip, () => $("#save-project").click())) tip.scrollIntoView({ block: "nearest" });
   });

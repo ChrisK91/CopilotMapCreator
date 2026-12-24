@@ -19,8 +19,11 @@ function routingStatus(message: string) {
   if (!status || !shown || shown === lastRoutingText || shown.startsWith("Routing ")) {
     setStatus(message);
     lastRoutingText = message;
-  } else if (message === "Route ready." && !shown.endsWith(message)) {
-    status.append(` ${message}`);
+  } else if (message === "Route ready.") {
+    // The text alone: after it may come an Undo button, so the whole line never ends with the message.
+    const text = status.querySelector(".status-text") ?? status;
+    if (text.textContent?.endsWith(message)) return;
+    text.append(` ${message}`);
     lastRoutingText = status.textContent ?? "";
   }
 }

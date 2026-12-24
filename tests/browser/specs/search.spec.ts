@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { addStop, legAuto, legSeconds, routeReady, saveProject, settle, stopMenu, stopNames, threeStops } from "../helpers";
+import { addStop, legAuto, legSeconds, openLeg, openLegPanel, pickSegment, routeReady, saveProject, settle, stopMenu, stopNames, threeStops } from "../helpers";
 
 // Empty start, search, lists, stations, flights, reorder, remove with undo.
 test("empty start, search and choices, lists, reorder, undo, stations, add after, flights", async ({ app: page, fakes }) => {
@@ -77,7 +77,11 @@ test("empty start, search and choices, lists, reorder, undo, stations, add after
   await expect(page.locator(".stop-name").nth(3)).toHaveValue("Wien Hauptbahnhof");
   await expect(page.locator(".pin-preview")).toHaveCount(0);
 
-  // Add after a chosen stop.
+  // Add after a chosen stop. The split leg's circle stays with its first part, and so does the pause it brought.
+  const split = await openLeg(page, 0);
+  await openLegPanel(split, "Camera");
+  await pickSegment(split, "Camera after arriving", "orbit");
+  await settle(page);
   await stopMenu(page, 0, "Add stops after this");
   await expect(page.locator("#insert-chip")).toBeVisible();
   await expect(page.locator("#insert-chip")).toContainText("Berlin");
@@ -85,6 +89,7 @@ test("empty start, search and choices, lists, reorder, undo, stations, add after
   await expect(stops).toHaveCount(5);
   expect((await stopNames(page)).slice(0, 3)).toEqual(["Berlin", "Paris", "Prague"]);
   await expect(page.locator(".leg")).toHaveCount(4);
+  expect((await saveProject(page)).teams[0].legs.slice(0, 2).map((leg: any) => [leg.hold, leg.cameraStops.length])).toEqual([[5, 1], [0, 0]]);
   await page.locator("#insert-chip button").click();
 
   // Flights.

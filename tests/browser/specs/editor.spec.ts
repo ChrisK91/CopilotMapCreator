@@ -29,7 +29,9 @@ test("editor: selection, menus, leg details, styles, preview, export and saving"
   await expect(page.locator(".stop")).toHaveCount(4);
   await expect(page.locator(".stop-name").nth(3)).toHaveValue("Lakeside");
   expect(fakes.requests.some((u) => u.includes("/reverse"))).toBe(true);
-  await stopMenu(page, 3, "Remove stop");
+  // Its name isn't an undo step of its own.
+  await settle(page);
+  await page.click("#undo-button");
   await expect(page.locator(".stop")).toHaveCount(3);
   await routeReady(page);
   await page.evaluate("document.activeElement && document.activeElement.blur()");

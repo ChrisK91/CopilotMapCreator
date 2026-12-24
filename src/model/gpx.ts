@@ -1,13 +1,23 @@
-import { sampleCoordinates, validPoint } from "./geo";
-import { MAX_TRACK_POINTS } from "./project";
-import type { LatLng } from "./types";
+import { pathKm, samePlace, sampleCoordinates, validPoint } from "./geo";
+import { defaultLeg } from "./modes";
+import { createStop, MAX_TRACK_POINTS, pruneStops, removeStopFromTeam, stopById } from "./project";
+import type { LatLng, Project, Stop, Team } from "./types";
 
 export const MAX_GPX_BYTES = 5 * 1024 * 1024;
 /** Points kept per track; more only slows drawing down without changing the picture. */
 const KEEP_POINTS = 2000;
 
+export interface Track {
+  name: string;
+  points: LatLng[];
+  /** When it was recorded: the first time in it (ms), if it has one. */
+  time: number | null;
+  /** Its highest point, when the file has heights. */
+  top?: LatLng;
+}
+
 /** Reads track, route or way points from a GPX file. */
-export function parseGpx(xml: string): { name: string; points: LatLng[] } {
+export function parseGpx(xml: string): Track {
   const doc = new DOMParser().parseFromString(xml, "application/xml");
   if (doc.querySelector("parsererror")) throw new Error("This file is not valid GPX.");
   let nodes = Array.from(doc.querySelectorAll("trkpt"));
@@ -19,5 +29,75 @@ export function parseGpx(xml: string): { name: string; points: LatLng[] } {
     .filter(([lat, lng]) => validPoint(lat, lng));
   if (points.length < 2) throw new Error("The GPX file needs at least two valid points.");
   const name = doc.querySelector("trk > name, rte > name, metadata > name")?.textContent?.trim().slice(0, 80) || "GPX track";
-  return { name, points: sampleCoordinates(points, KEEP_POINTS) };
+  const time = Date.parse(nodes.find((node) => node.querySelector("time"))?.querySelector("time")?.textContent?.trim() ?? "");
+  const heights = nodes.map((node) => Number(node.querySelector("ele")?.textContent?.trim() || NaN));
+  const most = heights.reduce((best, height, i) => (height > (heights[best] ?? -Infinity) ? i : best), -1);
+  const top: LatLng | null = most < 0 ? null : [Number(nodes[most].getAttribute("lat")), Number(nodes[most].getAttribute("lon"))];
+  return { ...(top && validPoint(...top) ? { top } : {}), name, points: sampleCoordinates(points, KEEP_POINTS), time: Number.isFinite(time) ? time : null };
+}
+
+/** Tracks in the order they were walked: by their first times, or by file name when one has none. */
+export function sortTracks<T extends Track & { file: string }>(tracks: T[]): T[] {
+  const timed = tracks.every((track) => track.time !== null);
+  return tracks.slice().sort((a, b) => (timed ? a.time! - b.time! : 0) || a.file.localeCompare(b.file, "en", { numeric: true }));
+}
+
+const namesOf = (project: Project) => new Set(project.stops.map((stop) => stop.name));
+/** The first of "Hike", "Hike 2", "Hike 3" … that `free` takes. */
+function numbered(name: string, free: (name: string) => boolean): string {
+  let number = 1;
+  while (!free(number > 1 ? `${name} ${number}` : name)) number += 1;
+  return number > 1 ? `${name} ${number}` : name;
+}
+
+/** A track in the trip: the stop it starts at, and what it is called in its file. */
+interface Added { start: Stop; name: string }
+
+/**
+ * Adds each track to the end of the team's route as two stops with a GPX leg, a free leg leading there. Returns their
+ * start stops and names. A track with a name that is there already gets a number ("Hike 2 start"): watches call them all the same.
+ */
+export function addTracks(project: Project, team: Team, tracks: Track[]): Added[] {
+  return tracks.map(({ name: recorded, points, top }) => {
+    const taken = namesOf(project);
+    const name = numbered(recorded, (as) => !taken.has(`${as} start`) && !taken.has(`${as} end`));
+    const start = createStop(`${name} start`, ...points[0]);
+    const end = createStop(`${name} end`, ...points[points.length - 1]);
+    project.stops.push(start, end);
+    if (team.stopIds.length) team.legs.push(defaultLeg("line"));
+    team.stopIds.push(start.id, end.id);
+    team.legs.push({ ...defaultLeg("gpx", 12), track: points, ...(top ? { top } : {}) });
+    return { start, name: recorded };
+  });
+}
+
+/**
+ * Where a track begins at the stop before it, it leaves from that stop: its own start stop goes, with the leg between
+ * the two. No stop is moved. Two tracks of the same name are one way then: "Hike start", "Hike stop", "Hike end". Returns the stops joined to and how far they were from the track's start.
+ */
+export function joinTracks(project: Project, team: Team, added: Added[]): { to: Stop; metres: number }[] {
+  const joined: { to: Stop; metres: number }[] = [];
+  for (const { start, name } of added) {
+    const index = team.stopIds.indexOf(start.id);
+    const to = index > 0 ? stopById(project, team.stopIds[index - 1]) : undefined;
+    // A bend point is no stop to leave from.
+    if (!to?.showMarker) continue;
+    const [here, there]: LatLng[] = [[to.lat, to.lng], [start.lat, start.lng]];
+    if (!samePlace(here, there)) continue;
+    const end = stopById(project, team.stopIds[index + 1]);
+    removeStopFromTeam(team, index, project.stops);
+    pruneStops(project);
+    if (end) nameMeeting(project, name, to, end);
+    joined.push({ to, metres: Math.round(pathKm([here, there]) * 1000) });
+  }
+  return joined;
+}
+
+/** Names the stop where two tracks called `name` meet, and the end of the second, unless the person named them. */
+function nameMeeting(project: Project, name: string, meeting: Stop, end: Stop) {
+  const way = meeting.name.slice(0, -" end".length);
+  if (!meeting.name.endsWith(" end") || (way !== name && !(way.startsWith(`${name} `) && /^\d+$/.test(way.slice(name.length + 1))))) return;
+  const taken = namesOf(project);
+  end.name = meeting.name;
+  meeting.name = numbered(`${way} stop`, (as) => !taken.has(as));
 }

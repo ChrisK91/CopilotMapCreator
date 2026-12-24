@@ -10,7 +10,7 @@ import { styleExtras } from "../model/view3d";
 import { flagsReady } from "./flags";
 import { enableMapImages, iconCanvas, iconGeometry, iconSize, imagesReady, preloadImages } from "./images";
 import { lookKeys } from "./ink";
-import { FADE_LEVELS, buildStyle, groundOnly, levelKey, steadyTilt, videoTheme, type SourceId, type TripData } from "./mapStyle";
+import { FADE_LEVELS, behindMap, buildStyle, groundOnly, levelKey, steadyTilt, videoTheme, type SourceId, type TripData } from "./mapStyle";
 import { drawOverlay, type MarkerLookOnScreen, type ScreenLine, type ScreenMarker } from "./overlay";
 import type { FrameState } from "./scene";
 
@@ -70,7 +70,10 @@ export class Stage {
     // readable for checks (vertical steadiness on terrain).
     this.map.on("idle", () => {
       if (!this.last) return;
-      const first = this.placeMarkers(this.last)[0];
+      const placed = this.placeMarkers(this.last);
+      const first = placed[0];
+      // The ground can arrive after the frame (a jump to a tilted view while paused): the marker goes with it.
+      if (placed.length !== this.markers.length || placed.some(({ x, y }, i) => Math.hypot(x - this.markers[i].x, y - this.markers[i].y) > 0.5)) this.showMarkers(this.last, placed);
       this.root.dataset.marker = first ? `${first.x.toFixed(2)},${first.y.toFixed(2)}` : "";
       // Its icon name (shape and style) and a Dot's pulse, readable for checks.
       this.root.dataset.markerIcon = String(this.last.data.traveler.features[0]?.properties?.image ?? "");
@@ -117,7 +120,7 @@ export class Stage {
     // Route and markers alone ("plain", "key"): no map layers, no terrain.
     const themes = videoLooks(project).map((look) => videoTheme(look.theme, video.layers, video.keyColor));
     const extras = groundOnly(video.layers) ? { ...styleExtras(video), terrain: null, buildings: false } : styleExtras(video);
-    this.root.style.background = this.last?.look && themes.length > 1 ? this.last.space : themes[0].space;
+    this.root.style.background = this.last?.look && themes.length > 1 ? this.last.space : behindMap(themes[0], video.view);
     this.globe = video.view === "globe";
     // The moving marker is drawn on the overlay, never by the map: passing its data into the
     // style left a frozen copy on the map (most visible with a team's own marker).
@@ -177,10 +180,14 @@ export class Stage {
     this.shift = Math.max(-this.height / 2, Math.min(this.height / 2, camera.shift ?? 0));
     const padding = { top: Math.max(0, -2 * this.shift), bottom: Math.max(0, 2 * this.shift), left: 0, right: 0 };
     this.map.jumpTo({ center: [center[1], center[0]], zoom, pitch, bearing, padding, ...(elevation !== undefined ? { elevation } : {}) });
-    this.markers = this.placeMarkers(frame);
-    // Where the first marker is drawn for this frame, readable for checks (scrubbing frame by frame).
-    this.root.dataset.markerAt = this.markers[0] ? `${this.markers[0].x.toFixed(2)},${this.markers[0].y.toFixed(2)}` : "";
     this.root.dataset.pitch = pitch.toFixed(2);
+    this.showMarkers(frame, this.placeMarkers(frame));
+  }
+
+  private showMarkers(frame: FrameState, markers: ScreenMarker[]) {
+    this.markers = markers;
+    // Where the first marker is drawn for this frame, readable for checks (scrubbing frame by frame).
+    this.root.dataset.markerAt = markers[0] ? `${markers[0].x.toFixed(2)},${markers[0].y.toFixed(2)}` : "";
     this.drawOverlay(frame);
   }
 

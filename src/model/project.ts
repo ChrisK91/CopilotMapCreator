@@ -7,10 +7,14 @@ import { MAX_WAITS, onGrid, WAIT_NOTE } from "./waits";
 export const KEY_COLORS = ["#00b140", "#0047bb", "#ff00ff", "#000000"] as const;
 import { defaultView3D, EXAGGERATION_RANGE, MAX_ARC, MAX_PITCH, normalizeBearing, type View3D } from "./view3d";
 import { CONTOUR_SPACINGS, type ContourSpacing } from "./contours";
-import { readCurve } from "./easing";
+import { isEasing, readCurve } from "./easing";
 import { defaultLookChange, defaultNight, MAIN_LOOK, MAX_LOOK_MOMENTS, MAX_LOOKS, MAX_LOOK_OFFSET, MAX_LOOK_SECONDS } from "./looks";
-import { validPoint } from "./geo";
-import { MODES, defaultLeg } from "./modes";
+import { samePlace, validPoint } from "./geo";
+import { MODES, defaultLeg, legExtras } from "./modes";
+import { joinTracksAt, tracksMeet } from "./joinTrack";
+import { ownPause } from "./pause";
+import { legRuns } from "./runs";
+import { MOVE_ON, MOVE_ON_SECONDS } from "./timeline";
 import { HILL_LIGHTS, LAYERS, LAYER_IDS, MAX_ZOOM, PRESETS, defaultTheme, themeFromPreset, type LayerId, LABEL_LANGUAGES, FADE_RANGE, TOP_RANGE, type HillLight } from "./themes";
 import type { Aspect, Award, VideoCamera, CameraKey, CameraStop, StopView, CameraShot, Leg, LegAngle, LegWait, LatLng, LegMode, LookChange, LookMoment, MapLook, MapPicture, MapTheme, MarkerFine, MarkerShape, NightLook, Project, StartView, Stop, Team, TimingSettings, VideoSettings } from "./types";
 
@@ -186,6 +190,10 @@ function readStop(raw: any): Stop {
   };
 }
 
+/** What the app added to a pause or a wait (`leg.autoPause`, `wait.auto`), as a field to spread; none when the file has no such thing. */
+const readAuto = <K extends string>(key: K, raw: any): { [k in K]?: { own: number; given: number } } =>
+  (typeof raw?.own === "number" && typeof raw.given === "number" ? { [key]: { own: number(raw.own, 0, MAX_PAUSE, 0), given: number(raw.given, 0, MAX_PAUSE, 0) } } : {}) as { [k in K]?: { own: number; given: number } };
+
 function readLeg(raw: any): Leg {
   const mode = oneOf<LegMode>(raw?.mode, Object.keys(MODES) as LegMode[], "line");
   const leg = defaultLeg(mode);
@@ -205,29 +213,42 @@ function readLeg(raw: any): Leg {
     overlap: oneOf(raw.overlap, ["auto", "group", "side", "combine"] as const, "auto"),
     markerShape: oneOf(raw.markerShape, ["auto", ...MARKER_SHAPES] as const, "auto"),
     hold: number(raw.hold, 0, MAX_PAUSE, 0),
+    ...readAuto("autoPause", raw.autoPause),
     easing: readCurve(raw.easing, "ease"),
     // Files from before the video-wide camera kept the camera and zoom on every leg.
     camera: oneOf(raw.camera, ["auto", "follow", "overview", "fixed"] as const, raw.camera === undefined ? "auto" : "follow"),
     zoom: raw.zoom === null ? null : typeof raw.zoom === "number" ? number(raw.zoom, 1, 18, 6) : null,
     blend: raw.blend == null ? null : number(raw.blend, 0.05, 0.5, 0.2),
+    moveOn: Number.isFinite(raw.moveOn) ? number(raw.moveOn, MOVE_ON_SECONDS.min, MOVE_ON_SECONDS.max, MOVE_ON) : null,
+    moveOnCurve: raw.moveOnCurve == null ? null : readCurve(raw.moveOnCurve, "ease"),
     curve: raw.curve == null ? null : readCurve(raw.curve, "ease"),
     flowing: typeof raw.flowing === "boolean" ? raw.flowing : null,
     fixed,
     track: mode === "gpx" ? track(raw.track) : null,
+    ...(mode === "gpx" && Array.isArray(raw.top) && validPoint(raw.top[0], raw.top[1]) ? { top: [raw.top[0], raw.top[1]] as LatLng } : {}),
     // Minutes after midnight of the first day; later days are possible (trips from photos).
     depart: raw.depart == null ? null : number(raw.depart, 0, MAX_DAYS * 1440 - 1, 0),
     arrive: raw.arrive == null ? null : number(raw.arrive, 0, MAX_DAYS * 1440 - 1, 0),
     angle: readAngle(raw.angle),
-    zoomEnd: raw.zoomEnd == null ? null : number(raw.zoomEnd, 1, 18, 6),
     shot: readShot(raw.shot),
     event: text(raw.event, 80).trim(),
-    keys: readKeys(raw.keys),
+    // Files from before "Zoom on arrival" had the zoom at the end on its own (`zoomEnd`): it is a move at 100 %.
+    keys: readKeys(withZoomEnd(raw)),
     waits: readWaits(raw.waits),
     points: readAwards(raw.points),
     cameraStops: readCameraStops(raw.cameraStops),
     look: typeof raw.look === "string" ? text(raw.look, 40) || null : null,
     lookChange: raw.lookChange && typeof raw.lookChange === "object" ? readLookChange(raw.lookChange) : null,
   };
+}
+
+/** The camera moves of a file, its zoom at the end among them: the camera goes on looking where the last move looks. */
+function withZoomEnd(raw: any): unknown {
+  if (typeof raw.zoomEnd !== "number") return raw.keys;
+  const keys: any[] = Array.isArray(raw.keys) ? raw.keys.filter((key: any) => typeof key?.at === "number") : [];
+  if (keys.length >= MAX_CAMERA_KEYS) return raw.keys;
+  const last = keys.reduce((a, b) => (a && a.at > b.at ? a : b), null);
+  return [...keys, { at: 1, zoom: raw.zoomEnd, look: last?.look ?? null }];
 }
 
 /** How a look changes, as far as the file says it well; null when it says nothing. */
@@ -287,19 +308,30 @@ export function lostLooks(data: any, project: Project): number {
 export const MAX_CAMERA_STOPS = 4;
 /** Camera detours are at least this share apart. */
 export const STOP_APART = 0.005;
+/** The speeds a circle round a stop can be given (degrees per second, on average over its turn). Faster than 90, the map's tiles came in late in a first preview. */
+export const ORBIT_SPEEDS = { min: 5, max: 90, step: 5 };
 /** Whether two detours would be too near each other. Exactly `STOP_APART` is not, whatever the rounding makes of it. */
 export const stopsClash = (a: number, b: number) => Math.abs(a - b) < STOP_APART - 1e-9;
 
 /** Most camera moves along one leg. */
 export const MAX_CAMERA_KEYS = 8;
 
+/** Two moves (sorted) at the same point would be a hard cut: the later one moves on a little, and from the arrival (1) the earlier ones back. */
+export function spreadMoves<T extends { at: number }>(keys: T[]): T[] {
+  const round = (at: number) => Math.round(at * 1e6) / 1e6;
+  keys.forEach((key, i) => { if (i > 0 && key.at - keys[i - 1].at < 0.01 - 1e-9) key.at = Math.min(1, round(keys[i - 1].at + 0.01)); });
+  for (let i = keys.length - 2; i >= 0; i -= 1) if (keys[i + 1].at - keys[i].at < 0.01 - 1e-9) keys[i].at = round(keys[i + 1].at - 0.01);
+  return keys;
+}
+
 /** Camera moves along a leg: valid ones only, at most `MAX_CAMERA_KEYS`, sorted. */
 function readKeys(raw: unknown): CameraKey[] {
   if (!Array.isArray(raw)) return [];
-  return raw.filter((key) => key && typeof key === "object" && typeof key.at === "number" && Number.isFinite(key.at))
+  const keys = raw.filter((key) => key && typeof key === "object" && typeof key.at === "number" && Number.isFinite(key.at))
     .slice(0, MAX_CAMERA_KEYS)
     .map((key): CameraKey => ({
-      at: number(key.at, 0.01, 0.99, 0.5),
+      // At 0 it only says where the camera looks from the start on.
+      at: number(key.at, key.look ? 0 : 0.01, 1, 0.5),
       zoom: typeof key.zoom === "number" ? number(key.zoom, 1, 18, 6) : null,
       angle: key.angle && typeof key.angle === "object"
         ? { pitch: number(key.angle.pitch, 0, MAX_PITCH, 45), bearing: normalizeBearing(number(key.angle.bearing, -360, 360, 0)) }
@@ -307,9 +339,8 @@ function readKeys(raw: unknown): CameraKey[] {
       look: key.look && validPoint(key.look.lat, key.look.lng) ? { name: text(key.look.name, 100), lat: key.look.lat, lng: key.look.lng } : null,
       ...(typeof key.seconds === "number" && key.seconds > 0 ? { seconds: number(key.seconds, MIN_MOVE_SECONDS, MAX_MOVE_SECONDS, 2), anchor: oneOf(key.anchor, ["end", "centre", "start"] as const, "end") } : {}),
     }))
-    .sort((a, b) => a.at - b.at)
-    // Two moves at the same point would be a hard cut: the later one moves on a little.
-    .map((key, i, keys) => (i > 0 && key.at - keys[i - 1].at < 0.01 - 1e-9 ? Object.assign(key, { at: Math.min(0.99, keys[i - 1].at + 0.01) }) : key));
+    .sort((a, b) => a.at - b.at);
+  return spreadMoves(keys);
 }
 
 /**
@@ -333,6 +364,8 @@ function readCameraStops(raw: unknown): CameraStop[] {
       if (typeof view.bearing === "number") read.bearing = normalizeBearing(number(view.bearing, -360, 360, 0));
       if (typeof view.name === "string" && view.name.trim()) read.name = text(view.name, 60).trim();
       if (typeof view.turnBy === "number") read.turnBy = number(view.turnBy, -360, 360, 0);
+      if (look === "stop" && typeof view.speed === "number") read.speed = number(view.speed, ORBIT_SPEEDS.min, ORBIT_SPEEDS.max, ORBIT_SPEEDS.min);
+      if (look === "stop" && isEasing(view.curve)) read.curve = view.curve;
       if (typeof view.zoomBy === "number") read.zoomBy = number(view.zoomBy, -6, 8, 2);
       // Each kind needs its own value: a place its centre, a zoom on the marker how far.
       if (look === "marker" && !read.zoomBy) return null;
@@ -356,7 +389,7 @@ function readWaits(raw: unknown): LegWait[] {
   if (!Array.isArray(raw)) return [];
   const waits = raw.filter((wait) => wait && typeof wait === "object" && typeof wait.at === "number" && Number.isFinite(wait.at) && typeof wait.seconds === "number" && Number.isFinite(wait.seconds))
     .slice(0, MAX_WAITS)
-    .map((wait): LegWait => ({ at: onGrid(number(wait.at, 0.05, 0.95, 0.5)), seconds: number(wait.seconds, 0.5, 30, 2), note: text(wait.note, 1000).trim().slice(0, WAIT_NOTE).trim() }))
+    .map((wait): LegWait => ({ at: onGrid(number(wait.at, 0.05, 0.95, 0.5)), seconds: number(wait.seconds, 0.5, 30, 2), note: text(wait.note, 1000).trim().slice(0, WAIT_NOTE).trim(), ...readAuto("auto", wait.auto) }))
     .sort((a, b) => a.at - b.at);
   return waits.filter((wait, i) => i === 0 || wait.at - waits[i - 1].at >= 0.049);
 }
@@ -767,7 +800,7 @@ function sameStretch(project: Project, team: Team, index: number) {
 export function syncSharedLeg(project: Project, team: Team, index: number) {
   const source = team.legs[index];
   for (const { leg } of sameStretch(project, team, index)) {
-    Object.assign(leg, { mode: source.mode, track: source.track ? source.track.slice() : null, color: source.color, line: source.line, width: source.width });
+    Object.assign(leg, { mode: source.mode, track: source.track ? source.track.slice() : null, top: source.top, color: source.color, line: source.line, width: source.width });
   }
 }
 
@@ -845,46 +878,127 @@ export function removeTeam(project: Project, index: number): Team {
 
 // --- Moving and removing stops ------------------------------------------------
 // A stop keeps the leg that leads to it: moved, it takes that leg along, so a flight stays the
-// flight to the same airport. A leg whose start changed can't keep a GPX track (it no longer
-// fits) or its timetable times (they were for the old way).
+// flight to the same airport. A leg whose start changed can't keep its timetable times (they were
+// for the old way), nor a GPX track, unless the track begins at the new start too.
+// `stops` are the project's: without them nothing is known to be near, and every changed leg counts as moved.
 
-/** Puts the leg's start somewhere new: drops what only fitted the old way. True if a GPX track was dropped. */
-function newStart(leg: Leg): boolean {
+/** Where a stop is, if known. */
+const placeOf = (stops: Stop[], id: string | undefined): LatLng | null => {
+  const stop = stops.find((candidate) => candidate.id === id);
+  return stop ? [stop.lat, stop.lng] : null;
+};
+
+/** The track begins (or ends) exactly at a stop that is as good as there, so the marker waits on the stop's pin. A stop further away changes nothing. */
+function meetStop(leg: Leg, side: "start" | "end", place: LatLng | null) {
+  const { track } = leg;
+  if (!track || !place) return;
+  const near = side === "start" ? track[0] : track[track.length - 1];
+  if (!samePlace(place, near) || (place[0] === near[0] && place[1] === near[1])) return;
+  // A full track gives its own first or last point for it.
+  const spare = track.length >= MAX_TRACK_POINTS ? 1 : 0;
+  leg.track = side === "start" ? [place, ...track.slice(spare)] : [...track.slice(0, track.length - spare), place];
+}
+
+/** Puts the leg's start (and `end`, when that changed too) somewhere new: drops what only fitted the old way. True if a GPX track was dropped. */
+function newStart(leg: Leg, start: LatLng | null, end?: LatLng | null): boolean {
   leg.depart = null;
   leg.arrive = null;
   if (leg.mode !== "gpx") return false;
+  const { track } = leg;
+  const fits = (place: LatLng | null, point: LatLng) => place !== null && samePlace(place, point);
+  if (track && fits(start, track[0]) && (end === undefined || fits(end, track[track.length - 1]))) {
+    meetStop(leg, "start", start);
+    if (end) meetStop(leg, "end", end);
+    return false;
+  }
   leg.mode = "line";
   leg.track = null;
   return true;
 }
 
 /** Moves stop `from` to position `to`. Returns the number of GPX tracks that no longer fit. */
-export function moveStopInTeam(team: Team, from: number, to: number): number {
+export function moveStopInTeam(team: Team, from: number, to: number, stops: Stop[] = []): number {
   const order = team.stopIds.map((_, i) => i);
   order.splice(to, 0, ...order.splice(from, 1));
+  const place = (stop: number) => placeOf(stops, team.stopIds[stop]);
   const incoming = team.stopIds.map((_, i) => (i > 0 ? team.legs[i - 1] : null));
   // The stop that is now first has no leg to it; its old leg goes to the old first stop.
   const spare = incoming[order[0]];
   let dropped = 0;
   team.legs = order.slice(1).map((stop, j) => {
-    const leg = incoming[stop] ?? spare ?? defaultLeg(team.legs[0]?.mode ?? "road");
-    // The leg now starts at a different stop than before.
-    if (order[j] !== stop - 1 && newStart(leg)) dropped += 1;
+    const own = incoming[stop];
+    const leg = own ?? spare ?? defaultLeg(team.legs[0]?.mode ?? "road");
+    // The leg now starts at a different stop than before (the spare one ends at another, too).
+    if (order[j] !== stop - 1 && newStart(leg, place(order[j]), own ? undefined : place(stop))) dropped += 1;
     return leg;
   });
   team.stopIds = order.map((i) => team.stopIds[i]);
   return dropped;
 }
 
-/** Removes stop `index`; the leg to it goes too. Returns the number of GPX tracks that no longer fit. */
-export function removeStopFromTeam(team: Team, index: number): number {
-  team.stopIds.splice(index, 1);
-  if (!team.legs.length) return 0;
+/** What went with a removed stop. */
+export interface RemovedStop {
+  /** The leg after it lost its GPX track, which no longer fits. */
+  track: boolean;
+  /** What the leg that went had, in words ("1 camera detour", "an event"). */
+  lost: string[];
+  /** The GPX tracks before and after it are one leg now. */
+  joined?: boolean;
+}
+
+/**
+ * Removes stop `index`; the leg to it goes too. Where the leg after it goes nowhere (two stops at the same place, as
+ * between two GPX files), that one goes instead, so the leg to the stop keeps its track and settings. When a leg that
+ * goes nowhere goes, its pause, event and camera step stay with the leg before, which arrives at the same place. If it led
+ * to a stop that stays, what happens there wins over what happened at the removed one, and its points and arrival move along.
+ * Between two GPX tracks that meet, they become one leg (`joinTracksAt`; `clock`: the trip clock is on).
+ */
+export function removeStopFromTeam(team: Team, index: number, stops: Stop[] = [], clock = false): RemovedStop {
+  if (!team.legs.length) {
+    team.stopIds.splice(index, 1);
+    return { track: false, lost: [] };
+  }
+  const place = (stop: number) => placeOf(stops, team.stopIds[stop]);
+  const nowhere = (leg: number) => {
+    const [from, to] = [place(leg), place(leg + 1)];
+    return Boolean(team.legs[leg]) && !team.legs[leg].track && from !== null && to !== null && samePlace(from, to);
+  };
+  // A bend point has no pause or event, and its legs belong together: they aren't taken apart.
+  const visible = (stop: number) => stops.find((candidate) => candidate.id === team.stopIds[stop])?.showMarker !== false;
+  if (tracksMeet(team, index)) return { track: false, joined: true, lost: joinTracksAt(team, index, legRuns({ stops }, team), clock) };
   // The first stop has no leg to it: its leg away goes instead.
-  team.legs.splice(Math.max(0, index - 1), 1);
+  const drop = index === 0 || (nowhere(index) && visible(index + 1)) ? index : index - 1;
+  const short = nowhere(drop);
+  const run = legRuns({ stops }, team)[drop];
+  const gone: Leg = { ...team.legs[drop] };
+  const before = team.legs[drop - 1];
+  if (short && before && visible(drop === index ? index + 1 : drop)) {
+    // Each leg's own pause counts; what was added for a circle or an event stays only as long as something needs it (`settlePauses`).
+    const own = Math.max(ownPause(before), ownPause(gone));
+    before.hold = Math.max(before.hold, gone.hold);
+    if (gone.moveOn !== null && (drop === index || before.moveOn === null)) Object.assign(before, { moveOn: gone.moveOn, moveOnCurve: gone.moveOnCurve });
+    if (before.hold > own) before.autoPause = { own, given: before.hold };
+    else delete before.autoPause;
+    // Its stop stays: what happens there counts first. `gone` takes what it replaces, to be named as lost.
+    const stays = drop === index;
+    if (gone.event && (stays || !before.event)) [before.event, gone.event] = [gone.event, before.event];
+    // A camera step and a circle in the same pause would both play.
+    const circled = before.cameraStops.some((stop) => stop.at >= 1 && stop.view.look === "stop");
+    if (gone.shot && !circled && (stays || !before.shot)) [before.shot, gone.shot] = [gone.shot, before.shot];
+    if (stays) {
+      const room = MAX_AWARDS - before.points.length;
+      before.points = [...before.points, ...gone.points.slice(0, room).map((award) => ({ ...award, at: 1 }))];
+      gone.points = gone.points.slice(room);
+      before.arrive = gone.arrive ?? before.arrive;
+    }
+  }
+  team.stopIds.splice(index, 1);
+  team.legs.splice(drop, 1);
   // In the middle, the next leg now starts at the stop before.
-  const next = index > 0 ? team.legs[index - 1] : undefined;
-  return next && index < team.stopIds.length && newStart(next) ? 1 : 0;
+  const next = drop < index ? team.legs[drop] : undefined;
+  if (short && next) meetStop(next, "start", place(index - 1));
+  if (short && before && drop === index) meetStop(before, "end", place(index));
+  return { track: !short && next !== undefined && newStart(next, place(index - 1)), lost: legExtras(gone, true, run.first === run.last) };
 }
 
 /** A start or end view from a file; anything that isn't a clear view means "the whole trip". */

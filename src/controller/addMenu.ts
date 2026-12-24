@@ -7,7 +7,7 @@ import { h, removeButton, stepper } from "../view/dom";
 import { icon } from "../view/icons";
 import { isStyle, pickedLook, SAVED, sayPictureLimits, STYLE } from "../view/lookField";
 import { showMenu, showPanel, type MenuItem } from "../view/popover";
-import { detourOffer, dropLook, dropSwitch, followFrom, followHere, lookFrom, looksHere, moveOffer, pointsHere, reasons, waitOffer, whereOf, type Add, type Item, type Now } from "./moment";
+import { detourOffer, dropLook, dropSwitch, followFrom, followHere, lookFrom, looksHere, moveOffer, pointsHere, reasons, trackStopOffer, waitOffer, whereOf, type Add, type Item, type Now } from "./moment";
 import { savedStyles } from "./style";
 
 // "Add at 0:27.2" in the dock (phones: "Add" in the preview): everything that can go at the play head, and what is
@@ -59,7 +59,8 @@ export function openAddMenu(anchor: HTMLElement, hooks: AddMenuHooks) {
     const item = offer.run();
     if (item) hooks.show(item);
   } });
-  items.push(...[...move.adds, ...wait.adds, ...detour.adds].map(add));
+  const stop = trackStopOffer(now);
+  items.push(...[...move.adds, ...wait.adds, ...detour.adds, ...stop.adds].map(add));
 
   const follow = followHere(now);
   if (follow) {
@@ -82,7 +83,7 @@ export function openAddMenu(anchor: HTMLElement, hooks: AddMenuHooks) {
   const points = pointsHere(now, pointsTeam);
   if (points && !points.why) items.push({ label: "Points …", detail: points.here.length ? "Given here: change them" : "Give a team points here", icon: icon("emoji_events", 18), action: () => showPoints(anchor, hooks, now) });
 
-  const why = [reasons(now, move, wait, detour, points?.why), looks?.why].filter(Boolean).join(" ");
+  const why = [reasons(now, move, wait, detour, points?.why), stop.why, looks?.why].filter(Boolean).join(" ");
   if (why) items.push({ label: "", detail: why, icon: icon("info", 16) });
   const where = whereOf(now);
   showMenu(anchor, items, `At ${time}${where ? ` · ${where}` : ""}`, { className: "popover-add", start: true });

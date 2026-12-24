@@ -29,6 +29,25 @@ export function ease(curve: string, t: number): number {
   return (isEasing(curve) ? CURVES[curve] : CURVES.ease)(clamp01(t));
 }
 
+/** How steep a curve may start or end before it counts as abrupt (Smooth, Softer and Snappy begin and end at 0). */
+const ABRUPT = 0.05;
+/**
+ * The curve for something that lasts `seconds`, without setting off or stopping at full speed: where an end of it is
+ * steep (Even, Slow start, Slow end) the speed grows and falls over `SOFT_END` seconds. The others stay as they are.
+ */
+export const SOFT_END = 0.3;
+export function softEase(curve: Easing, t: number, seconds: number): number {
+  if (t <= 0 || t >= 1) return clamp01(t);
+  if (Math.max(ease(curve, 1e-3), 1 - ease(curve, 1 - 1e-3)) < ABRUPT * 1e-3) return ease(curve, t);
+  // The mean of the curve over a window that slides from just before its start to just after its end.
+  const window = Math.min(0.5, SOFT_END / Math.max(0.1, seconds));
+  const from = t * (1 + window) - window;
+  const steps = 24;
+  let sum = 0;
+  for (let i = 0; i < steps; i += 1) sum += ease(curve, from + ((i + 0.5) / steps) * window);
+  return sum / steps;
+}
+
 /** The progress at which the curve reaches `value` (bisection; the curves only rise). */
 export function unease(curve: string, value: number): number {
   let low = 0;

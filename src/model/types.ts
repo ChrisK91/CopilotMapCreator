@@ -39,12 +39,18 @@ export interface Leg {
   autoDuration: boolean;
   /** Seconds the marker waits at the end of the leg. */
   hold: number;
+  /** What was added to that pause by itself (model/pause.ts): the user's `own` seconds and those `given`. A `hold` other than `given` is the user's. */
+  autoPause?: { own: number; given: number };
   easing: Easing;
   /** "auto": the video's camera (`video.camera.mode`). */
   camera: CameraMode | "auto";
   /** null: the video's zoom (`video.camera.zoom`). */
   zoom: number | null;
-  /** Share of the leg (0.05..0.5) in which the camera moves on to the next leg; null = the video's. */
+  /** Seconds the camera's move on to the next leg takes: it ends as that leg starts (`moveOnSeconds`). null = automatic. */
+  moveOn: number | null;
+  /** How that move speeds up and slows down; null = the leg's camera motion. */
+  moveOnCurve: Easing | null;
+  /** Files from before `moveOn`: the share of the leg (0.05..0.5) the automatic move on takes instead of the video's. */
   blend: number | null;
   /** This leg's camera motion curve (moves, detours, camera step, move on); null = the video's. */
   curve: Easing | null;
@@ -54,6 +60,8 @@ export interface Leg {
   fixed: { name: string; lat: number; lng: number } | null;
   /** Track for `mode: "gpx"`. */
   track: LatLng[] | null;
+  /** The track's highest point, when its file has heights: *Make a stop on the track* offers it. */
+  top?: LatLng;
   /** How this team's marker meets other teams' markers on this leg; "auto" uses the video setting. */
   overlap: Overlap | "auto";
   /** The marker's shape on this leg; "auto" uses the video setting. */
@@ -63,8 +71,6 @@ export interface Leg {
   arrive: number | null;
   /** Free 3D only: this leg's own tilt and turn ("route" = face the way the marker travels); null = the video's. */
   angle: LegAngle | null;
-  /** Follow camera: the zoom it ends the leg at (changes smoothly from `zoom`); null = no change. */
-  zoomEnd: number | null;
   /** Shown as a caption when the marker arrives at the end of the leg, e.g. "🎯 Challenge: find a pretzel" ("" = none). */
   event: string;
   /** Camera shot after arriving: during the pause (or wait) the camera shows this, then moves on. */
@@ -146,6 +152,10 @@ export interface StopView {
   bearing?: number;
   name?: string;
   turnBy?: number;
+  /** A circle's speed (degrees per second, on average over its turn); without one the turn fills the stay. */
+  speed?: number;
+  /** How a circle speeds up and slows down, its flights included; without one as the leg's camera motion. */
+  curve?: Easing;
 }
 
 /**
@@ -165,6 +175,8 @@ export interface CameraStop {
 export interface LegWait {
   at: number;
   seconds: number;
+  /** A circle made it longer, as `leg.autoPause`. */
+  auto?: { own: number; given: number };
   /** A caption shown as a banner while the marker waits ("Lunch in Lyon"); "" = none. At most 60 characters. */
   note: string;
 }
@@ -180,6 +192,7 @@ export interface Award {
 
 /** One camera move along a leg: where (share of the leg, or of a leg with bend points) and what it sets (null = unchanged). */
 export interface CameraKey {
+  /** (0: only on the way on from a stop made on a track, for the place the camera looked at there.) */
   at: number;
   zoom: number | null;
   /** Free 3D only: tilt and turn. */

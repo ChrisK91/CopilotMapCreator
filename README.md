@@ -54,6 +54,8 @@ That's it. Apart from that you can ignore everything below.
 
 - **Timeline.** The whole video sits under the map. Click a moment to see it, drag legs and pauses longer or shorter, or just say how long the video should be.
 - **Camera.** Presets, or your own zoom, tilt and speed. *Add at …* puts a camera move, a detour to a nice view or a wait with a caption at any moment. You can drag them on the timeline or directly on the map.
+- **Arrivals.** *Zoom on arrival* moves in as the marker gets there. The camera stays during a pause and moves on at its end. It can also circle the stop; you pick how far, how fast and how softly, and the pause gets long enough by itself.
+- **GPX tracks.** Import several files at once. A track that starts where the last one ended goes on from the same stop. *Make a stop on the track* cuts a hike at the summit, so you can pause there.
 - **3D and globe.** Tilted maps, terrain, buildings, planes that fly in an arc (also over the globe).
 - **Teams.** Several markers race at once, with a leaderboard, points, real departure times and a camera that switches between them.
 - **Chapters and photos.** Title cards for sections, and up to six photos when the marker arrives.

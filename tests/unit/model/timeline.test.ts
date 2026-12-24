@@ -49,6 +49,23 @@ describe("timeline in seconds mode", () => {
     expect(arrivals[0].stopId).toBe(team.stopIds[1]);
   });
 
+  it("a pause holds the camera, then moves it on over its last 2 seconds; a short one begins before the arrival", () => {
+    const { project, team, routes, paths } = straightTrip([10, 6]);
+    const blend = (time: number) => buildTimeline(project, routes, paths).team(0, time).moment.blend;
+    team.legs[0].hold = 5;
+    expect([9.9, 10.1, 12.9].map(blend)).toEqual([0, 0, 0]);
+    expect(blend(14)).toBeCloseTo(0.5, 6);
+    expect(blend(14.999)).toBeCloseTo(1, 4);
+    // Without a pause: the last 20 % of the leg. A pause of 0.1 s begins nearly as early, not in a rush at the stop.
+    team.legs[0].hold = 0;
+    expect([7.9, 9].map(blend)).toEqual([0, expect.closeTo(0.5, 6)]);
+    team.legs[0].hold = 0.1;
+    expect([8, 9.1].map(blend)).toEqual([0, expect.closeTo(0.5, 1)]);
+    // A camera step has the pause for itself.
+    team.legs[0].shot = { kind: "trip", name: "", bounds: null };
+    expect(blend(9.99)).toBe(0);
+  });
+
   it("a trip without legs has no length", () => {
     const { project, routes, paths } = straightTrip([]);
     expect(buildTimeline(project, routes, paths).duration).toBe(0);
@@ -133,6 +150,19 @@ describe("timeline in clock mode", () => {
     expect(waiting.waiting).toBeCloseTo(90, 6); // minutes left until 12:00
     expect(timeline.team(0, 0.0001).waiting).toBeNull();
     expect(timeline.arrivals.map((a) => a.hold)).toEqual([expect.closeTo(30, 6), 0]);
+  });
+
+  it("a long wait holds the camera until its last 2 seconds; a very short one isn't rushed", () => {
+    const { project, team, routes, paths } = straightTrip([4, 6]);
+    Object.assign(project.timing, { mode: "clock", scale: 6, skipQuiet: false });
+    Object.assign(team.legs[0], { depart: 540, arrive: 600 });
+    Object.assign(team.legs[1], { depart: 720, arrive: 780 });
+    // An hour takes 6 seconds: it arrives at 6 s and leaves at 18 s.
+    const blend = (time: number) => buildTimeline(project, routes, paths).team(0, time).moment.blend;
+    expect([6.1, 15.9].map(blend)).toEqual([0, 0]);
+    expect(blend(17)).toBeCloseTo(0.5, 6);
+    team.legs[1].depart = 602; // a wait of 0.2 s
+    expect(blend(5.5)).toBeGreaterThan(0.3);
   });
 
   it("two teams meet when one arrives while the other is at the stop (not at the shared start)", () => {

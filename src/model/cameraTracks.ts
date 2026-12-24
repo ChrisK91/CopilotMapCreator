@@ -30,32 +30,42 @@ const inTime = (leg: Pick<Leg, "keys">, p: Pace) => p.raw !== undefined && !!p.s
 
 /** Where along a track (the eased progress, or in time) the pace is now, and a move's point on it. */
 export const trackNow = (leg: Pick<Leg, "keys">, p: Pace, t: number) => (inTime(leg, p) ? p.raw! : t);
-const keyPoint = (leg: Pick<Leg, "keys" | "waits" | "easing">, p: Pace, key: CameraKey) => (inTime(leg, p) && !leg.waits.length ? unease(leg.easing, key.at) : key.at);
+const keyPoint = (leg: Pick<Leg, "keys" | "waits" | "easing">, p: Pace, key: CameraKey) => (inTime(leg, p) && !leg.waits.length && key.at > 0 ? unease(leg.easing, key.at) : key.at);
+
+/** What a move gets at least (seconds) after one that runs on into it. */
+const LEAST_SECONDS = 0.5;
+/** Less than this before the next move's point is no room for it (seconds): the move before is cut back. */
+const TOO_LITTLE_SECONDS = 0.2;
 
 /**
- * The track of one property: `base` at the start, then each move that sets it (and `end` at the
- * very end, a leg's last zoom). `settles`: the move has its own length, so a flowing track
- * still comes to rest there.
+ * The track of one property: `base` at the start, then each move that sets it. `settles`: the move has its own
+ * length, so a flowing track still comes to rest there.
  */
-export function track<T>(leg: Pick<Leg, "keys" | "waits" | "easing">, p: Pace, base: T, entries: { key: CameraKey; value: T }[], end?: T): TrackPoint<T>[] {
+export function track<T>(leg: Pick<Leg, "keys" | "waits" | "easing">, p: Pace, base: T, entries: { key: CameraKey; value: T }[]): TrackPoint<T>[] {
   const time = inTime(leg, p);
   const points: TrackPoint<T>[] = [{ at: 0, value: base, from: 0, to: 0, settles: false }];
-  const add = (at: number, value: T, key: CameraKey | null) => {
-    const before = points[points.length - 1].to;
+  const add = (at: number, value: T, key: CameraKey) => {
+    const last = points[points.length - 1];
+    const anchor = time && key.seconds ? key.anchor ?? "end" : "end";
+    // A move that goes on after its point ends before the next one's. When that one ends at its point and would be
+    // left with too little time (it would be a cut), end early enough to leave it half a second (or half of what there is).
+    if (last.settles && last.to > last.at) {
+      if (anchor !== "end") last.to = Math.min(last.to, at);
+      else if (at - last.to < TOO_LITTLE_SECONDS / p.seconds!) last.to = Math.min(last.to, Math.max((last.from + at) / 2, at - LEAST_SECONDS / p.seconds!));
+    }
+    const before = last.to;
     let from = before;
     let to = at;
-    if (time && key?.seconds) {
+    if (time && key.seconds) {
       const length = key.seconds / p.seconds!;
-      const anchor = key.anchor ?? "end";
       from = anchor === "end" ? at - length : anchor === "centre" ? at - length / 2 : at;
       to = anchor === "end" ? at : anchor === "centre" ? at + length / 2 : at + length;
       from = Math.max(from, before);
       to = Math.max(to, from);
     }
-    points.push({ at, value, from, to, settles: !!(time && key?.seconds) });
+    points.push({ at, value, from, to, settles: !!(time && key.seconds) });
   };
   for (const { key, value } of entries) add(keyPoint(leg, p, key), value, key);
-  if (end !== undefined) add(1, end, null);
   return points;
 }
 
@@ -74,7 +84,15 @@ export function between<T>(points: TrackPoint<T>[], x: number, curve: string): {
  * Flowing: a monotone cubic (Fritsch–Carlson) through the points, so the value never overshoots
  * a move and doesn't stop at each one; the ends and moves with their own length come to rest.
  */
-export function flow(points: TrackPoint<number>[], x: number): number {
+export function flow(track: TrackPoint<number>[], x: number): number {
+  // A move with its own length rests until it begins, and is there when it ends.
+  const points: TrackPoint<number>[] = [];
+  for (const point of track) {
+    const last = points.at(-1);
+    const own = point.settles && last;
+    if (own && point.from > last.at + 1e-6) points.push({ ...point, at: point.from, value: last.value });
+    points.push({ ...point, at: Math.max(own ? point.to : point.at, points.at(-1)?.at ?? 0) });
+  }
   const n = points.length;
   if (n === 1 || x >= points[n - 1].at) return points[n - 1].value;
   if (x <= points[0].at) return points[0].value;
@@ -99,11 +117,16 @@ export function flow(points: TrackPoint<number>[], x: number): number {
 /** Degrees from one turn to another, the short way round. */
 export const shortTurn = (from: number, to: number) => ((((to - from) % 360) + 540) % 360) - 180;
 
-/** Turns made continuous: each one reached the short way round from the one before. */
-export function unwrapTurns(points: TrackPoint<{ pitch: number; bearing: number }>[]): TrackPoint<number>[] {
+/**
+ * Turns made continuous: each one reached the short way round from the one before. The first bearing can turn with the
+ * route meanwhile; with `began`, where it was as the first move set off (both counted on past ±180), the way round
+ * stays the one it began with.
+ */
+export function unwrapTurns(points: TrackPoint<{ pitch: number; bearing: number }>[], began?: number | null): TrackPoint<number>[] {
   let last = points[0].value.bearing;
   return points.map((point, i) => {
-    last = i === 0 ? point.value.bearing : last + shortTurn(last, point.value.bearing);
+    if (i === 1 && began != null) last = began;
+    if (i > 0) last += shortTurn(last, point.value.bearing);
     return { ...point, value: last };
   });
 }

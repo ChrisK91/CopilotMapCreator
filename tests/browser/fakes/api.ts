@@ -77,8 +77,10 @@ export async function installFakes(context: BrowserContext, fakes: Fakes, origin
       if (q === "mallorca") return json([{ lat: "39.61", lon: "2.99", name: "Mallorca", display_name: "Mallorca, Illes Balears, España", category: "place", type: "island", boundingbox: ["39.26", "39.96", "2.30", "3.48"] }]);
       if (q === "fra airport" || q === "jfk airport") {
         const code = q.slice(0, 3).toUpperCase();
+        // Like the live server: the code comes with the names, which have to be asked for.
+        if (new URL(u).searchParams.get("namedetails") !== "1") return json([]);
         const [lat, lng] = code === "FRA" ? [50.0379, 8.5622] : [40.6413, -73.7781];
-        return json([{ lat: String(lat), lon: String(lng), name: `${code} Airport`, display_name: `${code} Airport`, category: "aeroway", type: "aerodrome", extratags: { iata: code } }]);
+        return json([{ lat: String(lat), lon: String(lng), name: `${code} Airport`, display_name: `${code} Airport`, category: "aeroway", type: "aerodrome", extratags: { aerodrome: "international" }, namedetails: { iata: code, name: `${code} Airport` } }]);
       }
       if (q === "nowhereville") return json([]);
       const [lat, lng] = PLACES[q] ?? [50, 10];

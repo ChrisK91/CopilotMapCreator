@@ -1,7 +1,7 @@
 import { easedProgress, uneasedProgress } from "./geo";
 import type { LegTimes, Timeline } from "./clock";
 import { legRuns } from "./runs";
-import { LEG_SECONDS } from "./project";
+import { LEG_SECONDS, spreadMoves } from "./project";
 import type { Leg, LegWait, Project, Team } from "./types";
 
 // Waits along a leg (`leg.waits`): the marker stops at a share of the way for some seconds while
@@ -132,6 +132,8 @@ export function waitSpans(waits: LegWait[], easing: string, seconds: number): { 
 export function carryMoves(keys: { at: number }[], easing: string, before: LegWait[], after: LegWait[], seconds: number) {
   if (Boolean(before.length) === Boolean(after.length)) return;
   for (const key of keys) {
+    // On arrival is on arrival, with waits or without.
+    if (key.at >= 1) continue;
     if (after.length) {
       // The first moment the marker is at the move's share of the way.
       let low = 0;
@@ -145,10 +147,9 @@ export function carryMoves(keys: { at: number }[], easing: string, before: LegWa
     } else {
       key.at = waitedProgress(key.at, easing, before, seconds);
     }
-    key.at = Math.max(0.01, Math.min(0.99, onGrid(key.at)));
+    key.at = Math.max(0.01, Math.min(1, onGrid(key.at)));
   }
-  // Two moves at the same point would be a hard cut (as when a file is read).
-  keys.forEach((key, i) => { if (i > 0 && key.at - keys[i - 1].at < 0.01 - 1e-9) key.at = Math.min(0.99, onGrid(keys[i - 1].at + 0.01)); });
+  spreadMoves(keys);
 }
 
 /**

@@ -244,8 +244,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .search.is-replacing input { border-color: var(--accent); }
 .status { min-height: 18px; margin: 8px 2px 0; font-size: var(--text-md); color: var(--muted); }
 .status:empty { display: none; }
-/* Between the tabs and the panels: visible on every tab, at most two lines so the panel keeps its room. */
-.panel > .status { flex: none; margin: 0; padding: 6px 18px; border-bottom: 1px solid var(--line); line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
+/* Between the tabs and the panels: visible on every tab. Undo has a place of its own, however long the text is. */
+.panel > .status { flex: none; display: flex; align-items: flex-end; gap: 10px; margin: 0; padding: 6px 18px; border-bottom: 1px solid var(--line); line-height: 1.35; }
+.status-text { flex: 1; min-width: 0; }
+.status > .link-button { flex: none; }
 .panel > .status:empty { display: none; }
 .list-head { display: flex; align-items: center; justify-content: space-between; margin: 18px 0 10px; }
 .teams[hidden] + .list-head { margin-top: 18px; }
@@ -266,6 +268,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
   cursor: pointer;
 }
 .file-button:hover, .file-button:focus-within { border-color: var(--ink); }
+
+.track-stop-button { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 40px; margin: 8px 0 0; padding: 6px 11px; border: 1px solid var(--line); border-radius: var(--radius); background: transparent; color: var(--ink); font: inherit; font-size: var(--text-base); font-weight: 600; cursor: pointer; }
+.track-stop-button:hover { border-color: var(--ink); }
 
 .field { display: grid; gap: 5px; margin-bottom: 10px; }
 .field-row { grid-template-columns: 110px 1fr; align-items: center; }
@@ -369,12 +374,13 @@ svg.icon { flex: none; }
 .leg-details .file-button { margin: 0 0 6px; }
 .emoji-input { width: 100%; font-size: var(--text-2xl); }
 .inline-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px; }
-.shape-from-field { display: grid; gap: 4px; justify-items: start; }
+.shape-from-field, .later-camera-field { display: grid; gap: 4px; justify-items: start; }
 .shape-from-field select { justify-self: stretch; }
 .shape-from-field .hint { margin: 0; }
 /* A rare action: quiet, so the marker shape stays the loudest thing in Look. */
-.shape-from-field .shape-from { color: var(--muted); font-size: var(--text-sm); font-weight: 600; text-underline-offset: 2px; }
-.shape-from-field .shape-from:hover { color: var(--ink); }
+.shape-from-field .shape-from, .later-camera-field .later-camera { color: var(--muted); font-size: var(--text-sm); font-weight: 600; text-underline-offset: 2px; }
+.later-camera-field .later-camera[aria-disabled=true] { text-decoration: none; cursor: default; }
+.shape-from-field .shape-from:hover, .later-camera-field .later-camera:hover { color: var(--ink); }
 .inline-form input { flex: 1; }
 .inline-form .hint { flex-basis: 100%; margin: 0; }
 
@@ -613,13 +619,13 @@ svg.icon { flex: none; }
 .phone-controls .stepper-words { min-width: 0; white-space: normal; }
 .phone-card :is(.stepper-button, .sfield) { height: 44px; }
 .phone-card .stepper-button { width: 44px; }
-.phone-card .stepper-button[aria-disabled="true"] { opacity: 0.4; }
+.stepper-button[aria-disabled="true"] { opacity: 0.4; }
 .phone-card .sfield { min-width: 76px; }
 .phone-card .stepper-input { width: 72px; }
 .phone-card .sfield:has(.stepper-unit) .stepper-input { width: 4ch; }
 .phone-time { padding: 0; font: 500 var(--text-md)/1 var(--mono); cursor: default; }
 .phone-card :is(.button, .phone-auto) { min-height: 44px; }
-.phone-card :is(.wait-longer, .orbit-fix) { padding-block: 6px; }
+.phone-card :is(.wait-longer, .orbit-fix, .stop-fix) { padding-block: 6px; }
 .phone-card .segmented { flex: 1; }
 .phone-card .segmented span { padding-block: 10px; }
 .phone-more { display: grid; gap: 8px; }
@@ -1443,11 +1449,15 @@ details[open] > .card-line .card-chevron { transform: rotate(180deg); }
 .card-control > .card-where { order: 1; flex-basis: 100%; }
 .stop-map-turn { flex: 1 1 6em; min-width: 0; margin: 0; }
 .camera-stop .stop-note { margin: 0; }
-.camera-stop .hint-warn svg.icon, .phone-card .orbit-note svg.icon { vertical-align: -3px; margin-right: 4px; }
+.move-on-row .stepper-input { flex: none; }
+.move-on-says { display: flex; align-items: center; gap: 4px; margin-top: -4px; }
+.move-on .hint { margin: 0; }
+.camera-stop .hint-warn svg.icon, .move-haste svg.icon, .move-on .hint-warn svg.icon, .phone-card :is(.orbit-note, .pause-note) svg.icon { vertical-align: -3px; margin-right: 4px; }
 .stop-use { display: inline-flex; align-items: center; gap: 6px; }
 .stop-more > summary { margin: 0; }
 .camera-stop .stop-more > :not(summary) { margin-top: 6px; }
-.zoom-end { display: flex; align-items: center; gap: 6px; }
+.zoom-end { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.zoom-end[hidden] { display: none; }
 .mini-label { font: 500 var(--text-sm) var(--mono); color: var(--muted); }
 .clock-at:empty { display: none; }
 .shot-field .inline-form { margin: 4px 0 0; }
@@ -1696,9 +1706,15 @@ details[open] > .card-line .card-chevron { transform: rotate(180deg); }
 .leg-drawer .detail-group { padding-top: 0; border-top: 0; }
 @media (max-width: 760px) {
   .drawer-tab, .drawer-back { min-height: 44px; }
+  /* A leg's settings cover the tabs and the status line: what is said meanwhile stands at the foot of the sheet, under them. */
+  .panel:has(.leg-drawer:not([hidden])) > .status { position: absolute; z-index: 6; right: 0; bottom: 0; left: 0; padding-bottom: max(6px, env(safe-area-inset-bottom)); border-top: 2px solid var(--ink); border-bottom: 0; background: var(--paper); }
+  .panel:has(.leg-drawer:not([hidden])) > .status[data-old] { display: none; }
+  .status-text { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 5; line-clamp: 5; -webkit-box-orient: vertical; }
+  .status > .link-button { padding: 8px 4px; margin: -8px -4px; }
   .leg-drawer .segmented span { padding-block: 10px; }
   .card-line { min-height: 48px; }
   .card-preview { top: 2px; width: 44px; height: 44px; }
+  .move-on-play { width: 44px; height: 44px; }
   .item-card:has(> .card-preview:not([hidden])) .card-line { margin-right: 46px; }
 }
 
@@ -1708,7 +1724,7 @@ details[open] > .card-line .card-chevron { transform: rotate(180deg); }
 .inherit-field select.is-inherited { color: var(--muted); border-style: dashed; }
 .shape-from-field .inherit-field { justify-self: stretch; }
 .drawer-tab.has-own::after { content: ""; display: inline-block; width: 7px; height: 7px; margin: 0 0 3px 6px; border-radius: 50%; background: var(--accent); }
-.inherit-field [hidden], .zoom-row [hidden], .look-value [hidden] { display: none; }
+.inherit-field [hidden], .zoom-row [hidden], .move-on-row [hidden], .look-value [hidden] { display: none; }
 /* The same for the zoom's stepper and for a segmented control whose first choice is the video's */
 .stepper-with-words.is-inherited .sfield { border-style: dashed; }
 .stepper-with-words.is-inherited .stepper-input, .stepper-with-words.is-inherited .stepper-words { color: var(--muted); }

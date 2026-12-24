@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EASING_IDS, cameraCurve, ease, readCurve, unease } from "../../../src/model/easing";
+import { EASING_IDS, cameraCurve, ease, readCurve, softEase, unease } from "../../../src/model/easing";
 import { zoomAlong } from "../../../src/model/camera";
 import { defaultLeg } from "../../../src/model/modes";
 import { FORMAT, readProject } from "../../../src/model/project";
@@ -24,6 +24,17 @@ describe("easing curves", () => {
       expect(ease(id, 0)).toBe(0);
       expect(ease(id, 1)).toBeCloseTo(1, 12);
       for (let i = 1; i < GRID.length; i += 1) expect(ease(id, GRID[i])).toBeGreaterThanOrEqual(ease(id, GRID[i - 1]));
+    }
+  });
+
+  it("a circle's soft ends: the calm curves stay, the steep ones pick up speed over 0.3 s", () => {
+    for (const id of EASING_IDS) {
+      const soft = GRID.map((x) => softEase(id, x, 3));
+      if (["linear", "ease-in", "ease-out"].includes(id)) {
+        expect([soft[0], soft[100]]).toEqual([0, 1]);
+        for (const from of [0, 99]) expect(soft[from + 1] - soft[from]).toBeLessThan(0.004);
+        for (let i = 1; i < 101; i += 1) expect(soft[i]).toBeGreaterThan(soft[i - 1]);
+      } else expect(soft).toEqual(GRID.map((x) => ease(id, x)));
     }
   });
 

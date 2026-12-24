@@ -148,6 +148,10 @@ export function pathKm(path: LatLng[]): number {
   return km;
 }
 
+/** Nearer than this (km), two points are the same place: a stop and the start of a track, the two ends of a leg that goes nowhere. */
+const SAME_PLACE_KM = 0.05;
+export const samePlace = (a: LatLng, b: LatLng) => pathKm([a, b]) < SAME_PLACE_KM;
+
 const kmOf = new WeakMap<LatLng[], number>();
 /** `pathKm` of a leg's routed path, worked out once: a new route is a new array. */
 export function legKm(path: LatLng[]): number {

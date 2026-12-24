@@ -126,11 +126,11 @@ test("creator detours: the preview's bar and the detours in the leg list", async
     const mark = e.getBoundingClientRect(), leg = document.querySelector("#timeline .segment")!.getBoundingClientRect();
     return Math.abs(mark.left - leg.left - leg.width / 2) / leg.width;
   })).toBeLessThan(0.02);
-  // Removing a stop removes the leg to it with its camera stops, and says so.
+  // Removing a stop removes the leg to it with what it had, and says so.
   const withStop = { ...cs, teams: [{ ...cs.teams[0], legs: [{ ...cs.teams[0].legs[0], cameraStops: [zoomStop(0.5)] }, ...cs.teams[0].legs.slice(1)] }] };
   await loadProject(page, withStop);
   await stopMenu(page, 1, "Remove stop");
-  await expect(page.locator("#status")).toContainText("camera detour went with the leg");
+  await expect(page.locator("#status")).toContainText("camera detour went with it");
   // A bend point shown again splits the leg: the camera stops stay with the first part only.
   const bent = clone(cs);
   const hidden = bent.teams[0].stopIds[1];
@@ -349,7 +349,7 @@ test.describe("on a phone", () => {
     const gapsBar: number[] = await pbar.locator(".sfield:has(.stepper-unit) .stepper-input").evaluateAll((els, f) => els.map((e) => (new Function("return " + f)())(e)), UNIT_GAP.toString());
     const wordsBar = await pbar.locator(".stepper-words").evaluateAll((els) => els.map((e) => e.textContent));
     expect(unitBar).toBe("°");
-    expect(gapsBar, "a visible gap (3 to 6 px) after its digits").toHaveLength(3);
+    expect(gapsBar, "a visible gap (3 to 6 px) after its digits").toHaveLength(4);
     expect(gapsBar.every((g) => g >= 3 && g <= 6), String(gapsBar)).toBe(true);
     expect(wordsBar).toContain("clockwise (the map turns anticlockwise)");
     expect(await pbar.evaluate(SAME_LINE, ["Stays", "Back in", "Turns"])).toEqual([]);

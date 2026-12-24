@@ -1,11 +1,12 @@
 import type { Timeline } from "./clock";
 import { followAt } from "./follow";
 import type { Part } from "./parts";
-import { MAX_CAMERA_STOPS, STOP_APART, stopsClash } from "./project";
+import { MAX_CAMERA_STOPS, ORBIT_SPEEDS, STOP_APART, stopsClash } from "./project";
 import { legRuns, syncRun } from "./runs";
-import type { CameraStop, Leg, Project, StopView, VideoSettings } from "./types";
-import { runSeconds, waitedProgress } from "./waits";
-import { ease } from "./easing";
+import type { CameraStop, Easing, Leg, Project, StopView, VideoSettings } from "./types";
+import { runSeconds, WAIT_EASE, waitedProgress } from "./waits";
+import { softEase } from "./easing";
+import { MOVE_ON } from "./timeline";
 import { uneasedProgress } from "./geo";
 import { project as projectPoint, type Camera, type FrameSize } from "./camera";
 import { cameraAngle, isFree, MAX_PITCH } from "./view3d";
@@ -16,7 +17,7 @@ import type { Route } from "./Route";
 // moves with pace and trip-clock changes; its flights and hold are video seconds. The scene plays
 // them on top of the route camera (`applyStops` in view/scene.ts).
 
-export { MAX_CAMERA_STOPS, STOP_APART };
+export { MAX_CAMERA_STOPS, ORBIT_SPEEDS, STOP_APART };
 /** Seconds a new "hold the camera here" stop stays. */
 export const STOP_HOLD = 3;
 /** Seconds a camera stop takes to fly there and back (each). */
@@ -30,8 +31,8 @@ export const ZOOM_STOP = { by: 2, hold: 2 };
  */
 export const ORBIT_TURN = 90;
 /**
- * The fastest a circle turns, on average over its hold (degrees per second); a short hold turns
- * less. Its smooth curve peaks at 1.5 times this (about 67°/s), still calm at a close zoom.
+ * Without a speed of its own a circle's turn fills its stay, at most this fast on average (degrees per second); a
+ * short stay turns less. Its smooth curve peaks at 1.5 times this (about 67°/s), still calm at a close zoom.
  */
 export const ORBIT_SPEED = 45;
 /** In a flat video the camera can't circle: it pushes in by this many zoom levels instead. */
@@ -42,24 +43,43 @@ export const ORBIT_PUSH = 0.6;
  */
 export const ORBIT_FLY_IN = 0.5;
 export const ORBIT_FLY_OUT = 2;
+/** How long a new circle stays where there is no pause yet. */
+export const ORBIT_HOLD = 2.5;
 
-/** How a circle moves over its hold: the turn it really makes (capped by `ORBIT_SPEED`) and a flat video's push-in. */
-export function orbitMotion(mode: VideoSettings["view3d"]["mode"], view: Pick<StopView, "turnBy">, hold: number): { turn: number; capped: boolean; push: number; flat: boolean } {
-  if (mode === "2d") return { turn: 0, capped: false, push: ORBIT_PUSH, flat: true };
+type Mode = VideoSettings["view3d"]["mode"];
+type Turn = Pick<StopView, "turnBy" | "speed">;
+/** Up to the next half second. */
+const halves = (seconds: number) => Math.ceil(seconds * 2 - 1e-9) / 2;
+
+/**
+ * How a circle moves over its stay: the turn it really makes (as far as its speed gets it), the seconds the turn takes
+ * (then it holds still) and a flat video's push-in.
+ */
+export function orbitMotion(mode: Mode, view: Turn, hold: number): { turn: number; seconds: number; capped: boolean; push: number; flat: boolean } {
+  if (mode === "2d") return { turn: 0, seconds: hold, capped: false, push: ORBIT_PUSH, flat: true };
   const wanted = view.turnBy ?? ORBIT_TURN;
-  const most = ORBIT_SPEED * Math.max(0, hold);
-  const turn = Math.sign(wanted) * Math.min(Math.abs(wanted), most);
-  return { turn: Math.round(turn * 10) / 10, capped: Math.abs(turn) < Math.abs(wanted) - 1e-9, push: 0, flat: false };
+  const speed = view.speed ?? ORBIT_SPEED;
+  const turn = Math.sign(wanted) * Math.min(Math.abs(wanted), speed * Math.max(0, hold));
+  return { turn: Math.round(turn * 10) / 10, seconds: view.speed ? Math.abs(turn) / speed : hold, capped: Math.abs(turn) < Math.abs(wanted) - 1e-9, push: 0, flat: false };
 }
 
-/** The shortest stay (video seconds, in half seconds) in which a circle of `turnBy` degrees turns all the way. */
-export const orbitStayFor = (turnBy: number) => Math.ceil((Math.abs(turnBy) / ORBIT_SPEED) * 2 - 1e-9) / 2;
+/** The shortest stay (video seconds, in half seconds) in which a circle turns all the way. */
+export const orbitStayFor = ({ turnBy = ORBIT_TURN, speed = ORBIT_SPEED }: Turn) => halves(Math.abs(turnBy) / speed);
 
 /** "Turns 45° in 1 s: at most 45°/s. Stay 2 s for the full 90°.": said exactly when a short stay turns less than asked. */
-export const orbitCapText = (turn: number, hold: number, turnBy: number) => orbitCapParts(turn, hold, turnBy).join("");
+export const orbitCapText = (turn: number, hold: number, view: Turn) => orbitCapParts(turn, hold, view).join("");
 /** The same note in three parts: before the fix, the fix ("Stay 2 s", a one-tap link in the UI), after it. */
-export const orbitCapParts = (turn: number, hold: number, turnBy: number): [string, string, string] =>
-  [`Turns ${Math.round(Math.abs(turn))}° in ${Math.round(hold * 10) / 10} s: at most ${ORBIT_SPEED}°/s. `, `Stay ${orbitStayFor(turnBy)} s`, ` for the full ${Math.abs(turnBy)}°.`];
+export const orbitCapParts = (turn: number, hold: number, view: Turn): [string, string, string] =>
+  [`Turns ${Math.round(Math.abs(turn))}° in ${tenth(hold)} s: ${view.speed ? "" : "at most "}${view.speed ?? ORBIT_SPEED}°/s. `, `Stay ${orbitStayFor(view)} s`, ` for the full ${Math.abs(view.turnBy ?? ORBIT_TURN)}°.`];
+const tenth = (value: number) => Math.round(value * 10) / 10;
+/** What a circle's speed comes to: "360° in 4 s", and what is left of its stay. */
+export function orbitSpeedText(mode: Mode, stop: Pick<CameraStop, "hold" | "view">): string {
+  const { turn, seconds } = orbitMotion(mode, stop.view, stop.hold);
+  const rest = tenth(stop.hold - seconds);
+  return `${Math.round(Math.abs(turn))}° in ${tenth(seconds)} s${rest >= 0.1 ? `, then still for ${rest} s` : ""}`;
+}
+/** A detour that circles its stop. */
+export const circles = (stop: CameraStop) => stop.view.look === "stop";
 /** Which way a circle goes, seen from above, and which way the map then turns on screen. */
 export const turnSide = (value: number) => (value < 0 ? "anticlockwise" : "clockwise");
 export const mapTurnWords = (value: number) => `(the map turns ${value < 0 ? "clockwise" : "anticlockwise"})`;
@@ -78,14 +98,12 @@ export function replaceShot(project: Pick<Project, "stops">, team: Project["team
   return what;
 }
 
-/** Smooth step, 0..1. */
-export const orbitEase = (s: number) => ease("ease", s);
-
 /**
- * The bearing of a circle `s` (0..1) through its hold: worked out from where it starts, never by
- * blending two bearings, so a half or whole circle can't take the short way round and flip.
+ * The bearing of a circle `s` (0..1) through its turn: worked out from where it starts, never by
+ * blending two bearings, so a half or whole circle can't take the short way round and flip. `seconds`: how long the
+ * turn takes, for a soft start and stop on any curve (`softEase`).
  */
-export const orbitBearing = (start: number, turn: number, s: number) => start + turn * orbitEase(s);
+export const orbitBearing = (start: number, turn: number, s: number, curve: Easing = "ease", seconds = Infinity) => start + turn * softEase(curve, s, seconds);
 
 /**
  * The way back from a circle's last bearing to the route camera's: the short way, but a tie (about
@@ -103,42 +121,43 @@ export function orbitTurnBack(end: number, route: number, turn: number): number 
  * the circle began (exact for a fixed turn and the Tilted view; a chase heading holds still while
  * the marker waits). 180° → 180 (it goes on round), ±90° → 90, 270° → 90, 360° → 0; a flat video: 0.
  */
-export function orbitUnwind(mode: VideoSettings["view3d"]["mode"], view: Pick<StopView, "turnBy">, hold: number): number {
+export function orbitUnwind(mode: Mode, view: Turn, hold: number): number {
   const { turn } = orbitMotion(mode, view, hold);
   return turn ? Math.abs(orbitTurnBack(turn, 0, turn)) : 0;
 }
 
 /**
  * How long a stop really takes back to the route (video seconds): its own `flyOut`, but a circle's
- * way back never turns faster than the circle (`ORBIT_SPEED` on average), so 180° back takes 4 s.
- * Rounded up to half seconds. The one value for the engine, the timeline, the preview and the rows.
+ * way back never turns faster than the circle, or than `ORBIT_SPEED` after a slow one (180° back
+ * takes 4 s). Rounded up to half seconds. The one value for the engine, the timeline, the preview and the rows.
  */
-export function stopFlyOut(mode: VideoSettings["view3d"]["mode"], stop: Pick<CameraStop, "flyOut" | "hold" | "view">): number {
+export function stopFlyOut(mode: Mode, stop: Pick<CameraStop, "flyOut" | "hold" | "view">): number {
   if (stop.view.look !== "stop") return stop.flyOut;
-  return Math.max(stop.flyOut, Math.ceil((orbitUnwind(mode, stop.view, stop.hold) / ORBIT_SPEED) * 2 - 1e-9) / 2);
+  return Math.max(stop.flyOut, halves(orbitUnwind(mode, stop.view, stop.hold) / backSpeed(stop.view)));
 }
+const backSpeed = ({ speed = 0 }: Turn) => Math.max(ORBIT_SPEED, speed);
 
 /** "The way back takes 4 s …", when a circle's way back is longer than its own setting; "" otherwise. */
-export function orbitBackText(mode: VideoSettings["view3d"]["mode"], stop: Pick<CameraStop, "flyOut" | "hold" | "view">): string {
+export function orbitBackText(mode: Mode, stop: Pick<CameraStop, "flyOut" | "hold" | "view">): string {
   const back = stopFlyOut(mode, stop);
-  return back > stop.flyOut ? `The way back takes ${back} s: the camera turns at most ${ORBIT_SPEED}°/s, like the circle.` : "";
+  return back > stop.flyOut ? `The way back takes ${back} s: the camera turns at most ${backSpeed(stop.view)}°/s.` : "";
 }
 
 /**
- * A new circle on arrival (90°, flying there in 0.5 s): it stays for the pause after the flight
- * there (at least 2 s, at most 30 s, in half seconds; 4 s without a pause). When the pause ends the
- * video (no ending), its way back must fit into it too, so the clip ends on the route camera. Its
- * stored way back is what the turn needs (`stopFlyOut`), so the stepper shows the truth.
+ * A new circle on arrival (90°, flying there in 0.5 s): it stays for what a pause of `pause` seconds leaves
+ * between its flights (at least 2 s, at most 30 s, in half seconds), or `ORBIT_HOLD` without a pause;
+ * `fitCircle` (pause.ts) then makes the pause fit. Its stored way back is what the turn needs
+ * (`stopFlyOut`), so the stepper shows the truth.
  */
-export function newOrbit(mode: VideoSettings["view3d"]["mode"], pause: number | null, endsVideo = false): CameraStop {
+export function newOrbit(mode: Mode, pause: number | null): CameraStop {
   const view: StopView = { look: "stop", turnBy: ORBIT_TURN };
   const back = stopFlyOut(mode, { flyOut: ORBIT_FLY_OUT, hold: 30, view });
-  const hold = pause && pause > 0 ? Math.max(2, Math.min(30, Math.round((pause - ORBIT_FLY_IN - (endsVideo ? back : 0)) * 2) / 2)) : 4;
+  const hold = pause ? Math.max(2, Math.min(30, Math.floor((pause - ORBIT_FLY_IN - back) * 2 + 1e-9) / 2)) : ORBIT_HOLD;
   return { at: 1, hold, flyIn: ORBIT_FLY_IN, flyOut: stopFlyOut(mode, { flyOut: ORBIT_FLY_OUT, hold, view }), view };
 }
 
 /** What a circle's turn and stay ask of its way back (video seconds, 0 for a circle that ends where it began), without its stored value. */
-export const orbitNeed = (mode: VideoSettings["view3d"]["mode"], stop: Pick<CameraStop, "hold" | "view">) => stopFlyOut(mode, { flyOut: 0, hold: stop.hold, view: stop.view });
+export const orbitNeed = (mode: Mode, stop: Pick<CameraStop, "hold" | "view">) => stopFlyOut(mode, { flyOut: 0, hold: stop.hold, view: stop.view });
 
 /**
  * After a circle's turn or stay changed: its stored way back (`flyOut`) is a minimum that is at least
@@ -147,7 +166,7 @@ export const orbitNeed = (mode: VideoSettings["view3d"]["mode"], stop: Pick<Came
  * the new need down as well as up; any other value (set by hand) only grows to the new need. Someone
  * who picks exactly the default is treated as not having chosen. Capped at 5 s (the stepper's maximum).
  */
-export function fitOrbitBack(mode: VideoSettings["view3d"]["mode"], stop: CameraStop, before?: number) {
+export function fitOrbitBack(mode: Mode, stop: CameraStop, before?: number) {
   if (stop.view.look !== "stop") return;
   const need = orbitNeed(mode, stop);
   const followed = before !== undefined && stop.flyOut === Math.max(ORBIT_FLY_OUT, before);
@@ -155,10 +174,58 @@ export function fitOrbitBack(mode: VideoSettings["view3d"]["mode"], stop: Camera
 }
 
 /** Sets how long a stop stays; a circle's way back follows (`fitOrbitBack`). */
-export function setStopHold(mode: VideoSettings["view3d"]["mode"], stop: CameraStop, hold: number) {
+export function setStopHold(mode: Mode, stop: CameraStop, hold: number) {
   const need = orbitNeed(mode, stop);
   stop.hold = hold;
   fitOrbitBack(mode, stop, need);
+}
+
+/**
+ * Another turn or speed for a circle: its stay grows when the turn needs longer. A stay that is just what the old turn
+ * needed was never chosen by hand, so it also follows down (as the way back does): a faster circle is over sooner.
+ */
+export function setOrbit(mode: Mode, stop: CameraStop, change: Turn) {
+  const [back, stay] = [orbitNeed(mode, stop), orbitStayFor(stop.view)];
+  Object.assign(stop.view, change);
+  if (!stop.view.speed) delete stop.view.speed;
+  if (mode !== "2d") {
+    const need = Math.max(stop.view.speed ? 0.5 : 2, orbitStayFor(stop.view));
+    if (stop.hold < need || stop.hold === stay) stop.hold = Math.min(30, need);
+  }
+  fitOrbitBack(mode, stop, back);
+}
+
+/**
+ * The pause a circle on arrival needs (half seconds): the marker waits until the camera is back. With a leg after it
+ * (`movesOn`) the camera moves on in the pause's last seconds (`MOVE_ON`): that is the way back, so it goes straight
+ * to the next leg instead of circling while the route camera is already on its way.
+ */
+export const orbitPause = (mode: Mode, stop: CameraStop, movesOn: boolean) => halves(stop.flyIn + stop.hold + Math.max(stopFlyOut(mode, stop), movesOn ? MOVE_ON : 0));
+
+/** The wait along the way that a circle is at: the circle starts as the marker stops there. */
+export const orbitsAt = <T extends { at: number }>(waits: T[], at: number) => waits.find((wait) => at <= wait.at + 1e-9 && wait.at - at < 0.01);
+/** The seconds a wait needs for a circle: the marker slows into it and out of it, and stands still in between. */
+export const waitFor = (stop: CameraStop) => halves(stop.flyIn + stop.hold + 2 * WAIT_EASE);
+
+/** How long a team waits at the end of leg `last` (a run's last leg) as the video plays, or null for no wait there. */
+export function pauseAt(timeline: Timeline, team: number, last: number): number | null {
+  const arrival = timeline.arrivals.find((candidate) => candidate.team === team && candidate.leg === last);
+  return arrival && arrival.hold > 0 ? arrival.hold : null;
+}
+
+/**
+ * Whether the marker stands still while the camera circles its stop. "travels": the circle starts on the way, where
+ * no wait is; otherwise the seconds of pause (or of the wait there) it needs, in half seconds, when the marker sets off
+ * before it ends; null: all is well, or it is no circle.
+ */
+export function orbitWait(mode: Mode, waits: Leg["waits"], stop: CameraStop, pause: number | null, movesOn: boolean): "travels" | number | null {
+  if (stop.view.look !== "stop") return null;
+  if (stop.at < 1) {
+    const wait = orbitsAt(waits, stop.at);
+    // (The last half second, as it slowly sets off, is no reason to warn.)
+    return !wait ? "travels" : waitFor(stop) - WAIT_EASE <= wait.seconds + 0.05 ? null : waitFor(stop);
+  }
+  return stop.flyIn + stop.hold <= (pause ?? 0) + 0.05 ? null : orbitPause(mode, stop, movesOn);
 }
 
 /** A camera stop placed in video time (whole video, with the opening). */
@@ -190,7 +257,8 @@ export function stopShare(lead: Pick<Leg, "easing" | "waits">, at: number, secon
   let high = 1;
   for (let step = 0; step < 30; step += 1) {
     const middle = (low + high) / 2;
-    if (waitedProgress(middle, lead.easing, lead.waits, seconds) < at) low = middle;
+    // (A hair less: during a wait right here, rounding can keep it just under `at` until the wait is over.)
+    if (waitedProgress(middle, lead.easing, lead.waits, seconds) < at - 1e-9) low = middle;
     else high = middle;
   }
   return high;
@@ -291,6 +359,16 @@ export function stopSpot(project: Project, timeline: Timeline, at: number, part:
 export function pauseEndsVideo(timeline: Timeline, team: number, leg: number): boolean {
   const arrival = timeline.arrivals.find((candidate) => candidate.team === team && candidate.leg === leg);
   return !!arrival && arrival.at + arrival.hold >= timeline.duration - 1e-3;
+}
+
+/**
+ * How long a new detour stays in a pause of `pause` seconds, so that its way there and its stay fit in with `after`
+ * seconds to spare (the camera moving on, or the way back when the video ends there): as long as it `wants` to, or
+ * what the pause leaves. `lengthen`: the pause it needs instead, when that is under `least` (half seconds).
+ */
+export function fitStay(pause: number, wants: number, least: number, after: number): { hold: number; lengthen: number | null } {
+  const room = Math.floor((pause - STOP_FLY - after) * 2 + 1e-9) / 2;
+  return room >= least ? { hold: Math.min(wants, room), lengthen: null } : { hold: wants, lengthen: STOP_FLY + wants + after };
 }
 
 /** Adds a stop to a leg's list, in order; null when the leg already has the most. */

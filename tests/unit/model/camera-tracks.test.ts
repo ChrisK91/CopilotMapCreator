@@ -50,6 +50,25 @@ describe("camera move tracks", () => {
     expect(points[2].to).toBeGreaterThanOrEqual(points[2].from);
   });
 
+  it("a move that runs on past the next one's point makes room for it, flowing or not", () => {
+    const next: CameraKey[] = [key(0.6, 6), key(0.6, 6, { seconds: 2, anchor: "end" }), key(0.6, 6, { seconds: 2, anchor: "centre" }), key(0.6, 6, { seconds: 2, anchor: "start" })];
+    for (const after of next) for (const flowing of [false, true]) {
+      const l = leg([key(0.5, 10, { seconds: 4, anchor: "start" }), after]);
+      const zooms = Array.from({ length: 601 }, (_, i) => zoomAlong(l, i / 600, 6, { ...timed(i / 600), curve: "ease", flowing }));
+      const said = `${after.anchor ?? "no length"}${flowing ? ", flowing" : ""}`;
+      // Both play: in to 10, and back out to 6, without a cut.
+      expect(Math.max(...zooms), said).toBeGreaterThan(9.8);
+      expect(zooms[600], said).toBe(6);
+      expect(Math.max(...zooms.slice(1).map((zoom, i) => Math.abs(zoom - zooms[i]))), said).toBeLessThan(0.25);
+    }
+  });
+
+  it("a move that ends before the next one's point keeps its whole length", () => {
+    const l = leg([key(0.4, 10, { seconds: 2.7, anchor: "start" }), key(0.7, 6)]);
+    const points = track(l, { curve: "linear", flowing: false, raw: 0, seconds: 10 }, 6, l.keys.map((k) => ({ key: k, value: k.zoom! })));
+    expect(points[1].to).toBeCloseTo(0.67, 9);
+  });
+
   it("looking at a place uses the same lengths", () => {
     const l = leg([key(0.5, null, { seconds: 2, look: { name: "x", lat: 1, lng: 2 } })]);
     const half = lookAt(l, 0, timed(0.4))!;
@@ -69,6 +88,14 @@ describe("camera move tracks", () => {
     expect(flowing(0.61) - flowing(0.59)).toBeGreaterThan(2 * (settling(0.61) - settling(0.59)));
     let last = -Infinity;
     for (let t = 0; t <= 1; t += 0.01) { const v = flowing(t); expect(v).toBeGreaterThanOrEqual(last - 1e-12); expect(v).toBeLessThanOrEqual(12 + 1e-9); last = v; }
+  });
+
+  it("flowing keeps the length of a move that has one: it rests until the move begins", () => {
+    const l = leg([key(0.3, 8), key(1, 12, { seconds: 3, anchor: "end" })]);
+    const flowing = (raw: number) => zoomAlong(l, raw, 6, { ...timed(raw), flowing: true });
+    expect([0.3, 0.5, 0.7].map(flowing)).toEqual([8, 8, 8]);
+    expect(flowing(0.85)).toBeCloseTo(10, 6);
+    expect(flowing(1)).toBe(12);
   });
 
   it("flowing turns the short way round and settles at the ends", () => {

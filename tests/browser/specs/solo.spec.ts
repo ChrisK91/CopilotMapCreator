@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { closePreview, exportTimeout, ffprobe, GPX, legAuto, legMode, legSeconds, openPreview, openStop, routeReady, seconds, setBound, settle, solidPng, stageIdle } from "../helpers";
+import { closePreview, exportTimeout, ffprobe, GPX, legAuto, legMode, legSeconds, loadProject, openPreview, openStop, routeReady, seconds, setBound, settle, solidPng, stageIdle, stopMenu } from "../helpers";
 
 // Solo demo: opening, ending, arrival photo, export in parts, pace, credits, GPX, old and invalid files, globe.
 test("demo, arrival photo, opening and ending, parts export, even pace, GPX, old and invalid files, globe", async ({ app: page }, info) => {
@@ -81,6 +81,36 @@ test("demo, arrival photo, opening and ending, parts export, even pace, GPX, old
   await page.setInputFiles("#gpx-trip", { name: "hike.gpx", mimeType: "application/gpx+xml", buffer: Buffer.from(GPX) });
   await expect(page.locator(".stop")).toHaveCount(7);
   await expect(page.locator(".leg-mode").last()).toHaveText("GPX");
+  // The way down begins 3 m from there: it goes on from that stop. Undo takes back only the join; without its start stop the track stays.
+  await settle(page);
+  const [lat, lon] = [47.3 + 79 * 0.004 + 3 / 111195, 11.4 + 79 * 0.006 + 0.01 * Math.sin(79 / 4)];
+  const down = `<gpx><trk><name>Way down</name><trkseg><trkpt lat="${lat}" lon="${lon}"/><trkpt lat="47.55" lon="11.95"/></trkseg></trk></gpx>`;
+  await page.setInputFiles("#gpx-trip", [{ name: "down.gpx", mimeType: "application/gpx+xml", buffer: Buffer.from(down) }]);
+  await expect(page.locator(".stop")).toHaveCount(8);
+  await routeReady(page);
+  await expect(page.locator("#status")).toContainText("Joined to Alpine hike end (3 m apart).");
+  const lastModes = async (n: number) => (await page.locator(".leg-mode").allInnerTexts()).slice(-n);
+  expect(await lastModes(2)).toEqual(["GPX", "GPX"]);
+  await page.locator("#status").getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator(".stop")).toHaveCount(9);
+  expect(await lastModes(3)).toEqual(["GPX", "Free", "GPX"]);
+  await stopMenu(page, 7, "Remove stop");
+  await expect(page.locator(".stop")).toHaveCount(8);
+  expect(await lastModes(2)).toEqual(["GPX", "GPX"]);
+  await expect(page.locator("#status")).not.toContainText("straight line");
+  // Without the stop where they meet, the two are one track.
+  await stopMenu(page, 6, "Remove stop");
+  await expect(page.locator("#status")).toContainText("The GPX tracks before and after it are one leg now.");
+  await expect(page.locator("#status")).not.toContainText("went with it");
+  expect(await lastModes(1)).toEqual(["GPX"]);
+  for (let i = 0; i < 3; i += 1) { await page.click("#undo-button"); await settle(page); }
+  await expect(page.locator(".stop")).toHaveCount(7);
+  // Too many for the trip: how many would fit, and which file can't be read.
+  const many = Array.from({ length: 97 }, (_, i) => ({ id: `s${i}`, name: `S${i}`, lat: 45 + i * 0.05, lng: 8 }));
+  await loadProject(page, { format: "waypoint-slop-project", version: 3, stops: many, teams: [{ id: "t", name: "T", stopIds: many.map((s) => s.id), legs: many.slice(1).map(() => ({ mode: "line", duration: 1 })) }] }, 15000);
+  const gpxFile = (name: string, text: string) => ({ name, mimeType: "application/gpx+xml", buffer: Buffer.from(text) });
+  await page.setInputFiles("#gpx-trip", [gpxFile("a.gpx", down), gpxFile("b.gpx", down), gpxFile("bad.gpx", "<gpx>")]);
+  await expect(page.locator("#status")).toContainText("only 1 of these 2 tracks would fit. bad.gpx: This file is not valid GPX.");
 
   // A version 1 project opens (mode, timing, style kept).
   const v1 = {

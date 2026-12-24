@@ -41,14 +41,17 @@ interface NominatimResult {
   type?: string;
   addresstype?: string;
   extratags?: Record<string, string> | null;
+  /** Names and codes of the place ("name:de", "iata", "icao"). */
+  namedetails?: Record<string, string> | null;
   /** South, north, west, east (strings). */
   boundingbox?: string[];
 }
 
-/** One Nominatim request (queued politely). */
-export function nominatim(query: string, limit: number, extratags = false): Promise<NominatimResult[]> {
+/** One Nominatim request (queued politely). `details`: with the place's extra tags, names and codes. */
+export function nominatim(query: string, limit: number, details = false): Promise<NominatimResult[]> {
   return politely(async () => {
-    const params = new URLSearchParams({ q: query, format: "jsonv2", limit: String(limit), addressdetails: "0", extratags: extratags ? "1" : "0" });
+    const flag = details ? "1" : "0";
+    const params = new URLSearchParams({ q: query, format: "jsonv2", limit: String(limit), addressdetails: "0", extratags: flag, namedetails: flag });
     const response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, {
       headers: { "Accept-Language": navigator.language || "en" },
     });

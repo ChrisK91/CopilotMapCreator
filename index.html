@@ -85,8 +85,8 @@
           <ol class="itinerary" id="itinerary" aria-label="Stops and legs"></ol>
           <div id="marker-settings"></div>
           <label class="file-button" id="gpx-trip-button">
-            <input id="gpx-trip" class="sr-only" type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml">
-            Import a whole trip from GPX
+            <input id="gpx-trip" class="sr-only" type="file" multiple accept=".gpx,application/gpx+xml,application/xml,text/xml">
+            Import GPX tracks
           </label>
           <details class="more more-section">
             <summary>Pictures on the map</summary>
@@ -265,7 +265,7 @@
             <p class="hint">How camera moves, detours, camera steps, the opening, ending and following another team speed up and slow down. A leg can have its own.</p>
             <label class="switch"><input type="checkbox" data-bind="video.camera.flowing"><span>Flowing camera moves</span></label>
             <p class="hint">Zoom, tilt and turn glide through a leg's moves without settling at each one. A move with its own length still settles.</p>
-            <p class="hint">After a pause the camera moves on during the pause instead.</p>
+            <p class="hint">On a short leg the camera moves on a little earlier, so it isn't a rush. In a pause it holds still and moves on in the last 2 seconds. A leg can have its own (its Camera tab).</p>
             <label class="field field-row"><span class="field-label">Fast legs</span>
               <select data-bind="video.camera.maxSpeed" data-type="number" aria-label="How fast the map may scroll before the camera zooms out">
                 <option value="240">Zoom out early</option>

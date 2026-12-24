@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { exampleProject } from "../../../src/model/example";
 import { FORMAT, MAX_STOPS, MAX_TEAMS, readProject, readStyle, serializeProject, serializeStyle, moveStopInTeam, removeStopFromTeam, createStop, emptyProject, joinOptions, STYLE_FORMAT } from "../../../src/model/project";
+import { addTracks, joinTracks } from "../../../src/model/gpx";
+import type { Team } from "../../../src/model/types";
 import { PRESETS, defaultTheme, themeFromPreset, untilOf, withStreetMap, type LayerId } from "../../../src/model/themes";
 
 const stop = (id: string, name: string, lat = 50, lng = 8) => ({ id, name, lat, lng });
@@ -22,6 +24,14 @@ describe("reading project files", () => {
     expect(() => readProject(file({ stops: many }))).toThrow();
     expect(() => readProject(file({ teams: [] }))).toThrow();
     expect(() => readProject(file({ teams: Array.from({ length: MAX_TEAMS + 1 }, () => ({ stopIds: [] })) }))).toThrow();
+  });
+
+  it("a zoom at the end of a leg becomes a camera move on arrival, which keeps its place among moves that are close", () => {
+    const legs = [{ mode: "rail", zoomEnd: 9, keys: [{ at: 0.4, zoom: 7, look: { name: "Peak", lat: 47, lng: 11 } }, { at: 0.2, zoom: 6 }] }, { mode: "walk", keys: [{ at: 1, zoom: 12, seconds: 3 }, { at: 0.995, zoom: 5 }] }];
+    const [first, second] = readProject(file({ teams: [{ id: "team-1", name: "Bears", stopIds: ["a", "b", "c"], legs }] })).teams[0].legs;
+    expect(first.keys.map(({ at, zoom, seconds }) => [at, zoom, seconds])).toEqual([[0.2, 6, undefined], [0.4, 7, undefined], [1, 9, undefined]]);
+    expect(first.keys[2].look?.name).toBe("Peak"); // the camera doesn't swing back to the marker
+    expect(second.keys.map(({ at, zoom }) => [at, zoom])).toEqual([[0.99, 5], [1, 12]]);
   });
 
   it("opens a version 3 file: stops get new ids, teams follow them, legs read their settings", () => {
@@ -193,6 +203,115 @@ describe("editing the stops of a team", () => {
     removeStopFromTeam(team, 1);
     expect(team.stopIds).toHaveLength(3);
     expect(team.legs).toHaveLength(2);
+  });
+
+  // Two GPX files whose ends meet: A, up to B, 3 m by a free leg to C, down to D.
+  const M = 1 / 111195; // a metre of latitude
+  function hike(gap = 3, tracks = ["Up", "Down"]) {
+    const project = emptyProject();
+    const team = project.teams[0];
+    const starts = addTracks(project, team, [
+      { name: tracks[0], points: [[47, 11], [47.02, 11.01]], time: null },
+      { name: tracks[1], points: [[47.02 + gap * M, 11.01], [47.05, 11.02]], time: null },
+    ]);
+    return { project, team, starts, names: () => team.stopIds.map((id) => project.stops.find((s) => s.id === id)!.name) };
+  }
+  const modes = (team: Team) => team.legs.map((leg) => (leg.track ? "track" : leg.mode));
+  it("between two GPX files, removing either stop keeps both tracks", () => {
+    for (const index of [1, 2]) {
+      const { project, team } = hike();
+      Object.assign(team.legs[0], { hold: 1 });
+      Object.assign(team.legs[1], { hold: 4, event: "Summit", cameraStops: [{ at: 0.5, hold: 2, flyIn: 1, flyOut: 1, view: { look: "marker", zoomBy: 2 } }] });
+      Object.assign(team.legs[2], { depart: 600 });
+      expect(removeStopFromTeam(team, index, project.stops)).toEqual({ track: false, lost: ["1 camera detour"] });
+      expect(modes(team)).toEqual(["track", "track"]);
+      expect(team.legs[0]).toMatchObject({ hold: 4, event: "Summit" });
+      expect(team.legs[1].depart).toBe(600);
+    }
+  });
+  it("what happens at a stop that stays counts first, and its points and arrival move along", () => {
+    const award = (at: number, value: number) => ({ at, value, note: "" });
+    for (const showMarker of [true, false]) {
+      const { project, team } = hike();
+      project.stops[1].showMarker = showMarker;
+      Object.assign(team.legs[0], { event: showMarker ? "Hut" : "", shot: showMarker ? { kind: "trip", name: "", bounds: null } : null, points: [award(0.5, 1)], arrive: 600 });
+      Object.assign(team.legs[1], { event: "Summit", shot: { kind: "area", name: "Top", bounds: [46, 10, 48, 12] }, points: [award(0.2, 5)], arrive: 610 });
+      expect(removeStopFromTeam(team, 1, project.stops).lost).toEqual(showMarker ? ["a camera step", "an event"] : []);
+      expect(team.legs[0]).toMatchObject({ event: "Summit", shot: { name: "Top" }, points: [award(0.5, 1), award(1, 5)], arrive: 610 });
+    }
+  });
+  it("a circle's speed, motion and the pause it made are kept, and only valid ones are read", () => {
+    const { project, team } = hike();
+    const circle = (view: object) => ({ at: 1, hold: 2, flyIn: 0.5, flyOut: 2, view: { look: "stop", turnBy: 90, ...view } });
+    const read = (stop: object) => { team.legs[0].cameraStops = [stop as never]; return readProject(JSON.parse(JSON.stringify(serializeProject(project)))).teams[0].legs[0].cameraStops[0]; };
+    const full = circle({ speed: 90, curve: "snappy" });
+    expect(read(full)).toEqual(full);
+    expect(read(circle({ speed: 900, curve: "wild" }))).toEqual(circle({ speed: 90 }));
+    expect(read(circle({}))).toEqual(circle({}));
+    Object.assign(team.legs[0], { hold: 4.5, autoPause: { own: 1, given: 4.5 }, waits: [{ at: 0.5, seconds: 4, note: "", auto: { own: 2, given: 4 } }] });
+    const again = () => readProject(JSON.parse(JSON.stringify(serializeProject(project)))).teams[0].legs[0];
+    expect(again()).toMatchObject({ autoPause: { own: 1, given: 4.5 }, waits: [{ auto: { own: 2, given: 4 } }] });
+    Object.assign(team.legs[0], { autoPause: { own: "1" } });
+    expect("autoPause" in again()).toBe(false);
+  });
+  it("a circle at the summit isn't joined by the camera step of the short leg", () => {
+    const { project, team } = hike();
+    team.legs[0].cameraStops = [{ at: 1, hold: 2, flyIn: 0.5, flyOut: 2, view: { look: "stop", turnBy: 90 } }];
+    team.legs[1].shot = { kind: "trip", name: "", bounds: null };
+    expect(removeStopFromTeam(team, 1, project.stops).lost).toEqual(["a camera step"]);
+    expect(team.legs[0].shot).toBeNull();
+  });
+  it("a track that starts elsewhere is dropped, and says so", () => {
+    const { project, team } = hike(80);
+    expect(removeStopFromTeam(team, 2, project.stops).track).toBe(true);
+    expect(modes(team)).toEqual(["track", "line"]);
+  });
+  it("the leg that leads to a bend point stays with it", () => {
+    const { project, team } = hike();
+    project.stops[2].showMarker = false;
+    expect(removeStopFromTeam(team, 1, project.stops).lost).toEqual(["a GPX track"]);
+    expect(modes(team)).toEqual(["line", "track"]);
+  });
+  it("moving a detour out from between two GPX files keeps the track after it", () => {
+    const { project, team, names } = hike();
+    const hut = createStop("Hut", 47.2, 11.2);
+    project.stops.push(hut);
+    // A, B, Hut, C, D without C: the way down starts at the hut's leg end.
+    team.stopIds = [project.stops[0].id, project.stops[1].id, hut.id, project.stops[3].id];
+    expect(moveStopInTeam(team, 2, 3, project.stops)).toBe(0);
+    expect(names()).toEqual(["Up start", "Up end", "Down end", "Hut"]);
+    expect(modes(team)).toEqual(["track", "track", "line"]);
+    // The leg that goes to another stop as well keeps nothing.
+    expect(moveStopInTeam(team, 1, 0, project.stops)).toBe(2);
+  });
+  it("tracks of the same name don't give two stops the same name, joined or not, imported together or one by one", () => {
+    const joined = (tracks: string[], change: (hike_: ReturnType<typeof hike>) => void = () => {}) => {
+      const both = hike(3, tracks);
+      change(both);
+      joinTracks(both.project, both.team, both.starts);
+      return both;
+    };
+    expect(hike(900, ["Hike", "Hike"]).names()).toEqual(["Hike start", "Hike end", "Hike 2 start", "Hike 2 end"]);
+    const { project, team, names } = joined(["Hike", "Hike"]);
+    expect(names()).toEqual(["Hike start", "Hike stop", "Hike end"]);
+    joinTracks(project, team, addTracks(project, team, [{ name: "Hike", points: [[47.05, 11.02], [47.09, 11.05]], time: null }]));
+    expect(names()).toEqual(["Hike start", "Hike stop", "Hike stop 2", "Hike end"]);
+    // Other names are kept as they are, the person's too.
+    expect(joined(["Day 1", "Day 2"]).names()).toEqual(["Day 1 start", "Day 1 end", "Day 2 end"]);
+    expect(joined(["Hike", "Hike"], (both) => { both.project.stops[1].name = "Hut"; }).names()).toEqual(["Hike start", "Hut", "Hike 2 end"]);
+  });
+  it("a GPX file that begins where the trip ends leaves from that stop (within 50 m)", () => {
+    const near = hike(3);
+    expect(joinTracks(near.project, near.team, near.starts)).toEqual([{ to: near.project.stops[1], metres: 3 }]);
+    expect(near.names()).toEqual(["Up start", "Up end", "Down end"]);
+    expect(modes(near.team)).toEqual(["track", "track"]);
+    // The way down leaves from the stop itself, where the marker waits.
+    const pin = near.project.stops[1];
+    expect(near.team.legs[1].track!.slice(0, 2)).toEqual([[pin.lat, pin.lng], [47.02 + 3 * M, 11.01]]);
+    expect(near.project.stops).toHaveLength(3);
+    const far = hike(80);
+    expect(joinTracks(far.project, far.team, far.starts)).toEqual([]);
+    expect(modes(far.team)).toEqual(["track", "line", "track"]);
   });
   it("offers nothing to join in a one-team trip", () => {
     const project = trip(3);
