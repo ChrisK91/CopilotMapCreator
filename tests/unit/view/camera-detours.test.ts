@@ -169,6 +169,37 @@ describe("camera stops: circling a stop", () => {
     for (const turnBy of [360, -360]) expect(fastest(turnBy)).toBeLessThan(0.05);
   });
 
+  it("a chosen speed turns that fast, then keeps still; its curve is its own", () => {
+    const project = base();
+    Object.assign(project.video.view3d, { mode: "free", pitch: 50, bearing: 0, turn: "fixed" });
+    first(project).hold = 10;
+    const at = (seconds: number, view: object) => {
+      first(project).cameraStops = [{ at: 1, hold: 7, flyIn: 0.5, flyOut: 2, view: { look: "stop", turnBy: 180, speed: 60, ...view } }];
+      return trip(project).frame(6.5 + seconds).camera.bearing;
+    };
+    // 180° at 60°/s: 3 s, then the bearing is held to the end of the stay.
+    expect([at(1.5, {}), at(3, {}), at(6.9, {})].map((b) => Math.round(((b % 360) + 360) % 360))).toEqual([90, 180, 180]);
+    expect(at(0.75, { curve: "linear" })).toBeCloseTo(45, 1);
+    expect(at(0.75, {})).toBeLessThan(35);
+  });
+
+  it("the way back goes to where the route camera will be: a view that turns with the route doesn't add its own turn", () => {
+    const project = base();
+    Object.assign(project.video.view3d, { mode: "free", pitch: 50, turn: "route" });
+    Object.assign(first(project), { hold: 8.5, cameraStops: [{ at: 1, hold: 4, flyIn: 0.5, flyOut: 4, view: { look: "stop", turnBy: 180 } }] });
+    const t = trip(project);
+    // From 10.5 s to 14.5 s, when the marker sets off.
+    const cameras = t.frames(range(136, 1 / 30, 10.4)).map((f) => f.camera);
+    const steps = turned(cameras.map((c) => c.bearing)).map((step) => step * 30);
+    const back = Math.abs(steps.reduce((a, b) => a + b, 0) / 30);
+    // One turn with the smooth curve, over 4 s: at most half as fast again as on average.
+    expect(Math.max(...steps.map(Math.abs))).toBeLessThan((back / 4) * 1.55);
+    expect(Math.max(...steps.slice(1).map((step, i) => Math.abs(step - steps[i])))).toBeLessThan(8);
+    expect(frameJumps(cameras)).toEqual([]);
+    // The marker keeps its place on screen meanwhile.
+    for (const f of cameras) expect(Math.abs(f.pitch - cameras[0].pitch)).toBeLessThan(1);
+  });
+
   it("a short stay turns only as far as the speed cap allows", () => {
     const { times, frames } = orbit(360, { hold: 1, pause: 3, times: range(50, 0.1, 5.5) });
     const steps = turned(frames.map((f) => f.camera.bearing));

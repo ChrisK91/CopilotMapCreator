@@ -1,5 +1,5 @@
 import { moveSpan } from "./cameraKeys";
-import { setStopHold, STOP_APART, stopFlyOut, stopShare, timedStops } from "./cameraStops";
+import { fitOrbitPause, setStopHold, STOP_APART, stopFlyOut, stopShare, timedStops } from "./cameraStops";
 import type { Timeline } from "./clock";
 import { ease, unease } from "./easing";
 import { endingSeconds } from "./ending";
@@ -314,11 +314,13 @@ export function placeOf(project: Project, timeline: Timeline, item: MarkItem): P
   return { value, min: Math.min(value, min), max: Math.max(value, max), edges };
 }
 
-function writePlace(project: Project, item: MarkItem, at: number): boolean {
+function writePlace(project: Project, timeline: Timeline, item: MarkItem, at: number): boolean {
   const lead = project.teams[item.team].legs[item.leg];
   const mark = placesOf(lead, item.kind)[item.index];
   if (mark.at === at) return false;
   mark.at = at;
+  // A circle has its pause with it: at the arrival it makes room for itself, and leaves none behind.
+  if (item.kind === "detour") fitOrbitPause(project, project.teams[item.team], item.leg, lead.cameraStops[item.index], timeline.schedules?.[item.team] ?? null);
   syncRun(project, project.teams[item.team], item.leg);
   return true;
 }
@@ -343,16 +345,16 @@ function placeFor(project: Project, timeline: Timeline, item: MarkItem, wanted: 
 }
 
 /** Puts an item `seconds` after its leg sets off (within `placeOf`, as near as its grid allows). False when it stays where it is. */
-export const setPlace = (project: Project, timeline: Timeline, item: MarkItem, seconds: number): boolean => writePlace(project, item, placeFor(project, timeline, item, seconds).place);
+export const setPlace = (project: Project, timeline: Timeline, item: MarkItem, seconds: number): boolean => writePlace(project, timeline, item, placeFor(project, timeline, item, seconds).place);
 
 /** The arrow keys: a tenth of a second on or back, or one step of the grid where that is longer. False at the item's limits. */
 export function stepPlace(project: Project, timeline: Timeline, item: MarkItem, direction: 1 | -1): boolean {
   const { value, min, max } = placeOf(project, timeline, item);
   if ((direction > 0 ? max - value : value - min) < 1e-6) return false;
   const { now, place, fits } = placeFor(project, timeline, item, value + direction * FINE_STEP);
-  if ((place - now) * direction > 0) return writePlace(project, item, place);
+  if ((place - now) * direction > 0) return writePlace(project, timeline, item, place);
   const next = onGrid(now + direction / PLACE_GRID);
-  return fits(next) && writePlace(project, item, next);
+  return fits(next) && writePlace(project, timeline, item, next);
 }
 
 // --- Items on the map ---
@@ -496,7 +498,10 @@ export function setMarkLength(project: Project, timeline: Timeline, item: MarkIt
     const key = lead.keys[item.index];
     key.seconds = value;
     key.anchor ??= "end";
-  } else setStopHold(project.video.view3d.mode, lead.cameraStops[item.index], value);
+  } else {
+    setStopHold(project.video.view3d.mode, lead.cameraStops[item.index], value);
+    fitOrbitPause(project, team, first, lead.cameraStops[item.index], timeline.schedules?.[item.team] ?? null);
+  }
   syncRun(project, team, first);
   return true;
 }

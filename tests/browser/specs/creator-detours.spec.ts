@@ -349,7 +349,7 @@ test.describe("on a phone", () => {
     const gapsBar: number[] = await pbar.locator(".sfield:has(.stepper-unit) .stepper-input").evaluateAll((els, f) => els.map((e) => (new Function("return " + f)())(e)), UNIT_GAP.toString());
     const wordsBar = await pbar.locator(".stepper-words").evaluateAll((els) => els.map((e) => e.textContent));
     expect(unitBar).toBe("°");
-    expect(gapsBar, "a visible gap (3 to 6 px) after its digits").toHaveLength(3);
+    expect(gapsBar, "a visible gap (3 to 6 px) after its digits").toHaveLength(4);
     expect(gapsBar.every((g) => g >= 3 && g <= 6), String(gapsBar)).toBe(true);
     expect(wordsBar).toContain("clockwise (the map turns anticlockwise)");
     expect(await pbar.evaluate(SAME_LINE, ["Stays", "Back in", "Turns"])).toEqual([]);

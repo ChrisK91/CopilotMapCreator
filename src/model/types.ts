@@ -144,6 +144,10 @@ export interface StopView {
   bearing?: number;
   name?: string;
   turnBy?: number;
+  /** A circle's speed (degrees per second, on average over its turn); without one the turn fills the stay. */
+  speed?: number;
+  /** How a circle speeds up and slows down, its flights included; without one as the leg's camera motion. */
+  curve?: Easing;
 }
 
 /**
@@ -157,6 +161,8 @@ export interface CameraStop {
   flyIn: number;
   flyOut: number;
   view: StopView;
+  /** A circle on arrival made the leg's pause longer: `given` seconds in place of `before`. It goes with the circle, unless it was changed since. */
+  paused?: { before: number; given: number };
 }
 
 /** A wait along a leg: where (a share of the way, 0.05..0.95) and how long (video seconds). */

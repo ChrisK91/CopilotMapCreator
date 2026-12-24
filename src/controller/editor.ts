@@ -5,6 +5,7 @@ import { buildTimeline, formatClock, teamSchedule, travelMinutes } from "../mode
 import { checkTrip, type Issue } from "../model/check";
 import { cameraAngle, isFree, MAX_PITCH, normalizeBearing, terrainOn, TILT_PITCH } from "../model/view3d";
 import { applyPreset, CAMERA_PRESETS, isStandardCamera, matchingPreset } from "../model/cameraPresets";
+import { TILT_EVENT } from "../view/stopsField";
 import { VIEW3D_EVENT } from "../view/stylePanel";
 import { mountCameraMotion } from "../view/curvePicker";
 import { exampleProject } from "../model/example";
@@ -28,7 +29,7 @@ import { draft, shownProject } from "../model/draft";
 import { legRuns, syncRun, tidyRuns } from "../model/runs";
 import { cutDepartures, partTeam } from "../model/parts";
 import { canStartSection, joinSection, moveSection, renameSection, sectionsFromDays, setSectionTitle, sectionsOf, startSection, tidyMessage, tidySections } from "../model/sections";
-import { MAX_CAMERA_STOPS, pauseAt, pauseEndsVideo, playingStops, reconcileStops, replaceShot, stopHiddenSeconds, timedStops } from "../model/cameraStops";
+import { fitOrbitPause, MAX_CAMERA_STOPS, pauseAt, playingStops, reconcileStops, replaceShot, stopHiddenSeconds, timedStops } from "../model/cameraStops";
 import { nextWait, runSeconds } from "../model/waits";
 import { setupSearch } from "./search";
 import { setupGuide } from "./guide";
@@ -504,6 +505,16 @@ export function setupEditor() {
     if (path.startsWith("video.traveler.")) { drawList(); drawTeams(); }
     // Switching timing changes what the itinerary shows (seconds or times).
     notify(path === "timing.mode" ? "stops" : "look");
+  });
+
+  // "Switch to Tilted" beside a circle in a flat video.
+  document.addEventListener(TILT_EVENT, () => {
+    project().video.view3d.mode = "tilt";
+    refreshForms();
+    document.dispatchEvent(new Event(VIEW3D_EVENT));
+    drawList();
+    setStatus("The whole video is tilted now (Map style → 3D view).", true);
+    notify("look");
   });
 
   /** The video's zoom on leg `index` of the active team: the set one, or the automatic one. */
@@ -1120,9 +1131,9 @@ export function setupEditor() {
       setStatus("Every leg now keeps the zoom you set (Video tab → Fast legs).", true);
       notify("look");
     },
-    stopEndsVideo(index) {
-      const run = legRuns(project(), activeTeam())[index];
-      return !!run && pauseEndsVideo(buildTimeline(project(), store.routes, store.paths), store.activeTeam, run.last);
+    fitCircle(index, stop) {
+      const said = fitOrbitPause(project(), activeTeam(), index, stop, activeSchedule());
+      if (said) setStatus(said, true);
     },
     viewMode: () => project().video.view3d.mode,
     replaceShot(index) {

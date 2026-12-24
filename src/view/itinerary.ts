@@ -11,7 +11,7 @@ import { MOVE_ON, projectDuration } from "../model/timeline";
 import { endingSeconds } from "../model/ending";
 import { cutCandidates, partTeam } from "../model/parts";
 import { sectionsOf, type Section } from "../model/sections";
-import type { CameraKey, Leg, LegMode, MapPicture, Project, Stop, Team, VideoCamera, VideoSettings } from "../model/types";
+import type { CameraKey, CameraStop, Leg, LegMode, MapPicture, Project, Stop, Team, VideoCamera, VideoSettings } from "../model/types";
 import { drop, h, previewCovers, removeButton, segmented, setStatus, stepper } from "./dom";
 import { lookChangeFold, lookSelect, type LookActions } from "./lookField";
 import { changesAt, lookById } from "../model/looks";
@@ -109,8 +109,8 @@ export interface ItineraryActions {
   zoomShown(index: number): { leg: ZoomShown; arrival: ZoomShown; moves: ZoomShown[] };
   /** "Fast legs" of the Video tab: every zoom shows as it was set. */
   keepZooms(): void;
-  /** Whether the pause at the end of leg `index`'s run is the end of the video (no ending after it). */
-  stopEndsVideo(index: number): boolean;
+  /** After a change of a circle (or its end): the pause or the wait it is in follows (`fitOrbitPause`), and the status says so, with Undo. */
+  fitCircle(index: number, stop: CameraStop): void;
   /** The video's 3D mode (circling a stop needs a tilted view). */
   viewMode(): "2d" | "tilt" | "free";
   /** A circle on arrival replaces a camera step at the end of the run: clears it, says so with Undo; "" when there was none. */
@@ -476,16 +476,17 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
   // "After arriving" can be a circle round the stop, which is a camera stop: each refreshes the other.
   let shot: (HTMLElement & { refresh: () => void }) | null = null;
   const endsAtBend = Boolean(actions.runOf(index)?.endsAtBend);
-  // A circle on arrival can lengthen this leg's pause in one tap: only where the pause is this leg's own
-  // setting (seconds mode, and the leg that ends the run).
+  // A zoom on arrival brings a pause: only where that is this leg's own setting (seconds mode, and the leg that ends the run).
   const setPause = actions.schedule() || endsAtBend ? null : (seconds: number) => {
     leg.hold = seconds;
     holdStepper.setValue(seconds);
     look();
   };
-  const stops = stopsField(lead ?? leg, leadIndex, actions, () => shot?.refresh(), setPause);
+  const stops = stopsField(lead ?? leg, leadIndex, actions, () => shot?.refresh());
   const waits = waitsField(leg, index, actions, () => moves.refresh());
   const holdStepper = number("hold", "Pause at end", 0, 30, 0.5, "s");
+  /** A circle sets the pause (not while a number is typed there). */
+  const drawPause = () => { if (!holdStepper.contains(document.activeElement)) holdStepper.setValue(leg.hold); };
   // The pause is one of the three values most legs need (mode, duration, pause), so it sits beside the
   // duration above the fold, not in Timing.
   const pauseItem = actions.schedule() || endsAtBend ? null
@@ -586,7 +587,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
       field("Teams close together", inherits(select("overlap", [["auto", `Video (${OVERLAP_NAMES[actions.videoLegDefaults().overlap]})`], ["group", OVERLAP_NAMES.group], ["side", OVERLAP_NAMES.side], ["combine", OVERLAP_NAMES.combine]])), true),
       actions.pointsOn() ? pointsField(leg, index, actions) : null) : null,
   );
-  legRefreshers.add({ root, run: () => { stops.refreshNotes(); moves.refreshNotes(); waits.refreshNote(); zoomSpeed.refresh(); arrivalZoom?.refresh(); movesOn.hidden = leg.hold >= MOVE_ON; drawValue(); } });
+  legRefreshers.add({ root, run: () => { stops.refreshNotes(); moves.refreshNotes(); waits.refreshNote(); zoomSpeed.refresh(); arrivalZoom?.refresh(); movesOn.hidden = leg.hold >= MOVE_ON; drawPause(); drawValue(); } });
   return Object.assign(root, { pauseItem, eventItem });
 }
 
@@ -698,7 +699,7 @@ function speedNote(actions: ItineraryActions, get: () => { wanted: number; shown
 
 /** The camera move that zooms on arrival, if the leg has one. */
 const zoomOnArrival = (leg: Leg) => leg.keys.find((key) => key.at >= 1 && key.zoom !== null) ?? null;
-/** Seconds of pause a camera step or a circle after arriving brings. */
+/** Seconds of pause a camera step after arriving brings. */
 const STEP_PAUSE = 3;
 /** Seconds for a camera step after a zoom on arrival: from so close, out to an area or the whole trip and on, it would rush in less. */
 const ZOOMED_STEP_PAUSE = 5;
@@ -1058,7 +1059,7 @@ function shotField(leg: Leg, index: number, lead: Leg, leadIndex: number, action
   }, input, h("button", { type: "submit", class: "button button-small" }, "Set"), status);
   /** No pause of the user's own: none, or the one that only came with the zoom on arrival. */
   const noPause = () => leg.hold < 1 || leg.hold === zoomPauses.get(leg)?.given;
-  /** A shot or a circle needs time: without a pause, one of 3 s is added (seconds mode), or more for a step out from a zoom on arrival. */
+  /** A shot needs time: without a pause, one of 3 s is added (seconds mode), or more for a step out from a zoom on arrival. */
   const ensurePause = () => {
     // The run is kept in step from this leg, so it must carry the stops the run's first leg has now.
     if (leg !== lead) leg.cameraStops = structuredClone(lead.cameraStops);
@@ -1074,6 +1075,7 @@ function shotField(leg: Leg, index: number, lead: Leg, leadIndex: number, action
     const circle = orbit();
     if (!circle) return false;
     drop(lead.cameraStops, circle);
+    actions.fitCircle(leadIndex, circle);
     return true;
   };
   // The explanation only matters once a camera step or a circle is chosen.
@@ -1084,7 +1086,7 @@ function shotField(leg: Leg, index: number, lead: Leg, leadIndex: number, action
     const value = kind.get();
     explain.hidden = value === "none";
     explain.textContent = value === "orbit"
-      ? (actions.viewMode() === "2d" ? "In a flat video the camera pushes in on the stop while the marker waits, then flies back." : `The camera circles the stop while the marker waits${clock ? "" : " (3 s if there was no pause)"}, then flies back. Camera detours (above) has how far it turns.`)
+      ? (actions.viewMode() === "2d" ? "In a flat video the camera pushes in on the stop while the marker waits, then flies back." : `The camera circles the stop while the marker waits${clock ? "" : " (it sets the pause)"}, then flies back. Camera detours (above) has how far and how fast it turns.`)
       : clock ? "The camera shows it while the marker waits here, then moves on."
       : "The camera shows it during the pause at the end (3 s if there was none), then moves on.";
   };
@@ -1105,10 +1107,9 @@ function shotField(leg: Leg, index: number, lead: Leg, leadIndex: number, action
     if (value === "trip") { const had = dropOrbit(); leg.shot = { kind: "trip", name: "", bounds: null }; ensurePause(); if (had) stopsChanged(); return; }
     if (value === "orbit") {
       // On arrival: an existing stop there becomes the circle, else a new one (a leg has at most four).
-      const pauseBefore = clock || !noPause();
-      const pause = pauseBefore ? actions.stopPause(leadIndex) : 3;
+      const pause = clock || !noPause() ? actions.stopPause(leadIndex) : null;
       const there = lead.cameraStops.find((stop) => stop.at >= 1);
-      const circle = newOrbit(actions.viewMode(), pause, actions.stopEndsVideo(leadIndex));
+      const circle = newOrbit(actions.viewMode(), pause);
       if (there) Object.assign(there, circle);
       else if (lead.cameraStops.length >= MAX_CAMERA_STOPS) {
         note.textContent = `This leg already has ${MAX_CAMERA_STOPS} camera detours: remove one under Camera detours first.`;
@@ -1120,7 +1121,10 @@ function shotField(leg: Leg, index: number, lead: Leg, leadIndex: number, action
       } else lead.cameraStops.push(circle);
       lead.cameraStops.sort((a, b) => a.at - b.at);
       leg.shot = null;
-      ensurePause();
+      actions.fitCircle(leadIndex, there ?? circle);
+      // The run is kept in step from this leg, so it must carry the stops the run's first leg has now.
+      if (leg !== lead) leg.cameraStops = structuredClone(lead.cameraStops);
+      actions.legChanged(index, false);
       stopsChanged();
       return;
     }

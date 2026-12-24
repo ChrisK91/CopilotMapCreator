@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { MAX_CAMERA_KEYS, MAX_CAMERA_STOPS } from "../../../src/model/project";
+import { createStop, emptyProject, MAX_CAMERA_KEYS, MAX_CAMERA_STOPS } from "../../../src/model/project";
 import { freeKeyAt, insertKey, moveSpan, takeView } from "../../../src/model/cameraKeys";
 import {
-  ORBIT_FLY_IN, ORBIT_SPEED, ORBIT_TURN, fitOrbitBack, fitStay, freeStopAt, insertStop, mapTurnWords, newOrbit, orbitBearing, orbitCapText, orbitEase,
-  orbitMotion, orbitNeed, orbitStayFor, orbitTurnBack, orbitUnwind, orbitWait, stopFlyOut, turnSide,
+  ORBIT_SPEED, ORBIT_SPEEDS, ORBIT_TURN, fitOrbitBack, fitOrbitPause, fitStay, freeStopAt, insertStop, mapTurnWords, newOrbit, orbitBearing, orbitCapText,
+  orbitMotion, orbitNeed, orbitPause, orbitSpeedText, orbitStayFor, orbitTurnBack, orbitUnwind, orbitWait, setOrbit, stopFlyOut, turnSide,
 } from "../../../src/model/cameraStops";
 import type { CameraKey, CameraStop, Leg } from "../../../src/model/types";
 import { defaultLeg } from "../../../src/model/modes";
@@ -66,10 +66,11 @@ describe("circling a stop (orbit)", () => {
     expect(orbitMotion("2d", { turnBy: 90 }, 4)).toMatchObject({ turn: 0, flat: true });
   });
   it("tells how long to stay for the full turn, in half seconds", () => {
-    expect(orbitStayFor(90)).toBe(2);
-    expect(orbitStayFor(-180)).toBe(4);
-    expect(orbitStayFor(100)).toBe(2.5);
-    expect(orbitCapText(45, 1, 90)).toBe("Turns 45° in 1 s: at most 45°/s. Stay 2 s for the full 90°.");
+    expect(orbitStayFor({ turnBy: 90 })).toBe(2);
+    expect(orbitStayFor({ turnBy: -180 })).toBe(4);
+    expect(orbitStayFor({ turnBy: 100 })).toBe(2.5);
+    expect(orbitStayFor({ turnBy: 360, speed: 90 })).toBe(4);
+    expect(orbitCapText(45, 1, { turnBy: 90 })).toBe("Turns 45° in 1 s: at most 45°/s. Stay 2 s for the full 90°.");
   });
   it("the bearing is worked out from the start: a half or whole circle can't flip", () => {
     expect(orbitBearing(10, 180, 0)).toBe(10);
@@ -77,8 +78,26 @@ describe("circling a stop (orbit)", () => {
     expect(orbitBearing(10, -180, 1)).toBe(-170);
     let last = orbitBearing(0, 180, 0);
     for (let s = 0.01; s <= 1; s += 0.01) { const b = orbitBearing(0, 180, s); expect(b).toBeGreaterThanOrEqual(last); last = b; }
-    expect(orbitEase(-1)).toBe(0);
-    expect(orbitEase(2)).toBe(1);
+    expect(orbitBearing(0, 90, 2, "snappy")).toBe(90);
+    expect(orbitBearing(0, 90, 0.25, "linear")).toBeCloseTo(22.5, 6);
+  });
+  it("a set speed says how long the turn takes; the stay and the way back follow it", () => {
+    const stop = newOrbit("free", null);
+    setOrbit("free", stop, { turnBy: 360 });
+    expect(stop.hold).toBe(8);
+    expect(orbitSpeedText("free", stop)).toBe("360° in 8 s");
+    setOrbit("free", stop, { speed: ORBIT_SPEEDS.max });
+    expect([stop.hold, orbitMotion("free", stop.view, stop.hold).seconds]).toEqual([4, 4]);
+    // A stay chosen by hand is kept: the turn is over sooner, and then the camera is still.
+    stop.hold = 5;
+    setOrbit("free", stop, { speed: 80 });
+    expect(stop.hold).toBe(5);
+    expect(orbitSpeedText("free", stop)).toBe("360° in 4.5 s, then still for 0.5 s");
+    setOrbit("free", stop, { speed: undefined });
+    expect(stop.hold).toBe(8);
+    expect("speed" in stop.view).toBe(false);
+    // A fast circle is fast on its way back, too; a slow one is not slower than usual.
+    expect([stopFlyOut("free", { flyOut: 1, hold: 3, view: { look: "stop", turnBy: 180, speed: 90 } }), stopFlyOut("free", { flyOut: 1, hold: 12, view: { look: "stop", turnBy: 180, speed: 15 } })]).toEqual([2, 4]);
   });
   it("the way back is the short way, but half a circle goes on in the circle's own direction", () => {
     expect(orbitTurnBack(90, 0, 90)).toBe(-90);
@@ -102,21 +121,84 @@ describe("circling a stop (orbit)", () => {
     expect([turnSide(90), turnSide(-90)]).toEqual(["clockwise", "anticlockwise"]);
     expect(mapTurnWords(90)).toBe("(the map turns anticlockwise)");
   });
-  it("a new circle stays for the pause (at least 2 s, in half seconds), and for the way back when the pause ends the video", () => {
-    expect(newOrbit("free", null).hold).toBe(4);
-    expect(newOrbit("free", 10).hold).toBe(9.5); // 10 - ORBIT_FLY_IN
-    expect(10 - ORBIT_FLY_IN).toBe(9.5);
+  it("a new circle stays for the pause and its way back (at least 2 s, in half seconds)", () => {
+    expect(newOrbit("free", null).hold).toBe(2.5);
     expect(newOrbit("free", 1).hold).toBe(2);
-    const last = newOrbit("free", 10, true);
-    expect(last.hold + last.flyIn + last.flyOut).toBeLessThanOrEqual(10 + 1e-9);
+    const long = newOrbit("free", 10);
+    expect([long.hold, orbitPause("free", long, true)]).toEqual([7.5, 10]);
   });
   it("a circle says how long a pause it needs, or that the marker travels on", () => {
-    expect(orbitWait([], orbit(3), 4)).toBeNull();
-    expect(orbitWait([], orbit(3), 2)).toBe(3.5);
-    expect(orbitWait([], orbit(2.2), null)).toBe(3); // in half seconds
-    expect(orbitWait([], { ...orbit(3), at: 0.5 }, 9)).toBe("travels");
-    expect(orbitWait([{ at: 0.5, seconds: 4, note: "" }], { ...orbit(3), at: 0.5 }, null)).toBeNull();
-    expect(orbitWait([], { ...orbit(3), view: { look: "marker" } }, null)).toBeNull();
+    const wait = (stop: CameraStop, pause: number | null, waits: Leg["waits"] = []) => orbitWait("free", waits, stop, pause, true);
+    expect(wait(orbit(3), 4)).toBeNull();
+    expect(wait(orbit(3), 2)).toBe(5.5);
+    expect(wait(orbit(2.2), null)).toBe(5); // in half seconds
+    expect(wait({ ...orbit(3), at: 0.5 }, 9)).toBe("travels");
+    expect(wait({ ...orbit(3), at: 0.5 }, null, [{ at: 0.5, seconds: 4.5, note: "" }])).toBeNull();
+    expect(wait({ ...orbit(3), at: 0.5 }, null, [{ at: 0.5, seconds: 2, note: "" }])).toBe(4.5);
+    expect(wait({ ...orbit(3), view: { look: "marker" } }, null)).toBeNull();
+  });
+  describe("the marker waits for the circle", () => {
+    const trip = (hold: number) => {
+      const project = emptyProject();
+      project.video.view3d.mode = "free";
+      project.stops = [0, 1, 2].map((i) => createStop(`S${i}`, 47 + i, 11));
+      const [team] = project.teams;
+      team.stopIds = project.stops.map((stop) => stop.id);
+      team.legs = [defaultLeg("road", 6), defaultLeg("road", 6)].map((leg) => ({ ...leg, autoDuration: false, hold }));
+      const [leg] = team.legs;
+      return { project, team, leg, fit: (stop: CameraStop) => fitOrbitPause(project, team, 0, stop) };
+    };
+    it("its pause is as long as the circle and its way back need, and follows it down again", () => {
+      const { project, leg, fit } = trip(1);
+      const stop = newOrbit("free", null);
+      leg.cameraStops.push(stop);
+      expect(fit(stop)).toBe("The pause is now 5 s, so that the circle fits in.");
+      setOrbit("free", stop, { turnBy: 360 });
+      fit(stop);
+      expect(leg.hold).toBe(10.5);
+      setOrbit("free", stop, { speed: 90 });
+      fit(stop);
+      expect(leg.hold).toBe(6.5);
+      expect(fit(stop)).toBe("");
+      leg.cameraStops.pop();
+      expect(fit(stop)).toBe("The pause is 1 s again.");
+      expect(leg.hold).toBe(1);
+      // The trip clock says how long the marker waits.
+      project.timing.mode = "clock";
+      leg.cameraStops.push(stop);
+      expect([fit(stop), leg.hold]).toEqual(["", 1]);
+    });
+    it("a longer pause stays as it is, one changed since is the user's, and what else needs the pause keeps it", () => {
+      const own = trip(12);
+      const stop = newOrbit("free", null);
+      own.leg.cameraStops.push(stop);
+      expect([own.fit(stop), own.leg.hold]).toEqual(["", 12]);
+      const set = trip(0);
+      set.leg.cameraStops.push(stop);
+      set.fit(stop);
+      set.leg.hold = 7;
+      set.leg.cameraStops.pop();
+      set.fit(stop);
+      expect(set.leg.hold).toBe(7);
+      const event = trip(0);
+      event.leg.cameraStops.push(stop);
+      event.fit(stop);
+      event.leg.event = "Arrived";
+      event.leg.cameraStops.pop();
+      event.fit(stop);
+      expect(event.leg.hold).toBe(3);
+    });
+    it("at a wait along the way the wait gets longer, as far as the leg has room", () => {
+      const { leg, fit } = trip(0);
+      leg.waits = [{ at: 0.5, seconds: 1, note: "" }];
+      const stop = { ...newOrbit("free", null), at: 0.5 };
+      leg.cameraStops.push(stop);
+      fit(stop);
+      expect([leg.waits[0].seconds, leg.hold]).toEqual([4, 0]);
+      setOrbit("free", stop, { turnBy: 360 });
+      fit(stop);
+      expect(leg.waits[0].seconds).toBe(4.8);
+    });
   });
   it("a detour in a pause stays as long as fits, or says how long a pause it needs", () => {
     expect(fitStay(8, 2, 1, 2)).toEqual({ hold: 2, lengthen: null });

@@ -20,7 +20,7 @@ Working document for branch `camera-control-improvements`; delete it when all is
 
 - [x] Batch A
 - [x] Batch B (also: Free 3D turn-with-route bearing flips ~145° in one frame at an out-and-back summit, found during A)
-- [ ] Batch C
+- [x] Batch C
 - [ ] Batch D
 - [ ] Final review, README
 

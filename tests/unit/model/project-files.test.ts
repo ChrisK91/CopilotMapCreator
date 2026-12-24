@@ -240,6 +240,15 @@ describe("editing the stops of a team", () => {
       expect(team.legs[0]).toMatchObject({ event: "Summit", shot: { name: "Top" }, points: [award(0.5, 1), award(1, 5)], arrive: 610 });
     }
   });
+  it("a circle's speed, motion and the pause it made are kept, and only valid ones are read", () => {
+    const { project, team } = hike();
+    const circle = (view: object, paused?: object) => ({ at: 1, hold: 2, flyIn: 0.5, flyOut: 2, view: { look: "stop", turnBy: 90, ...view }, ...(paused ? { paused } : {}) });
+    const read = (stop: object) => { team.legs[0].cameraStops = [stop as never]; return readProject(JSON.parse(JSON.stringify(serializeProject(project)))).teams[0].legs[0].cameraStops[0]; };
+    const full = circle({ speed: 90, curve: "snappy" }, { before: 1, given: 4.5 });
+    expect(read(full)).toEqual(full);
+    expect(read(circle({ speed: 900, curve: "wild" }, { before: "1" }))).toEqual(circle({ speed: 90 }));
+    expect(read(circle({}))).toEqual(circle({}));
+  });
   it("a circle at the summit isn't joined by the camera step of the short leg", () => {
     const { project, team } = hike();
     team.legs[0].cameraStops = [{ at: 1, hold: 2, flyIn: 0.5, flyOut: 2, view: { look: "stop", turnBy: 90 } }];

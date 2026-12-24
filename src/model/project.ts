@@ -7,7 +7,7 @@ import { MAX_WAITS, onGrid, WAIT_NOTE } from "./waits";
 export const KEY_COLORS = ["#00b140", "#0047bb", "#ff00ff", "#000000"] as const;
 import { defaultView3D, EXAGGERATION_RANGE, MAX_ARC, MAX_PITCH, normalizeBearing, type View3D } from "./view3d";
 import { CONTOUR_SPACINGS, type ContourSpacing } from "./contours";
-import { readCurve } from "./easing";
+import { isEasing, readCurve } from "./easing";
 import { defaultLookChange, defaultNight, MAIN_LOOK, MAX_LOOK_MOMENTS, MAX_LOOKS, MAX_LOOK_OFFSET, MAX_LOOK_SECONDS } from "./looks";
 import { samePlace, validPoint } from "./geo";
 import { MODES, defaultLeg, legExtras } from "./modes";
@@ -297,6 +297,8 @@ export function lostLooks(data: any, project: Project): number {
 export const MAX_CAMERA_STOPS = 4;
 /** Camera detours are at least this share apart. */
 export const STOP_APART = 0.005;
+/** The speeds a circle round a stop can be given (degrees per second, on average over its turn). Faster than 90, the map's tiles came in late in a first preview. */
+export const ORBIT_SPEEDS = { min: 15, max: 90, step: 5 };
 /** Whether two detours would be too near each other. Exactly `STOP_APART` is not, whatever the rounding makes of it. */
 export const stopsClash = (a: number, b: number) => Math.abs(a - b) < STOP_APART - 1e-9;
 
@@ -350,6 +352,8 @@ function readCameraStops(raw: unknown): CameraStop[] {
       if (typeof view.bearing === "number") read.bearing = normalizeBearing(number(view.bearing, -360, 360, 0));
       if (typeof view.name === "string" && view.name.trim()) read.name = text(view.name, 60).trim();
       if (typeof view.turnBy === "number") read.turnBy = number(view.turnBy, -360, 360, 0);
+      if (look === "stop" && typeof view.speed === "number") read.speed = number(view.speed, ORBIT_SPEEDS.min, ORBIT_SPEEDS.max, ORBIT_SPEEDS.min);
+      if (look === "stop" && isEasing(view.curve)) read.curve = view.curve;
       if (typeof view.zoomBy === "number") read.zoomBy = number(view.zoomBy, -6, 8, 2);
       // Each kind needs its own value: a place its centre, a zoom on the marker how far.
       if (look === "marker" && !read.zoomBy) return null;
@@ -361,6 +365,7 @@ function readCameraStops(raw: unknown): CameraStop[] {
         flyIn: number(stop.flyIn, 0.5, 5, 1.5),
         flyOut: number(stop.flyOut, 0.5, 5, 1.5),
         view: read,
+        ...(look === "stop" && typeof stop.paused?.before === "number" && typeof stop.paused.given === "number" ? { paused: { before: number(stop.paused.before, 0, MAX_PAUSE, 0), given: number(stop.paused.given, 0, MAX_PAUSE, 0) } } : {}),
       };
     })
     .filter((stop): stop is CameraStop => stop !== null)

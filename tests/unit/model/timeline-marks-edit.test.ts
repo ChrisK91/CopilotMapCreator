@@ -154,13 +154,26 @@ describe("dragging an item", () => {
     expect(first).toBeGreaterThan(0);
   });
 
+  it("a circle takes its pause along: dragged to the arrival, made longer, dragged off again", () => {
+    const circle = { ...zoom(0.5), flyIn: 0.5, hold: 2.5, flyOut: 2, view: { look: "stop" as const, turnBy: 90 } };
+    const { team, put, stretch, project } = trip({ cameraStops: [circle] }, "linear");
+    project.video.view3d.mode = "tilt";
+    expect(team.legs[2].hold).toBe(2);
+    put(mark("detour"), 99);
+    expect([team.legs[1].cameraStops[0].at, team.legs[2].hold]).toEqual([1, 5]);
+    stretch(mark("detour"), 4.5);
+    expect(team.legs[2].hold).toBe(7);
+    put(mark("detour"), 5);
+    expect(team.legs[2].hold).toBe(2);
+  });
+
   it("a limit inside a wait is a limit: no jump past the wait into the next detour", () => {
     // The wait lasts from 2 to 5 s; the second detour starts at 5.8 s, so the first (2 s) can start at 3.8 s at the latest.
     const { project, timeline, put, played, begin, lead } = trip({ waits: [wait(0.4, 3)], cameraStops: [zoom(0.2), zoom(0.56)] }, "linear");
     const clear = () => expect(played(mark("detour", 0)) + 2).toBeLessThanOrEqual(played(mark("detour", 1)) + 1e-6);
     expect(played(mark("detour", 1)) - begin).toBeCloseTo(5.8, 6);
     put(mark("detour", 0), 99);
-    expect(lead.cameraStops[0].at, "just before the wait").toBe(0.399);
+    expect(lead.cameraStops[0].at, "as the wait begins").toBe(0.4);
     clear();
     expect(stepPlace(project, timeline(), mark("detour", 0), 1), "the next step would be past the wait").toBe(false);
     clear();
