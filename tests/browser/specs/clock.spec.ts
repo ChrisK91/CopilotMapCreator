@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { closePreview, exportTimeout, exportTo, ffprobe, loadProject, openLeg, openPreview, routeReady, saveProject, scrubTo, setBound, settle, stageIdle, teamsOn } from "../helpers";
+import { addHere, closePreview, exportTimeout, exportTo, ffprobe, loadProject, openLeg, openPreview, routeReady, saveProject, scrubTo, setBound, settle, stageIdle, teamsOn } from "../helpers";
 
 // Trip clock: estimates, waits, conflicts, leaving together, clock video export.
 test("estimates, leaving before arriving, waits, leaving together, one clock axis, a 2 s export", async ({ app: page }, info) => {
@@ -7,7 +7,7 @@ test("estimates, leaving before arriving, waits, leaving together, one clock axi
   await page.click("text=Or start from the team race demo");
   await routeReady(page);
   await page.click("#tab-video");
-  await page.locator("#timing-section summary").click();
+  await page.locator("#timing-section > summary").click();
   await page.locator('input[name="timing"][value="clock"]').check({ force: true });
   await expect(page.locator("#clock-settings")).toBeVisible();
   await page.click("#tab-route");
@@ -40,6 +40,11 @@ test("estimates, leaving before arriving, waits, leaving together, one clock axi
   await openPreview(page);
   await stageIdle(page, () => page.locator("#scrubber").fill("450"));
   const length = (await page.innerText("#time")).split("/")[1].trim();
+  // A camera switch has the time of day beside its seconds, as the button that adds it.
+  const now = /\d\d:\d\d/.exec(await page.locator("#add-button").innerText())![0];
+  await addHere(page, /^Camera follows …/);
+  await page.locator(".popover").getByRole("menuitemradio", { name: "Team Blue" }).click();
+  await expect(page.locator("#switch-list .clock-at")).toHaveText(now);
   await closePreview(page);
   expect(["0:15", "0:00"], `clock-mode video length follows the scale (${length})`).not.toContain(length);
 

@@ -125,9 +125,44 @@ test("editor: selection, menus, leg details, styles, preview, export and saving"
 
   // ---- Style gallery ----
   await page.click("#tab-style");
-  await expect(page.locator(".style-card")).toHaveCount(10);
-  await expect(page.locator(".style-card svg")).toHaveCount(10);
+  await expect(page.locator(".style-card")).toHaveCount(12);
+  await expect(page.locator(".style-card svg")).toHaveCount(12);
+  // Relief offers 3D terrain (styles don't carry it): one tap, and the offer is gone. Undo brings both back.
+  const terrainHint = page.locator("#terrain-hint");
+  await expect(terrainHint).toBeHidden();
+  await page.locator('[data-style="relief"]').click();
+  await settle(page);
+  await terrainHint.locator("button").click();
+  await expect(terrainHint).toBeHidden();
+  await expect(page.locator("#zoom-readout")).toContainText("tilt 45°");
+  await expect(page.locator('[data-style="relief"]')).toBeFocused();
+  await expect(page.locator("#status")).toContainText("3D terrain is on");
+  await settle(page);
+  await page.locator("#status button").click();
+  await expect(terrainHint).toBeVisible();
+  await expect(page.locator('[data-style="relief"]')).toHaveAttribute("aria-checked", "true");
+  // Satellite says once that its pictures have limits. Another street map under them keeps their settings.
+  const satelliteHint = page.locator("#satellite-hint");
+  await expect(satelliteHint).toBeHidden();
+  await page.locator('[data-style="satellite"]').click();
+  await expect(satelliteHint).toContainText("free service with limits");
+  if (!(await page.locator("#fine-tune").evaluate((e) => (e as HTMLDetailsElement).open))) await page.click("#fine-tune summary");
+  const satellite = page.locator('[data-layer="satellite"]');
+  await satellite.locator(".layer-more").click();
+  await satellite.locator(".until-zoom").fill("18");
+  await expect(satellite.locator(".until-value").first()).toHaveText("never");
+  await satellite.locator(".curve-chip").click();
+  await page.locator(".curve-menu .popover-item", { hasText: "Steady" }).click();
+  await page.locator("#street-map").selectOption("atlas");
+  await expect(page.locator('[data-style="satellite"]')).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator('[data-layer="water"] .layer-color')).toHaveValue("#a9cfe8");
+  await expect(satellite.locator(".until-value").first()).toHaveText("never");
+  await expect(satellite.locator(".curve-chip")).toContainText("Steady");
+  await page.locator('input[name="detail"][value="minimal"]').check({ force: true });
+  await expect(satellite.locator(".layer-toggle input"), "the detail level leaves the pictures alone").toBeChecked();
+  await page.click("#fine-tune summary");
   await page.locator('[data-style="pop"]').click();
+  await expect(satelliteHint).toBeHidden();
   await expect(page.locator('[data-style="pop"]')).toHaveAttribute("aria-checked", "true");
   await page.locator('input[name="detail"][value="detailed"]').check({ force: true });
   await page.click("#fine-tune summary");
@@ -143,6 +178,11 @@ test("editor: selection, menus, leg details, styles, preview, export and saving"
   await expect(page.locator("#customized")).toBeVisible();
   await expect(page.locator('[data-layer="streetNames"] .zoom-value')).toHaveText("z14.5");
   await page.locator('[data-layer="streetNames"] .layer-more').click();
+  await page.locator('[data-layer="streetNames"] .until-zoom').evaluate((r: HTMLInputElement) => { r.value = "17"; r.dispatchEvent(new Event("input", { bubbles: true })); });
+  await expect(page.locator('[data-layer="streetNames"] .until-value')).toHaveText("z17");
+  await page.locator('[data-layer="contours"] .layer-toggle input').check();
+  await page.locator('[data-layer="contours"] .layer-more').click();
+  await page.locator('[data-layer="contours"] select').selectOption("close");
   await page.locator('[data-layer="streetNames"]').locator("text=Zoom map here").click();
   await mapSettled(page); await settle(page);
   expect(Number((await page.innerText("#zoom-readout")).split(/\s+/)[1])).toBeGreaterThanOrEqual(15.5);
@@ -165,6 +205,8 @@ test("editor: selection, menus, leg details, styles, preview, export and saving"
   expect(exported.format).toBe("waypoint-slop-style");
   expect(exported.name).toBe("My Pop");
   expect(exported.theme.layers.streetNames.minZoom).toBe(14.5);
+  expect([exported.theme.layers.streetNames.until, exported.theme.layers.rail.until]).toEqual([17, null]);
+  expect(exported.theme.layers.contours).toMatchObject({ show: true, spacing: "close" });
   expect(dl.suggestedFilename()).toBe("my-pop.waypoint-style.json");
   await page.locator('[data-style="saved-0"]').locator("xpath=..").locator(".style-delete").click();
   await page.locator('[data-style="atlas"]').click();

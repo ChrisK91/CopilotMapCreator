@@ -98,13 +98,15 @@ describe("writing a length", () => {
   });
 });
 
-describe("camera switches and map pictures keep their place when timing changes", () => {
+describe("camera switches, map looks and map pictures keep their place when timing changes", () => {
   function placed() {
     const all = race();
     const { project, routes, paths, team, other } = all;
     project.video.follow = "all";
     // Halfway along the first leg, in the middle of its pause, and once the camera is on the other team.
     project.video.switches = [{ at: 5, follow: team.id }, { at: 8, follow: other.id }, { at: 15, follow: team.id }];
+    // A look halfway along the first leg, and one while the camera is on the other team.
+    project.video.lookMoments = [{ at: 5, look: null, lookChange: null }, { at: 14, look: "main", lookChange: null }];
     project.pictures = [{ id: "p", lat: 50, lng: 8, image: "", label: "", size: 1, appearAt: 0 }, { id: "q", lat: 50, lng: 8, image: "", label: "", size: 1, appearAt: 1.5 }];
     const places = new Places();
     const now = () => tripTimes(project, timeline(project, routes, paths));

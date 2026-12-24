@@ -150,6 +150,17 @@ describe("who the camera is with", () => {
     expect(view(1).lanes.map(({ name }) => name)).toContain("camera");
   });
 
+  it("a look at a moment has a lane too, holds until the next one, and moves up to its neighbours", () => {
+    const { project, view, timeline } = race([]);
+    project.video.lookMoments = [{ at: 2, look: "main", lookChange: { seconds: 1 } }, { at: 9, look: null, lookChange: null }, { at: 40, look: "main", lookChange: null }];
+    const lane = view().lanes.find(({ name }) => name === "looks")!;
+    expect(lane.rows[0].map(({ id, start, end, text, drag }) => [id, start, end, text, Boolean(drag)])).toEqual([["look:0", 7, 9, "Atlas", false], ["look:1", 9, view().end, "The legs' looks", true]]);
+    const item: SwitchItem = { kind: "look", index: 1 };
+    expect(switchPlace(project, timeline(), item)).toMatchObject({ value: 9, min: 2.3 });
+    expect(setSwitch(project, timeline(), item, 1)).toBe(true);
+    expect(project.video.lookMoments.map(({ at }) => at)).toEqual([2, 2.3, 40]);
+  });
+
   it("a switch moves in tenths, up to its neighbours, and sticks to every team's stops", () => {
     const { project, timeline } = race();
     const item: SwitchItem = { kind: "follow", index: 1 };

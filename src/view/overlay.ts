@@ -538,13 +538,15 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
     return;
   }
   context.font = `500 ${u(8.5)}px ${FONT}`;
-  const textWidth = Math.min(context.measureText(info.attribution).width, width - u(16));
-  const boxHeight = u(15);
+  const credits = info.attribution.split("\n");
+  const textWidth = Math.min(Math.max(...credits.map((text) => context.measureText(text).width)), width - u(16));
+  const lineHeight = u(11);
+  const boxHeight = u(4) + credits.length * lineHeight;
   const y = height - boxHeight - (info.progress !== null ? u(5) : 0);
   context.fillStyle = "rgba(255, 255, 255, 0.72)";
   context.fillRect(width - textWidth - u(10), y, textWidth + u(10), boxHeight);
   context.fillStyle = "#333333";
   context.textBaseline = "middle";
-  context.fillText(info.attribution, width - textWidth - u(5), y + boxHeight / 2, textWidth);
+  credits.forEach((text, i) => context.fillText(text, width - textWidth - u(5), y + u(2) + (i + 0.5) * lineHeight, textWidth));
   context.restore();
 }

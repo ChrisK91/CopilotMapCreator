@@ -128,6 +128,7 @@
             </div>
           </div>
           <p class="hint" id="news-hint" hidden></p>
+          <div class="switch-list look-list" id="look-list" hidden></div>
           <div class="field field-row" id="overlap-field" hidden><span class="field-label">Teams close together</span>
             <div class="segmented segmented-small segmented-fit" role="radiogroup" aria-label="Markers of teams close together">
               <label><input type="radio" name="overlap" value="group" data-bind="video.overlap"><span>Group</span></label>
@@ -316,6 +317,7 @@
               <button class="button button-light" id="end-view-set" type="button" title="End the video on what the map shows inside the video frame now" hidden>Use the map's view</button></span>
           </div>
           <p class="hint" id="ending-hint" hidden></p>
+          <div class="field field-row" id="end-look"><span class="field-label">Map look</span></div>
           <p class="hint">0 s turns the opening or ending off.</p>
           <details class="more" id="ending-timing">
             <summary>Camera timing <span class="more-value" data-summary="endingTiming"></span></summary>
@@ -404,6 +406,7 @@
                 <label class="switch"><input type="checkbox" data-bind="timing.showMeetups"><span>Meet-up flash</span></label>
               </div>
               <p class="hint">“Skip quiet parts” hurries through times when no team moves.</p>
+              <div id="night-field"></div>
             </div>
           </details>
           <details class="more more-section video-more" id="export-section">

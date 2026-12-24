@@ -3,6 +3,7 @@ import { buildTimeline } from "../model/clock";
 import { cameraTeam, insertKey, moveSpot, waitSpot, type MoveSpot, type WaitSpot } from "../model/cameraKeys";
 import { insertStop, newOrbit, replaceShot, STOP_FLY, STOP_HOLD, stopSpot, timedStops, ZOOM_STOP, type StopSpot } from "../model/cameraStops";
 import { followAt, tidySwitches } from "../model/follow";
+import { LOOKS_APART, lookIn, lookPlan, lookShown, lookWords, MAIN_LOOK, MAX_LOOK_MOMENTS, noMap } from "../model/looks";
 import type { Part } from "../model/parts";
 import type { PictureView } from "../model/playhead";
 import { MAX_AWARDS, timedAwards } from "../model/points";
@@ -14,9 +15,11 @@ import { editWaits, nextWait, waitTimes } from "../model/waits";
 import { drop, setStatus } from "../view/dom";
 import type { IconName } from "../view/icons";
 import type { CardKind } from "../view/itemCard";
+import { dropUntouched } from "../view/lookField";
+import { savedStyles } from "./style";
 
-// What can be added at a moment of the video, and why not: camera moves, waits, detours, camera switches and
-// points. "Add at 0:27.2" (phones: "Add" in the preview; controller/addMenu.ts) and the map's menu offer them.
+// What can be added at a moment of the video, and why not: camera moves, waits, detours, camera switches, map looks
+// and points. "Add at 0:27.2" (phones: "Add" in the preview; controller/addMenu.ts) and the map's menu offer them.
 
 /** Camera moves, waits, detours or switches changed in the dock: the editor redraws its list. */
 export const MOVES_EVENT = "camera-moves-changed";
@@ -37,7 +40,8 @@ export interface Now {
 export interface Item {
   team: number;
   leg: number;
-  kind: CardKind;
+  /** A map look is the video's: `index` is its number in `video.lookMoments`. */
+  kind: CardKind | "look";
   index: number;
   /** The moment to show it at, in seconds of the whole video. */
   time: number;
@@ -207,6 +211,52 @@ export function dropSwitch(now: Now) {
   if (!here) return;
   drop(video.switches, here);
   tidySwitches(video);
+  changed();
+}
+
+const looks = { project: () => store.project, savedStyles };
+/**
+ * The map's look at a moment: the one set there (null: none yet), what holds from an earlier one, what would show
+ * without either, and why there can't be one. Null when the video has no map.
+ */
+export function looksHere(now: Now) {
+  const { project } = store;
+  const { video } = project;
+  if (noMap(video)) return null;
+  // One that is on just now, or has just faded in: the play head goes there when it is added.
+  const here = video.lookMoments.find((item) => Math.abs(item.at - now.time) < LOOKS_APART) ?? video.lookMoments.find((item) => Math.abs(lookShown(project, item) - now.time) < 0.1) ?? null;
+  const before = video.lookMoments.filter((item) => item !== here && item.at < now.time).at(-1) ?? null;
+  const timeline = timelineNow();
+  const legs = lookPlan({ ...project, video: { ...video, lookMoments: [] } }, timeline, video);
+  return {
+    here, holds: Boolean(before && before.look !== null),
+    /** The look at this moment, and the one of the legs (and the night) under it. */
+    current: here ? here.look : before && before.look !== null ? before.look : null, under: lookWords(project, lookIn(legs, now.time)),
+    /** Whether the looks of the legs differ from the video's anywhere. */
+    changing: legs.some((step) => step.look !== MAIN_LOOK),
+    why: phaseOf(now) === "outro" && video.endLook ? "Map look: the ending has its own (Video tab)." : !here && video.lookMoments.length >= MAX_LOOK_MOMENTS ? `The video already has ${MAX_LOOK_MOMENTS} map looks.` : undefined,
+  };
+}
+/** From this moment the map shows a look (null: back to those of the legs); the one that is there changes. Shown once it has faded in. */
+export function lookFrom(now: Now, look: string | null): Item {
+  const { lookMoments } = store.project.video;
+  let item = looksHere(now)?.here;
+  if (item) item.look = look;
+  else {
+    item = { at: Math.round(now.time * 10) / 10, look, lookChange: null };
+    lookMoments.push(item);
+    lookMoments.sort((a, b) => a.at - b.at);
+  }
+  // Trying one style after another leaves none behind.
+  dropUntouched(looks);
+  changed();
+  return { team: store.activeTeam, leg: 0, kind: "look", index: lookMoments.indexOf(item), time: lookShown(store.project, item) + 0.02 };
+}
+export function dropLook(now: Now) {
+  const here = looksHere(now)?.here;
+  if (!here) return;
+  drop(store.project.video.lookMoments, here);
+  dropUntouched(looks);
   changed();
 }
 

@@ -277,6 +277,18 @@
             <p class="hint">Muted and dashed while the video decides.</p>
           </div>
           <div class="ds-card">
+            <h3>Map looks</h3>
+            <div class="look-chips" role="radiogroup" aria-label="Look to change">
+              <button class="look-chip" type="button" role="radio" aria-checked="false"><span>Video</span></button>
+              <button class="look-chip" type="button" role="radio" aria-checked="true"><span>Satellite</span></button>
+              <button class="look-chip look-add" type="button"><span>＋ Look</span></button>
+            </div>
+            <p class="hint">Which look the Map style tab changes; only there once the video has more than one.</p>
+            <div class="inherit-field look-field"><select class="is-inherited" aria-label="Map look"><option>Video (Atlas)</option></select></div>
+            <div class="timeline-looks" style="margin-top: 10px"><span class="look-hold is-night" style="left: 35%; width: 45%; --land: #1d2731; --water: #0f1820"></span><span class="look-hold" style="left: 10%; width: 40%; --land: #f3ede2; --water: #a9cfe8"></span></div>
+            <p class="hint">The Look lane: how long a look from a moment on holds, over the night's, in the colors of their maps.</p>
+          </div>
+          <div class="ds-card">
             <h3>Popover menu</h3>
             <div class="popover ds-popover" role="menu">
               <p class="popover-title">Berlin Hbf</p>

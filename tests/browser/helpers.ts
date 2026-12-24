@@ -88,11 +88,14 @@ export async function openItemCard(group: Locator, k = 0) {
 export const setBound = (page: Page, key: string, value: string | number) =>
   page.evaluate(([k, v]) => { const e = document.querySelector(`[data-bind="${k}"]`) as HTMLInputElement; e.value = v; e.dispatchEvent(new Event("change", { bubbles: true })); }, [key, String(value)]);
 
-/** Runs an action that redraws the video frame and waits until the frame has finished drawing. */
+/**
+ * Runs an action that redraws the video frame and waits until that frame has finished drawing. The preview plays as it
+ * opens, so a frame from before the action may finish after it was looked at: only the newest frame's own end counts.
+ */
 export async function stageIdle(page: Page, action: () => Promise<unknown>, timeout = 3000) {
-  const before = (await page.locator("#stage").getAttribute("data-idle")) ?? "0";
+  const before = (await page.locator("#stage").getAttribute("data-frame")) ?? "";
   await action();
-  await page.waitForFunction((b) => ((document.querySelector("#stage") as HTMLElement).dataset.idle || "0") !== b, before, { timeout }).catch(() => {});
+  await page.waitForFunction((b) => { const { frame = "", idle } = (document.querySelector("#stage") as HTMLElement).dataset; return frame !== b && idle === frame; }, before, { timeout: timeout * slow }).catch(() => {});
   await page.evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))");
 }
 

@@ -7,11 +7,14 @@ import { setupFiles } from "./controller/files";
 import { savedProject, setupHistory } from "./controller/history";
 import { setupVersions } from "./controller/versions";
 import { setupPlayer } from "./controller/player";
+import { CONTOUR_SCHEME } from "./model/contours";
 import { notify, store } from "./model/store";
+import { contourTile } from "./services/contours";
 import { fillIcons, isPhone, setStatus } from "./view/dom";
 
 // MapLibre runs tile decoding in a web worker; Vite copies the worker file and gives us its URL.
 maplibregl.setWorkerUrl(workerUrl);
+maplibregl.addProtocol(CONTOUR_SCHEME, contourTile);
 
 // Icons of buttons written in index.html (data-icon), before anything reads their words.
 fillIcons();

@@ -450,6 +450,7 @@ test.describe("on a phone", () => {
   test("header, no sideways scrolling, pill, detail line with 44 px buttons, step, Edit", async ({ app: page }) => {
     // The trip needs a saved project: build it on a desktop-sized page first is not possible here, so save from this one.
     const data = withMarks(await trip(page));
+    data.video.lookMoments = [{ at: 1, look: "main" }, { at: 4, look: null }];
     await loadProject(page, data);
     await settle(page);
     await expect(page.locator("#timeline .timeline-head-total")).toBeVisible();
@@ -485,6 +486,10 @@ test.describe("on a phone", () => {
     await settle(page);
     await expect(page.locator(".leg.is-open .camera-moves details[open]"), "the mark's own card").toHaveCount(1);
     expect(await page.$$eval(".leg", (els) => els.findIndex((e) => e.classList.contains("is-open")))).toBe(1);
+    // A map look belongs to the video: Edit goes to its own row, not to the first one.
+    await page.evaluate(() => (document.querySelectorAll("#timeline .tl-mark[data-kind=look]")[1] as HTMLElement).click());
+    await page.locator("#timeline .timeline-edit").tap();
+    await expect(page.locator("#look-list .look-row").nth(1), "the mark's own row").toHaveClass(/is-picked/);
   });
 });
 

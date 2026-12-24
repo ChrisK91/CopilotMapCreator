@@ -68,9 +68,14 @@ export function routeState() {
   return { waiting: count(pending) + (retrying ? lost : 0), straight: retrying ? 0 : lost };
 }
 
-/** Recalculates leg paths shortly after the last change (typing, dragging). */
+/**
+ * Recalculates leg paths shortly after the last change (typing, dragging). A run still under way is for the trip
+ * before the change: its answers go to the cache only, or they'd draw the old routes on this trip and say
+ * "Route ready." for it, and the next run would then take the change's own note for a routing message and replace it.
+ */
 export function scheduleRouting() {
   clearTimeout(timer);
+  run += 1;
   autoRetries = 1;
   markPending("routing", true);
   timer = window.setTimeout(() => { markPending("routing", false); recalculate(); }, 250);

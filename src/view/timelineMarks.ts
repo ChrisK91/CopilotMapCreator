@@ -10,14 +10,15 @@ import { signed, timedAwards } from "../model/points";
 import { legAtTime, legSpans } from "../model/timelineEdit";
 import type { Project } from "../model/types";
 import { endingSeconds } from "../model/ending";
+import { lookShown, lookWords } from "../model/looks";
 
 // The marks on the editor's timeline as plain data: what each is, where it sits on the track and
 // in the video, and what it says. Desktop and phone draw the same list; no DOM here.
 
 /** `hold`, `zoom` and `circle` are camera detours (camera stops); `clockwait` is waiting at a stop on the trip clock. */
-export type MarkKind = "move" | "hold" | "zoom" | "circle" | "follow" | "wait" | "pause" | "clockwait" | "points" | "event";
-/** The camera lane above the bar, the bar itself, or the strip under it. */
-export type MarkBand = "lane" | "bar" | "strip";
+export type MarkKind = "look" | "move" | "hold" | "zoom" | "circle" | "follow" | "wait" | "pause" | "clockwait" | "points" | "event";
+/** The Look lane, the camera lane under it, the bar itself, or the strip under that. */
+export type MarkBand = "looks" | "lane" | "bar" | "strip";
 
 export interface TimelineMark {
   kind: MarkKind;
@@ -51,7 +52,7 @@ export interface TimelineMark {
 
 export const DETOUR_KINDS: MarkKind[] = ["hold", "zoom", "circle"];
 const BANDS: Record<MarkKind, MarkBand> = {
-  move: "lane", hold: "lane", zoom: "lane", circle: "lane", follow: "lane",
+  look: "looks", move: "lane", hold: "lane", zoom: "lane", circle: "lane", follow: "lane",
   wait: "strip", points: "strip", event: "strip", pause: "bar", clockwait: "bar",
 };
 
@@ -62,6 +63,16 @@ export function videoClock(seconds: number, tenths = false) {
   const rest = whole - minutes * 60;
   return `${minutes}:${tenths ? rest.toFixed(1).padStart(4, "0") : String(Math.round(rest)).padStart(2, "0")}`;
 }
+/** The time of day at a moment of the video ("21:40"), as the play head says it; "" without the trip clock. */
+export const timeOfDay = (timeline: Pick<Timeline, "clockAt">, seconds: number) => {
+  const minutes = timeline.clockAt(seconds);
+  return minutes === null ? "" : formatClock(minutes % 1440);
+};
+/** A moment in the video's seconds and, on the trip clock, its time of day: "0:52.0 (21:40)". */
+export const momentWords = (timeline: Pick<Timeline, "clockAt">, seconds: number) => {
+  const time = timeOfDay(timeline, seconds);
+  return `${videoClock(seconds, true)}${time ? ` (${time})` : ""}`;
+};
 /** Seconds with their unit, kept together. */
 export const secs = (value: number) => `${Math.round(value * 10) / 10}\u00a0s`;
 
@@ -220,6 +231,14 @@ export function timelineMarks(project: Project, t: number, timeline: Timeline): 
     if (item.follow !== "all" && !who) continue;
     const label = `From ${videoClock(item.at, true)} the camera ${who ? `follows ${who.name}` : "shows every team"}`;
     add("follow", item.at, 0, legAt(item.at), who ? `Camera follows ${who.name}` : "Camera shows every team", `From ${videoClock(item.at, true)}`, label, { id: `follow:${k}` });
+  }
+
+  // The map's look from a moment on; its length is the change.
+  for (const [k, item] of project.video.lookMoments.entries()) {
+    const seconds = lookShown(project, item) - item.at;
+    const title = item.look === null ? "Back to the legs' looks" : `Map look · ${lookWords(project, item.look)}`;
+    const detail = `From ${videoClock(item.at, true)} · ${seconds ? `fades in ${secs(seconds)}` : "at once"}`;
+    add("look", item.at, seconds, legAt(item.at), title, detail, `${title} · ${detail}`, { id: `look:${k}` });
   }
 
   // Points, in the video's time (they sit at a share of a leg's travel).

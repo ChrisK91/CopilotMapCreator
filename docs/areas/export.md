@@ -7,6 +7,7 @@ Frame-by-frame MP4 export, formats and options, what the video shows (layers, ke
 - MP4 export, frame by frame, in 16:9, 9:16, 1:1 or 4:5, at 720p, 1080p or 4K. The preview is exactly what you get.
 - On phones, 1080p and 4K can fail; the app says so.
 - Before exporting, the preview estimates render time and file size; the export keeps the screen awake and warns when frames didn't finish loading.
+- When map data fails to load (the server is down, busy or limits requests), the export asks again a few times. What is still missing is named afterwards with its time in the video: map, satellite pictures, hill shading, height colors, contour lines, 3D terrain or camera height. *Save image* and the pictures ZIP say it too.
 - Fine-tuning → **Export**: 25, 30 (default) or 60 fps; a small, standard (default) or high ("for editing") file; and what the video shows: everything, the map without text, route and markers on a plain or key-colour ground, or the text alone on a key colour.
 - A **timecode** track (from 00:00:00:00 or 01:00:00:00) that lines up across parts, stretches and perspectives.
 - **More** in the preview: one video per perspective, a markers CSV, YouTube chapters (says why when there are too few) and a picture a moment after every arrival (ZIP).
@@ -45,6 +46,15 @@ Legs still being routed are straight placeholder lines. The preview's info line 
 ### Export options and ranges
 
 *Fine-tuning → Export* holds the frame rate (25, 30, 60 fps), the file (mediabunny quality 0.5 / 0.75 / 1, a little more at 60 fps; "High" also sets a key frame every second for editing) and what the video shows (`video.layers`): everything, the map without any text card ("map"), or route and markers alone on the land colour ("plain") or on keying green #00B140 ("key"). The grounds come from `videoTheme`, which hides every map layer and turns terrain off; the overlay drops every card but the credits, which follow their switch. Estimates learn sizes as if at standard quality and 30 fps and scale them for the choice. In the preview, *In/out* (I and O) marks a stretch; it is exported exactly (no still end), plays as a clip, shows on the timeline, and is cleared when the previewed part changes. It also applies to *Per team*. **Frame steps:** `,` / `.` (Shift: a second) and ← / → on the focused scrubber move by whole frames of `video.fps` (`stepFrames` in `controller/player.ts`: the first step from an off-grid time rounds to the grid, the end is `floor(duration × fps)`); the 0–1000 scale of the slider is unchanged (PageUp/Down stay native), so the exact time is in `#scrubber`'s `data-time` (set at most every 0.25 s while playing) and `aria-valuetext`; `#range-bar` has `data-from`/`data-to`. In/out marks snap to frames (`round(t*fps)/fps`, in a part's own time).
+
+### Map data that failed to load
+
+- MapLibre counts a tile that failed as loaded and still reports `idle`, so `Stage.settle` can't see it. `Stage` notes every tile error from the start (also those of the preview before an export), and `failedTiles` lists the ones in the current picture. A 404 brings no error: a tile that doesn't exist is no gap. A source whose tile list (TileJSON) failed counts too.
+- Satellite pictures (`satellite`) come from a server that limits requests, so they are the likeliest to be missing: a coarser picture or the street map shows there.
+- `drawFrame` (exporter) asks again after 1 s and 3 s, then goes on without. `TileGaps` (`model/tileGaps.ts`, one per export, shared by all its files) keeps the count: at most two more tries per tile, and a source is left alone for the rest of the export after three rounds in a row that brought nothing back, so a server that is down or limits requests isn't flooded. The waits don't count towards the speed the estimate learns.
+- The camera's own height tiles (`services/elevation.ts`) follow the same rules as `heights`: `describeFrame` says `heightsFailed` when a height it needed is missing. Failed ones are also asked for again whenever the video is opened.
+- Times are seconds of the file itself, with the part or perspective when there are several, or the picture's number in the ZIP. `gapsNote` (player) writes the sentence.
+- **A new tile source only needs its name in `TILE_SOURCES`** (the key is its id in the map style). Hill shading and height colors share one source, so its name follows the look (`demName`).
 
 ### Export confidence
 

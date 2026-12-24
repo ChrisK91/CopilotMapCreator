@@ -31,7 +31,7 @@ Click one to open it in better quality.
 
 [![Road trip through Portugal](docs/readme/road-trip.webp)](docs/readme/road-trip.mp4)
 
-**Round the world.** One traveller, three continents, 51 seconds. Trains, planes that fly in an arc over the globe and a rental car, with chapter titles, photos, a bento break near Mount Fuji, a circle around Kyoto and a short detour of the camera to look at Big Sur. At the end the globe turns once, because a trip like this doesn't fit on one side. The [script](docs/readme/round-the-world.md) says what happens when, and the [project file](docs/readme/round-the-world.project.json) opens in the app if you want to take it apart.
+**Round the world.** One traveller, three continents, 71 seconds. Trains, planes that fly in an arc over the globe and a rental car, with chapter titles, photos, a bento break near Mount Fuji, a circle around Kyoto and a short detour of the camera to look at Big Sur. The map changes on the way: satellite pictures from far, a street map when the camera gets close to Kyoto, a relief map for Highway 1 and a sunset in Los Angeles and a night look for the flight home. At the end the globe turns once, because a trip like this doesn't fit on one side. The [script](docs/readme/round-the-world.md) says what happens when, and the [project file](docs/readme/round-the-world.project.json) opens in the app if you want to take it apart.
 
 [![Round the world](docs/readme/round-the-world.webp)](docs/readme/round-the-world.mp4)
 
@@ -43,7 +43,7 @@ Click one to open it in better quality.
 
 1. **Add places.** Type a city, an address, a flight number like `LH400`, or a whole list. You can also right-click the map (long-press on a phone) or let your holiday photos build the route.
 2. **Pick how you travelled.** Road, bike, walk, train, flight, boat or your own GPX track. Roads and rails follow the real network.
-3. **Pick a look.** There are ten map styles.
+3. **Pick a look.** There are twelve map styles, one of them with satellite pictures.
 4. **Export.** 16:9, 9:16, 1:1 or 4:5. The preview is exactly what you get.
 
 That's it. Apart from that you can ignore everything below.
@@ -58,7 +58,7 @@ That's it. Apart from that you can ignore everything below.
 - **Teams.** Several markers race at once, with a leaderboard, points, real departure times and a camera that switches between them.
 - **Chapters and photos.** Title cards for sections, and up to six photos when the marker arrives.
 - **For your own edit.** Up to 4K and 60 fps, parts, one video per team, a timecode track, YouTube chapters, or the route alone on a key colour.
-- **Map style.** 20 map layers to fiddle with, if you are into that.
+- **Map style.** 27 map layers to fiddle with, if you are into that. The look can also change during the video: per leg, from a moment on or at night.
 
 The close-up shows one leg in detail, here the train to Kyoto with its wait, camera moves and circle:
 
@@ -66,7 +66,7 @@ The close-up shows one leg in detail, here the train to Kyoto with its wait, cam
 
 <p>
   <img src="docs/readme/video-tab.jpg" alt="The Video tab" width="49%">
-  <img src="docs/readme/style-tab.jpg" alt="The Map style tab" width="49%">
+  <img src="docs/readme/style-tab.jpg" alt="The Map style tab, with the three looks of Round the world" width="49%">
 </p>
 
 It also works on your phone. The preview goes full screen, and you tap things on the timeline to change them. 720p always works there, 4K might not.
@@ -88,6 +88,7 @@ Apart from that, the app only talks to the internet when you ask it to, and only
 |---|---|
 | Map tiles | [OpenFreeMap](https://openfreemap.org), with [OpenStreetMap](https://www.openstreetmap.org/copyright) data |
 | Terrain and hill shading | Mapzen terrain tiles on AWS Open Data |
+| Satellite pictures (only in the Satellite style) | [EOxCloudless 2016](https://cloudless.eox.at) by EOX |
 | Place search | OpenStreetMap Nominatim |
 | Road, bike and walking routes | OSRM and routing.openstreetmap.de (FOSSGIS) |
 | Train routes | BRouter, with Overpass to find stations |
@@ -95,7 +96,7 @@ Apart from that, the app only talks to the internet when you ask it to, and only
 
 They have limits, so the app remembers the routes it already found. If it can't find one, it draws a straight line and tells you.
 
-Videos show the map credits, as the OpenStreetMap licence asks. You can switch them off, but only for videos you keep to yourself.
+Videos show the map credits, as the licences of the map data ask. You can switch them off, but only for videos you keep to yourself.
 
 ## Run it yourself
 
@@ -113,5 +114,6 @@ If you want to dig into the code: [ARCHITECTURE.md](ARCHITECTURE.md), [DESIGN.md
 ## Credits
 
 - Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), tiles by [OpenFreeMap](https://openfreemap.org) and [OpenMapTiles](https://openmaptiles.org)
+- Satellite pictures: [EOxCloudless](https://cloudless.eox.at) by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 - Rendering by [MapLibre GL JS](https://maplibre.org), video encoding by [Mediabunny](https://mediabunny.dev), photo locations by [exifr](https://github.com/MikeKovarik/exifr), flags by [country-flag-icons](https://www.npmjs.com/package/country-flag-icons), timeline icons from [Material Icons](https://fonts.google.com/icons) (Apache License 2.0)
 - The photos in the videos are from [Unsplash](https://unsplash.com), used under the [Unsplash License](https://unsplash.com/license). Round the world: [Istanbul](https://unsplash.com/de/fotos/moschee-am-wasser-bei-sonnenuntergang-mit-brucke-O1n-f15L668) by Spenser Sembrat, [Tokyo](https://unsplash.com/de/fotos/menschenmenge-auf-der-neonstrasse-in-shibuya-R9BVC94cdQ0) by Jezael Melgoza, [Kyoto](https://unsplash.com/de/fotos/eine-reihe-von-orangefarbenen-tori-tori-tori-tori-tori-3ZkbmSSXNQo) by Matt Chris Pua, [San Francisco](https://unsplash.com/de/fotos/die-golden-gate-brucke-bei-einbruch-der-dammerung-mit-meereswellen-k-KE-gyuj4I) by leo_visions, [Big Sur](https://unsplash.com/de/fotos/brown-mountain-in-der-nahe-von-gewassern-tagsuber-CVWy2KHc1og) by Nick Cheng, [Los Angeles](https://unsplash.com/de/fotos/palmen-die-bei-sonnenuntergang-die-strasse-saumen-8LlJNFLTEm0) by Jake Blucker

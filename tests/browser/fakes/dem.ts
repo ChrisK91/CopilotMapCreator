@@ -23,6 +23,9 @@ export function png(width: number, height: number, rgb: Uint8Array): Buffer {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]);
 }
 
+/** A satellite tile of one color, unlike anything else on the map. */
+export const plainTile = (r: number, g: number, b: number): Buffer => png(256, 256, Uint8Array.from({ length: 256 * 256 * 3 }, (_, i) => [r, g, b][i % 3]));
+
 const cache = new Map<string, Buffer>();
 /** Terrarium elevation tile: rolling hills up to ~1800 m (elevation = R*256 + G + B/256 - 32768). */
 export function demTile(z: number, x: number, y: number): Buffer {

@@ -7,6 +7,7 @@ import { zoomName } from "../model/cameraPresets";
 import { cameraCurve } from "../model/easing";
 import { endingSeconds } from "../model/ending";
 import { SWITCHES_APART, tidySwitches } from "../model/follow";
+import { lookChangeOf, LOOKS_APART, MAX_LOOK_SECONDS } from "../model/looks";
 import { onPlayhead, pictures, playhead } from "../model/playhead";
 import { timedAwards } from "../model/points";
 import { stopById } from "../model/project";
@@ -18,6 +19,7 @@ import type { Project } from "../model/types";
 import { chooseEnding, drawEndingChoice, endingHint } from "../view/endingField";
 import { $, drop, h, removeButton, segmented, stepper } from "../view/dom";
 import { icon, type IconName } from "../view/icons";
+import { dropUntouched, lookSelect } from "../view/lookField";
 import { moveStrip } from "../view/moveStrip";
 import { moveTiming } from "../view/moveTiming";
 import { capNote } from "../view/stopsField";
@@ -27,6 +29,7 @@ import { largerScreenTip } from "../view/tips";
 import { settle } from "./history";
 import { legTimes } from "./legTimes";
 import { MOVES_EVENT } from "./moment";
+import { savedStyles } from "./style";
 
 // The card of the item picked on the bar, where the preview covers the editor (phones): it changes with − and +, as
 // dragging it on the timeline does on a larger screen. It writes through the same functions (model/timelineEdit.ts).
@@ -358,6 +361,45 @@ export function setupPhoneCard(root: HTMLElement, hooks: CardHooks) {
     };
   }
 
+  /** The map's look from a moment on. */
+  function lookBody(index: number): Body {
+    const { video } = store.project;
+    const item = video.lookMoments[index];
+    const actions = { project: () => store.project, savedStyles };
+    const place = () => {
+      const at = video.lookMoments.indexOf(item);
+      return { time: item.at, min: (video.lookMoments[at - 1]?.at ?? -LOOKS_APART) + LOOKS_APART, max: (video.lookMoments[at + 1]?.at ?? timelineNow().duration + LOOKS_APART) - LOOKS_APART };
+    };
+    const look = lookSelect({ label: "Map look from here", none: () => "The legs' looks", main: true, plain: true, get: () => item.look, set: (id) => { item.look = id; changed(); showItem(); } }, actions);
+    const seconds = () => lookChangeOf(item, video).seconds;
+    const curve = curveChip({
+      label: "Curve of the fade", title: "How the map goes over to this look",
+      get: () => item.lookChange?.curve ?? null,
+      set: (picked) => { const { curve: _, ...rest } = item.lookChange ?? {}; const next = picked ? { ...rest, curve: picked } : rest; item.lookChange = Object.keys(next).length ? next : null; changed(); },
+      inherit: () => ({ label: `Video (${CURVE_INFO[video.lookChange.curve].label})`, curve: video.lookChange.curve }),
+    });
+    refreshers.push(look.refresh, () => curve.sync());
+    return {
+      icon: "palette", title: "Map look", panel: true,
+      rows: [
+        row("From", timeStepper("when the map look changes", place, (direction) => {
+          const { min, max } = place();
+          const at = Math.max(min, Math.min(max, stepLength(item.at, direction, false)));
+          if (Math.abs(at - item.at) < 0.005) return;
+          item.at = Math.round(at * 10) / 10;
+          changed();
+          showItem();
+        })),
+        row("Shows", look),
+        row("Fades in", number({ value: seconds(), min: 0, max: MAX_LOOK_SECONDS, step: 0.5, unit: "s", label: "How long the map look fades in", describe: (value) => (value ? "" : "at once"),
+          onChange: (value) => { item.lookChange = { ...item.lookChange, seconds: value }; changed(); showItem(); } }, seconds)),
+        more(() => CURVE_INFO[lookChangeOf(item, video).curve].label, row("Curve", curve)),
+      ],
+      remove: { label: "Remove map look", run: () => { drop(video.lookMoments, item); dropUntouched(actions); changed(); } },
+      play: () => ({ from: item.at - 1, to: item.at + seconds() + 2 }),
+    };
+  }
+
   function awardAt(t: number, index: number) {
     const timed = timedAwards(store.project, timelineNow()).filter((award) => award.team === t)[index];
     const award = store.project.teams[t].legs[timed?.leg]?.points.find((other) => other.at === timed.at && other.value === timed.value && other.note === timed.note);
@@ -445,6 +487,7 @@ export function setupPhoneCard(root: HTMLElement, hooks: CardHooks) {
     if (mark.kind === "wait") return waitBody(team, first, mark.index!);
     if (DETOUR_KINDS.includes(mark.kind)) return detourBody(team, first, mark.index!);
     if (mark.kind === "follow") return followBody(Number(mark.id.split(":")[1]));
+    if (mark.kind === "look") return lookBody(Number(mark.id.split(":")[1]));
     if (mark.kind === "points") return pointsBody(team, Number(mark.id.split(":")[1]));
     return mark.kind === "event" ? eventBody(team, mark.leg) : null;
   }
@@ -473,6 +516,7 @@ export function setupPhoneCard(root: HTMLElement, hooks: CardHooks) {
     if (mark.kind === "wait") return lead.waits[mark.index!];
     if (DETOUR_KINDS.includes(mark.kind)) return lead.cameraStops[mark.index!];
     if (mark.kind === "follow") return project.video.switches[Number(mark.id.split(":")[1])];
+    if (mark.kind === "look") return project.video.lookMoments[Number(mark.id.split(":")[1])];
     if (mark.kind === "points") return awardAt(t, Number(mark.id.split(":")[1]))?.award ?? null;
     return legs[mark.leg];
   }

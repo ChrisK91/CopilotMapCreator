@@ -1,5 +1,5 @@
 import { notify, onChange, store } from "../model/store";
-import { buildTimeline, formatClock } from "../model/clock";
+import { buildTimeline } from "../model/clock";
 import { draft, onDraft, shownProject } from "../model/draft";
 import { pictures, pictureView, playhead, setPlayhead } from "../model/playhead";
 import { routeState } from "./routing";
@@ -7,10 +7,12 @@ import { $, COVERING, download, h, isPhone, removeButton, setStatus, stepper } f
 import { icon } from "../view/icons";
 import { drawPlane, setupSeek } from "../view/playhead";
 import { closeMenuOf, menuIsOpen } from "../view/popover";
-import { videoClock } from "../view/timelineMarks";
+import { timeOfDay, videoClock } from "../view/timelineMarks";
 import { formatTime } from "../view/itinerary";
 import { describeFrame, frameSize } from "../view/scene";
-import { heightsLoading } from "../services/elevation";
+import { heightsLoading, retryHeights } from "../services/elevation";
+import { videoLooks } from "../model/looks";
+import { demName, TileGaps } from "../model/tileGaps";
 import { Stage } from "../view/Stage";
 import { cameraLabel } from "../view/EditorMap";
 import { exportEstimate, exportStill, exportVideo, freezeTrip, type Range, type Trip } from "./exporter";
@@ -21,7 +23,7 @@ import { renderExportsPanel } from "../view/exportsPanel";
 import { openAddMenu } from "./addMenu";
 import type { Now } from "./moment";
 import { setupPhoneCard } from "./phoneCard";
-import { barPick, drawPick, pickOnBar } from "../view/timelineBar";
+import { barPick, drawPick, markIndex, pickOnBar } from "../view/timelineBar";
 
 /** The timeline's Watch: play the video from a moment (whole-video seconds in `detail`). */
 export const WATCH_EVENT = "timeline-watch";
@@ -119,7 +121,9 @@ export function setupPlayer() {
   const idleText = () => routeNote() + estimate();
   /** What the status line said when it last showed the estimate, so a later note only replaces that. */
   let idleShown = "";
-  const showIdle = () => { status.textContent = idleShown = idleText(); };
+  /** A warning is read in full, also where the line under the bar is otherwise cut short. */
+  const warns = (on: boolean) => status.toggleAttribute("data-warning", on);
+  const showIdle = () => { warns(false); status.textContent = idleShown = idleText(); };
 
   /** Ends a wait for the route: export now, or not. */
   let endWait: ((go: boolean) => void) | null = null;
@@ -234,7 +238,7 @@ export function setupPlayer() {
     edit(step) {
       close(false);
       const { mark } = step;
-      document.dispatchEvent(new CustomEvent(PICK_EVENT, { detail: { team: barPick()?.team ?? store.activeTeam, leg: mark?.leg ?? step.leg ?? 0, kind: mark?.kind ?? null, index: mark?.index ?? 0, time: step.time, focus: true } }));
+      document.dispatchEvent(new CustomEvent(PICK_EVENT, { detail: { team: barPick()?.team ?? store.activeTeam, leg: mark?.leg ?? step.leg ?? 0, kind: mark?.kind ?? null, index: (mark && markIndex(mark)) ?? 0, time: step.time, focus: true } }));
     },
     resized: () => { if (!player.hidden) layout(); },
   });
@@ -309,8 +313,7 @@ export function setupPlayer() {
 
   /** A moment of the whole video in the play head's words: seconds, or the time of day on the trip clock. */
   function says(at: number, { project, routes, paths }: Trip = shown()) {
-    const minutes = buildTimeline(project, routes, paths).clockAt(at);
-    return minutes === null ? exact(at) : formatClock(minutes % 1440);
+    return timeOfDay(buildTimeline(project, routes, paths), at) || exact(at);
   }
   /** The play head on the bar, with the previewed part and the in/out stretch. The bar is always the whole video. */
   function drawHead(at = videoTime(), trip: Trip = shown()) {
@@ -499,7 +502,7 @@ export function setupPlayer() {
     rangeBar.hidden = !range;
     rangeButton.setAttribute("aria-expanded", String(!rangeBar.hidden));
     renderFollow();
-    stage.setLook(store.project.theme, store.project.video);
+    stage.setLook(store.project);
     layout();
     show(time);
   }
@@ -514,6 +517,8 @@ export function setupPlayer() {
   function open(at?: unknown, still = false) {
     if (!ready || exporting) return;
     pause();
+    // Heights that failed to load get another chance each time the video is opened.
+    retryHeights();
     const from = typeof at === "number" ? at : null;
     if (from !== null) leavePart(from);
     // A phone's preview starts from the beginning; on a computer the video goes on from the play head.
@@ -578,6 +583,13 @@ export function setupPlayer() {
   /** A phone's card stands where the export says how it goes: it closes first. */
   const closeCard = () => { if (playhead.covers) pickOnBar(null); };
 
+  /** What an export has to say about map data that failed to load: which, and where to look. */
+  const gapsNote = (gaps: TileGaps, what: "video" | "image" | "pictures") => {
+    const missing = gaps.text(videoClock);
+    if (!missing) return "";
+    return ` Not everything loaded: ${missing}. The ${what} may show gaps there: ${what === "video" ? "watch it" : "look closely"}, and if ${what === "pictures" ? "they do" : "it does"}, wait a few minutes and ${what === "video" ? "export" : "save"} again.`;
+  };
+
   /** Exports the whole video or the previewed part, or a list of parts or teams one after another. */
   async function runExport(jobs?: Job[]) {
     shareButton.hidden = true;
@@ -599,6 +611,7 @@ export function setupPlayer() {
       return;
     }
     pause();
+    warns(false);
     exporting = new AbortController();
     exportButton.textContent = "Cancel";
     setPlayhead({ rendering: true });
@@ -613,6 +626,7 @@ export function setupPlayer() {
     const previewed = part;
     const files: File[] = [];
     let slowFrames = 0;
+    const gaps = new TileGaps(demName(videoLooks(store.project).map((look) => look.theme)));
     try {
       for (const [n, job] of list.entries()) {
         const item = job.part;
@@ -626,11 +640,14 @@ export function setupPlayer() {
         const what = label ? `${label === "main" ? "the main" : `${label}'s`} video (${n + 1} of ${list.length})` : list.length > 1 ? `part ${n + 1} of ${list.length}` : item ? `part ${item.index + 1}` : "video";
         const from = job.range?.from ?? 0;
         const length = (job.range?.to ?? (item ? partDuration(project, item) : buildTimeline(project, trip.routes, trip.paths).duration)) - from;
+        // The first frame can take a while (what failed to load is asked for again).
+        status.textContent = `Rendering ${what}… 0 %`;
+        gaps.clip = list.length > 1 ? label ? `${label === "main" ? "main" : label} video` : `part ${(item?.index ?? n) + 1}` : "";
         const result = await exportVideo(stage, trip, (share) => {
           status.textContent = `Rendering ${what}… ${Math.round(share * 100)} %`;
           scrubber.value = String(Math.round(share * 1000));
           drawHead(wholeTime(from + share * length), trip);
-        }, exporting.signal, item, job.range ?? null);
+        }, exporting.signal, item, job.range ?? null, gaps);
         const blob = result.blob;
         slowFrames += result.slowFrames;
         const name = filename("mp4", item, label === "main" ? "" : label, job.range ?? null);
@@ -645,7 +662,9 @@ export function setupPlayer() {
         : `Done in ${seconds} s · ${(size / 1e6).toFixed(1)} MB MP4.`)
         // A frame that didn't finish loading may show empty map tiles: say so instead of hiding it.
         + (slowFrames ? ` ${slowFrames} frame${slowFrames === 1 ? "" : "s"} didn't finish loading the map in time (slow connection?) and may show gaps: watch the video, and export again if it does.` : "")
+        + gapsNote(gaps, "video")
         + (routeState().straight || routeState().waiting ? ` ${routeNote().trim()}` : "");
+      warns(slowFrames > 0 || Boolean(gaps.text(videoClock)));
       window.dispatchEvent(new Event(EXPORTED_EVENT));
     } catch (error) {
       if (files.length) offerShare(files);
@@ -665,7 +684,7 @@ export function setupPlayer() {
     setPlayhead({ rendering: false });
     drawReach();
     if (!ready) return close();
-    stage.setLook(store.project.theme, store.project.video);
+    stage.setLook(store.project);
     updateParts();
     layout();
     show(time);
@@ -760,17 +779,19 @@ export function setupPlayer() {
         setPlayhead({ rendering: true });
         drawReach();
         const trip = freezeTrip();
+        const gaps = new TileGaps(demName(videoLooks(store.project).map((look) => look.theme)));
         try {
           for (const [k, marker] of moments.entries()) {
             exportsStatus(`Saving picture ${k + 1} of ${moments.length}…`);
             // A moment after arriving, when the marker has settled at the stop.
             const at = Math.min(to, from + marker.at + 0.8);
-            const blob = await exportStill(stage, trip, at, part);
+            gaps.clip = `picture ${k + 1}`;
+            const blob = await exportStill(stage, trip, at, part, gaps);
             const seconds = Math.floor(marker.at);
             files.push({ name: `${String(k + 1).padStart(2, "0")}-${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, "0")}s-${slug(marker.name) || "arrival"}.png`, data: new Uint8Array(await blob.arrayBuffer()) });
           }
           download(new Blob([zip(files) as Uint8Array<ArrayBuffer>], { type: "application/zip" }), sideName("arrivals", "zip"));
-          exportsStatus(`${files.length} pictures saved in one ZIP file.`);
+          exportsStatus(`${files.length} pictures saved in one ZIP file.${gapsNote(gaps, "pictures")}`);
         } catch (error) {
           exportsStatus((error as Error).message);
         } finally {
@@ -796,10 +817,13 @@ export function setupPlayer() {
     exporting = new AbortController();
     setPlayhead({ rendering: true });
     drawReach();
+    warns(false);
     status.textContent = "Saving image…";
     try {
-      download(await exportStill(stage, freezeTrip(), time, part), filename("png", part));
-      status.textContent = "Image saved.";
+      const gaps = new TileGaps(demName(videoLooks(store.project).map((look) => look.theme)));
+      download(await exportStill(stage, freezeTrip(), time, part, gaps), filename("png", part));
+      status.textContent = `Image saved.${gapsNote(gaps, "image")}`;
+      warns(Boolean(gaps.text(videoClock)));
       window.dispatchEvent(new Event(EXPORTED_EVENT));
     } catch (error) {
       status.textContent = (error as Error).message;
@@ -876,7 +900,7 @@ export function setupPlayer() {
       range = null;
     }
     if (!ready) close(false);
-    if (video && ready && (change === "look" || change === "history")) stage.setLook(store.project.theme, store.project.video);
+    if (video && ready && (change === "look" || change === "history")) stage.setLook(store.project);
     updateParts();
     if (playhead.view === "video") {
       renderFollow();

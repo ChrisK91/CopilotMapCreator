@@ -40,15 +40,17 @@ export function stepper(options: { value: number; min: number | (() => number); 
   /** Zero means "nothing": stepping or typing onto it goes on to the next value on the other side (±step). */
   skipZero?: boolean;
   /** Shown instead of "0 s" when the value is zero (e.g. "auto"). */
-  zeroLabel?: string }) {
-  const { step = 1, label, unit, onChange, describe, skipZero, zeroLabel } = options;
+  zeroLabel?: string;
+  /** What is typed is rounded to this instead of to a step. */
+  grid?: number }) {
+  const { step = 1, grid = options.step ?? 1, label, unit, onChange, describe, skipZero, zeroLabel } = options;
   const minOf = () => (typeof options.min === "function" ? options.min() : options.min);
   const maxOf = () => (typeof options.max === "function" ? options.max() : options.max);
   const max = maxOf();
   // A word for the value next to it (e.g. a zoom's "City").
   const words = describe ? h("output", { class: "stepper-words", "aria-hidden": "true" }, describe(options.value)) : null;
   const decimals = step < 1 ? 1 : 0;
-  const clamp = (value: number) => Math.max(minOf(), Math.min(maxOf(), Math.round(value / step) * step));
+  const clamp = (value: number) => Math.max(minOf(), Math.min(maxOf(), Math.round(value / grid) * grid));
   const input = h("input", { type: "number", inputMode: "decimal", min: minOf(), max, step, value: options.value, "aria-label": label, class: "stepper-input" });
   /** The last value the stepper gave out: the side of zero that a skipped zero goes on to. */
   let previous = options.value;
@@ -74,7 +76,7 @@ export function stepper(options: { value: number; min: number | (() => number); 
     setValue(next);
     onChange(next);
   };
-  input.addEventListener("change", () => set(skipZero ? (input.value === "" || !Number.isFinite(Number(input.value)) ? previous : Number(input.value)) : Number(input.value) || minOf()));
+  input.addEventListener("change", () => set(skipZero ? (input.value === "" || !Number.isFinite(Number(input.value)) ? previous : Number(input.value)) : input.value === "" || !Number.isFinite(Number(input.value)) ? minOf() : Number(input.value)));
   // Limits can depend on other settings: the browser's own arrow keys need them as they are now.
   input.addEventListener("focus", () => { input.min = String(minOf()); input.max = String(maxOf()); });
   // − and + are drawn, not typed: font glyphs sit low in the box (Archivo's by about 1.4 px).
@@ -241,6 +243,8 @@ function readInput(input: HTMLInputElement | HTMLSelectElement): unknown {
   if (input instanceof HTMLInputElement && input.type === "checkbox") return input.checked;
   // A number box that may be left empty for "automatic".
   if (input.dataset.empty === "auto" && input.value === "") return null;
+  // A slider whose far end means "no limit".
+  if (input.dataset.end === "none" && input.value === (input as HTMLInputElement).max) return null;
   if (input.type === "range" || input.type === "number" || input.dataset.type === "number") {
     // Stored as it is shown (`refresh`).
     return input.dataset.decimals ? Number(Number(input.value).toFixed(Number(input.dataset.decimals))) : Number(input.value);
@@ -285,6 +289,7 @@ export function bindForms(root: ParentNode, getTarget: () => object, onChange: (
       const value = getPath(getTarget(), input.dataset.bind!.split("."));
       if (input instanceof HTMLInputElement && input.type === "checkbox") input.checked = Boolean(value);
       else if (input instanceof HTMLInputElement && input.type === "radio") input.checked = String(value) === input.value;
+      else if (value === null && input.dataset.end === "none") input.value = (input as HTMLInputElement).max;
       // A number worked out by the app (a fitted video length) is stored more exactly than it is shown.
       else input.value = typeof value === "number" && input.dataset.decimals ? String(Number(value.toFixed(Number(input.dataset.decimals)))) : String(value ?? "");
       showReadout(input);

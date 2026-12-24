@@ -42,6 +42,15 @@ export function markTip(id: string) {
   try { localStorage.setItem(KEY, JSON.stringify([...seen])); } catch { /* shows again next visit */ }
 }
 
+const said = new Set<string>();
+/** True the first time only (remembered in this browser): for something that is said once, at the moment it matters. */
+export function firstTime(id: string) {
+  if (said.has(id) || dismissed().has(id)) return false;
+  said.add(id);
+  markTip(id);
+  return true;
+}
+
 /** Shows the first useful hint that hasn't been dismissed, or nothing. */
 export function renderTip(root: HTMLElement, project: Project, actions: Partial<Record<"daySections", () => void>> = {}) {
   const seen = dismissed();

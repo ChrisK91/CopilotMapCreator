@@ -1,6 +1,7 @@
 import * as maplibregl from "maplibre-gl";
 import type { Route } from "../model/Route";
 import type { LatLng } from "../model/types";
+import { behindGlobe } from "./EditorMap";
 import { h, roving, tabStop } from "./dom";
 import { icon } from "./icons";
 import { placePins, type MapPin, type Placed, type Point, type Spot } from "./mapPins";
@@ -75,10 +76,11 @@ export class MapItems {
       const entry = [...this.entries.values()].find(({ button }) => button === event.target);
       if (!entry) return;
       tabStop(this.buttons(), entry.button);
-      if (entry.button.matches(":focus-visible") && !map.getBounds().contains(entry.marker.getLngLat())) map.easeTo({ center: entry.marker.getLngLat(), duration: 300 });
+      if (entry.button.matches(":focus-visible") && (!map.getBounds().contains(entry.marker.getLngLat()) || behindGlobe(map)(entry.pins[0].at))) map.easeTo({ center: entry.marker.getLngLat(), duration: 300 });
     });
     let seen = "";
-    const look = () => `${map.getZoom()} ${map.getPitch()} ${map.getBearing()}`;
+    // Panned, the globe turns: other places go behind it.
+    const look = () => `${map.getZoom()} ${map.getPitch()} ${map.getBearing()} ${map.getProjection()?.type === "globe" ? map.getCenter() : ""}`;
     map.on("move", () => { if (look() !== seen) { seen = look(); this.layout(); } });
     // A label at the edge changes sides once the map stands still.
     map.on("moveend", () => this.layout());
@@ -117,7 +119,8 @@ export class MapItems {
     const { fontSize, fontFamily } = getComputedStyle(this.box);
     if (ruler) ruler.font = `700 ${fontSize} ${fontFamily}`;
     const widthOf = (text: string) => AROUND_TEXT + Math.ceil(ruler?.measureText(text).width ?? text.length * 7);
-    const spots = state.pins.map((pin): Spot => {
+    const hidden = behindGlobe(this.map);
+    const spotOf = (pin: MapPin): Spot => {
       const text = this.words(pin, true);
       const step = CLEAR.step * route.progressPerPixel(pin.spot, zoom);
       const around = Array.from({ length: 2 * CLEAR.count + 1 }, (_, k) => pin.spot + (k - CLEAR.count) * step).filter((at) => at >= 0 && at <= 1);
@@ -127,12 +130,18 @@ export class MapItems {
         width: labels || held?.key === pin.key ? widthOf(text) : 26, gap: pin.key === picked || pin.key === held?.key ? GAP.picked : GAP.item,
         route: around.map((at) => this.project(route.pointAt(at))),
       };
-    });
+    };
     const { clientWidth: width, clientHeight: height } = this.map.getContainer();
-    const placed = placePins(spots, labels, state.stops.map((stop) => this.project(stop)), { width, height }, state.small.map((stop) => ({ ...this.project(stop), room: SMALL_ROOM })));
+    // What the planet hides shares no count with what shows, and takes no room from it. (It stays there for the keyboard.)
+    const placed = [false, true].flatMap((behind) => {
+      const there = (at: LatLng) => hidden(at) === behind;
+      const stops = state.stops.filter(there);
+      return placePins(state.pins.filter(({ at }) => there(at)).map(spotOf), labels, stops.map((stop) => this.project(stop)), { width, height }, state.small.filter(there).map((stop) => ({ ...this.project(stop), room: SMALL_ROOM })))
+        .map((place) => ({ place, on: place.stop === null ? null : stops[place.stop] }));
+    });
     const byKey = new Map(state.pins.map((pin) => [pin.key, pin]));
     const gone = new Set(this.entries.keys());
-    for (const place of placed) {
+    for (const { place, on } of placed) {
       const pins = place.keys.map((key) => byKey.get(key)!);
       const id = pins.length > 1 ? `count:${pins[0].key}` : pins[0].key;
       gone.delete(id);
@@ -140,7 +149,7 @@ export class MapItems {
       if (!entry) this.entries.set(id, entry = this.create(id, pins, place));
       Object.assign(entry, { pins, placed: place });
       // Beside a stop it hangs on the stop.
-      const [lat, lng] = place.stop === null ? pins[0].at : state.stops[place.stop];
+      const [lat, lng] = on ?? pins[0].at;
       entry.marker.setLngLat([lng, lat]);
       this.dress(entry);
     }

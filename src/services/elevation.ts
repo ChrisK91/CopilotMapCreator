@@ -5,9 +5,10 @@ import type { LatLng } from "../model/types";
 // view, at whatever detail they arrived in, so the camera's height jumped as tiles came and went.
 // These tiles are read at one fixed level, so a height at a place is the same in preview and
 // export, and the camera can be smoothed over time with heights from moments that aren't on
-// screen yet. Tiles are fetched when a height is first asked for and kept for the session.
+// screen yet. Tiles are fetched when a height is first asked for and kept for the session; one that
+// failed counts as "no heights" until it is asked for again (`retryHeights`).
 
-const DEM = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
+export const DEM = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
 /** About 200 m per sample in central Europe: plenty for a camera that is smoothed over seconds. */
 const LEVEL = 9;
 const SIZE = 256;
@@ -16,6 +17,8 @@ const KEEP = 160;
 
 const tiles = new Map<string, Int16Array | null>();
 const loading = new Map<string, Promise<void>>();
+/** Tiles that exist but didn't arrive (offline, a busy server); in `tiles` they are null meanwhile. */
+const failed = new Set<string>();
 
 const tileKey = (x: number, y: number) => `${x}/${y}`;
 
@@ -33,6 +36,11 @@ async function fetchTile(x: number, y: number): Promise<void> {
   const key = tileKey(x, y);
   try {
     const response = await fetch(DEM.replace("{z}", String(LEVEL)).replace("{x}", String(x)).replace("{y}", String(y)));
+    if (response.status === 404) {
+      // No such tile: there are no heights here, which is no failure.
+      tiles.set(key, null);
+      return;
+    }
     if (!response.ok) throw new Error(String(response.status));
     const bitmap = await createImageBitmap(await response.blob());
     const canvas = new OffscreenCanvas(SIZE, SIZE);
@@ -47,11 +55,16 @@ async function fetchTile(x: number, y: number): Promise<void> {
     }
     tiles.set(key, heights);
   } catch {
-    // No heights here (offline, sea beyond the tiles): the camera keeps the map's own rule there.
+    // No heights for now: the camera keeps the map's own rule there.
     tiles.set(key, null);
+    failed.add(key);
   } finally {
     loading.delete(key);
-    while (tiles.size > KEEP) tiles.delete(tiles.keys().next().value!);
+    while (tiles.size > KEEP) {
+      const oldest = tiles.keys().next().value!;
+      tiles.delete(oldest);
+      failed.delete(oldest);
+    }
   }
 }
 
@@ -90,6 +103,31 @@ export function groundAt(point: LatLng): number | null | undefined {
   if (corners.some((value) => value === null)) return null;
   const [a, b, c, d] = corners as number[];
   return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
+}
+
+/** Whether a place has no height only because its tile failed to load. */
+export function heightFailed(point: LatLng): boolean {
+  if (!failed.size) return false;
+  const n = 2 ** LEVEL;
+  const [tx, ty] = tileXY(point).map((value) => value * SIZE - 0.5);
+  return [[0, 0], [1, 0], [0, 1], [1, 1]].some(([dx, dy]) => {
+    const x = Math.floor((Math.floor(tx) + dx) / SIZE);
+    return failed.has(tileKey(((x % n) + n) % n, Math.floor((Math.floor(ty) + dy) / SIZE)));
+  });
+}
+
+/** The height tiles that failed to load. */
+export const failedHeights = () => [...failed].map((key) => {
+  const [x, y] = key.split("/").map(Number);
+  return { z: LEVEL, x, y };
+});
+
+/** Forgets that these tiles failed: they are asked for again when a height there is needed. */
+export function retryHeights(list = failedHeights()) {
+  for (const { x, y } of list) {
+    const key = tileKey(x, y);
+    if (failed.delete(key)) tiles.delete(key);
+  }
 }
 
 /** Resolves once every height tile asked for so far has arrived (or failed); null if none is loading. */

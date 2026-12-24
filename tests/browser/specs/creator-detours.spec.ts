@@ -48,7 +48,8 @@ test("creator detours: the preview's bar and the detours in the leg list", async
   // The menu says when and where; what can't be here is said once.
   let menu = await addHere(page);
   await expect(menu).toContainText("not during the opening or ending");
-  await expect(menu.getByRole("menuitem")).toHaveCount(0);
+  // Only a map look can begin there.
+  await expect(menu.getByRole("menuitem")).toHaveText([/^Map look/]);
   expect((await menu.innerText()).toLowerCase()).toMatch(/^at 0:00\.\d · opening/);
   await page.keyboard.press("Escape");
   await scrubSeconds(page, 3.0, ctotal);

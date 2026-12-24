@@ -132,6 +132,114 @@
       "layer": "unit",
       "file": "tests/unit/view/ending.test.ts",
       "title": "automatic: 6 s when the globe turns, else 3 s; seconds set by hand stay until they are made automatic again"
+    },
+    {
+      "pitfall": "The map counts a failed tile as loaded: gaps went into exports without a word",
+      "layer": "browser",
+      "file": "tests/browser/specs/creator-export.spec.ts",
+      "title": "the warning names the source and when"
+    },
+    {
+      "pitfall": "Contour spacings must divide each other, and only new lines fade in",
+      "layer": "unit",
+      "file": "tests/unit/view/map-style.test.ts",
+      "title": "a tile level only adds lines, and exactly those it adds fade in with it"
+    },
+    {
+      "pitfall": "MapLibre's paint transitions: an exported frame caught halfway",
+      "layer": "unit",
+      "file": "tests/unit/view/map-style.test.ts",
+      "title": "no change of the look is ever half done in an exported frame"
+    },
+    {
+      "pitfall": "Work on the map style must not change the styles of finished videos",
+      "layer": "unit",
+      "file": "tests/unit/view/map-style.test.ts",
+      "title": "build exactly the same map as before, to the last value"
+    },
+    {
+      "pitfall": "Land below sea level drawn as sea by a height ramp",
+      "layer": "unit",
+      "file": "tests/unit/view/map-style.test.ts",
+      "title": "colors the land by height under everything else; the sea stays the water's, and low land is no sea"
+    },
+    {
+      "pitfall": "Names halfway between white and dark are grey on grey",
+      "layer": "unit",
+      "file": "tests/unit/view/map-style.test.ts",
+      "title": "names, their outline and the route's change color where the street map takes over, never halfway to grey"
+    },
+    {
+      "pitfall": "Asking again for a failed satellite tile must not break drawing",
+      "layer": "browser",
+      "file": "tests/browser/specs/creator-export.spec.ts",
+      "title": "the street map shows where they are missing"
+    },
+    {
+      "pitfall": "A mixed style must show each look as it is alone",
+      "layer": "unit",
+      "file": "tests/unit/view/map-style.test.ts",
+      "title": "shows each look exactly as it is alone, at every zoom, when it is the only one"
+    },
+    {
+      "pitfall": "Two half-strong layers don't cover like one",
+      "layer": "unit",
+      "file": "tests/unit/view/map-style.test.ts",
+      "title": "halfway, colors and strengths lie between, and height colors let nothing under them through"
+    },
+    {
+      "pitfall": "A layer at opacity 0 still loads its tiles, and its names push others away",
+      "layer": "unit",
+      "file": "tests/unit/view/map-style.test.ts",
+      "title": "pictures, heights and contour lines load only while their look is near; names give way to none unseen"
+    },
+    {
+      "pitfall": "Satellite pictures must not be asked for before their look is near",
+      "layer": "browser",
+      "file": "tests/browser/specs/looks.spec.ts",
+      "title": "no picture is asked for before its leg is near"
+    },
+    {
+      "pitfall": "A global-state value in a per-feature expression reloads the tiles (looks)",
+      "layer": "unit",
+      "file": "tests/unit/view/map-style.test.ts",
+      "title": "is a valid style, and no value of a feature hangs on the shares (that would load the tiles again)"
+    },
+    {
+      "pitfall": "A look change during another one starts from what shows",
+      "layer": "unit",
+      "file": "tests/unit/model/looks.test.ts",
+      "title": "a change during another starts from what shows: no step is large"
+    },
+    {
+      "pitfall": "setStyle puts all global state back to its defaults: the looks' shares were lost after a restyle",
+      "layer": "unit",
+      "file": "tests/unit/view/stage.test.ts",
+      "title": "a restyle keeps the looks and the levels of the frame that shows"
+    },
+    {
+      "pitfall": "A night the video hurries through would only flash",
+      "layer": "unit",
+      "file": "tests/unit/model/looks.test.ts",
+      "title": "night on the trip clock: 20:00 to 6:00 over the legs' looks and under a moment's; none that would only flash"
+    },
+    {
+      "pitfall": "The editor's pins showed through the globe (MapLibre's opacityWhenCovered)",
+      "layer": "browser",
+      "file": "tests/browser/specs/map-controls.spec.ts",
+      "title": "on the globe nothing of the editor map shows through the planet, and what is picked there turns to the front"
+    },
+    {
+      "pitfall": "A late route answer for the trip before a change replaced the change's note",
+      "layer": "unit",
+      "file": "tests/unit/controller/routing.test.ts",
+      "title": "an answer for the trip before a change neither shows on the new trip nor replaces the change's note"
+    },
+    {
+      "pitfall": "An arrow key worked from the view drawn last, so fast keys lost a step",
+      "layer": "browser",
+      "file": "tests/browser/specs/map-controls.spec.ts",
+      "title": "every key of a fast row counts"
     }
   ]
 }

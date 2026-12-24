@@ -330,6 +330,20 @@ test("a phone's card stays with its item, and says when the camera is elsewhere"
   await loadProject(page, kept);
   await page.locator("#preview-button").tap();
   await settle(page);
+  // A map look from here on: its card has the moment, the look and the seconds, and the picture follows.
+  await stageIdle(page, () => page.locator("#scrubber").fill("500"));
+  await addHere(page, /^Map look/);
+  await page.locator(".popover-item", { hasText: "Mono" }).tap();
+  await expect(card.locator(".phone-title")).toContainText("Map look");
+  const from = await time.innerText();
+  await card.getByRole("button", { name: "More when the map look changes" }).tap();
+  await expect(time).not.toHaveText(from);
+  await card.getByRole("button", { name: "More How long the map look fades in" }).tap();
+  await expect(page.locator("#stage")).toHaveAttribute("data-look", "0.00 1.00");
+  await card.locator("select").selectOption({ label: "The legs' looks" });
+  await expect(page.locator("#stage")).toHaveAttribute("data-look", "");
+  await card.getByRole("button", { name: "Remove map look" }).tap();
+  await expect(card).toBeHidden();
   await page.locator('#timeline .tl-mark[data-kind="move"] .tl-chip').first().tap();
   await expect(card.locator(".phone-unseen")).toContainText("Doesn't play: the camera follows Others at 0:0");
   // On its side the card would cover how the export goes: it closes.

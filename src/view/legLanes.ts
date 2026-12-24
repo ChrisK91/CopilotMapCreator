@@ -110,7 +110,7 @@ export function renderLegLanes(root: HTMLElement, { view, timeline, team, color,
     const width = () => (button.parentElement?.clientWidth ?? 0);
     // Item kinds that sit on the leg can be moved; a pause only gets longer.
     const moves = Boolean(drag) && item.kind !== "pause";
-    const how = drag?.kind === "follow" ? "\nDrag it, or press Shift + ← →: the camera moves over earlier or later" : drag ? `\nLength: drag its edge, or press Alt + ← →${moves ? ". Place: drag it, or press Shift + ← →" : ""}` : "";
+    const how = drag?.kind === "follow" || drag?.kind === "look" ? `\nDrag it, or press Shift + ← →: the ${drag.kind === "look" ? "look changes" : "camera moves over"} earlier or later` : drag ? `\nLength: drag its edge, or press Alt + ← →${moves ? ". Place: drag it, or press Shift + ← →" : ""}` : "";
     const button: HTMLButtonElement = h("button", {
       type: "button", class: `lane-item is-${item.kind}${moves ? " can-move" : ""}${item.id === held?.id ? " is-held" : ""}${item.auto ? " is-auto" : ""}${item.idle ? " is-idle" : ""}${id === picked ? " is-picked" : ""}`,
       style: `${place(item)}${item.kind === "follow" ? `; ${who(item)}` : ""}${item.flyIn === undefined ? "" : `; --in: ${percent(item.flyIn / length)}; --out: ${percent((item.flyOut ?? 0) / length)}`}`,

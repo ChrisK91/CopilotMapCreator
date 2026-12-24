@@ -1,4 +1,4 @@
-import { readProject, serializeProject } from "../model/project";
+import { lostLooks, readProject, serializeProject } from "../model/project";
 import { notify, store } from "../model/store";
 import { $, download, setStatus } from "../view/dom";
 import { compress, decompress } from "./links";
@@ -23,14 +23,22 @@ async function shareLink(): Promise<string> {
   return `${location.origin}${location.pathname}${LINK_PREFIX}${await compress(projectJson())}`;
 }
 
+/** Reads and opens a project; returns what of it was missing, for the message ("" for nothing). */
+function open(json: string): string {
+  const data = JSON.parse(json);
+  store.project = readProject(data);
+  store.activeTeam = 0;
+  const lost = lostLooks(data, store.project);
+  notify("load");
+  return lost ? ` ${lost === 1 ? "One map look is" : `${lost} map looks are`} missing in it: the video's look shows there.` : "";
+}
+
 /** Opens a project from a shared link, then removes it from the address bar. */
 async function openFromLink() {
   if (!location.hash.startsWith(LINK_PREFIX)) return;
   try {
-    store.project = readProject(JSON.parse(await decompress(location.hash.slice(LINK_PREFIX.length), MAX_PROJECT_BYTES)));
-    store.activeTeam = 0;
-    notify("load");
-    setStatus("Opened the shared trip.");
+    const missing = open(await decompress(location.hash.slice(LINK_PREFIX.length), MAX_PROJECT_BYTES));
+    setStatus(`Opened the shared trip.${missing}`);
   } catch {
     setStatus("This link doesn't contain a valid trip. It may have been cut off when it was sent.");
   }
@@ -73,10 +81,8 @@ export function setupFiles() {
     if (!file) return;
     try {
       if (file.size > MAX_PROJECT_BYTES) throw new Error("Project files can be up to 5 MB.");
-      store.project = readProject(JSON.parse(await file.text()));
-      store.activeTeam = 0;
-      notify("load");
-      setStatus(`Opened ${file.name}.`);
+      const missing = open(await file.text());
+      setStatus(`Opened ${file.name}.${missing}`);
     } catch (error) {
       setStatus(error instanceof SyntaxError ? "This file is not valid JSON." : (error as Error).message);
     }

@@ -1,29 +1,34 @@
 # Round the world: the script
 
-One traveller, seven legs, about 51 seconds in 16:9. It shows what a single person can do with the advanced features, without teams. The trip is in [round-the-world.project.json](round-the-world.project.json): open it in the app (⋯ → Open file…) to see how it is made.
+One traveller, seven legs, about 71 seconds in 16:9. It shows what a single person can do with the advanced features, without teams, and how the map look can change during a video. The trip is in [round-the-world.project.json](round-the-world.project.json): open it in the app (⋯ → Open file…) to see how it is made.
 
-**The idea:** Berlin → Istanbul by train, a flight to Tokyo, the train to Kyoto, a flight to San Francisco, the coast road to Los Angeles, and home. The camera stays far out when the distance is the story (trains across Europe, flights on the globe) and comes close when the place is (Kyoto, Big Sur).
+**The idea:** Berlin → Istanbul by train, a flight to Tokyo, the train to Kyoto, a flight to San Francisco, the coast road to Los Angeles, and home. The camera stays far out when the distance is the story (trains across Europe, flights on the globe) and comes close when the place is (Kyoto, Big Sur). The map goes with it: satellite pictures from far, a street map in the same colors close up, a relief map for the coast road and a night look for the flight home, with captions for sunset and morning.
 
 ## Storyboard
 
 | Seconds | What happens | Features |
 |---|---|---|
-| 0–2 | The globe over Europe, then the camera flies down to Berlin. Title "Round the world". | Globe, Free 3D tilt, opening |
+| 0–2 | The globe over Europe, then the camera flies down to Berlin. Title "Round the world". | Globe in the *Satellite* style, Free 3D tilt, opening |
 | 2–7 | Berlin → Istanbul by train, through Prague, Vienna, Budapest and Bucharest. | Title card "The slow way to Istanbul", hidden bend points, two flowing camera moves |
 | 7–9 | Istanbul. | Arrival photo |
 | 9–13 | Flight to Tokyo, over Central Asia. | Title card "Next stop: Japan", flight arc over the globe with its shadow on the ground, arrow marker |
-| 13–15 | Tokyo. | Arrival photo |
-| 15–19 | Train to Kyoto. It stops for a bento near Mount Fuji. | Wait with a caption, camera moves |
-| 19–22 | Kyoto. The camera circles the city by 90°. | Circle the stop, arrival photo |
-| 22–23 | Train to Kansai Airport (Kyoto has no airport). | |
-| 23–27 | Flight to San Francisco, across the date line. | Flight arc over the globe |
-| 27–29 | San Francisco. | Arrival photo |
-| 29–33 | Highway 1 to the south. The camera turns and looks down the coast. | Title card "Down Highway 1", camera moves with tilt and turn |
-| 33–35 | Big Sur. The camera leaves the car, holds a view of the coast and comes back. | Camera detour (holds a view), arrival photo |
-| 35–39 | On to Los Angeles. | Camera moves |
-| 39–40 | Los Angeles. | Arrival photo |
-| 40–44 | Flight home over Canada and Greenland. | Title card "And home again", flight arc |
-| 44–51 | The camera flies out and the globe turns once, from Berlin round to Berlin, with the distance below it. | Ending *Automatic* (a trip around the world makes the globe turn, 6 s), distance card |
+| 13–16 | Tokyo. | Arrival photo |
+| 16–25 | Train to Kyoto. It stops for a bento near Mount Fuji. | Wait with a caption, camera moves |
+| 25–31 | Kyoto. The camera comes close and circles the city by 90°; on the way down the satellite pictures give way to the street map, and come back as it leaves. | Circle the stop, arrival photo, Satellite until zoom 9 |
+| 31–34 | Train to Kansai Airport (Kyoto has no airport). | |
+| 35–39 | Flight to San Francisco, across the date line. | Flight arc over the globe |
+| 39–40 | San Francisco. | Arrival photo |
+| 40–44 | Highway 1 to the south. The map turns into a relief map with contour lines, the camera turns and looks down the coast. | Title card "Down Highway 1", *Relief* as the map look of the legs to Los Angeles, camera moves with tilt and turn |
+| 44–46 | Big Sur. The camera leaves the car, holds a view of the coast and comes back. | Camera detour (holds a view), arrival photo |
+| 46–50 | On to Los Angeles. | Camera moves |
+| 50–55 | Los Angeles. The sun sets, and the map turns to night. | Event "🌇 Sunset in Los Angeles", arrival photo, a map look from a moment on (*Night*, from 0:52) |
+| 55–61 | Night flight home over Canada and Greenland. | Title card "The night flight home", a wait with the caption "🌙 Overnight flight to Berlin" at the start, flight arc |
+| 61–64 | Berlin, and it is day again. | Event "☀️ Good morning, Berlin!", a second map look from a moment on (*Relief*, from 1:01) |
+| 64–71 | The satellite globe comes back, the camera flies out and the globe turns once, from Berlin round to Berlin, with the distance below it. | Ending *Automatic* (a trip around the world makes the globe turn, 6 s) with the video's own look, distance card |
+
+## Map looks
+
+The video's look is *Satellite*, with the pictures until zoom 9 instead of 12 (so the change to the street map falls on Kyoto) and without mountain peaks. *Relief* and *Night* are two more looks of the video. *Relief* is as the app has it; *Night* has dark blue land and sea and warm yellow names and borders, so it stands out from the satellite pictures, which are dark themselves. The satellite pictures are EOxCloudless by EOX (contains modified Copernicus Sentinel data 2016); the credits in the video name them.
 
 ## Is the route real?
 
