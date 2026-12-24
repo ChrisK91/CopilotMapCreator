@@ -228,6 +228,24 @@ describe("camera stops: circling a stop", () => {
     for (const f of cameras) expect(Math.abs(f.pitch - cameras[0].pitch)).toBeLessThan(1);
   });
 
+  // Up a path and down the same one: the route camera turns half a circle in the pause's last 2 s, up to 135°/s, and
+  // the circle's way back ends in the middle of it.
+  it("the way back ends without a jolt while the route camera swings round", () => {
+    const up = range(201, 1).map((i): [number, number] => [47 + (i * 0.02) / 200, 11 + 0.001 * Math.sin((i / 200) * 9)]);
+    for (const [turnBy, hold, flyOut] of [[90, 5, 2], [90, 5.5, 2], [180, 9.5, 2], [-90, 6, 3], [360, 10.5, 1]]) {
+      const project = base();
+      Object.assign(project.video.view3d, { mode: "free", pitch: 50, turn: "route" });
+      Object.assign(project.video.camera, { zoom: 14, maxSpeed: 480 });
+      const team = project.teams[0];
+      team.stopIds = team.stopIds.slice(0, 3);
+      team.stopIds.forEach((id, i) => Object.assign(project.stops.find((stop) => stop.id === id)!, { lat: up[i === 1 ? 200 : 0][0], lng: up[i === 1 ? 200 : 0][1] }));
+      const leg = { ...team.legs[0], mode: "gpx" as const, zoom: null, duration: 6, hold: 0 };
+      team.legs = [{ ...leg, track: up, hold, cameraStops: [{ at: 1, hold: Math.max(2, Math.abs(turnBy) / 45), flyIn: 0.5, flyOut, view: { look: "stop", turnBy } }] }, { ...leg, track: up.slice().reverse(), cameraStops: [] }];
+      const speeds = turned(trip(project).frames(range(Math.round(hold * 30) + 60, 1 / 30, 6)).map((f) => f.camera.bearing)).map((step) => step * 30);
+      expect(Math.max(...speeds.slice(1).map((v, i) => Math.abs(v - speeds[i]))), `${turnBy}°, ${hold} s`).toBeLessThan(20);
+    }
+  });
+
   it("a short stay turns only as far as the speed cap allows", () => {
     const { times, frames } = orbit(360, { hold: 1, pause: 3, times: range(50, 0.1, 5.5) });
     const steps = turned(frames.map((f) => f.camera.bearing));

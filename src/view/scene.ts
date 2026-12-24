@@ -212,6 +212,9 @@ const MEETUP_SECONDS = 2.2;
 /** The ending on the last stop comes at least this near. */
 const LAST_STOP_ZOOM = 10;
 
+/** A route camera that turns with the way swings round by half a circle in 2 s at most: 135°/s, and a little more for its own bends. */
+const MOST_TURN = 270;
+
 /** Points along a flight's arc. */
 const ARC_POINTS = 64;
 
@@ -614,11 +617,13 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
         return at !== null && Math.abs(at[0]) < frame.width / 2 && Math.abs(at[1]) < frame.height / 2 ? at : null;
       };
       const there = seen(end, stop.end);
-      const onwards = turnBetween(end.bearing, beneath(stop, stop.end + 0.05).bearing) / 0.05;
+      // Its speed just after that. (Taken twice, the lower counts: a cut to another view in one of them is no turn.)
+      const [soon, later] = [0.02, 0.04].map((after) => beneath(stop, stop.end + after).bearing);
+      const onwards = [turnBetween(end.bearing, soon) / 0.02, turnBetween(soon, later) / 0.02].reduce((a, b) => (Math.abs(b) < Math.abs(a) ? b : a));
       return {
-        turn: orbitTurnBack(from.bearing, end.bearing, orbitMotion(video.view3d.mode, stop.view, stop.hold).turn),
-        // (Faster than 90°/s is a cut to another view, not a turn.)
-        onwards: Math.abs(onwards) <= 90 ? onwards : 0,
+        // (Half a circle back can go either way: the way the route camera turns by then, else the circle's.)
+        turn: orbitTurnBack(from.bearing, end.bearing, Math.abs(onwards) > 45 ? onwards : orbitMotion(video.view3d.mode, stop.view, stop.hold).turn),
+        onwards: Math.max(-MOST_TURN, Math.min(MOST_TURN, onwards)),
         seat: seen(begin, stop.start + stop.flyIn + stop.hold) && there,
       };
     });
