@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MAX_CAMERA_KEYS, MAX_CAMERA_STOPS } from "../../../src/model/project";
 import { freeKeyAt, insertKey, moveSpan, takeView } from "../../../src/model/cameraKeys";
 import {
-  ORBIT_FLY_IN, ORBIT_SPEED, ORBIT_TURN, fitOrbitBack, freeStopAt, insertStop, mapTurnWords, newOrbit, orbitBearing, orbitCapText, orbitEase,
+  ORBIT_FLY_IN, ORBIT_SPEED, ORBIT_TURN, fitOrbitBack, fitStay, freeStopAt, insertStop, mapTurnWords, newOrbit, orbitBearing, orbitCapText, orbitEase,
   orbitMotion, orbitNeed, orbitStayFor, orbitTurnBack, orbitUnwind, orbitWait, stopFlyOut, turnSide,
 } from "../../../src/model/cameraStops";
 import type { CameraKey, CameraStop, Leg } from "../../../src/model/types";
@@ -116,6 +116,11 @@ describe("circling a stop (orbit)", () => {
     expect(orbitWait([], { ...orbit(3), at: 0.5 }, 9)).toBe("travels");
     expect(orbitWait([{ at: 0.5, seconds: 4, note: "" }], { ...orbit(3), at: 0.5 }, null)).toBeNull();
     expect(orbitWait([], { ...orbit(3), view: { look: "marker" } }, null)).toBeNull();
+  });
+  it("a detour in a pause stays as long as fits, or says how long a pause it needs", () => {
+    expect(fitStay(8, 2, 1, 2)).toEqual({ hold: 2, lengthen: null });
+    expect(fitStay(5, 2, 1, 2)).toEqual({ hold: 1.5, lengthen: null });
+    expect(fitStay(4, 2, 1, 2)).toEqual({ hold: 2, lengthen: 5.5 });
   });
   it("fitOrbitBack grows the way back to what a longer turn needs, and follows a default value back down", () => {
     const stop = orbit(10, 180, 2);

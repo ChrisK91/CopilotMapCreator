@@ -1,4 +1,3 @@
-import { ease } from "./easing";
 import { easedProgress } from "./geo";
 import type { Route } from "./Route";
 import type { Easing, Leg, Project, VideoCamera } from "./types";
@@ -43,7 +42,7 @@ export interface Moment {
    */
   /** `raw`: the share of the run's travel time; `seconds`: that travel time (camera moves with their own length are measured in it). */
   run?: { first: number; last: number; t: number; next: Run | null; raw?: number; seconds?: number };
-  /** The moment just before the blend to the next leg began (set by the scene when turning with the route). */
+  /** The moment just before the blend to the next leg began (set by the scene). */
   turnFrom?: Moment;
   /** The moment the next run starts (set with `turnFrom`): the camera the blend goes to. */
   nextStart?: Moment;
@@ -52,10 +51,21 @@ export interface Moment {
 /** Share of a leg's travel time used to move the camera on when the leg has no hold. */
 const BLEND_SHARE = 0.2;
 
-/** The camera's move on to the next leg, shaped by the chosen curve. */
-export const blendCurve = (t: number, curve: Easing) => easedProgress(Math.max(0, Math.min(1, t)), curve);
+/** Seconds in which the camera moves on to the next leg at the end of a pause; it holds still before that. */
+export const MOVE_ON = 2;
 
-const smooth = (t: number) => ease("ease", t);
+/**
+ * The camera's move on to the next leg, 0..1 at `time` seconds after the leg set off; `travel` and `pause` are the
+ * leg's seconds, `share` how much of a leg without a pause it takes. A pause holds the camera and gives its last
+ * `MOVE_ON` seconds to the move. In a shorter pause the move begins before the arrival, the earlier the shorter the
+ * pause, up to `share` of the leg without one: it is never rushed into a moment's stop. (`shot`: a camera step has
+ * the pause for itself, so nothing begins before it.)
+ */
+export function moveOn(time: number, travel: number, pause: number, share: number, curve: Easing, shot = false): number {
+  const early = shot && pause > 0 ? 0 : share * travel * Math.max(0, 1 - pause / MOVE_ON);
+  const start = travel - early + Math.max(0, pause - MOVE_ON);
+  return easedProgress(Math.max(0, Math.min(1, (time - start) / Math.max(1e-6, travel + pause - start))), curve);
+}
 
 export const totalDuration = (legs: Leg[]) => legs.reduce((sum, leg) => sum + leg.duration + leg.hold, 0);
 
@@ -95,12 +105,8 @@ export function momentAt(time: number, legs: Leg[], route: Route, runs: Run[] = 
       const to = route.legStarts[k + 1] ?? 1;
       let blend = 0;
       if (!isLast) {
-        // The camera moves on during the pause, or else during the last share of the leg.
-        const share = legs[run.last].blend ?? camera?.blend ?? BLEND_SHARE;
-        const curve = legs[run.last].curve ?? camera?.blendCurve ?? "ease";
-        blend = hold > 0
-          ? blendCurve((local - travel) / hold, curve)
-          : blendCurve((raw - (1 - share)) / share, curve);
+        const last = legs[run.last];
+        blend = moveOn(local, travel, hold, last.blend ?? camera?.blend ?? BLEND_SHARE, last.curve ?? camera?.blendCurve ?? "ease", Boolean(last.shot));
       }
       const pause = hold > 0 && local >= travel ? Math.min(1, (local - travel) / hold) : undefined;
       const next = runs[run.last + 1] ?? (isLast ? null : { first: run.last + 1, last: run.last + 1 });

@@ -311,6 +311,16 @@ export function pauseEndsVideo(timeline: Timeline, team: number, leg: number): b
   return !!arrival && arrival.at + arrival.hold >= timeline.duration - 1e-3;
 }
 
+/**
+ * How long a new detour stays in a pause of `pause` seconds, so that its way there and its stay fit in with `after`
+ * seconds to spare (the camera moving on, or the way back when the video ends there): as long as it `wants` to, or
+ * what the pause leaves. `lengthen`: the pause it needs instead, when that is under `least` (half seconds).
+ */
+export function fitStay(pause: number, wants: number, least: number, after: number): { hold: number; lengthen: number | null } {
+  const room = Math.floor((pause - STOP_FLY - after) * 2 + 1e-9) / 2;
+  return room >= least ? { hold: Math.min(wants, room), lengthen: null } : { hold: wants, lengthen: STOP_FLY + wants + after };
+}
+
 /** Adds a stop to a leg's list, in order; null when the leg already has the most. */
 export function insertStop(leg: Leg, stop: CameraStop): CameraStop | null {
   if (leg.cameraStops.length >= MAX_CAMERA_STOPS || leg.cameraStops.some((other) => stopsClash(other.at, stop.at))) return null;

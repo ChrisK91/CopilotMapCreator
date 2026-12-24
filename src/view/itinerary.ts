@@ -7,7 +7,7 @@ import { waitMost } from "../model/timelineEdit";
 import { onPlayhead, playhead, type PictureView } from "../model/playhead";
 import { cleanMark, MAX_CAMERA_KEYS, MAX_STOP_PHOTOS, MAX_TEAMS, sharedWith, teamStops, type JoinOption } from "../model/project";
 import { formatClock, type LegTimes } from "../model/clock";
-import { projectDuration } from "../model/timeline";
+import { MOVE_ON, projectDuration } from "../model/timeline";
 import { endingSeconds } from "../model/ending";
 import { cutCandidates, partTeam } from "../model/parts";
 import { sectionsOf, type Section } from "../model/sections";
@@ -525,9 +525,9 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
   }, ...([["auto", `Video (last ${Math.round(video.blend * 100)} %)`], ["0.1", "Late (last 10 %)"], ["0.2", "Normal (last 20 %)"], ["0.35", "Early (last 35 %)"], ["0.5", "Very early (last half)"]] as const)
     .map(([value, text]) => h("option", { value, selected: value === "auto" ? leg.blend === null : leg.blend === Number(value) }, text)));
   const blend = inherits(blendSelect);
-  // Only without a pause: a pause is when the camera moves on. It follows the pause stepper through `refreshOpenLegs`.
+  // Not with a pause of 2 s or more: the camera moves on at its end. It follows the pause stepper through `refreshOpenLegs`.
   const movesOn = field("Moves on", blend, true);
-  movesOn.hidden = leg.hold > 0;
+  movesOn.hidden = leg.hold >= MOVE_ON;
   const shapeSource = actions.markerTeam().team.markerShape !== "auto" ? "Team" : "Video";
   // "From this leg on": the shape (or the default) for every later leg too, in one go.
   const shapeFrom = h("button", { type: "button", class: "link-button shape-from", on: { click: () => actions.setShapeFrom(index) } });
@@ -574,7 +574,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
       field("Teams close together", inherits(select("overlap", [["auto", `Video (${OVERLAP_NAMES[actions.videoLegDefaults().overlap]})`], ["group", OVERLAP_NAMES.group], ["side", OVERLAP_NAMES.side], ["combine", OVERLAP_NAMES.combine]])), true),
       actions.pointsOn() ? pointsField(leg, index, actions) : null) : null,
   );
-  legRefreshers.add({ root, run: () => { stops.refreshNotes(); moves.refreshNotes(); waits.refreshNote(); movesOn.hidden = leg.hold > 0; drawValue(); } });
+  legRefreshers.add({ root, run: () => { stops.refreshNotes(); moves.refreshNotes(); waits.refreshNote(); movesOn.hidden = leg.hold >= MOVE_ON; drawValue(); } });
   return Object.assign(root, { pauseItem, eventItem });
 }
 
