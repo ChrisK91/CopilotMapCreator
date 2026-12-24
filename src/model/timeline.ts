@@ -37,6 +37,8 @@ export interface Moment {
    * (set by the scene when the camera is damped); the camera aims at their weighted average.
    */
   trail?: number[];
+  /** 0..1: how much of the chosen steadiness `trail` spans; less near a stop where the camera holds. */
+  steady?: number;
   /**
    * The run (legs joined at bend points) the leg belongs to, and where camera moves are measured
    * through it (`t`): the eased progress, or the share of its time when the run has waits.

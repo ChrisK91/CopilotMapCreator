@@ -33,9 +33,8 @@ export const trackNow = (leg: Pick<Leg, "keys">, p: Pace, t: number) => (inTime(
 const keyPoint = (leg: Pick<Leg, "keys" | "waits" | "easing">, p: Pace, key: CameraKey) => (inTime(leg, p) && !leg.waits.length ? unease(leg.easing, key.at) : key.at);
 
 /**
- * The track of one property: `base` at the start, then each move that sets it 
- * `settles`: the move has its own length, so a flowing track
- * still comes to rest there.
+ * The track of one property: `base` at the start, then each move that sets it. `settles`: the move has its own
+ * length, so a flowing track still comes to rest there.
  */
 export function track<T>(leg: Pick<Leg, "keys" | "waits" | "easing">, p: Pace, base: T, entries: { key: CameraKey; value: T }[]): TrackPoint<T>[] {
   const time = inTime(leg, p);

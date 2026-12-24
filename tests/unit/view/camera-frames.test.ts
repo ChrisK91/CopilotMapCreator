@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { toWorld } from "../../../src/model/camera";
 import { applyPreset, CAMERA_PRESETS } from "../../../src/model/cameraPresets";
 import { applyPace } from "../../../src/model/pace";
 import { videoParts } from "../../../src/model/parts";
@@ -87,8 +88,8 @@ describe("fast legs", () => {
     expect(wavers, `${changes.length} level changes in ${t.duration.toFixed(0)} s`).toBeLessThanOrEqual(1);
   });
 
-  /** A flight of 4000 km at zoom 10, then a drive of 7 km: every frame of it. */
-  const landing = (pause: number, curve = "ease") => {
+  /** A flight of 4000 km at zoom 10, then a drive of 7 km (or `change`d): every frame of it. */
+  const landing = (pause: number, curve: Leg["easing"] = "ease", change: (legs: Leg[], end: { lat: number; lng: number }, project: Project) => void = () => {}) => {
     const project = serpentine([]);
     const team = project.teams[0];
     const [a, b] = team.stopIds.map((id) => project.stops.find((stop) => stop.id === id)!);
@@ -99,10 +100,16 @@ describe("fast legs", () => {
     team.stopIds.push(c.id);
     team.legs = [{ ...team.legs[0], mode: "flight", track: null, zoom: 10, duration: 10, hold: pause, easing: curve }, { ...team.legs[0], mode: "road", track: null, zoom: 12, duration: 4 }];
     project.video.camera.maxSpeed = 480;
+    change(team.legs, c, project);
     const t = trip(project);
     const cameras = t.sweep(0, t.duration, 1 / 30).map(({ frame }) => frame.camera);
     const rush = cameras.slice(1).map((camera, i) => Math.abs(camera.zoom - cameras[i].zoom) * 30);
-    return { cameras, at: (time: number) => cameras[Math.round(time * 30)].zoom, rush: Math.max(...rush), jolt: Math.max(...rush.slice(1).map((step, i) => Math.abs(step - rush[i]))) };
+    /** The furthest the map moves on the screen from one frame to the next. */
+    const scroll = Math.max(...cameras.slice(1).map(({ zoom, center }, i) => {
+      const [[x, y], [fromX, fromY]] = [toWorld(center), toWorld(cameras[i].center)];
+      return 512 * 2 ** zoom * Math.hypot(x - fromX, y - fromY);
+    }));
+    return { cameras, scroll, at: (time: number) => cameras[Math.round(time * 30)].zoom, rush: Math.max(...rush), jolt: Math.max(...rush.slice(1).map((step, i) => Math.abs(step - rush[i]))) };
   };
   it("a fast leg lands on the zoom that was set when a much slower one follows, without a rush", () => {
     const { at, rush, jolt } = landing(3);
@@ -116,6 +123,33 @@ describe("fast legs", () => {
       expect(other.rush).toBeLessThan(5.5);
       expect(other.jolt).toBeLessThan(1.2);
     }
+  });
+
+  it("from the whole of a fast leg straight to a close, slow one, the camera takes its time", () => {
+    for (const curve of ["ease", "linear"] as const) {
+      const { rush, jolt } = landing(0, curve, ([flight]) => { flight.camera = "overview"; });
+      expect(rush, curve).toBeLessThan(5);
+      expect(jolt, curve).toBeLessThan(1);
+    }
+  });
+
+  it("straight from a flight into a walk, the map doesn't race", () => {
+    const { scroll } = landing(0, "ease", ([flight, walk], end, project) => {
+      Object.assign(end, { lat: 25.007, lng: 55.006 });
+      Object.assign(walk, { mode: "line", zoom: null });
+      flight.zoom = null;
+      project.video.camera.zoom = null;
+    });
+    // The limit is 16 px a frame; landing may take it a little further.
+    expect(scroll).toBeLessThan(24);
+  });
+
+  it("a very steady camera lands without a kink and holds in the pause", () => {
+    const { cameras, rush, jolt } = landing(4, "ease", (_, __, project) => { project.video.camera.damping = 2.5; });
+    expect(rush).toBeLessThan(5);
+    expect(jolt).toBeLessThan(1);
+    const [arrived, later] = [cameras[10.3 * 30], cameras[12 * 30 - 1]].map(({ center }) => toWorld(center));
+    expect(512 * 2 ** 10 * Math.hypot(later[0] - arrived[0], later[1] - arrived[1])).toBeLessThan(4);
   });
 
   it("pauses between legs of the same pace keep the zoom", () => {

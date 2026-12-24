@@ -22,6 +22,7 @@ CLAUDE.md (section 3) keeps only the general lessons; these are the area-specifi
 - **At a turning point (up a path and down the same one) a heading taken across the stop flipped by 145–170° in one frame**: both ends of the window are nearly the same place. The heading looks only along its own leg and is averaged over time on a fixed grid (`model/cameraPace.ts`).
 - **Right at a stop, rounding can put a time on the leg before or after**: a camera worked out "at the start of the next leg" was the end of the last one, two zoom levels off. Ask a millionth of a second inside (`inside` in `model/cameraPace.ts`).
 - **Letting the speed limit go at every paused stop wavered** (9 → 11 → 9 at each one): only before a much slower leg or with a zoom on arrival.
+- **Anything averaged across a stop between a flight and a walk sees both paces**: at the walk's zoom, a second of the flight is many screens away. The limit, the steadiness and the chain's start each say how much of the other leg counts (`slowsFrom`, `across`, `low` in `model/cameraPace.ts`). Check such trips with *Whole leg*, *Steady motion*, *Very steady* and no pause.
 
 ### Map style and tiles
 

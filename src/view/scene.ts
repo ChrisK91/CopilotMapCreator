@@ -298,16 +298,18 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     return { start: before, end: arrive + hold + 1e-6 };
   });
   const withMotion = (moment: Moment, t: number, at: number, edge = false): Moment => {
-    const damping = frame.camera?.damping ?? 0;
-    if (damping > 0) {
-      // Where the marker is from `damping` seconds before to after: the camera aims at their average.
-      // Dense enough that tight bends don't alias into a slow sway (every 1/8 s).
-      const half = Math.ceil(damping / DAMPING_STEP);
-      moment.trail = Array.from({ length: 2 * half + 1 }, (_, i) => timeline.team(t, at + (i - half) * (damping / half)).moment.progress);
-    }
     const { legs } = teams[t];
     const route = routes[t];
     if (!route || route.isEmpty || legs.length !== route.legStarts.length - 1) return moment;
+    const damping = frame.camera?.damping ?? 0;
+    if (damping > 0) {
+      // Where the marker is from `damping` seconds before to after (fewer near a stop where the camera holds): the
+      // camera aims at their average. Dense enough that tight bends don't alias into a slow sway (every 1/8 s).
+      const seconds = paceOf(t).steady(at, damping);
+      const half = Math.ceil(damping / DAMPING_STEP);
+      moment.steady = seconds / damping;
+      moment.trail = Array.from({ length: 2 * half + 1 }, (_, i) => timeline.team(t, at + (i - half) * (seconds / half)).moment.progress);
+    }
     const turns = turnsWithRoute(legs, frame);
     const limited = (frame.camera?.maxSpeed ?? 0) > 0;
     if (limited) moment.zoom = paceOf(t).zoom(at);

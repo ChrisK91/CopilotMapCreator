@@ -29,6 +29,13 @@ const SPEED_HOLD = [0, -2, -1, 1, 2];
  */
 const LANDING = 3;
 const NOW = 0.1;
+/**
+ * Without a pause the pace before a much slower leg still counts this long after the arrival (the longer the pause,
+ * the shorter): the camera comes in when the marker is nearly there, not while the map would still race past.
+ */
+const AFTER_ARRIVAL = 0.5;
+/** More seconds before and after than any steadiness averages. */
+const MAX_DAMPING = 3;
 /** The next leg is much slower: under this share of the pace. */
 const SLOWER = 0.5;
 
@@ -40,6 +47,10 @@ interface Stretch {
   arrive: number;
   until: number;
   follow: boolean;
+  /** Still at (nearly) full pace as it arrives (a steady motion). */
+  fast: boolean;
+  /** Seconds of the camera's own steadying that go on across its stop (see `steady`). */
+  across: number;
   /** 0..1: how far the camera goes down to the zoom that was set as it arrives. */
   landing: number;
   /** The next run is so much slower that the pace before it doesn't count there. From when on. */
@@ -60,6 +71,8 @@ interface Chain {
   start: number;
   /** The last arrival. */
   end: number;
+  /** Progress from which on the pace counts. */
+  low: number;
   /** The chain the camera moves on to at the end of the pause (null: a view that isn't limited, a camera step, the end). */
   next: Chain | null;
 }
@@ -71,6 +84,8 @@ export interface CameraPace {
   wanted(time: number): number | undefined;
   /** The way the camera faces when it turns with the route, averaged, the move on to the next leg included unless a pause holds the camera; null where the way goes nowhere. */
   heading(time: number): number | null;
+  /** How many of the `damping` seconds before and after a time the camera's steadying averages: fewer near a stop it holds at. */
+  steady(time: number, damping: number): number;
   /** Whether `heading` is all there is to the turn at the end of a run (no camera moves that turn it, no pause). */
   turnsOn(time: number): boolean;
 }
@@ -87,7 +102,7 @@ export function cameraPace(project: Project, timeline: Timeline, route: Route, t
     const lead = legs[run.first];
     return {
       first: run.first, last: run.last, start: at - runSeconds(project, team, timeline.schedules?.[t] ?? null, run.first), arrive: at, until: at + hold,
-      follow: legMode(lead, frame) === "follow", landing: 0, slowsFrom: null, from: route.legStarts[run.first], to: route.legStarts[run.last + 1], zoom: legZoom(lead, frame, route, run),
+      follow: legMode(lead, frame) === "follow", fast: false, across: 0, landing: 0, slowsFrom: null, from: route.legStarts[run.first], to: route.legStarts[run.last + 1], zoom: legZoom(lead, frame, route, run),
     };
   });
   const momentAt = (time: number) => timeline.team(t, time).moment;
@@ -111,7 +126,9 @@ export function cameraPace(project: Project, timeline: Timeline, route: Route, t
       chain.end = run.arrive;
     } else {
       const last = chain;
-      chain = { runs: [run], start: run.start, end: run.arrive, next: null };
+      // Straight from another view ("Whole leg"), the camera moves on while the marker still has the pace of that leg.
+      const low = before && !before.follow && pause < MOVE_ON ? before.from : run.from;
+      chain = { runs: [run], start: run.start, end: run.arrive, low, next: null };
       if (last && before?.follow && !legs[before.last].shot) last.next = chain;
       chains.push(chain);
     }
@@ -122,12 +139,16 @@ export function cameraPace(project: Project, timeline: Timeline, route: Route, t
     const slower = Boolean(next && speedOf(next) < SLOWER * speedOf(run));
     // Still at (nearly) full pace as it arrives (a steady motion): there is no slowing down to go with. After it the
     // camera waits until the last of that pace is out of the picture.
-    const fast = (run.to - progressAt(run.arrive - NOW)) / NOW > SLOWER * speedOf(run);
-    if (slower) run.slowsFrom = run.arrive + (fast ? ZOOM_SPAN : 0);
+    run.fast = (run.to - progressAt(run.arrive - NOW)) / NOW > SLOWER * speedOf(run);
+    if (slower) run.slowsFrom = run.arrive + (run.fast ? ZOOM_SPAN : AFTER_ARRIVAL * Math.max(0, 1 - (run.until - run.arrive) / MOVE_ON));
     // Where a zoom is asked for on arrival, or a much slower leg follows, the camera goes down to it. Elsewhere it
     // does when the pause gives it time to be seen: in and straight out again would only waver.
     const asked = slower || legs[run.first].keys.some((key) => key.at >= 1 && key.zoom !== null);
-    run.landing = asked && !fast ? 1 : 0;
+    run.landing = asked && !run.fast ? 1 : 0;
+    // From leg to leg at a like pace a steadied camera glides past the stop. In a pause it holds, and to or from a much
+    // faster leg the other pace would pull it far away. A marker that stops all at once still gets a soft stop.
+    const alike = !run.landing && (!next || Math.min(speedOf(run), speedOf(next)) >= SLOWER * Math.max(speedOf(run), speedOf(next)));
+    run.across = Math.max(run.fast ? ZOOM_SPAN : 0, alike && run.until - run.arrive < MOVE_ON ? MAX_DAMPING : 0);
   });
 
   /** A time that is surely on the chain's own legs: right at its ends, rounding can make it the leg before or after. */
@@ -147,7 +168,7 @@ export function cameraPace(project: Project, timeline: Timeline, route: Route, t
   const speedIn = (chain: Chain, time: number, now = false) => {
     const at = Math.max(chain.start, Math.min(chain.end, time));
     // The pace of a leg before a much slower one ends at the arrival.
-    let low = chain.runs[0].from;
+    let { low } = chain;
     for (const run of chain.runs) if (run.slowsFrom !== null && at >= run.slowsFrom) low = run.to;
     const high = chain.runs.at(-1)!.to;
     const progress = (when: number) => Math.max(low, Math.min(high, progressAt(when)));
@@ -262,6 +283,15 @@ export function cameraPace(project: Project, timeline: Timeline, route: Route, t
         weights += weight;
       }
       return weights ? sum / weights : null;
+    },
+    steady(time, damping) {
+      let seconds = damping;
+      stretches.forEach((run, i) => {
+        // The way in time to the stops at both ends; 0 while the marker waits there.
+        const after = stretches[i + 1]?.start ?? Infinity;
+        seconds = Math.min(seconds, Math.max(run.across, run.arrive - time, time - after));
+      });
+      return seconds;
     },
     turnsOn(time) {
       const run = within(momentAt(time));
