@@ -50,6 +50,19 @@ describe("camera move tracks", () => {
     expect(points[2].to).toBeGreaterThanOrEqual(points[2].from);
   });
 
+  it("a move that runs on past the next one's point makes room for it, flowing or not", () => {
+    const next: CameraKey[] = [key(0.6, 6), key(0.6, 6, { seconds: 2, anchor: "end" }), key(0.6, 6, { seconds: 2, anchor: "centre" }), key(0.6, 6, { seconds: 2, anchor: "start" })];
+    for (const after of next) for (const flowing of [false, true]) {
+      const l = leg([key(0.5, 10, { seconds: 4, anchor: "start" }), after]);
+      const zooms = Array.from({ length: 601 }, (_, i) => zoomAlong(l, i / 600, 6, { ...timed(i / 600), curve: "ease", flowing }));
+      const said = `${after.anchor ?? "no length"}${flowing ? ", flowing" : ""}`;
+      // Both play: in to 10, and back out to 6, without a cut.
+      expect(Math.max(...zooms), said).toBeGreaterThan(9.8);
+      expect(zooms[600], said).toBe(6);
+      expect(Math.max(...zooms.slice(1).map((zoom, i) => Math.abs(zoom - zooms[i]))), said).toBeLessThan(0.25);
+    }
+  });
+
   it("looking at a place uses the same lengths", () => {
     const l = leg([key(0.5, null, { seconds: 2, look: { name: "x", lat: 1, lng: 2 } })]);
     const half = lookAt(l, 0, timed(0.4))!;
