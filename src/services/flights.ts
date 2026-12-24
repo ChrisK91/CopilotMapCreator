@@ -64,7 +64,8 @@ export async function lookupFlight(number: string): Promise<Flight | null> {
 export async function lookupAirport(code: string): Promise<Airport | null> {
   const results = await nominatim(`${code} airport`, 8, true);
   const airports = results.filter((result) => result.category === "aeroway" && result.type === "aerodrome");
-  const match = airports.find((result) => result.extratags?.iata?.toUpperCase() === code) ?? null;
+  // Nominatim gives the code with the names (before: with the extra tags).
+  const match = airports.find((result) => (result.namedetails?.iata ?? result.extratags?.iata)?.toUpperCase() === code) ?? null;
   if (!match) return null;
   return { code, name: match.name || match.display_name.split(",")[0], lat: Number(match.lat), lng: Number(match.lon) };
 }
