@@ -3,7 +3,7 @@ import type { Part } from "../model/parts";
 import { createStop, MAX_STOPS, teamStops } from "../model/project";
 import { Route } from "../model/Route";
 import { legRuns } from "../model/runs";
-import { noStopAt, splitTrackLeg, trackRoute, turningPlace } from "../model/splitTrack";
+import { noStopAt, splitTrackLeg, trackPlaces, trackRoute } from "../model/splitTrack";
 import { notify, store } from "../model/store";
 import type { LatLng, Stop } from "../model/types";
 import { placeNameAt } from "../services/geocoding";
@@ -33,9 +33,6 @@ export function playheadOnTrack(t: number, leg: number, time: number, part: Part
   if (moment.legIndex !== leg || moment.pause !== undefined || waiting !== null) return null;
   return noStopAt(store.project.teams[t].legs[leg], moment.legT) ? null : moment.legT;
 }
-
-/** The place on the track that the leg's card offers: the highest or the farthest one. */
-export const trackPlace = turningPlace;
 
 /** Two legs of automatic length take longer than one: said, because the rest of the video comes later now. */
 function paced(before: number): string {

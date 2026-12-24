@@ -5,7 +5,7 @@ import { fitCircle } from "../../../src/model/pause";
 import { timedAwards } from "../../../src/model/points";
 import { createStop, readProject, removeStopFromTeam, serializeProject } from "../../../src/model/project";
 import { legRuns } from "../../../src/model/runs";
-import { splitTrackLeg, turningPlace } from "../../../src/model/splitTrack";
+import { splitTrackLeg, trackPlaces } from "../../../src/model/splitTrack";
 import type { LatLng, Leg, Project } from "../../../src/model/types";
 import { frameSize } from "../../../src/view/scene";
 import { demo } from "../../fixtures/demo";
@@ -56,11 +56,14 @@ function compare(a: Project, b: Project, until: number, skip: (at: number) => bo
 const move = (at: number, zoom: number | null, extra = {}) => ({ at, zoom, angle: null, look: null, ...extra });
 
 describe("a stop on a GPX track", () => {
-  it("offers the highest point, or the one farthest from the start; not one of the ends", () => {
+  it("offers the highest point and the one farthest from the start, once when they are the same; not one of the ends", () => {
     const leg = hike().teams[0].legs[0];
-    expect(turningPlace(leg)).toMatchObject({ label: "Turning point", share: expect.closeTo(0.5, 2) });
-    expect(turningPlace({ ...leg, top: track[100] })).toMatchObject({ label: "Highest point", share: expect.closeTo(1 / 6, 1) });
-    expect(turningPlace({ ...leg, track: up, top: up[300] })).toBeNull();
+    const turning = { label: "Turning point", share: expect.closeTo(0.5, 2) };
+    expect(trackPlaces(leg)).toMatchObject([turning]);
+    // The viewpoint at the end of a ridge, 200 m past its highest point.
+    expect(trackPlaces({ ...leg, top: track[288] })).toMatchObject([{ label: "Highest point", share: expect.closeTo(0.48, 2) }, turning]);
+    expect(trackPlaces({ ...leg, top: track[299] })).toMatchObject([{ label: "Highest point" }]);
+    expect(trackPlaces({ ...leg, track: up, top: up[300] })).toEqual([]);
   });
 
   it("the video plays as before: zoom, place and pace, with moves, waits, detours and an automatic zoom", () => {

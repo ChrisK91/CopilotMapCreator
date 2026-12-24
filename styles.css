@@ -244,8 +244,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .search.is-replacing input { border-color: var(--accent); }
 .status { min-height: 18px; margin: 8px 2px 0; font-size: var(--text-md); color: var(--muted); }
 .status:empty { display: none; }
-/* Between the tabs and the panels: visible on every tab, at most two lines so the panel keeps its room. */
-.panel > .status { flex: none; margin: 0; padding: 6px 18px; border-bottom: 1px solid var(--line); line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
+/* Between the tabs and the panels: visible on every tab. Undo has a place of its own, however long the text is. */
+.panel > .status { flex: none; display: flex; align-items: flex-end; gap: 10px; margin: 0; padding: 6px 18px; border-bottom: 1px solid var(--line); line-height: 1.35; }
+.status-text { flex: 1; min-width: 0; }
+.status > .link-button { flex: none; }
 .panel > .status:empty { display: none; }
 .list-head { display: flex; align-items: center; justify-content: space-between; margin: 18px 0 10px; }
 .teams[hidden] + .list-head { margin-top: 18px; }
@@ -1701,6 +1703,11 @@ details[open] > .card-line .card-chevron { transform: rotate(180deg); }
 .leg-drawer .detail-group { padding-top: 0; border-top: 0; }
 @media (max-width: 760px) {
   .drawer-tab, .drawer-back { min-height: 44px; }
+  /* A leg's settings cover the tabs and the status line: what is said meanwhile stands at the foot of the sheet, under them. */
+  .panel:has(.leg-drawer:not([hidden])) > .status { position: absolute; z-index: 6; right: 0; bottom: 0; left: 0; padding-bottom: max(6px, env(safe-area-inset-bottom)); border-top: 2px solid var(--ink); border-bottom: 0; background: var(--paper); }
+  .panel:has(.leg-drawer:not([hidden])) > .status[data-old] { display: none; }
+  .status-text { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 5; line-clamp: 5; -webkit-box-orient: vertical; }
+  .status > .link-button { padding: 8px 4px; margin: -8px -4px; }
   .leg-drawer .segmented span { padding-block: 10px; }
   .card-line { min-height: 48px; }
   .card-preview { top: 2px; width: 44px; height: 44px; }

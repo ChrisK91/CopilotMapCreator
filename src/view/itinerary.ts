@@ -21,7 +21,7 @@ import { cardGroup, cardRow, cardSwitch, forgetCard, itemCard, openCard, type Ca
 import type { ItemMoments } from "../model/itemMoment";
 import { icon, type IconName } from "./icons";
 import { legTimesText, videoClock } from "./timelineMarks";
-import { stopsField } from "./stopsField";
+import { flatNote, stopsField } from "./stopsField";
 import { MAX_CAMERA_STOPS, newOrbit } from "../model/cameraStops";
 import { ownPause, type PauseFor } from "../model/pause";
 import { MAX_PITCH } from "../model/view3d";
@@ -1076,13 +1076,15 @@ function shotField(leg: Leg, index: number, lead: Leg, leadIndex: number, action
   };
   // The explanation only matters once a camera step or a circle is chosen.
   const explain = h("span", { class: "hint" });
+  const flat = flatNote("span", "");
   // Only a warning while it shows (checks count warnings on the page).
   const note = h("span", { class: "hint", role: "status", hidden: true });
   const drawExplain = () => {
     const value = kind.get();
-    explain.hidden = value === "none";
+    flat.hidden = value !== "orbit" || actions.viewMode() !== "2d";
+    explain.hidden = value === "none" || !flat.hidden;
     explain.textContent = value === "orbit"
-      ? (actions.viewMode() === "2d" ? "In a flat video the camera pushes in on the stop while the marker waits, then flies back." : `The camera circles the stop while the marker waits${clock ? "" : " (it sets the pause)"}, then flies back. Camera detours (above) has how far and how fast it turns.`)
+      ? `The camera circles the stop while the marker waits${clock ? "" : " (it sets the pause)"}, then flies back. Camera detours (above) has how far and how fast it turns.`
       : clock ? "The camera shows it while the marker waits here, then moves on."
       : "The camera shows it during the pause at the end (3 s if there was none), then moves on.";
   };
@@ -1130,6 +1132,7 @@ function shotField(leg: Leg, index: number, lead: Leg, leadIndex: number, action
     kind,
     form,
     explain,
+    flat,
     note);
   // Camera stops changed (e.g. the circle removed there): show what plays now.
   return Object.assign(field, { refresh: () => { if (kind.get() !== "area" || leg.shot) { kind.setValue(current()); form.hidden = kind.get() !== "area"; drawExplain(); } } });
@@ -1412,7 +1415,10 @@ function legDrawer(details: HTMLElement, title: string, closed: () => void) {
     // Beside the list it stops above the timeline, so Play and the timeline stay in reach.
     // Over the list on a computer the status line stays in sight: its messages come with Undo.
     const top = handle?.height ? handle.bottom : wide ? panel.top : document.querySelector("#status")?.getBoundingClientRect().bottom ?? panel.top;
-    const bottom = wide ? document.querySelector(".map-stage")?.getBoundingClientRect().bottom ?? panel.bottom : panel.bottom;
+    // On phones what is said meanwhile stands under the drawer (styles.css).
+    const said = document.querySelector<HTMLElement>("#status");
+    const foot = handle?.height ? said?.offsetHeight ?? 0 : 0;
+    const bottom = wide ? document.querySelector(".map-stage")?.getBoundingClientRect().bottom ?? panel.bottom : panel.bottom - foot;
     root.style.cssText = `left:${wide ? panel.right : panel.left}px;top:${top}px;width:${width}px;height:${bottom - top}px`;
     root.classList.toggle("is-overlay", wide);
   };
@@ -1425,11 +1431,11 @@ function legDrawer(details: HTMLElement, title: string, closed: () => void) {
       root.hidden = false;
       place();
       select(drawerTab);
-      for (const element of Array.from(document.querySelectorAll(".panel, .map-stage, #leg-closeup"))) sizes.observe(element);
+      for (const element of Array.from(document.querySelectorAll(".panel, .map-stage, #leg-closeup, #status"))) sizes.observe(element);
       placeDrawer = () => { if (root.isConnected && !root.hidden) place(); };
     },
-    /** The person opened it: the keyboard goes on in it, at its tab. */
-    focusTab() { tabs.querySelector<HTMLElement>("[aria-selected=true]")?.focus({ preventScroll: true }); },
+    /** The person opened it: the keyboard goes on in it, at its tab. What was said before has no place under it. */
+    focusTab() { document.querySelector<HTMLElement>("#status")!.dataset.old = ""; tabs.querySelector<HTMLElement>("[aria-selected=true]")?.focus({ preventScroll: true }); },
     hide(focus: boolean) { root.hidden = true; sizes.disconnect(); if (focus) api.onClose(); else closed(); },
   });
   root.addEventListener("keydown", (event) => { if (event.key === "Escape" && !root.hidden) { event.stopPropagation(); api.hide(true); } });

@@ -173,10 +173,17 @@ let undoHandler: (() => void) | null = null;
 /** Set once by the history controller, so status messages can offer "Undo". */
 export const setUndoHandler = (handler: () => void) => { undoHandler = handler; };
 
+/** Whether the message was said by what the person has just done (the change it made is still being worked through). */
+let justSaid = false;
+
 /** Shows a status message; with `undoable`, an Undo button follows it. */
 export function setStatus(message: string, undoable = false) {
   const status = $("#status");
-  status.replaceChildren(message);
+  status.replaceChildren(...(message ? [h("span", { class: "status-text" }, message)] : []));
+  delete status.dataset.old;
+  justSaid = true;
+  // (Two steps: what the change itself says comes with a timeout of its own, set off in the same moment.)
+  window.setTimeout(() => window.setTimeout(() => { justSaid = false; }));
   // The full text, in case the line is cut short on a small sheet.
   status.title = message;
   // The Route tab's first hint gives way to the first message.
@@ -185,6 +192,15 @@ export function setStatus(message: string, undoable = false) {
     const run = undoHandler;
     status.append(" ", h("button", { type: "button", class: "link-button", on: { click: () => run() } }, "Undo"));
   }
+}
+
+/** Says what a change brought along once it is through, after what was just said about the change itself ("Removed Summit."). */
+export function addStatus(message: string, undoable = false) {
+  window.setTimeout(() => {
+    const status = $("#status");
+    const said = justSaid ? status.querySelector(".status-text")?.textContent ?? "" : "";
+    setStatus([said, message].filter(Boolean).join(" "), undoable || (said !== "" && status.querySelector("button") !== null));
+  });
 }
 
 /** A stop got its real name: what was just said about it, here and in the preview's card, uses that too. */

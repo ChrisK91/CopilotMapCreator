@@ -20,7 +20,7 @@ function routingStatus(message: string) {
     setStatus(message);
     lastRoutingText = message;
   } else if (message === "Route ready." && !shown.endsWith(message)) {
-    status.append(` ${message}`);
+    (status.querySelector(".status-text") ?? status).append(` ${message}`);
     lastRoutingText = status.textContent ?? "";
   }
 }

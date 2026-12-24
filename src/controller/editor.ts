@@ -42,7 +42,7 @@ import { LOOK_EVENT, savedStyles, setupStyle } from "./style";
 import { setupLookMoments } from "./lookMoments";
 import { hiddenLook, lookById } from "../model/looks";
 import { hiddenWords, lookSelect, type LookActions } from "../view/lookField";
-import { $, bindForms, h, isPhone, previewCovers, removeButton, renameSaid, setStatus, stepper } from "../view/dom";
+import { $, addStatus, bindForms, h, isPhone, previewCovers, removeButton, renameSaid, setStatus, stepper } from "../view/dom";
 import { icon } from "../view/icons";
 import { EditorMap, type MapTarget } from "../view/EditorMap";
 import { pickImage, pickImages } from "../view/images";
@@ -71,7 +71,8 @@ import { setupLengths } from "./lengths";
 import { legTimes, openTimes, refreshTimesPanel } from "./legTimes";
 import { setupMapItems } from "./mapItems";
 import { laterCameras, useCameraLater } from "../model/laterCamera";
-import { makeTrackStop, noTrackStop, playheadOnTrack, trackPlace } from "./trackStop";
+import { trackPlaces } from "../model/splitTrack";
+import { makeTrackStop, noTrackStop, playheadOnTrack } from "./trackStop";
 
 const project = () => store.project;
 const clockMode = () => project().timing.mode === "clock";
@@ -1043,12 +1044,12 @@ export function setupEditor() {
         // The leg to it: its pause and "After arriving" are what comes next.
         openInList(t, { kind: "leg", index });
       };
-      const place = trackPlace(leg);
+      const places = trackPlaces(leg);
       const now = playheadOnTrack(t, index, playhead.time);
-      const full = noTrackStop(t, index, place?.share ?? now ?? 0.5);
+      const full = noTrackStop(t, index, places[0]?.share ?? now ?? 0.5);
       if (full) return full;
       return [
-        ...(place ? [{ label: place.label, detail: `${place.km.toFixed(1)} km from the start${place.label === "Turning point" ? ": the farthest place from there" : ""}`, add: open(place.share, place.label) }] : []),
+        ...places.map((place) => ({ label: place.label, detail: `${place.km.toFixed(1)} km from the start${place.label === "Turning point" ? ": the farthest place from there" : ""}`, add: open(place.share, place.label) })),
         ...(now !== null ? [{ label: "At the play head", detail: `${Math.round(now * 100)}\u00a0% of the way · ${saysTime(playhead.time)}`, add: open(now) }] : []),
       ];
     },
@@ -1150,12 +1151,13 @@ export function setupEditor() {
       const middle = arrive - runSeconds(p, activeTeam(), timeline.schedules?.[t] ?? null, run.first) / 2;
       const moves = itemMoments(p, timeline, t, index).moves;
       const set = lead.zoom ?? p.video.camera.zoom;
+      // In a pause it still comes to rest: whether the zoom is there at any moment of it.
+      const arrival = [0, 0.25, 0.5, 0.75].map((share) => tooFast(pace, arrive - 1e-3 + share * hold, lead.keys.at(-1)?.zoom ?? undefined)).reduce((best, now) => (best && (!now || now.shown > best.shown) ? now : best));
       return {
         // (While a camera move is changing the zoom, its own note counts.)
         leg: set !== null && Math.abs((pace.wanted(middle) ?? set) - set) < 0.05 ? tooFast(pace, middle) : null,
-        // In a pause it still comes to rest: whether the zoom is there at any moment of it.
-        arrival: [0, 0.25, 0.5, 0.75].map((share) => tooFast(pace, arrive - 1e-3 + share * hold, lead.keys.at(-1)?.zoom ?? undefined)).reduce((best, now) => (best && (!now || now.shown > best.shown) ? now : best)),
-        moves: lead.keys.map((key, k) => (key.zoom === null || moves[k] === null ? null : tooFast(pace, moves[k]!))),
+        arrival,
+        moves: lead.keys.map((key, k) => (key.zoom === null || moves[k] === null ? null : key.at >= 1 ? arrival : tooFast(pace, moves[k]!))),
       };
     },
     keepZooms() {
@@ -1176,7 +1178,7 @@ export function setupEditor() {
     viewMode: () => project().video.view3d.mode,
     replaceShot(index) {
       const replaced = replaceShot(project(), activeTeam(), index);
-      if (replaced) window.setTimeout(() => setStatus(`The camera now circles the stop: it replaced the camera step (${replaced}).`, true));
+      if (replaced) addStatus(`The camera now circles the stop: it replaced the camera step (${replaced}).`, true);
       return replaced;
     },
     schedule: activeSchedule,
@@ -1860,15 +1862,15 @@ export function setupEditor() {
     // Part cuts and section names follow the stops: not on a bend point (it would split a joined leg), none on a stop that is gone.
     if (change === "route" || change === "stops" || change === "load") {
       const said = tidyMessage(tidySections(project()));
-      if (said) window.setTimeout(() => setStatus(said, change !== "load"));
+      if (said) addStatus(said, change !== "load");
     }
     if (change === "stops" || change === "route") {
       const dropped = project().teams.reduce((sum, team) => sum + reconcileStops(project(), team, runsSeen.get(team.id) ?? []), 0);
-      if (dropped) window.setTimeout(() => setStatus(`The joined leg had more than ${MAX_CAMERA_STOPS} camera detours: ${dropped} ${dropped === 1 ? "was" : "were"} removed.`, true));
+      if (dropped) addStatus(`The joined leg had more than ${MAX_CAMERA_STOPS} camera detours: ${dropped} ${dropped === 1 ? "was" : "were"} removed.`, true);
     }
     if (change === "stops" || change === "route" || change === "look") {
       const settled = settlePauses(project());
-      if (settled) window.setTimeout(() => setStatus(settled, true));
+      if (settled) addStatus(settled, true);
     }
     if (change !== "geometry" && change !== "notes") for (const team of project().teams) runsSeen.set(team.id, legRuns(project(), team).map((run) => ({ ...run })));
     const retimed = change !== "notes" && retime(change);

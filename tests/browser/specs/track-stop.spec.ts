@@ -86,6 +86,19 @@ test("a stop on a GPX track: from the leg's card on a phone, at the play head, a
   await page.click("#undo-button");
   await settle(page);
 
+  // With a circle there, its pause becomes a wait on the way: said after what was removed, all of it with Undo in sight.
+  leg = await openLeg(page, 1);
+  await openLegPanel(leg, "Camera");
+  await pickSegment(leg, "Camera after arriving", "orbit");
+  await settle(page);
+  await stopMenu(page, 2, "Remove stop");
+  await expect(page.locator("#status")).toContainText(/^Removed .+ The GPX tracks before and after it are one leg now\..* The wait .+\./);
+  await settle(page);
+  expect(await page.locator("#status .status-text").evaluate((text) => text.scrollHeight - text.clientHeight), "nothing is cut").toBeLessThanOrEqual(0);
+  await expect(page.locator("#status").getByRole("button", { name: "Undo" })).toBeInViewport();
+  await page.click("#undo-button"); await settle(page);
+  await page.click("#undo-button"); await settle(page);
+
   // This leg's camera for the later ones that travel the same way.
   leg = await openLeg(page, 0);
   await openLegPanel(leg, "Camera");

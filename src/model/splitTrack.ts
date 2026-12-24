@@ -40,24 +40,27 @@ export function noStopAt(leg: Leg | undefined, share: number): string | null {
 }
 
 export interface TrackPlace { label: string; share: number; km: number }
+/** This far apart along the track (km) the highest and the farthest place are two: a viewpoint often lies past the top. */
+const TWO_PLACES = 0.1;
 /**
- * The place on a track where a stop is likely wanted: its highest point (known when the file has heights), else the
- * one farthest from where it starts, where a way there and back turns round. Null when that is one of its ends.
+ * The places on a track where a stop is likely wanted: its highest point (known when the file has heights) and the one
+ * farthest from where it starts, where a way there and back turns round. Only the first when they are (almost) the
+ * same place; none that is one of the track's ends.
  */
-export function turningPlace(leg: Leg): TrackPlace | null {
+export function trackPlaces(leg: Leg): TrackPlace[] {
   const { track: points, top } = leg;
-  if (!points || points.length < 2) return null;
+  if (!points || points.length < 2) return [];
   const route = trackRoute(points);
   const at = (point: LatLng) => route.nearest(point, null, 20);
   const place = (label: string, share: number): TrackPlace | null => (noStopAt(leg, share) || share < 0.05 || share > 0.95 ? null : { label, share, km: pathKm(points) * share });
   const high = top ? place("Highest point", at(top)) : null;
-  if (high) return high;
   let [far, most] = [points[0], 0];
   for (const point of points) {
     const km = pathKm([points[0], point]);
     if (km > most) [far, most] = [point, km];
   }
-  return place("Turning point", at(far));
+  const turn = place("Turning point", at(far));
+  return [high, turn && high && Math.abs(turn.km - high.km) < TWO_PLACES ? null : turn].filter((found) => found !== null);
 }
 
 /** What the camera of a following run has reached at `raw` (share of its time): the zoom, the angle and the place it looks at. */

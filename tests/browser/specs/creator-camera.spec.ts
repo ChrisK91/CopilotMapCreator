@@ -314,6 +314,31 @@ test("zoom on arrival: a pause comes along, one Undo takes both back; too fast f
   await expect(leg.locator(".speed-note:visible")).toHaveCount(0);
   expect((await saveProject(page)).video.camera.maxSpeed).toBe(0);
 
+  // Into a close leg the zoom comes to rest in the pause: nothing to warn of, in the zoom's row or its move's card. On a
+  // phone what was added is said under the settings, with Undo in reach; a flat video says how a circle can turn.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await loadProject(page, { ...trip, teams: [{ ...team, legs: [team.legs[0], { ...team.legs[1], mode: "road", duration: 20, zoom: 12.5 }] }] });
+  await openLeg(page, 0);
+  await openLegPanel(page.locator(".leg").nth(0), "Camera");
+  await expect(page.locator("#status"), "what was said before the settings opened").toBeHidden();
+  await box.check();
+  await settle(page);
+  await expect(leg.locator(".speed-note:visible")).toHaveCount(0);
+  await expect(leg.locator(".camera-key .card-warn:visible")).toHaveCount(0);
+  await expect(page.locator("#status")).toContainText("Added a pause of 2 s");
+  const inReach = () => page.locator("#status button").evaluate((button) => { const { x, y, width, height } = button.getBoundingClientRect(); return document.elementFromPoint(x + width / 2, y + height / 2) === button; });
+  await expect.poll(inReach).toBe(true);
+  // The settings end above it.
+  const [settings, said] = await Promise.all([leg.locator(".leg-drawer").boundingBox(), page.locator("#status").boundingBox()]);
+  expect(settings!.y + settings!.height).toBeLessThanOrEqual(said!.y + 1);
+  expect(await saved()).toMatchObject({ keys: [{ at: 1, zoom: 12.5 }] });
+  await pickSegment(leg, "Camera after arriving", "orbit");
+  await leg.locator(".shot-field").getByRole("button", { name: "Switch to Tilted" }).click();
+  await settle(page);
+  expect((await saveProject(page)).video.view3d.mode).toBe("tilt");
+  await expect(leg.locator(".shot-field")).toContainText("The camera circles the stop");
+  await page.setViewportSize(COMPUTER);
+
   // "Zoom in" during a pause of 4 s: it is over before the camera moves on, so the pause gets longer.
   await loadProject(page, { ...trip, teams: [{ ...team, legs: [{ ...team.legs[0], hold: 4 }, team.legs[1]] }] });
   await openPreview(page);
