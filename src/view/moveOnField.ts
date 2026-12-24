@@ -56,7 +56,8 @@ export function moveOnField(leg: Leg, index: number, actions: MoveOnActions, cha
   };
   const takes = stepper({ value: Math.round((now()?.seconds ?? 2) * 10) / 10, min: MOVE_ON_SECONDS.min, max: most, step: 0.5, unit: "s", label: "Seconds in which the camera moves on to the next leg",
     describe: () => (own() ? "" : "auto"), onChange: set });
-  takes.querySelector("output")?.removeAttribute("aria-hidden");
+  const auto = takes.querySelector("output")!;
+  auto.removeAttribute("aria-hidden");
   const back = h("button", { type: "button", class: "stepper-button inherit-back", title: "Back to automatic: early enough to be calm", "aria-label": "Move on automatically", on: { click: () => set(null) } }, "↺");
   const legCurve = (): Easing => leg.curve ?? (now()?.step ? actions.videoCamera().curve : actions.videoCamera().blendCurve);
   const chip = curveChip({
@@ -78,6 +79,8 @@ export function moveOnField(leg: Leg, index: number, actions: MoveOnActions, cha
     if (!move) return;
     // Not while a number is typed there.
     if (!takes.contains(document.activeElement) || document.activeElement?.tagName !== "INPUT") takes.setValue(Math.round(move.seconds * 10) / 10);
+    // (The stepper wrote it before the leg had the new number.)
+    auto.value = own() ? "" : "auto";
     line.classList.toggle("is-own", own() || leg.moveOnCurve !== null);
     takes.classList.toggle("is-inherited", !own());
     back.hidden = !own();

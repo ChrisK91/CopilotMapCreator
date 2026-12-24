@@ -303,6 +303,14 @@ test("zoom on arrival: a pause comes along, one Undo takes both back; too fast f
   await settle(page);
   expect(await saved()).toMatchObject({ hold: 1, keys: [] });
 
+  // Without a pause it says how long one it needs: 2 s, however long the move on of a long leg is; an own one's seconds.
+  for (const [moveOn, words] of [[null, "pause 2 s or more."], [3.5, "pause 3.5 s or more, or let it move on in less time."]] as const) {
+    await loadProject(page, { ...trip, teams: [{ ...team, legs: [{ ...team.legs[0], duration: 17.3, moveOn, keys: [{ at: 1, zoom: 11, angle: null, look: null, seconds: 3, anchor: "end" }] }, team.legs[1]] }] });
+    await openLeg(page, 0);
+    await openLegPanel(page.locator(".leg").nth(0), "Camera");
+    await expect(arrival.locator(":scope > .hint").first()).toHaveText(`The camera moves on before it is all there: ${words}`);
+  }
+
   // A zoom of 10 all the way is too fast, and says what shows instead.
   await loadProject(page, { ...trip, teams: [{ ...team, legs: [{ ...team.legs[0], zoom: 10 }, team.legs[1]] }] });
   await openLeg(page, 0);
@@ -382,6 +390,7 @@ test("moving on to the next leg: automatic, own start and curve, back; moves too
   expect(await saved(0)).toMatchObject({ moveOn: 2, moveOnCurve: "snappy" });
   // Too short: it says so, with the way back. With a pause the same number counts from when the marker sets off again.
   await takes.fill("0.5"); await takes.press("Enter");
+  await expect(on.locator(".stepper-words")).toHaveText("");
   await expect(on.locator(".hint-warn")).toContainText(/Zooms [456](\.\d)?\s*levels in 0\.5\s*s: very fast/);
   await on.getByRole("button", { name: "Make it automatic" }).click();
   await expect(on.locator(".hint-warn")).toBeHidden();

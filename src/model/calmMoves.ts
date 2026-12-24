@@ -3,6 +3,7 @@ import { cameraPace } from "./cameraPace";
 import { pace, track, unwrapTurns, type TrackPoint } from "./cameraTracks";
 import type { Timeline } from "./clock";
 import { ease, unease } from "./easing";
+import { cameraElsewhere } from "./itemMoment";
 import { LEG_SECONDS, MAX_MOVE_SECONDS } from "./project";
 import type { Route } from "./Route";
 import { legRuns, syncRun } from "./runs";
@@ -26,7 +27,7 @@ export interface FastMove { turn: number; tilt: number; zoom: number; seconds: n
 export interface MovesStart { zoom: number; pitch: number; bearing: number; free: boolean }
 
 type MovingLeg = Pick<Leg, "keys" | "waits" | "easing" | "curve" | "flowing">;
-interface Change { kind: Kind; /** The move before that changes the same thing (−1: the leg's start). */ before: number; index: number; amount: number; turn: number; tilt: number; seconds: number }
+interface Change { kind: Kind; /** The move before that changes the same thing (−1: the leg's start). */ before: number; index: number; amount: number; turn: number; tilt: number; seconds: number; /** Seconds after the leg set off at which it is over. */ until: number }
 
 /** Every change of the zoom and of the angle on a leg of `seconds`, with the time it takes. */
 function changes(leg: MovingLeg, camera: Pick<VideoCamera, "curve" | "flowing">, start: MovesStart, seconds: number): Change[] {
@@ -34,7 +35,7 @@ function changes(leg: MovingLeg, camera: Pick<VideoCamera, "curve" | "flowing">,
   const timed = leg.keys.some((key) => key.seconds);
   const time = (x: number) => (timed || leg.waits.length ? x : unease(leg.easing, Math.min(1, x))) * seconds;
   const list = <T>(kind: Kind, points: TrackPoint<T>[], keys: CameraKey[], by: (k: number) => { amount: number; turn: number; tilt: number }) =>
-    points.slice(1).map((point, k): Change => ({ kind, before: k ? leg.keys.indexOf(keys[k - 1]) : -1, index: leg.keys.indexOf(keys[k]), ...by(k + 1), seconds: time(point.to) - time(point.from) }));
+    points.slice(1).map((point, k): Change => ({ kind, before: k ? leg.keys.indexOf(keys[k - 1]) : -1, index: leg.keys.indexOf(keys[k]), ...by(k + 1), seconds: time(point.to) - time(point.from), until: time(point.to) }));
   const zooms = leg.keys.filter((key) => key.zoom !== null);
   const levels = track(leg, how, start.zoom, zooms.map((key) => ({ key, value: key.zoom! })));
   const found = list("zoom", levels, zooms, (k) => ({ amount: Math.abs(levels[k].value - levels[k - 1].value), turn: 0, tilt: 0 }));
@@ -52,9 +53,9 @@ function changes(leg: MovingLeg, camera: Pick<VideoCamera, "curve" | "flowing">,
 export const isRush = (kind: Kind, amount: number, seconds: number) => amount >= RATES[kind].least && amount > RATES[kind].fast * seconds + 1e-6;
 const isFast = ({ kind, amount, seconds }: Change) => isRush(kind, amount, seconds);
 
-/** Per move of a leg what it does too fast, or null. */
-export function fastMoves(leg: MovingLeg, camera: Pick<VideoCamera, "curve" | "flowing">, start: MovesStart, seconds: number): (FastMove | null)[] {
-  const fast = changes(leg, camera, start, seconds).filter(isFast);
+/** Per move of a leg what it does too fast, or null; `seen`: whether the video shows any of a stretch of the leg (its seconds). */
+export function fastMoves(leg: MovingLeg, camera: Pick<VideoCamera, "curve" | "flowing">, start: MovesStart, seconds: number, seen: (from: number, to: number) => boolean = () => true): (FastMove | null)[] {
+  const fast = changes(leg, camera, start, seconds).filter((change) => isFast(change) && seen(change.until - change.seconds, change.until));
   return leg.keys.map((_, index) => fast.filter((change) => change.index === index).reduce<FastMove | null>((sum, { kind, amount, turn, tilt, seconds: takes }) => ({
     turn: sum?.turn || turn, tilt: sum?.tilt || tilt, zoom: sum?.zoom || (kind === "zoom" ? amount : 0), seconds: Math.max(sum?.seconds ?? 0, takes),
   }), null));
@@ -130,13 +131,17 @@ export function movesHaste(project: Project, timeline: Timeline, route: Route | 
   if (!lead?.keys.length || legMode(lead, frame) !== "follow" || !route || route.isEmpty || route.legStarts.length !== team.legs.length + 1) return none;
   const { camera } = project.video;
   const seconds = runSeconds(project, team, timeline.schedules?.[t] ?? null, run.first);
+  const sets = timeline.arrivals.find((arrival) => arrival.team === t && arrival.leg === run.last)!.at - seconds;
+  // With the camera on another team or on everyone, a move doesn't play.
+  const seen = (from: number, to: number) => [sets + from, sets + to, ...project.video.switches.map(({ at }) => at).filter((at) => at > sets + from && at < sets + to)]
+    .some((time) => !cameraElsewhere(project, t, time));
   const free = Boolean(frame.free);
   const angle = free ? lead.angle : null;
   const turn = angle?.bearing ?? (frame.turnWithRoute ? "route" : frame.bearing ?? 0);
   // Turning with the route, the first move that turns sets off from the way the camera faces then.
-  const facing = turn !== "route" ? turn : lead.keys.some((key) => key.angle) ? cameraPace(project, timeline, route, t, frame).turnBegan(timeline.arrivals.find((arrival) => arrival.team === t && arrival.leg === run.last)!.at - seconds / 2) ?? 0 : 0;
+  const facing = turn !== "route" ? turn : lead.keys.some((key) => key.angle) ? cameraPace(project, timeline, route, t, frame).turnBegan(sets + seconds / 2) ?? 0 : 0;
   const start: MovesStart = { zoom: legZoom(lead, frame, route, run), pitch: angle?.pitch ?? frame.pitch ?? 0, bearing: facing, free };
-  const words = fastMoves(lead, camera, start, seconds).map((fast) => (fast ? `${hasteWords(fast)}: very fast.` : ""));
+  const words = fastMoves(lead, camera, start, seconds, seen).map((fast) => (fast ? `${hasteWords(fast)}: very fast.` : ""));
   if (!words.some(Boolean)) return none;
   const keys = calmMoves(lead, camera, start, seconds);
   if (keys) {

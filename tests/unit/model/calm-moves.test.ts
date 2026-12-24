@@ -114,6 +114,22 @@ describe("camera moves too close together", () => {
     expect(hasteOf(idle).words.join("")).toBe("");
   });
 
+  it("nor a move the video doesn't show: with the camera on another team or on everyone", () => {
+    const project = turning(6, [move(0.2, 0), move(0.25, 150)]);
+    const other = structuredClone(project.teams[0]);
+    other.id = "other";
+    project.teams.push(other);
+    const said = (follow: string, switches: { at: number; follow: string }[] = []) => {
+      Object.assign(project.video, { follow, switches });
+      return hasteOf(project).words.filter(Boolean).length;
+    };
+    const own = project.teams[0].id;
+    expect([said(own), said("all"), said("other")]).toEqual([1, 0, 0]);
+    // It counts where the camera is as the move plays, not as the leg begins.
+    expect(said("all", [{ at: 0.2, follow: own }])).toBe(1);
+    expect(said(own, [{ at: 0.2, follow: "all" }])).toBe(0);
+  });
+
   it("\"Add a move\" puts one where there is room, not ever closer to the last", () => {
     const keys: CameraKey[] = [];
     const places: number[] = [];

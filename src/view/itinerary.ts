@@ -736,7 +736,7 @@ function arrivalZoomField(leg: Leg, index: number, actions: ItineraryActions, mo
     const full = !key && leg.keys.length >= MAX_CAMERA_KEYS && !leg.keys.some((other) => other.at >= 1);
     // The next leg's camera begins to move on at the arrival with 2 s of pause (or what was set), before it with less.
     const next = key ? actions.movesOn(index) : null;
-    const short = next && next.seconds > next.pause + 0.05 ? Math.max(next.seconds, leg.moveOn === null ? MOVE_ON : 0) : 0;
+    const short = next && next.seconds > next.pause + 0.05 ? Math.round((leg.moveOn ?? MOVE_ON) * 10) / 10 : 0;
     note.textContent = full ? `This leg already has ${MAX_CAMERA_KEYS} camera moves: remove one first.`
       : short ? `The camera moves on before it is all there: ${actions.schedule() ? `wait longer here (${short} s of video)` : `pause ${short} s or more`}${leg.moveOn !== null ? ", or let it move on in less time" : ""}.` : "";
     note.hidden = !note.textContent;
