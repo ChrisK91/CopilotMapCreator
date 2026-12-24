@@ -63,6 +63,12 @@ describe("camera move tracks", () => {
     }
   });
 
+  it("a move that ends before the next one's point keeps its whole length", () => {
+    const l = leg([key(0.4, 10, { seconds: 2.7, anchor: "start" }), key(0.7, 6)]);
+    const points = track(l, { curve: "linear", flowing: false, raw: 0, seconds: 10 }, 6, l.keys.map((k) => ({ key: k, value: k.zoom! })));
+    expect(points[1].to).toBeCloseTo(0.67, 9);
+  });
+
   it("looking at a place uses the same lengths", () => {
     const l = leg([key(0.5, null, { seconds: 2, look: { name: "x", lat: 1, lng: 2 } })]);
     const half = lookAt(l, 0, timed(0.4))!;

@@ -34,6 +34,8 @@ const keyPoint = (leg: Pick<Leg, "keys" | "waits" | "easing">, p: Pace, key: Cam
 
 /** What a move gets at least (seconds) after one that runs on into it. */
 const LEAST_SECONDS = 0.5;
+/** Less than this before the next move's point is no room for it (seconds): the move before is cut back. */
+const TOO_LITTLE_SECONDS = 0.2;
 
 /**
  * The track of one property: `base` at the start, then each move that sets it. `settles`: the move has its own
@@ -45,9 +47,12 @@ export function track<T>(leg: Pick<Leg, "keys" | "waits" | "easing">, p: Pace, b
   const add = (at: number, value: T, key: CameraKey) => {
     const last = points[points.length - 1];
     const anchor = time && key.seconds ? key.anchor ?? "end" : "end";
-    // A move that goes on after its point ends before the next one's: at it when that one begins there, else early
-    // enough to leave it half a second (or half of what there is). Without room it would be a cut.
-    if (last.settles && last.to > last.at) last.to = Math.min(last.to, anchor === "end" ? Math.max((last.from + at) / 2, at - LEAST_SECONDS / p.seconds!) : at);
+    // A move that goes on after its point ends before the next one's. When that one ends at its point and would be
+    // left with too little time (it would be a cut), end early enough to leave it half a second (or half of what there is).
+    if (last.settles && last.to > last.at) {
+      if (anchor !== "end") last.to = Math.min(last.to, at);
+      else if (at - last.to < TOO_LITTLE_SECONDS / p.seconds!) last.to = Math.min(last.to, Math.max((last.from + at) / 2, at - LEAST_SECONDS / p.seconds!));
+    }
     const before = last.to;
     let from = before;
     let to = at;
