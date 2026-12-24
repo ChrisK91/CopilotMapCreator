@@ -18,8 +18,8 @@ A smooth video comes first: no jumps, pop-in, flashes or jitter.
 
 Working document for branch `camera-control-improvements`; delete it when all is done.
 
-- [ ] Batch A
-- [ ] Batch B
+- [x] Batch A
+- [ ] Batch B (also: Free 3D turn-with-route bearing flips ~145° in one frame at an out-and-back summit, found during A)
 - [ ] Batch C
 - [ ] Batch D
 - [ ] Final review, README
