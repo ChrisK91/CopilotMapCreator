@@ -1724,7 +1724,7 @@ details[open] > .card-line .card-chevron { transform: rotate(180deg); }
 .inherit-field select.is-inherited { color: var(--muted); border-style: dashed; }
 .shape-from-field .inherit-field { justify-self: stretch; }
 .drawer-tab.has-own::after { content: ""; display: inline-block; width: 7px; height: 7px; margin: 0 0 3px 6px; border-radius: 50%; background: var(--accent); }
-.inherit-field [hidden], .zoom-row [hidden], .look-value [hidden] { display: none; }
+.inherit-field [hidden], .zoom-row [hidden], .move-on-row [hidden], .look-value [hidden] { display: none; }
 /* The same for the zoom's stepper and for a segmented control whose first choice is the video's */
 .stepper-with-words.is-inherited .sfield { border-style: dashed; }
 .stepper-with-words.is-inherited .stepper-input, .stepper-with-words.is-inherited .stepper-words { color: var(--muted); }

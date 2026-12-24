@@ -69,8 +69,8 @@ export function moveOnField(leg: Leg, index: number, actions: MoveOnActions, cha
     if (move) actions.playStretch({ from: Math.max(0, move.ends - move.seconds - 0.5), to: move.ends + 0.5 });
   } } }, icon("play_arrow", 20));
   const words = h("p", { class: "hint move-on-words", role: "status" });
-  const warn = h("p", { class: "hint hint-warn", role: "status" });
-  const line = h("div", { class: "inline-form zoom-row move-on-row" }, takes, back, chip);
+  const warn = h("p", { class: "hint", role: "status" });
+  const line = h("div", { class: "inline-form move-on-row" }, takes, back, chip);
   const root = h("div", { class: "field field-wide move-on" }, h("span", { class: "field-label" }, "Moves on to the next leg"), line, h("div", { class: "move-on-says" }, play, words), warn);
   function refresh() {
     const move = now();
@@ -86,6 +86,7 @@ export function moveOnField(leg: Leg, index: number, actions: MoveOnActions, cha
     if (words.textContent !== text) words.textContent = text;
     showWarning(warn, move.fast ? { text: `${move.fast}: very fast. `, fix: { words: "Make it automatic", run: () => set(null), after: "." } } : { text: "" });
     warn.hidden = !move.fast;
+    warn.classList.toggle("hint-warn", Boolean(move.fast));
   }
   refresh();
   return Object.assign(root, { refresh });
