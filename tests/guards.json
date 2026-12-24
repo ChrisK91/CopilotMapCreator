@@ -240,6 +240,18 @@
       "layer": "browser",
       "file": "tests/browser/specs/map-controls.spec.ts",
       "title": "every key of a fast row counts"
+    },
+    {
+      "pitfall": "3D terrain jumping to coarse heights as the camera turns (setSourceTileLodParams)",
+      "layer": "unit",
+      "file": "tests/unit/view/map-style.test.ts",
+      "title": "the height tiles of the terrain keep MapLibre's own choice, which fits its mesh"
+    },
+    {
+      "pitfall": "Hill shading on terrain flipping as the camera turns",
+      "layer": "unit",
+      "file": "tests/unit/view/map-style.test.ts",
+      "title": "the light of the hill shading stays on the ground"
     }
   ]
 }

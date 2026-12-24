@@ -23,6 +23,8 @@ CLAUDE.md (section 3) keeps only the general lessons; these are the area-specifi
 ### Map style and tiles
 
 - `map.setSourceTileLodParams` calls `_update(true)`, which loops if it is triggered from `styledata`. Call it **once per new source object** (a WeakSet).
+- **Never set it on the terrain's source** (`steadyTilt` leaves `terrain` out). MapLibre picks the height tiles with it but the terrain mesh without it; a mesh tile that found no tile one level below fell back to a level 5 one, and the ground jumped by up to 486 m between two frames of an orbit (MapLibre 6.20, still in 6.23).
+- **Hill shading is anchored to the map** (`hillshade-illumination-anchor`). With the default (`viewport`) the light turns with the camera, but on terrain MapLibre caches the shading per tile and doesn't redraw it for a new bearing: neighbouring tiles were lit from different sides and flipped as the camera turned.
 - 3D water and label pop-in is reduced (tile detail-level settings) but couldn't be verified with fake tiles. Labels can still switch, because MapLibre re-places symbols every frame.
 - **Tile levels pop at every whole zoom** (vector tiles; hill shading at every half). Measured with real tiles: each level brings whole classes at once (primary roads and woods at 7, rail and villages at 8, secondary roads at 9 …). These groups fade over 0.6 s through `["global-state", "level<n>"]` (`FADE_LEVELS`, `levelFades`). What can't be faded: water and park outlines that change shape, small rivers and lakes (no attribute tells new from old) and labels that collision re-places.
   - MapLibre accepts only `tileSize: 512` for a vector source (another size left the style empty), so the switch can't be moved to half levels.
