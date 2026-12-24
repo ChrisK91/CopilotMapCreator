@@ -42,7 +42,7 @@ import { LOOK_EVENT, savedStyles, setupStyle } from "./style";
 import { setupLookMoments } from "./lookMoments";
 import { hiddenLook, lookById } from "../model/looks";
 import { hiddenWords, lookSelect, type LookActions } from "../view/lookField";
-import { $, bindForms, h, isPhone, previewCovers, removeButton, setStatus, stepper } from "../view/dom";
+import { $, bindForms, h, isPhone, previewCovers, removeButton, renameSaid, setStatus, stepper } from "../view/dom";
 import { icon } from "../view/icons";
 import { EditorMap, type MapTarget } from "../view/EditorMap";
 import { pickImage, pickImages } from "../view/images";
@@ -219,8 +219,10 @@ function addStopHere(lat: number, lng: number, after: number | null | undefined,
   if (after !== undefined) setInsertAfter(before);
   if (!stop) return;
   placeNameAt(lat, lng).then((name) => {
-    if (!name || stop.name !== placeholder) return;
+    if (!name || stop.name !== placeholder || !project().stops.includes(stop)) return;
     stop.name = name;
+    absorb();
+    renameSaid(placeholder, name);
     onNamed();
   });
 }
@@ -906,7 +908,8 @@ export function setupEditor() {
       setInsertAfter(null);
       const team = activeTeam();
       const stop = stopById(project(), team.stopIds[index]);
-      const { track, lost } = removeStopFromTeam(team, index, project().stops);
+      const paused = team.legs[index - 1]?.hold ?? 0;
+      const { track, lost, joined } = removeStopFromTeam(team, index, project().stops, project().timing.mode === "clock");
       pruneStops(project());
       // Its photos stay while the trip, or another team, still goes there.
       const both = track && lost.includes("a GPX track");
@@ -915,7 +918,7 @@ export function setupEditor() {
       if (photos) lost.push(photos === 1 ? "a photo" : `${photos} photos`);
       notify("route");
       const went = lost.length > 1 ? `${lost.slice(0, -1).join(", ")} and ${lost.at(-1)}` : lost[0];
-      setStatus(`Removed ${stop?.name ?? "Stop"}.${both ? " Both GPX tracks at this stop are gone, and the leg is now a straight line." : track ? " The GPX track after it no longer fitted and is now a straight line." : ""}${went ? ` ${went[0].toUpperCase()}${went.slice(1)} went with it.` : ""}`, true);
+      setStatus(`Removed ${stop?.name ?? "Stop"}.${joined ? ` The GPX tracks before and after it are one leg now.${paused && !lost.includes("a pause") && project().timing.mode !== "clock" ? " The pause there is a wait on the way." : ""}` : ""}${both ? " Both GPX tracks at this stop are gone, and the leg is now a straight line." : track ? " The GPX track after it no longer fitted and is now a straight line." : ""}${went ? ` ${went[0].toUpperCase()}${went.slice(1)} went with it.` : ""}`, true);
     },
     findAgain: (stop) => search.replaceStop(stop),
     addAfter: (index) => setInsertAfter(index),
@@ -1042,6 +1045,8 @@ export function setupEditor() {
       };
       const place = trackPlace(leg);
       const now = playheadOnTrack(t, index, playhead.time);
+      const full = noTrackStop(t, index, place?.share ?? now ?? 0.5);
+      if (full) return full;
       return [
         ...(place ? [{ label: place.label, detail: `${place.km.toFixed(1)} km from the start${place.label === "Turning point" ? ": the farthest place from there" : ""}`, add: open(place.share, place.label) }] : []),
         ...(now !== null ? [{ label: "At the play head", detail: `${Math.round(now * 100)}\u00a0% of the way · ${saysTime(playhead.time)}`, add: open(now) }] : []),
@@ -1281,11 +1286,9 @@ export function setupEditor() {
     });
     showSelection(false);
   };
-  /** After a stop got its place name from the map: the list shows it, one undo step with the stop. */
-  const renamed = () => {
-    drawList();
-    notify("look");
-  };
+  /** After a stop got its place name from the map: the list shows it (`absorb`: one undo step with the stop). */
+  // (Not "look" or "stops": the history would take the seconds that arrive with the route for a new step.)
+  const renamed = () => notify("team");
   const drawTeams = () => renderTeams($("#teams"), $("#marker-settings"), project(), store.activeTeam, teamsEnabled(), teamActions);
   const drawPictures = () => renderPictures($("#pictures"), project().pictures, pictureActions);
   function drawTimeline() {
@@ -1664,11 +1667,12 @@ export function setupEditor() {
     if (wait.spot && wait.spot.inWait !== null) there("Wait", "wait", wait.spot.inWait);
     if (move.spot?.key) there("Camera move", "move", project().teams[t].legs[first].keys.indexOf(move.spot.key));
     const share = (spot - from) / Math.max(1e-9, to - from);
-    if (project().teams[t].legs[index].track && !noTrackStop(t, index, share)) items.unshift({
+    const noStop = project().teams[t].legs[index].track ? noTrackStop(t, index, share) : "";
+    if (noStop === null) items.unshift({
       icon: icon("place", 18), label: "Make a stop here", detail: `Cuts the track in two at ${at}`,
       action: () => { markTip("map-menu"); const made = makeTrackStop(t, index, share); if (made) { showAt(made.time); openInList(t, { kind: "leg", index }, false); } },
     });
-    const why = reasons(now, move, wait, { adds: [] });
+    const why = [noStop, reasons(now, move, wait, { adds: [] })].filter(Boolean).join(" ");
     if (why) items.push({ label: "", detail: why, icon: icon("info", 16) });
     return items;
   }

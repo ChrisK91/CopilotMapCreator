@@ -187,6 +187,19 @@ export function setStatus(message: string, undoable = false) {
   }
 }
 
+/** A stop got its real name: what was just said about it, here and in the preview's card, uses that too. */
+export function renameSaid(from: string, to: string) {
+  // ("Point 1" isn't the beginning of "Point 12".)
+  const name = new RegExp(`${from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\d)`, "g");
+  const status = $("#status");
+  status.title = status.title.replace(name, () => to);
+  for (const root of [status, document.getElementById("phone-card")]) {
+    if (!root) continue;
+    const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) { const node = texts.currentNode as Text; if (name.test(node.data)) node.data = node.data.replace(name, () => to); name.lastIndex = 0; }
+  }
+}
+
 /**
  * The small "working…" chip over the map. Each kind of background work (routing, search)
  * sets its own label; the chip shows while any label is set.

@@ -3,7 +3,7 @@ import { buildTimeline, teamSchedule } from "../../../src/model/clock";
 import { newOrbit } from "../../../src/model/cameraStops";
 import { fitCircle } from "../../../src/model/pause";
 import { timedAwards } from "../../../src/model/points";
-import { createStop, readProject, serializeProject } from "../../../src/model/project";
+import { createStop, readProject, removeStopFromTeam, serializeProject } from "../../../src/model/project";
 import { legRuns } from "../../../src/model/runs";
 import { splitTrackLeg, turningPlace } from "../../../src/model/splitTrack";
 import type { LatLng, Leg, Project } from "../../../src/model/types";
@@ -166,5 +166,66 @@ describe("a stop on a GPX track", () => {
     split(project);
     // 20 s and 5 s: the cut is at 40 % of the way.
     expect(project.teams[0].legs.map((leg) => leg.cameraStops.map((stop) => stop.at))).toEqual([[0.5], [0.833], [0.833]]);
+  });
+
+  it("removing the stop joins the tracks again, with everything where it was", () => {
+    const zoomIn = { hold: 1, flyIn: 1, flyOut: 1, view: { look: "marker" as const, zoomBy: 1 } };
+    const extra: Partial<Leg> = {
+      hold: 2, event: "Down!", keys: [move(0.2, 14), move(0.8, 12.5)], points: [{ at: 0.25, value: 2, note: "" }, { at: 0.75, value: 3, note: "" }],
+      cameraStops: [{ ...zoomIn, at: 0.1 }, { ...zoomIn, at: 0.9 }], top: up[300],
+    };
+    const [before, after] = [hike(extra), hike(extra)];
+    const back = () => removeStopFromTeam(after.teams[0], 1, after.stops);
+    split(after);
+    expect(back()).toEqual({ track: false, joined: true, lost: [] });
+    const [was, is] = [before, after].map((project) => project.teams[0].legs[0]);
+    expect(after.teams[0].stopIds).toHaveLength(3);
+    expect(is).toMatchObject({ mode: "gpx", duration: 20, hold: 2, event: "Down!", top: up[300] });
+    expect(is.track!.length).toBeGreaterThanOrEqual(was.track!.length);
+    const places = (leg: Leg) => [...leg.cameraStops, ...leg.points].map((item) => Math.round(item.at * 100));
+    expect(places(is)).toEqual(places(was));
+    expect([is.keys[0], is.keys.at(-1)]).toEqual([was.keys[0], was.keys[1]].map((key) => expect.objectContaining({ at: expect.closeTo(key.at, 2), zoom: key.zoom })));
+    // Between them, the zoom it had reached at the cut.
+    expect(is.keys).toHaveLength(3);
+    expect(is.keys[1].at).toBeCloseTo(0.5, 2);
+  });
+
+  it("the pause at a removed stop is a wait on the way, with its circle; on the trip clock there is none", () => {
+    for (const clock of [false, true]) {
+      const project = hike();
+      split(project);
+      const team = project.teams[0];
+      team.legs[0].event = "Summit";
+      const circle = newOrbit("free", 2);
+      team.legs[0].cameraStops = [circle];
+      project.video.view3d.mode = "free";
+      fitCircle(project, team, 0, circle);
+      const { hold } = team.legs[0];
+      const { lost } = removeStopFromTeam(team, 1, project.stops, clock);
+      const [leg] = team.legs;
+      if (clock) {
+        expect(lost).toEqual(["an event", "a circle"]);
+        expect(leg).toMatchObject({ waits: [], cameraStops: [], duration: 20 });
+        continue;
+      }
+      expect(lost).toEqual([]);
+      expect(leg.waits).toEqual([{ at: expect.closeTo(0.5, 2), seconds: hold, note: "Summit", auto: { own: 0, given: hold } }]);
+      expect(leg.cameraStops).toEqual([expect.objectContaining({ at: leg.waits[0].at, view: expect.objectContaining({ look: "stop" }) })]);
+      expect(leg).toMatchObject({ duration: 20 + hold, autoDuration: false, hold: 0 });
+    }
+  });
+
+  it("tracks that don't meet, and what there is no room for", () => {
+    const project = hike();
+    split(project);
+    const team = project.teams[0];
+    team.legs[0].cameraStops = [0.2, 0.4, 0.6].map((at) => ({ at, hold: 1, flyIn: 1, flyOut: 1, view: { look: "marker" as const, zoomBy: 1 } }));
+    team.legs[1].cameraStops = structuredClone(team.legs[0].cameraStops);
+    team.legs[0].shot = { kind: "trip", name: "", bounds: null };
+    const apart = structuredClone(project);
+    apart.teams[0].legs[1].track!.splice(0, 200);
+    expect(removeStopFromTeam(apart.teams[0], 1, apart.stops)).toMatchObject({ track: true });
+    expect(removeStopFromTeam(team, 1, project.stops).lost).toEqual(["a camera step", "2 camera detours"]);
+    expect(team.legs[0].cameraStops).toHaveLength(4);
   });
 });

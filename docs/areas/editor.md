@@ -10,7 +10,7 @@ The editing side of the app: stops and legs in the list, bend points and runs, t
   - Hidden stops (`showMarker: false`) are **bend points**. The legs on both sides form a run that plays as one leg: one easing curve, pace shared by distance, one caption, and the camera blend, pause, camera step and event only at the run's end (`model/runs.ts`). Changing one part changes the run (`syncRun`).
   - A moved stop brings its incoming leg along; a removed stop keeps the leg into the next one. A GPX track that begins at the new start stays, and the status names what went with a removed stop.
   - *Import GPX tracks* takes several files at once, in the order they were recorded. A track that begins where the trip ends (within 50 m) goes on from that stop; Undo takes back only the join.
-  - **A stop on a GPX track:** *Make a stop on the track* in the leg's card offers the highest point (or the place farthest from the start) and the play head; *Stop here* in *Add at …* and *Make a stop here* in the route's right-click (or long-press) menu put one anywhere else. The leg is cut in two, one undo step, and the video goes on as before.
+  - **A stop on a GPX track:** *Make a stop on the track* in the leg's card offers the highest point (or the place farthest from the start) and the play head; *Stop here* in *Add at …* and *Make a stop here* in the route's right-click (or long-press) menu put one anywhere else. The leg is cut in two, one undo step; the camera goes on as before. Automatic lengths are worked out for each half, so the video usually gets longer, and the status says by how much. Removing the stop makes the two one leg again.
   - Right-click or long-press the map to add a stop; on the route also *Wait here* and *Camera move here* (timeline.md → Items on the map). "Edit on map" lets you drag pins and add bend points.
   - A stop can have up to six arrival photos (a slideshow during the pause).
 - **Status line:** "Route ready.", notes with Undo and errors show on every tab.
@@ -102,9 +102,11 @@ A moved stop brings the leg that leads to it (`moveStopInTeam`); removing a stop
 
 - **The second half** keeps the pause, the event and the camera step; `leg.autoPause` goes with the pause. Moves, waits, detours and points go to their half, with new shares.
 - **The camera is where it was.** Both halves keep an automatic zoom as their own (each would get another one for its length); a fixed view keeps its place. A move under way at the cut ends there with what it had reached, and the second half goes on from it. A place looked at stays: a move at 0 % of the second half, which only holds a `look`. *Whole leg* shows each half.
+- **Not** within 2 % of the ends, nor in a trip with the most stops: the menus say why.
 - **At the cut:** a wait within 1.5 % of it becomes the pause of the new stop, with its caption as the event and its circle on arrival. The marker comes to rest there like at any stop, unless the motion is *Steady*.
-- **Lengths:** automatic ones are worked out again; seconds set by hand are divided by distance, with each half's waits. On the trip clock the time of day at the cut is typed in as the arrival.
+- **Lengths:** automatic ones are worked out again (two short legs take longer than one of the same way); seconds set by hand are divided by distance, with each half's waits. On the trip clock the time of day at the cut is typed in as the arrival.
 - **Teams** that share the leg get the same stop, each with its own items. The routes of the halves are known at once, so the map never shows a gap.
+- **Back again:** `removeStopFromTeam` joins two GPX legs whose tracks meet (within 50 m) into one (`joinTracksAt` in `model/joinTrack.ts`), for halves and for two files alike. Moves, waits, detours and points stay where the marker was; the pause at the stop becomes a wait with the event as its caption (its circle stays in it), and the leg keeps the seconds of both and of the pause. Without a pause, automatic lengths stay automatic. The second leg's camera begins with a move there when it was another. What has no room is named in the status.
 
 ### Map gestures and the control bar
 

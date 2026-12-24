@@ -7,9 +7,9 @@ import { noStopAt, splitTrackLeg, trackRoute, turningPlace } from "../model/spli
 import { notify, store } from "../model/store";
 import type { LatLng, Stop } from "../model/types";
 import { placeNameAt } from "../services/geocoding";
-import { setStatus } from "../view/dom";
+import { renameSaid, setStatus } from "../view/dom";
 import { frameSize } from "../view/scene";
-import { nameStep, settle } from "./history";
+import { absorb, nameStep, settle } from "./history";
 
 // "Make a stop on the track": in a GPX leg's card, at the play head (*Add at …*) and on the track on the map.
 
@@ -30,12 +30,19 @@ export function playheadOnTrack(t: number, leg: number, time: number, part: Part
   const { intro, outro } = timeline.phase(time);
   if (intro !== null || outro !== null || (part && (time < part.start || time > part.end))) return null;
   const { moment, waiting } = timeline.team(t, time);
-  if (moment.legIndex !== leg || moment.pause !== undefined || waiting !== null || !store.project.teams[t].legs[leg]?.track) return null;
-  return noTrackStop(t, leg, moment.legT) ? null : moment.legT;
+  if (moment.legIndex !== leg || moment.pause !== undefined || waiting !== null) return null;
+  return noStopAt(store.project.teams[t].legs[leg], moment.legT) ? null : moment.legT;
 }
 
 /** The place on the track that the leg's card offers: the highest or the farthest one. */
 export const trackPlace = turningPlace;
+
+/** Two legs of automatic length take longer than one: said, because the rest of the video comes later now. */
+function paced(before: number): string {
+  const more = Math.round((timelineNow().duration - before) * 10) / 10;
+  // (A pause that a circle needed is said already.)
+  return Math.abs(more) < 0.3 ? "" : ` The video is ${Math.abs(more)} s ${more > 0 ? "longer" : "shorter"} now.`;
+}
 
 /**
  * Makes a stop at `share` of the track. `name`: what the place is ("Highest point"); without one it is asked for, as
@@ -52,6 +59,7 @@ export function makeTrackStop(t: number, leg: number, share: number, name = ""):
   const placeholder = name && !taken.has(name) ? name : `Point ${number}`;
   const stop = createStop(placeholder, ...trackRoute(team.legs[leg].track!).pointAt(share));
   settle();
+  const length = timelineNow().duration;
   const paths = store.paths.map((list): LatLng[][] => list.slice());
   const schedules = project.timing.mode === "clock" ? project.teams.map((other, k) => teamSchedule(other, store.paths[k], legRuns(project, other))) : null;
   const said = splitTrackLeg(project, t, leg, share, stop, { routes: store.routes, paths, schedules, frame: frameSize(project) });
@@ -60,13 +68,16 @@ export function makeTrackStop(t: number, leg: number, share: number, name = ""):
   store.routes = paths.map((list) => new Route(list));
   const sharing = project.teams.filter((other) => other !== team && other.stopIds.includes(stop.id)).map((other) => other.name);
   nameStep(`Made ${placeholder} a stop on the track`);
-  setStatus(`${placeholder} is a stop on the track now${sharing.length ? `, for ${sharing.join(" and ")} too` : ""}: add a pause, a photo or a circle there.${said ? ` ${said}` : ""}`, true);
+  setStatus(`${placeholder} is a stop on the track now${sharing.length ? `, for ${sharing.join(" and ")} too` : ""}: add a pause, a photo or a circle there (Camera → After arriving).${said ? ` ${said}` : ""}${paced(length)}`, true);
   notify("route");
   if (!name) {
     placeNameAt(stop.lat, stop.lng).then((found) => {
       if (!found || stop.name !== placeholder || !store.project.stops.includes(stop)) return;
       stop.name = found;
-      notify("stops");
+      // Not a step of its own: Undo takes back the stop.
+      absorb();
+      renameSaid(placeholder, found);
+      notify("team");
     });
   }
   const arrival = timelineNow().arrivals.find((item) => item.team === t && item.leg === leg);

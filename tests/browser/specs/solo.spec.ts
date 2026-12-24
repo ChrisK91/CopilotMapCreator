@@ -98,10 +98,11 @@ test("demo, arrival photo, opening and ending, parts export, even pace, GPX, old
   await expect(page.locator(".stop")).toHaveCount(8);
   expect(await lastModes(2)).toEqual(["GPX", "GPX"]);
   await expect(page.locator("#status")).not.toContainText("straight line");
-  // Without the stop where they meet, neither track fits: said once, for both.
+  // Without the stop where they meet, the two are one track.
   await stopMenu(page, 6, "Remove stop");
-  await expect(page.locator("#status")).toContainText("Both GPX tracks at this stop are gone, and the leg is now a straight line.");
+  await expect(page.locator("#status")).toContainText("The GPX tracks before and after it are one leg now.");
   await expect(page.locator("#status")).not.toContainText("went with it");
+  expect(await lastModes(1)).toEqual(["GPX"]);
   for (let i = 0; i < 3; i += 1) { await page.click("#undo-button"); await settle(page); }
   await expect(page.locator(".stop")).toHaveCount(7);
   // Too many for the trip: how many would fit, and which file can't be read.

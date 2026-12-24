@@ -11,6 +11,7 @@ import { isEasing, readCurve } from "./easing";
 import { defaultLookChange, defaultNight, MAIN_LOOK, MAX_LOOK_MOMENTS, MAX_LOOKS, MAX_LOOK_OFFSET, MAX_LOOK_SECONDS } from "./looks";
 import { samePlace, validPoint } from "./geo";
 import { MODES, defaultLeg, legExtras } from "./modes";
+import { joinTracksAt, tracksMeet } from "./joinTrack";
 import { ownPause } from "./pause";
 import { legRuns } from "./runs";
 import { HILL_LIGHTS, LAYERS, LAYER_IDS, MAX_ZOOM, PRESETS, defaultTheme, themeFromPreset, type LayerId, LABEL_LANGUAGES, FADE_RANGE, TOP_RANGE, type HillLight } from "./themes";
@@ -938,6 +939,8 @@ export interface RemovedStop {
   track: boolean;
   /** What the leg that went had, in words ("1 camera detour", "an event"). */
   lost: string[];
+  /** The GPX tracks before and after it are one leg now. */
+  joined?: boolean;
 }
 
 /**
@@ -945,8 +948,9 @@ export interface RemovedStop {
  * between two GPX files), that one goes instead, so the leg to the stop keeps its track and settings. When a leg that
  * goes nowhere goes, its pause, event and camera step stay with the leg before, which arrives at the same place. If it led
  * to a stop that stays, what happens there wins over what happened at the removed one, and its points and arrival move along.
+ * Between two GPX tracks that meet, they become one leg (`joinTracksAt`; `clock`: the trip clock is on).
  */
-export function removeStopFromTeam(team: Team, index: number, stops: Stop[] = []): RemovedStop {
+export function removeStopFromTeam(team: Team, index: number, stops: Stop[] = [], clock = false): RemovedStop {
   if (!team.legs.length) {
     team.stopIds.splice(index, 1);
     return { track: false, lost: [] };
@@ -958,6 +962,7 @@ export function removeStopFromTeam(team: Team, index: number, stops: Stop[] = []
   };
   // A bend point has no pause or event, and its legs belong together: they aren't taken apart.
   const visible = (stop: number) => stops.find((candidate) => candidate.id === team.stopIds[stop])?.showMarker !== false;
+  if (tracksMeet(team, index)) return { track: false, joined: true, lost: joinTracksAt(team, index, legRuns({ stops }, team), clock) };
   // The first stop has no leg to it: its leg away goes instead.
   const drop = index === 0 || (nowhere(index) && visible(index + 1)) ? index : index - 1;
   const short = nowhere(drop);

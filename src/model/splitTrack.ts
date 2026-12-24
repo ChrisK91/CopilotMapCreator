@@ -20,7 +20,7 @@ import { onGrid, runSeconds, WAIT_APART, waitedProgress, waitsClash, waitSpans }
 // both sides of the cut. Without a pause the video goes on through the new stop as at any other.
 
 /** How near (share of the track) to its ends a stop can't go: there is one already. */
-const ENDS = 0.01;
+const ENDS = 0.02;
 /** A wait this near the new stop (share of the leg) becomes the pause there. */
 const AT_STOP = 0.015;
 
@@ -182,8 +182,8 @@ function cutLeg(project: Project, team: Team, t: number, index: number, share: n
   second.points = own.points.filter((award) => award.at > share).map(half);
   const keepTop = (leg: Leg, points: LatLng[]) => {
     const { top } = leg;
-    if (top && ![points[0], points[points.length - 1]].every((end) => pathKm([end, top]) > 0.05)) delete leg.top;
-    else if (top && !points.some((point) => pathKm([point, top]) < 0.03)) delete leg.top;
+    // (At the cut it is no place for a stop now, but it is again when the halves are joined.)
+    if (top && !points.some((point) => pathKm([point, top]) < 0.03)) delete leg.top;
   };
   keepTop(first, up);
   keepTop(second, down);

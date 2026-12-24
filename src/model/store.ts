@@ -9,7 +9,7 @@ import type { LatLng, Project, Team } from "./types";
  * "look"     = only styling, timing, camera or video settings changed,
  * "geometry" = new leg paths are ready,
  * "notes"    = only the routing notes in the itinerary changed,
- * "team"     = another team was picked for editing,
+ * "team"     = another team was picked for editing, or something arrived that is no edit (a place's name, a flag),
  * "load"     = a whole project was loaded (file, link, example),
  * "history"  = undo or redo replaced the project (like "load", but the map view stays).
  */

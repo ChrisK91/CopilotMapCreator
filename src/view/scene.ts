@@ -398,7 +398,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     if (turns) Object.assign(moment, { heading: paceOf(t).heading(at), turnsOn: paceOf(t).turnsOn(at) });
     // The move on goes to the camera the next run really has when it starts, and keeps turning the way
     // it began (see `mix`): it gets the moment just before it started.
-    if ((limited || turns) && !edge && moment.run?.next && (moment.blend > 0 || (moment.pause !== undefined && legs[moment.run.last].shot))) {
+    if ((limited || turns || damping > 0) && !edge && moment.run?.next && (moment.blend > 0 || (moment.pause !== undefined && legs[moment.run.last].shot))) {
       const { start, end } = moveOnTimes(t, moment.run.last, at);
       moment.nextStart = withMotion(timeline.team(t, end).moment, t, end, true);
       if (turns && moment.blend > 0) moment.turnFrom = withMotion(timeline.team(t, start).moment, t, start, true);

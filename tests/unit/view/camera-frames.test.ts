@@ -8,7 +8,7 @@ import { setSectionTitle, startSection } from "../../../src/model/sections";
 import type { LatLng, Leg, Project } from "../../../src/model/types";
 import { demo } from "../../fixtures/demo";
 import { routed } from "../../fixtures/routed";
-import { scrubTime, trip, turn } from "../helpers/frames";
+import { framePx, scrubTime, trip, turn } from "../helpers/frames";
 
 // The camera, frame by frame. These checks used to scrub the preview in a browser (load the trip, open the preview,
 // move the scrubber, read the stage's zoom, centre and bearing); a frame is a function of the project, so they ask
@@ -386,5 +386,22 @@ describe("nothing to snap or breathe for", () => {
     };
     const [plain, steady] = [make(0), make(2.5)];
     expect(Math.max(...plain.map((zoom, i) => Math.abs(zoom - steady[i])))).toBeLessThan(0.1);
+  });
+
+  it("from a whole leg or a fixed place a steadied camera moves on to where the next leg begins, without a speed limit too", () => {
+    for (const camera of ["overview", "fixed"] as const) {
+      // One way in two halves, cut at the top of a bend: the average there is off the marker.
+      const way = wave(0.03, 1.5);
+      const project = serpentine(way.slice(0, 201), { duration: 6, camera });
+      const team = project.teams[0];
+      const end = createStop("End", ...way[400]);
+      project.stops.push(end);
+      team.stopIds.push(end.id);
+      Object.assign(project.stops.find((stop) => stop.id === team.stopIds[1])!, { lat: way[200][0], lng: way[200][1] });
+      team.legs.push({ ...structuredClone(team.legs[0]), track: way.slice(200), camera: "follow" });
+      project.video.camera.damping = 2.5;
+      const [before, at, after] = trip(project).frames([6 - 1 / 30, 6 + 1e-4, 6 + 1 / 30]).map((frame) => frame.camera);
+      expect(framePx(before, at), camera).toBeLessThan(2 * framePx(at, after));
+    }
   });
 });

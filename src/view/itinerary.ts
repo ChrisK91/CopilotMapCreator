@@ -72,8 +72,8 @@ export interface ItineraryActions {
   /** Back to automatic seconds (a run of legs joined at bend points as a whole). */
   autoDuration(legIndex: number): void;
   loadGpx(legIndex: number, file: File): void;
-  /** Where a stop can go on the leg's GPX track: its highest or farthest place, and the play head. */
-  trackStops(legIndex: number): { label: string; detail: string; add(): void }[];
+  /** Where a stop can go on the leg's GPX track (or why none can): its highest or farthest place, and the play head. */
+  trackStops(legIndex: number): { label: string; detail: string; add(): void }[] | string;
   /** Later legs that travel like this one: how many, and how many of them have another camera. */
   laterCameras(legIndex: number): { later: number; other: number };
   /** Gives them this leg's camera (one undo step). */
@@ -1339,6 +1339,7 @@ function legBody(team: Team, leg: Leg, index: number, states: LegStates, actions
 function trackStopButton(index: number, actions: ItineraryActions) {
   const button = h("button", { type: "button", class: "track-stop-button", "aria-haspopup": "menu", on: { click: () => {
     const places = actions.trackStops(index);
+    if (typeof places === "string") return showMenu(button, [{ label: "", detail: places, icon: icon("info", 16) }], "Cuts this leg in two", { start: true });
     showMenu(button, [
       ...places.map(({ label, detail, add }): MenuItem => ({ label, detail, icon: icon("place", 18), action: add })),
       { label: "", detail: `Anywhere else: ${previewCovers() ? "stop the preview there, then Add → Stop here; or hold a finger on the track on the map" : "move the play head there, or right-click the track on the map"}.`, icon: icon("info", 16) },

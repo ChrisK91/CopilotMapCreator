@@ -19,7 +19,7 @@ import type { IconName } from "../view/icons";
 import type { CardKind } from "../view/itemCard";
 import { dropUntouched } from "../view/lookField";
 import { savedStyles } from "./style";
-import { makeTrackStop, playheadOnTrack } from "./trackStop";
+import { makeTrackStop, noTrackStop, playheadOnTrack } from "./trackStop";
 
 // What can be added at a moment of the video, and why not: camera moves, waits, detours, camera switches, map looks
 // and points. "Add at 0:27.2" (phones: "Add" in the preview; controller/addMenu.ts) and the map's menu offer them.
@@ -220,6 +220,8 @@ export function trackStopOffer(now: Now): Offer {
   const leg = timelineNow().team(t, now.time).moment.legIndex;
   const share = playheadOnTrack(t, leg, now.time);
   if (share === null) return { adds: [] };
+  const why = noTrackStop(t, leg, share);
+  if (why) return { adds: [], why };
   return { adds: [{ icon: "place", label: "Stop here", detail: "Cuts the GPX track in two; the marker can wait here", run() {
     const made = makeTrackStop(t, leg, share);
     // Just before it gets there: a circle can be added right away.
