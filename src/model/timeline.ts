@@ -49,6 +49,13 @@ export interface Moment {
   turnFrom?: Moment;
   /** The moment the next run starts (set with `turnFrom`): the camera the blend goes to. */
   nextStart?: Moment;
+  /** The share of the move on, instead of `blend`, where it goes on into the next leg (`settle`). */
+  moved?: number;
+  /**
+   * The camera still settles into this run's view ("Whole leg", a fixed place) after a fast leg: from the camera at the
+   * end of the leg before, `share` of the way (0..1; view/scene.ts, `settling`).
+   */
+  settle?: { from: Moment; start: Moment; share: number };
 }
 
 /** Share of a leg's travel time used to move the camera on when the leg has no hold. */

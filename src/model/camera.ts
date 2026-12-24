@@ -381,7 +381,7 @@ function legCamera(index: number, progress: number, legs: Leg[], route: Route, f
     const key = `${run.first}-${run.last}|${view.width}|${view.height}|${view.insetTop}|${view.pitch}|${view.bearing}`;
     let cache = overviewCache.get(route);
     if (!cache) overviewCache.set(route, (cache = new Map()));
-    if (!cache.has(key)) cache.set(key, fitPoints(route.between(from, to), view));
+    if (!cache.has(key)) cache.set(key, keepInView(fitPoints(route.between(from, to), view), route.between(from, to), frame));
     return cache.get(key)!;
   }
   if (mode === "fixed") {
@@ -606,8 +606,16 @@ function shotCamera(shot: CameraShot, route: Route, frame: FrameSize): Camera {
 }
 
 export function cameraAt(moment: Moment, legs: Leg[], route: Route, frame: FrameSize): Camera {
+  if (moment.settle) {
+    // The same move on as before the arrival (below), which goes on into this leg.
+    const { from, start, share } = moment.settle;
+    const [arrived, view] = [cameraAt(from, legs, route, frame), cameraAt({ ...moment, settle: undefined }, legs, route, frame)];
+    const camera = mix(arrived, view, share, frame, turnBetween(cameraAt(start, legs, route, frame).bearing, view.bearing));
+    return arrived.shot ? { ...camera, shot: true } : camera;
+  }
   if (!legs.length || route.isEmpty) return fitPoints(route.points, frame);
   const i = moment.legIndex;
+  const blend = moment.moved ?? moment.blend;
   const run = moment.run ?? { first: i, last: i, t: moment.legT, next: i + 1 < legs.length ? { first: i + 1, last: i + 1 } : null };
   const motion = { zoom: moment.zoom, heading: moment.heading, trail: moment.trail, steady: moment.steady, timing: run.raw !== undefined && run.seconds ? { raw: run.raw, seconds: run.seconds } : undefined };
   const current = legCamera(i, moment.progress, legs, route, frame, run.t, run, motion);
@@ -629,7 +637,7 @@ export function cameraAt(moment: Moment, legs: Leg[], route: Route, frame: Frame
     const away = ease(curve, (moment.pause - (1 - SHOT_MOVE)) / SHOT_MOVE);
     return { ...(next && away > 0 ? mix(view, next, away, frame) : toShot), shot: true };
   }
-  if (moment.blend <= 0 || !next) return current;
+  if (blend <= 0 || !next) return current;
   // Keeps turning the way the blend began (a wobbling heading could flip the short way round).
   const turn = moment.turnFrom && moment.nextStart ? turnBetween(cameraAt(moment.turnFrom, legs, route, frame).bearing, next.bearing) : undefined;
   // From one following camera to the next, keep following the marker and only blend zoom,
@@ -640,7 +648,7 @@ export function cameraAt(moment: Moment, legs: Leg[], route: Route, frame: Frame
   // drift during the blend and jump when the next leg started).
   // (Not while a camera move looks at a place: that view blends to the next leg like any other.)
   if (!current.shot && legMode(legs[i], frame) === "follow" && nextRun && legMode(legs[nextRun.first], frame) === "follow") {
-    const angle = mix(current, { ...next, center: current.center }, moment.blend, frame, turn);
+    const angle = mix(current, { ...next, center: current.center }, blend, frame, turn);
     // Under the speed limit the zoom is one curve across the stop, already on its way to the next leg's.
     if (moment.zoom !== undefined) angle.zoom = moment.zoom;
     if (moment.heading != null && moment.turnsOn) angle.bearing = moment.heading;
@@ -648,7 +656,7 @@ export function cameraAt(moment: Moment, legs: Leg[], route: Route, frame: Frame
   }
   // From a camera move that looks at a place, the whole move on stays free of the marker pull,
   // or it snapped out to the marker as the move began.
-  return current.shot ? { ...mix(current, next, moment.blend, frame, turn), shot: true } : mix(current, next, moment.blend, frame, turn);
+  return current.shot ? { ...mix(current, next, blend, frame, turn), shot: true } : mix(current, next, blend, frame, turn);
 }
 
 /**
@@ -701,26 +709,23 @@ export function turnAbout(camera: Camera, point: LatLng, by: number, frame: Fram
 const EDGE = 64;
 const BOTTOM = 84;
 
+/** Where a point is between the middle of the frame (0) and the edge it must not cross (1; more: outside), clear of the title and caption. */
+export function edgeShare(camera: Camera, point: LatLng, frame: FrameSize): number {
+  const at = project(camera, point, frame);
+  if (!at) return Infinity;
+  const [dx, dy] = at;
+  const [limitTop, limitBottom] = [frame.height / 2 - frame.insetTop * frame.height - EDGE, frame.height / 2 - BOTTOM];
+  return Math.max(Math.abs(dx) / (frame.width / 2 - EDGE), dy < 0 ? -dy / limitTop : dy / limitBottom);
+}
+
 /**
  * Zooms out just enough that every point stays inside the frame, clear of the title
  * and caption. It changes nothing while the points are comfortably in view.
  */
 export function keepInView(camera: Camera, points: LatLng[], frame: FrameSize): Camera {
   if (camera.shot) return camera;
-  const limitX = frame.width / 2 - EDGE;
-  const limitTop = frame.height / 2 - frame.insetTop * frame.height - EDGE;
-  const limitBottom = frame.height / 2 - BOTTOM;
   /** How many times too far out the furthest point is (1 or less: fine). */
-  const need = (zoom: number) => {
-    let most = 0;
-    for (const point of points) {
-      const at = project({ ...camera, zoom }, point, frame);
-      if (!at) return Infinity;
-      const [dx, dy] = at;
-      most = Math.max(most, Math.abs(dx) / limitX, dy < 0 ? -dy / limitTop : dy / limitBottom);
-    }
-    return most;
-  };
+  const need = (zoom: number) => Math.max(0, ...points.map((point) => edgeShare({ ...camera, zoom }, point, frame)));
   const now = need(camera.zoom);
   if (now <= 1) return camera;
   // Flat: one step does it. Tilted: points don't move in proportion, so search the zoom.

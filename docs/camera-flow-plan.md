@@ -21,7 +21,7 @@ Working document for branch `camera-control-improvements`; delete it when all is
 - [x] Batch A
 - [x] Batch B (also: Free 3D turn-with-route bearing flips ~145° in one frame at an out-and-back summit, found during A)
 - [x] Batch C
-- [ ] Smoothness left from B (both older than this branch): a fast leg straight into a close *Whole leg* view without a pause snaps (22-70 levels/s); *Close follow* + *Very steady* wobbles 0.4 levels at sharp bends
+- [x] Smoothness left from B (both older than this branch): a fast leg straight into a close *Whole leg* view without a pause snaps (22-70 levels/s); *Close follow* + *Very steady* wobbles 0.4 levels at sharp bends
 - [x] Batch D
 - [ ] Final review, README
 

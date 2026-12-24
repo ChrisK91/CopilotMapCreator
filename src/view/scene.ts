@@ -1,4 +1,4 @@
-import { fitPoints, legMode, mix, overviewFrame, pixelsPerMeter, project as project2d, sceneCamera, SHOT_MOVE, sightLine, teamsZoomLimit, turnAbout, turnBetween, unproject, wholeZoom, zoomAbout, type Camera, type FrameSize, type TeamState } from "../model/camera";
+import { cameraAt, edgeShare, fitPoints, keepInView, legMode, mix, overviewFrame, pixelsPerMeter, project as project2d, sceneCamera, SHOT_MOVE, sightLine, teamsZoomLimit, turnAbout, turnBetween, unproject, wholeZoom, zoomAbout, type Camera, type FrameSize, type TeamState } from "../model/camera";
 import { cameraAngle, isFree, MAX_PITCH, terrainOn } from "../model/view3d";
 import { globeView, raisedOnGlobe } from "../model/globe";
 import { normalizeLongitude, pathKm, wrappedLongitudeDelta } from "../model/geo";
@@ -10,7 +10,7 @@ import { Route } from "../model/Route";
 import { buildTimeline, formatClock, formatWait, type Timeline } from "../model/clock";
 import { stopById } from "../model/project";
 import type { Aspect, LatLng, Project } from "../model/types";
-import { eventLength, photosLength, type Moment } from "../model/timeline";
+import { eventLength, MOVE_ON, photosLength, type Moment } from "../model/timeline";
 import { mixColors } from "./ink";
 import { FADE_LEVELS, attributionFor, groundOnly, legEnds, videoTheme, pictureData, routeData, stopData, travelerData, type TripData } from "./mapStyle";
 import type { OverlayInfo } from "./overlay";
@@ -198,6 +198,13 @@ function cameraKey(project: Project, part: Part | null): string {
 
 /** Seconds between the samples of a damped camera's time window. */
 const DAMPING_STEP = 0.125;
+/** The steadying's limit (see `calm`): seconds between the moments looked at, and how many seconds around count. */
+const CALM_STEP = 0.125;
+const CALM_SPAN = 1;
+/** How near the edge of the frame the marker may come before the camera steadies less (1: where it would zoom out). */
+const CALM_EDGE = 0.92;
+/** Of a fast leg's move on into a view that stands still, how much of the part before the arrival it leaves out. */
+const SETTLE_LATER = 0.4;
 
 /** How long a meet-up stays highlighted (video seconds). */
 const MEETUP_SECONDS = 2.2;
@@ -297,6 +304,84 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     }
     return { start: before, end: arrive + hold + 1e-6 };
   });
+  /**
+   * From a fast following leg straight into a close view that stands still, there is no time to go in: the marker has
+   * to stay in the picture, and until the last moment it is too far away for that. The move on then goes on into the
+   * leg: from when to when it runs (whole-video time), or null where it ends with the arrival as usual.
+   */
+  const settling = (t: number, last: number): { start: number; begin: number; leaves: number; end: number } | null => once(`settling|${t}|${last}`, () => {
+    const { legs } = teams[t];
+    const route = routes[t];
+    const next = legRuns(project, teams[t])[last + 1];
+    const arrival = timeline.arrivals.find((item) => item.team === t && item.leg === last)!;
+    if (!next || legs[last].shot || arrival.hold >= MOVE_ON || legMode(legs[last], frame) !== "follow" || legMode(legs[next.first], frame) === "follow") return null;
+    // (A part of the video opens on the view as it is.)
+    if (part && ((t === part.team && part.lastLeg === last) || part.start > arrival.at - 1e-3)) return null;
+    const { start, end } = moveOnTimes(t, last, arrival.at);
+    const view = cameraAt(withMotion(timeline.team(t, end).moment, t, end, true), legs, route, frame);
+    /** How many levels too close the view is for the marker at a time. */
+    const tooClose = (time: number) => view.zoom - keepInView(view, [route.pointAt(timeline.team(t, time).moment.progress)], frame).zoom;
+    // When the marker comes into the view: from then on the camera can be there.
+    let [out, there] = [Math.min(start, arrival.at), arrival.at];
+    for (let i = 0; i < 20; i += 1) {
+      const middle = (out + there) / 2;
+      if (tooClose(middle) > 0) out = middle; else there = middle;
+    }
+    // Not all or nothing, so a small change of the trip never changes the whole move.
+    const rush = easeCurve("ease", tooClose(start) / 1.5) * (1 - easeCurve("ease", (arrival.at - there - 0.5) / 0.7));
+    if (!(rush > 0)) return null;
+    const travel = timeline.arrivals.find((item) => item.team === t && item.leg === next.last)!.at - end;
+    return { start, begin: start + (arrival.at - start) * rush * SETTLE_LATER, leaves: end - 2e-6, end: end + rush * Math.min(MOVE_ON - arrival.hold, travel / 2) };
+  });
+  const steadied = (moment: Moment, t: number, at: number, seconds: number, damping: number) => {
+    const half = Math.ceil(damping / DAMPING_STEP);
+    moment.steady = seconds / damping;
+    moment.trail = Array.from({ length: 2 * half + 1 }, (_, i) => timeline.team(t, at + (i - half) * (seconds / half)).moment.progress);
+    return moment;
+  };
+  /**
+   * How many seconds the steadying may average at a time. At a sharp bend the average is far from the marker; the
+   * camera then zoomed out to keep the marker in the picture, and in again after it. Instead it averages less there.
+   * Worked out on a grid, the least around counts, and that is averaged: it comes and goes slowly.
+   */
+  const calm = (t: number, at: number, damping: number): number => {
+    const { legs } = teams[t];
+    const known = once(`calm|${t}`, () => new Map<number, number>());
+    const roomAt = (k: number) => {
+      if (!known.has(k)) {
+        const time = Math.max(0, Math.min(duration, k * CALM_STEP));
+        const moment = { ...timeline.team(t, time).moment, blend: 0, zoom: paceOf(t).zoom(time), ...(turnsWithRoute(legs, frame) ? { heading: paceOf(t).heading(time) } : {}) };
+        const most = paceOf(t).steady(time, damping);
+        const marker = routes[t].pointAt(moment.progress);
+        const share = (seconds: number) => {
+          const camera = cameraAt(steadied({ ...moment }, t, time, seconds, damping), legs, routes[t], frame);
+          return camera.shot ? 0 : edgeShare(camera, marker, frame);
+        };
+        let seconds = damping;
+        if (most > 0 && legMode(legs[moment.legIndex], frame) === "follow" && share(most) > CALM_EDGE) {
+          // (Where the marker's own position is near the edge, averaging less doesn't help.)
+          const edge = Math.max(CALM_EDGE, share(0) + 0.05);
+          let [fits, far] = [0, most];
+          for (let i = 0; i < 6; i += 1) {
+            const middle = (fits + far) / 2;
+            if (share(middle) <= edge) fits = middle; else far = middle;
+          }
+          seconds = share(most) <= edge ? damping : fits;
+        }
+        known.set(k, seconds);
+      }
+      return known.get(k)!;
+    };
+    const around = Math.round(CALM_SPAN / CALM_STEP);
+    const least = (k: number) => Math.min(...Array.from({ length: 2 * around + 1 }, (_, i) => roomAt(k + i - around)));
+    let [sum, weights] = [0, 0];
+    for (let k = Math.ceil((at - CALM_SPAN) / CALM_STEP); k * CALM_STEP <= at + CALM_SPAN; k += 1) {
+      const weight = 1 + Math.cos((Math.PI * (k * CALM_STEP - at)) / CALM_SPAN);
+      sum += least(k) * weight;
+      weights += weight;
+    }
+    return sum / weights;
+  };
   const withMotion = (moment: Moment, t: number, at: number, edge = false): Moment => {
     const { legs } = teams[t];
     const route = routes[t];
@@ -305,10 +390,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     if (damping > 0) {
       // Where the marker is from `damping` seconds before to after (fewer near a stop where the camera holds): the
       // camera aims at their average. Dense enough that tight bends don't alias into a slow sway (every 1/8 s).
-      const seconds = paceOf(t).steady(at, damping);
-      const half = Math.ceil(damping / DAMPING_STEP);
-      moment.steady = seconds / damping;
-      moment.trail = Array.from({ length: 2 * half + 1 }, (_, i) => timeline.team(t, at + (i - half) * (seconds / half)).moment.progress);
+      steadied(moment, t, at, Math.min(paceOf(t).steady(at, damping), calm(t, at, damping)), damping);
     }
     const turns = turnsWithRoute(legs, frame);
     const limited = (frame.camera?.maxSpeed ?? 0) > 0;
@@ -320,6 +402,18 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       const { start, end } = moveOnTimes(t, moment.run.last, at);
       moment.nextStart = withMotion(timeline.team(t, end).moment, t, end, true);
       if (turns && moment.blend > 0) moment.turnFrom = withMotion(timeline.team(t, start).moment, t, start, true);
+    }
+    if (edge || !moment.run) return moment;
+    /** How far the move on is by now, and how it speeds up and slows down. */
+    const shareOf = ({ begin, end }: { begin: number; end: number }, last: number) =>
+      easeCurve(legs[last].curve ?? video.camera.blendCurve, (at - begin) / (end - begin));
+    const ahead = moment.run.next && (moment.blend > 0 || moment.pause !== undefined) ? settling(t, moment.run.last) : null;
+    if (ahead) moment.moved = shareOf(ahead, moment.run.last);
+    const before = moment.run.first - 1;
+    const settled = before >= 0 ? settling(t, before) : null;
+    if (settled && at < settled.end) {
+      const momentOf = (time: number) => withMotion(timeline.team(t, time).moment, t, time, true);
+      moment.settle = { from: { ...momentOf(settled.leaves), blend: 0 }, start: momentOf(settled.start), share: shareOf(settled, before) };
     }
     return moment;
   };

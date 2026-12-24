@@ -341,3 +341,50 @@ describe("title cards in a part", () => {
     expect(plain.end - plain.start).toBeCloseTo(length, 6);
   });
 });
+
+describe("nothing to snap or breathe for", () => {
+  const zooms = (t: ReturnType<typeof trip>) => {
+    const list = t.sweep(0, t.duration, 1 / 30).map(({ frame }) => frame.camera.zoom);
+    const rates = list.slice(1).map((zoom, i) => 30 * (zoom - list[i]));
+    return { list, fastest: Math.max(...rates.map(Math.abs)), kink: Math.max(...rates.slice(1).map((rate, i) => Math.abs(rate - rates[i]))) };
+  };
+  /** A flight of 4 s straight into a short drive. */
+  const landing = (easing: Leg["easing"], hold: number, camera: Leg["camera"] = "overview") => {
+    const project = demo("solo");
+    const team = project.teams[0];
+    team.stopIds = team.stopIds.slice(0, 3);
+    team.stopIds.forEach((id, i) => Object.assign(project.stops.find((stop) => stop.id === id)!, [{ lat: 25.25, lng: 55.36 }, { lat: -4.67, lng: 55.52 }, { lat: -4.62, lng: 55.45 }][i]));
+    const plain = { autoDuration: false, zoom: null, keys: [], waits: [], cameraStops: [], shot: null, event: "" };
+    team.legs = [Object.assign(team.legs[0], plain, { mode: "flight", duration: 4, easing, hold, camera: "follow" }), Object.assign(team.legs[1], plain, { mode: "road", duration: 5, hold: 0, camera })];
+    Object.assign(project.video, { intro: 0, outro: 0 });
+    Object.assign(project.video.camera, { zoom: 10, lookAhead: 0, offsetX: 0, offsetY: 0, maxSpeed: 480 });
+    return trip(project);
+  };
+
+  it("a fast leg straight into a close whole leg goes on moving in as that leg begins", () => {
+    for (const easing of ["linear", "ease"] as const) for (const hold of [0, 1]) {
+      const t = landing(easing, hold);
+      const { list, fastest, kink } = zooms(t);
+      expect(fastest, `${easing}, ${hold} s`).toBeLessThan(9);
+      expect(kink, `${easing}, ${hold} s`).toBeLessThan(4);
+      // It is there after two seconds, and stands still from then on.
+      const after = list.slice(Math.round(30 * (4 + Math.max(hold, 2) + 0.1)));
+      expect(Math.max(...after) - Math.min(...after)).toBeLessThan(1e-6);
+    }
+  });
+
+  it("a very steady camera doesn't zoom out at sharp bends", () => {
+    const corners = Array.from({ length: 601 }, (_, i): LatLng => [47 + (i * 0.05) / 600, 11 + 0.4 * (Math.abs(((i / 200) % 1) - 0.5) * 4 - 1)]);
+    const make = (damping: number) => {
+      const project = serpentine(corners, { duration: 16 });
+      Object.assign(project.stops.find((stop) => stop.id === project.teams[0].stopIds[0])!, { lat: corners[0][0], lng: corners[0][1] });
+      Object.assign(project.stops.find((stop) => stop.id === project.teams[0].stopIds[1])!, { lat: corners[600][0], lng: corners[600][1] });
+      applyPreset(project.video, CAMERA_PRESETS.find((preset) => preset.id === "close")!);
+      Object.assign(project.video, { aspect: "9:16" });
+      project.video.camera.damping = damping;
+      return zooms(trip(project)).list;
+    };
+    const [plain, steady] = [make(0), make(2.5)];
+    expect(Math.max(...plain.map((zoom, i) => Math.abs(zoom - steady[i])))).toBeLessThan(0.1);
+  });
+});
