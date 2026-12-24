@@ -10,7 +10,7 @@ import { signed, timedAwards } from "../model/points";
 import { legAtTime, legSpans } from "../model/timelineEdit";
 import type { Project } from "../model/types";
 import { endingSeconds } from "../model/ending";
-import { lookChangeOf, lookWords } from "../model/looks";
+import { lookShown, lookWords } from "../model/looks";
 
 // The marks on the editor's timeline as plain data: what each is, where it sits on the track and
 // in the video, and what it says. Desktop and phone draw the same list; no DOM here.
@@ -225,7 +225,7 @@ export function timelineMarks(project: Project, t: number, timeline: Timeline): 
 
   // The map's look from a moment on; its length is the change.
   for (const [k, item] of project.video.lookMoments.entries()) {
-    const seconds = Math.min(lookChangeOf(item, project.video).seconds, (project.video.lookMoments[k + 1]?.at ?? Infinity) - item.at);
+    const seconds = lookShown(project, item) - item.at;
     const title = item.look === null ? "Back to the legs' looks" : `Map look · ${lookWords(project, item.look)}`;
     const detail = `From ${videoClock(item.at, true)} · ${seconds ? `fades in ${secs(seconds)}` : "at once"}`;
     add("look", item.at, seconds, legAt(item.at), title, detail, `${title} · ${detail}`, { id: `look:${k}` });

@@ -45,7 +45,10 @@ export function setupLookMoments(actions: LookActions, timeline: () => Timeline)
         changed();
         (list.querySelector<HTMLElement>(".look-row input") ?? $("#add-button")).focus({ preventScroll: true });
       })), fold);
-    return { element, refresh: () => { when.setValue(item.at); look.refresh(); fold.refresh(); } };
+    // One at the very start is simply there.
+    const refresh = () => { when.setValue(item.at); look.refresh(); fold.refresh(); fold.hidden = item.at <= 0; };
+    refresh();
+    return { element, refresh };
   }
 
   const hint = h("p", { class: "hint" });
@@ -100,7 +103,7 @@ export function setupLookMoments(actions: LookActions, timeline: () => Timeline)
   const look = lookSelect({ label: "Map look of the night", none: null, plain: true, get: () => night().look, set: (id) => { night().look = id; changed(); } }, actions);
   const value = h("span", { class: "more-value" });
   const said = h("p", { class: "hint", role: "status" });
-  const fold = h("details", { class: "more", id: "night-more" }, h("summary", {}, "Night ", value),
+  const fold = h("details", { class: "more", id: "night-more" }, h("summary", {}, "Hours & look ", value),
     h("div", { class: "field" }, h("span", { class: "field-label" }, "Hours"), h("span", { class: "night-hours" }, from, h("span", {}, "to"), until)),
     h("div", { class: "field field-row" }, h("span", { class: "field-label" }, "Map look"), look));
   $("#night-field").append(h("label", { class: "switch" }, box, h("span", {}, "Night look after dark")), said, fold);
@@ -113,7 +116,7 @@ export function setupLookMoments(actions: LookActions, timeline: () => Timeline)
     from.value = formatClock(state.from);
     until.value = formatClock(state.until);
     look.refresh();
-    value.textContent = `${lookWords(trip, state.look)} · ${formatClock(state.from)}–${formatClock(state.until)}`;
+    value.textContent = `${formatClock(state.from)}–${formatClock(state.until)} · ${lookWords(trip, state.look)}`;
     // Without a night to show the switch would seem broken.
     said.textContent = !state.on || trip.timing.mode !== "clock" || !trip.teams.some((team) => team.legs.length) ? ""
       : noMap(trip.video) ? "It doesn't show: the video has no map (Export → Layers)."

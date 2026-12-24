@@ -6,6 +6,7 @@ import { createTeam, lostLooks, readProject, serializeProject } from "../../../s
 import { videoParts } from "../../../src/model/parts";
 import { syncRun } from "../../../src/model/runs";
 import { themeFromPreset } from "../../../src/model/themes";
+import { dropUntouched } from "../../../src/view/lookField";
 import { straightTrip } from "../../fixtures/trip";
 import { trip } from "../helpers/frames";
 
@@ -196,6 +197,17 @@ describe("looks in the project", () => {
     removeLook(project, "rail");
     expect([team.legs[1].look, project.video.endLook, project.looks.length]).toEqual([null, null, MAX_LOOKS - 1]);
     expect([project.video.lookMoments[0].look, project.video.night.on]).toEqual([MAIN_LOOK, false]);
+  });
+
+  it("two in the same style have names of their own; one with a name given to it stays, also unused", () => {
+    const { project } = looksTrip([null]);
+    project.looks = [];
+    const changed = { ...themeFromPreset("mono", project.theme.detail), land: "#123456" };
+    expect([addLook(project, "Mono", changed)!.name, addLook(project, "Mono", themeFromPreset("mono", project.theme.detail))!.name]).toEqual(["Mono", "Mono 2"]);
+    const tidy = () => { dropUntouched({ project: () => project, savedStyles: () => [] }); return project.looks.map((look) => look.name); };
+    expect(tidy(), "a style as it is goes, a changed one stays").toEqual(["Mono"]);
+    addLook(project, "Mono", themeFromPreset("mono", project.theme.detail))!.name = "Evening";
+    expect(tidy()).toEqual(["Mono", "Evening"]);
   });
 
   it("belong to the whole way of legs joined at bend points", () => {

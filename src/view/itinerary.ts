@@ -1168,7 +1168,7 @@ function drawLegFlag(flag: HTMLElement, leg: Leg, index: number, states: LegStat
   const rest = pills.length - shown.length;
   flag.className = `leg-flag${busy ? " is-busy" : ""}${warn ? " is-warn" : ""}`;
   flag.replaceChildren(...shown.map((pill) => h("span", { class: `leg-pill leg-pill-${pill.kind}${pill.warn ? " is-warn" : ""}` },
-    ...(pill.glyph ? [icon(pill.glyph, 14)] : []), pill.text)),
+    ...(pill.glyph ? [icon(pill.glyph, 14)] : []), h("span", { class: "leg-pill-text" }, pill.text))),
   ...(rest ? [h("span", { class: "leg-pill leg-pill-more" }, `+${rest}`)] : []));
   const said = pills.map((pill) => pill.said).join(", ");
   flag.title = said;

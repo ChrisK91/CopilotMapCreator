@@ -43,8 +43,18 @@ test("a leg's look fades in as it starts: colors, satellite pictures only near t
 
 test("a leg gets a look from its card; Map style changes that look alone; trying others leaves none behind", async ({ app: page }) => {
   await loadProject(page, serializeProject(demo("solo")));
+  // The map shows a leg's look on its card, also after the look of a moment was picked.
+  await addHere(page, /^Map look/);
+  await page.locator(".popover").getByRole("menuitem", { name: /^Mono/ }).click();
+  await page.click("#tab-route");
   const leg = await openLeg(page, 1);
   const select = leg.locator(".leg-look select");
+  await select.selectOption({ label: "Blueprint" });
+  await expect.poll(async () => countPixels(page, await page.locator(".map-stage").screenshot(), "b > r + 50 && r < 40 && b < 120"), "the map shows the leg's look").toBeGreaterThan(100_000);
+  await leg.locator(".leg-look .inherit-back").first().click();
+  await page.click("#tab-video");
+  await page.getByRole("button", { name: "Remove map look 1" }).click();
+  await page.click("#tab-route");
   await expect(select).toHaveClass(/is-inherited/);
   await expect(leg.locator(".look-change")).toBeHidden();
   await expect(page.locator(".look-bar")).toHaveCount(0);
@@ -92,6 +102,7 @@ test("a look from a moment on: added at the play head, moved in the close-up, ke
   const project = demo("solo");
   project.video.lookChange.seconds = 1;
   project.video.outro = 1;
+  project.video.endLook = "main";
   const { intro } = project.video;
   const total = intro + 4 * project.teams[0].legs.length + 1;
   const to = (seconds: number) => stageIdle(page, () => scrubTo(page, (seconds / total) * 1000));
@@ -108,8 +119,14 @@ test("a look from a moment on: added at the play head, moved in the close-up, ke
   await expect(rows).toHaveCount(1);
   await expect(rows).toHaveClass(/is-picked/);
   await expect(marks).toHaveCount(1);
-  await to(intro + 8);
+  // It holds until the ending, which has a look of its own.
+  const [end, bar] = await looks.evaluate((lane) => [lane.querySelector(".look-hold")!.getBoundingClientRect().right, lane.getBoundingClientRect()] as const);
+  expect(Math.abs(end - bar.left - ((total - 1) / total) * bar.width)).toBeLessThan(2);
+  // The picture goes on to where it has faded in, and Add still finds it there.
   await expect(page.locator("#stage")).toHaveAttribute("data-look", "0.00 1.00");
+  await expect((await addHere(page)).getByRole("menuitem", { name: /^Map look/ })).toContainText("Here already");
+  await page.keyboard.press("Escape");
+  await to(intro + 8);
   // Back to the legs' looks, at once; its row says so and has the seconds.
   await to(intro + 10);
   await addHere(page, /^Map look/);
@@ -161,7 +178,7 @@ test("night look after dark: one switch on the trip clock, its hours and its loo
   await page.locator("#timing-section > summary").click();
   await expect(page.locator("#night-more")).toBeHidden();
   await page.getByText("Night look after dark").click();
-  await expect(page.locator("#night-more .more-value")).toHaveText("Night · 20:00–06:00");
+  await expect(page.locator("#night-more .more-value")).toHaveText("20:00–06:00 · Night");
   await expect(page.locator('[data-summary="timing"]')).toHaveText("Trip clock · night look");
   const night = page.locator("#timeline .look-hold.is-night");
   await expect(night).toHaveCount(1);

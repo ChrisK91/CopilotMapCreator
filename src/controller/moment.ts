@@ -3,7 +3,7 @@ import { buildTimeline } from "../model/clock";
 import { cameraTeam, insertKey, moveSpot, waitSpot, type MoveSpot, type WaitSpot } from "../model/cameraKeys";
 import { insertStop, newOrbit, replaceShot, STOP_FLY, STOP_HOLD, stopSpot, timedStops, ZOOM_STOP, type StopSpot } from "../model/cameraStops";
 import { followAt, tidySwitches } from "../model/follow";
-import { LOOKS_APART, lookIn, lookPlan, lookWords, MAIN_LOOK, MAX_LOOK_MOMENTS, noMap } from "../model/looks";
+import { LOOKS_APART, lookIn, lookPlan, lookShown, lookWords, MAIN_LOOK, MAX_LOOK_MOMENTS, noMap } from "../model/looks";
 import type { Part } from "../model/parts";
 import type { PictureView } from "../model/playhead";
 import { MAX_AWARDS, timedAwards } from "../model/points";
@@ -223,7 +223,8 @@ export function looksHere(now: Now) {
   const { project } = store;
   const { video } = project;
   if (noMap(video)) return null;
-  const here = video.lookMoments.find((item) => Math.abs(item.at - now.time) < LOOKS_APART) ?? null;
+  // One that is on just now, or has just faded in: the play head goes there when it is added.
+  const here = video.lookMoments.find((item) => Math.abs(item.at - now.time) < LOOKS_APART) ?? video.lookMoments.find((item) => Math.abs(lookShown(project, item) - now.time) < 0.1) ?? null;
   const before = video.lookMoments.filter((item) => item !== here && item.at < now.time).at(-1) ?? null;
   const timeline = timelineNow();
   const legs = lookPlan({ ...project, video: { ...video, lookMoments: [] } }, timeline, video);
@@ -236,7 +237,7 @@ export function looksHere(now: Now) {
     why: phaseOf(now) === "outro" && video.endLook ? "Map look: the ending has its own (Video tab)." : !here && video.lookMoments.length >= MAX_LOOK_MOMENTS ? `The video already has ${MAX_LOOK_MOMENTS} map looks.` : undefined,
   };
 }
-/** From this moment the map shows a look (null: back to those of the legs); the one that is there changes. */
+/** From this moment the map shows a look (null: back to those of the legs); the one that is there changes. Shown once it has faded in. */
 export function lookFrom(now: Now, look: string | null): Item {
   const { lookMoments } = store.project.video;
   let item = looksHere(now)?.here;
@@ -249,7 +250,7 @@ export function lookFrom(now: Now, look: string | null): Item {
   // Trying one style after another leaves none behind.
   dropUntouched(looks);
   changed();
-  return { team: store.activeTeam, leg: 0, kind: "look", index: lookMoments.indexOf(item), time: now.time };
+  return { team: store.activeTeam, leg: 0, kind: "look", index: lookMoments.indexOf(item), time: lookShown(store.project, item) + 0.02 };
 }
 export function dropLook(now: Now) {
   const here = looksHere(now)?.here;

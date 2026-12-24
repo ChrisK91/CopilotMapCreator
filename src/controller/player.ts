@@ -23,7 +23,7 @@ import { renderExportsPanel } from "../view/exportsPanel";
 import { openAddMenu } from "./addMenu";
 import type { Now } from "./moment";
 import { setupPhoneCard } from "./phoneCard";
-import { barPick, drawPick, pickOnBar } from "../view/timelineBar";
+import { barPick, drawPick, markIndex, pickOnBar } from "../view/timelineBar";
 
 /** The timeline's Watch: play the video from a moment (whole-video seconds in `detail`). */
 export const WATCH_EVENT = "timeline-watch";
@@ -238,7 +238,7 @@ export function setupPlayer() {
     edit(step) {
       close(false);
       const { mark } = step;
-      document.dispatchEvent(new CustomEvent(PICK_EVENT, { detail: { team: barPick()?.team ?? store.activeTeam, leg: mark?.leg ?? step.leg ?? 0, kind: mark?.kind ?? null, index: mark?.index ?? (mark?.kind === "look" ? Number(mark.id.split(":")[1]) : 0), time: step.time, focus: true } }));
+      document.dispatchEvent(new CustomEvent(PICK_EVENT, { detail: { team: barPick()?.team ?? store.activeTeam, leg: mark?.leg ?? step.leg ?? 0, kind: mark?.kind ?? null, index: (mark && markIndex(mark)) ?? 0, time: step.time, focus: true } }));
     },
     resized: () => { if (!player.hidden) layout(); },
   });
@@ -588,7 +588,7 @@ export function setupPlayer() {
   const gapsNote = (gaps: TileGaps, what: "video" | "image" | "pictures") => {
     const missing = gaps.text(videoClock);
     if (!missing) return "";
-    return ` Not everything loaded: ${missing}. The ${what} may show gaps there: ${what === "video" ? "watch it" : "look closely"}, and if it does, wait a few minutes and ${what === "video" ? "export" : "save"} again.`;
+    return ` Not everything loaded: ${missing}. The ${what} may show gaps there: ${what === "video" ? "watch it" : "look closely"}, and if ${what === "pictures" ? "they do" : "it does"}, wait a few minutes and ${what === "video" ? "export" : "save"} again.`;
   };
 
   /** Exports the whole video or the previewed part, or a list of parts or teams one after another. */

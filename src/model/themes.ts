@@ -86,7 +86,7 @@ export const LAYERS: Record<LayerId, LayerInfo> = {
   heightColors: { label: "Height colors", group: "Land & water", zoomRange: [0, 10], colorLabel: "Lowlands", hint: "Colors the land by its height. The color above is the lowlands; a lower summit height suits hills. Elevation data from Mapzen / AWS Open Data." },
   hillshade: { label: "Hill shading", group: "Land & water", zoomRange: [0, 10], hint: "Elevation data from Mapzen / AWS Open Data." },
   contours: { label: "Contour lines", group: "Land & water", zoomRange: [9, 15], hint: "Lines of equal height: every 200 m, and down to every 10 m close up. Closer suits hills and flat country." },
-  satellite: { label: "Satellite pictures", group: "Land & water", zoomRange: [0, 10], colorLabel: "Names on them", hint: "The street map lies under them: it shows close up, where the pictures get blurry, and wherever one is missing. The color above is the names on them." },
+  satellite: { label: "Satellite pictures", group: "Land & water", zoomRange: [0, 10], colorLabel: "Names on them", hint: "The street map lies under them: it shows close up, where the pictures get blurry, and wherever one is missing. The color above is for the names on them." },
   roadsMajor: { label: "Main roads", group: "Roads & railways", zoomRange: [3, 12] },
   roadsMinor: { label: "Small roads", group: "Roads & railways", zoomRange: [9, 16] },
   paths: { label: "Paths & trails", group: "Roads & railways", zoomRange: [12, 17], hint: "Footpaths and cycle paths. Only close up." },

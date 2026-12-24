@@ -4,7 +4,7 @@ import { legMode, legZoom, zoomAlong } from "../model/camera";
 import { moveSpan } from "../model/cameraKeys";
 import { pace } from "../model/cameraTracks";
 import { zoomName } from "../model/cameraPresets";
-import { lookChangeOf, lookWords } from "../model/looks";
+import { lookShown, lookWords } from "../model/looks";
 import { itemMoments } from "../model/itemMoment";
 import { stopById } from "../model/project";
 import type { Route } from "../model/Route";
@@ -244,7 +244,7 @@ export function legView(project: Project, timeline: Timeline, routes: Route[], t
       if (over <= start + 1e-6 || item.at >= end - 1e-6) return [];
       const text = lookWords(project, item.look);
       return [{ id: `look:${index}`, kind: "look", pick: { kind: "look", index }, start: Math.max(item.at, start), end: over,
-        show: Math.min(over, item.at + lookChangeOf(item, project.video).seconds) + 0.02, text,
+        show: lookShown(project, item) + 0.02, text,
         // Like a camera switch it is moved where it happens; before the leg it can only be picked.
         ...(item.at >= start - 1e-6 || shown ? { drag: { kind: "look" as const, index }, grips: [] } : {}),
         title: item.look === null ? `Back to the legs' looks from ${videoClock(item.at, true)}` : `Map look ${text} from ${videoClock(item.at, true)}` }];

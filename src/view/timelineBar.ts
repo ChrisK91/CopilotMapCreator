@@ -247,7 +247,7 @@ export function renderTimeline(root: HTMLElement, project: Project, active: numb
         button("Previous mark", "chevron_left", { class: "timeline-step", "data-step": "-1", on: { click: () => go(-1) } }),
         button("Next mark", "chevron_right", { class: "timeline-step", "data-step": "1", on: { click: () => go(1) } }),
         button(kind === "follow" ? "Edit who the camera follows (Video tab)" : kind === "look" ? "Edit the map look (Video tab)" : `Edit in the leg${leadTo(leg) ? ` to ${leadTo(leg)}` : ""}`, "edit",
-          { class: "button button-small timeline-edit", on: { click: () => actions.edit(active, leg, kind, item.mark?.index) } }, "Edit"),
+          { class: "button button-small timeline-edit", on: { click: () => actions.edit(active, leg, kind, item.mark && markIndex(item.mark)) } }, "Edit"),
         button(`Watch from ${videoClock(time)} in the video`, "play_arrow",
           { class: "button button-small button-light timeline-watch", on: { click: () => actions.watch(time) } }, "Watch")));
     detail.hidden = false;
@@ -432,12 +432,14 @@ function lengthHandle(project: Project, item: LengthItem, name: string, track: H
   });
 }
 
+/** The number of a mark's item: on its leg, or in the video's list (a camera switch, a map look). */
+export const markIndex = (mark: TimelineMark) => mark.index ?? (mark.kind === "follow" || mark.kind === "look" ? Number(mark.id.split(":")[1]) : undefined);
 /** The second of the video that shows what a mark does: a move at its point, a detour while it stays, a look once it is there. */
 export const markMoment = (mark: TimelineMark) => mark.time + (mark.kind === "move" ? 0 : mark.kind === "look" ? mark.length + 0.02 : (mark.flyIn ?? 0) * mark.length + 0.02);
 
 /** The panel's card (or field) a mark belongs to, if it has one. */
 export const markItem = (mark: TimelineMark) => (DETOUR_KINDS.includes(mark.kind) ? itemId("detour", mark.index ?? 0)
-  : mark.kind === "move" || mark.kind === "wait" ? itemId(mark.kind, mark.index ?? 0) : mark.kind === "event" ? itemId("event", 0) : mark.kind === "follow" || mark.kind === "look" ? itemId(mark.kind, Number(mark.id.split(":")[1])) : undefined);
+  : mark.kind === "move" || mark.kind === "wait" ? itemId(mark.kind, mark.index ?? 0) : mark.kind === "event" ? itemId("event", 0) : mark.kind === "follow" || mark.kind === "look" ? itemId(mark.kind, markIndex(mark)!) : undefined);
 /** Computers: the mark of the picked item on legs `first` to `last` (none: `null`), the same one as the open card and in the close-up. */
 export function markPicked(root: HTMLElement, first: number, last: number, item: string | null) {
   marked = { first, last, item };
@@ -462,16 +464,18 @@ const waitStripe = (mark: TimelineMark) => h("span", {
 /** How long looks hold, as thin lines in the Look lane in the colors of their maps: those of moments, and the nights they don't cover. */
 function lookHolds(project: Project, timeline: Timeline) {
   const { duration } = timeline;
-  const { lookMoments, night, layers } = project.video;
+  const { lookMoments, night, layers, endLook } = project.video;
   if (noMap({ layers })) return [];
+  // The ending's own look lies over all of them.
+  const last = duration - (endLook ? endingSeconds(project) : 0);
   const line = (from: number, until: number, id: string | null, name: string, title: string) => {
     const { land, water } = swatchOf(lookById(project, id)?.theme ?? project.theme);
-    return h("span", { class: `look-hold ${name}`, style: `left: ${(from / duration) * 100}%; width: ${(Math.max(0, Math.min(duration, until) - from) / duration) * 100}%; --land: ${land}; --water: ${water}`, title });
+    return h("span", { class: `look-hold ${name}`, style: `left: ${(from / duration) * 100}%; width: ${(Math.max(0, Math.min(last, until) - from) / duration) * 100}%; --land: ${land}; --water: ${water}`, title });
   };
   const nights = lookById(project, night.look) ? nightTimes(project, timeline) : [];
   return [
-    ...nights.map(({ from, until }) => line(from, until, night.look, "is-night", `Night look ${lookWords(project, night.look)} · ${formatClock(night.from)} to ${formatClock(night.until)}`)),
-    ...lookMoments.flatMap((item, k) => (item.look === null || item.at >= duration ? [] : [line(item.at, lookMoments[k + 1]?.at ?? duration, item.look, "is-moment", `Map look ${lookWords(project, item.look)}`)])),
+    ...nights.filter(({ from }) => from < last).map(({ from, until }) => line(from, until, night.look, "is-night", `Night look ${lookWords(project, night.look)} · ${formatClock(night.from)} to ${formatClock(night.until)}`)),
+    ...lookMoments.flatMap((item, k) => (item.look === null || item.at >= last ? [] : [line(item.at, lookMoments[k + 1]?.at ?? duration, item.look, "is-moment", `Map look ${lookWords(project, item.look)}`)])),
   ];
 }
 

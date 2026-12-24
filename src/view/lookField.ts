@@ -1,4 +1,4 @@
-import { addLook, isUsed, lookById, lookChangeOf, MAIN_LOOK, MAX_LOOKS, MAX_LOOK_OFFSET, MAX_LOOK_SECONDS } from "../model/looks";
+import { addLook, isAutoName, isUsed, lookById, lookChangeOf, MAIN_LOOK, MAX_LOOKS, MAX_LOOK_OFFSET, MAX_LOOK_SECONDS } from "../model/looks";
 import { nameOf, PRESETS, themeFromPreset } from "../model/themes";
 import type { Leg, LookChange, LookMoment, MapTheme, Project } from "../model/types";
 import { CURVE_INFO, curveChip } from "./curvePicker";
@@ -29,10 +29,10 @@ export function styleTheme(project: Project, saved: { name: string; theme: MapTh
 /** Whether a theme is a style as it is, not changed. */
 export const isStyle = (project: Project, saved: { name: string; theme: MapTheme }[], key: string, theme: MapTheme) => JSON.stringify(theme) === JSON.stringify(styleTheme(project, saved, key));
 
-/** Takes looks away that nothing shows and nobody has changed: trying one style after another leaves none behind. */
+/** Takes looks away that nothing shows and nobody has changed or renamed: trying one style after another leaves none behind. */
 export function dropUntouched({ project, savedStyles }: LookActions) {
   const trip = project();
-  trip.looks = trip.looks.filter((look) => isUsed(trip, look.id) || !isStyle(trip, savedStyles(), look.theme.preset, look.theme));
+  trip.looks = trip.looks.filter((look) => isUsed(trip, look.id) || !isAutoName(look.name, look.theme) || !isStyle(trip, savedStyles(), look.theme.preset, look.theme));
 }
 
 /** The id of what was picked: a look's own, or that of the look a style ("style:…") becomes; null: none, or no room for another look. */

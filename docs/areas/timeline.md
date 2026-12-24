@@ -103,7 +103,7 @@ The dock under the picture (play, time, *Map | Video*) and the timeline in it (`
 
 - `controller/moment.ts` has the rules, the same on every screen: `moveOffer`, `waitOffer`, `detourOffer`, `followHere` and `pointsHere` give what can be added at a moment, what is there already, or why not (`reasons` says each once). `controller/addMenu.ts` makes the menu of it.
 - Its times are the play head's (`says` in `controller/player.ts`): seconds of the whole video, also in a part, or the time of day on the trip clock. Undo and opening a trip close the menu (`closeMenuOf`): its offers belong to the project before.
-- Adding sends `PICK_EVENT` with the new item: the editor opens its card (in a phone's preview it picks it on the bar), and its team when that is another one. Camera switches and points have no card there: the menu has a list of teams and a small panel. A map look is picked from a list too, and then opens its row in the Video tab (a phone: its card).
+- Adding sends `PICK_EVENT` with the new item: the editor opens its card (in a phone's preview it picks it on the bar), and its team when that is another one. Camera switches and points have no card there: the menu has a list of teams and a small panel. A map look is picked from a list too, and then opens its row in the Video tab (a phone: its card), with the play head where it has faded in (`lookShown`); `looksHere` finds it there as well.
 - "What you see" is the picture that shows (`pictureView` in `model/playhead.ts`): the map inside the video's frame, or the video. **Hold this view** and the cards' **Use this view** take it. A new camera move takes the video's zoom at that moment instead, so nothing jumps.
 
 ### Phones

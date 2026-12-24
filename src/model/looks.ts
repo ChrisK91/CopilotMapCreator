@@ -2,7 +2,7 @@ import { DAY, type Timeline } from "./clock";
 import { ease } from "./easing";
 import { endingSeconds } from "./ending";
 import { followAt } from "./follow";
-import { nameOf } from "./themes";
+import { nameOf, PRESETS } from "./themes";
 import type { Easing, Leg, LookChange, LookMoment, MapLook, MapTheme, NightLook, Project, VideoSettings } from "./types";
 
 // Map looks that change during the video. The video has one look (`project.theme`) and up to four more
@@ -32,6 +32,12 @@ export const lookWords = (project: Pick<Project, "looks" | "theme">, id: string 
 
 /** How the map goes over to the look of a leg or a moment: its own values, else the video's. */
 export const lookChangeOf = (leg: Pick<Leg | LookMoment, "lookChange"> | undefined, video: Pick<VideoSettings, "lookChange">): LookChange => ({ ...video.lookChange, ...leg?.lookChange });
+
+/** The second a moment's look has faded in (when the next one begins, at the latest): the picture that shows it. One at the very start is there at once. */
+export function lookShown({ video }: Pick<Project, "video">, item: LookMoment): number {
+  const next = video.lookMoments.reduce((until, { at }) => (at > item.at ? Math.min(until, at) : until), Infinity);
+  return item.at <= 0 ? 0 : Math.min(next, item.at + lookChangeOf(item, video).seconds);
+}
 
 /** The legs (team and number) that show a look. */
 export const legsWith = (project: Pick<Project, "teams">, id: string) =>
@@ -234,6 +240,16 @@ export function removeLook(project: Project, id: string) {
   if (video.endLook === id) video.endLook = null;
 }
 
+/** Whether a look is still called after its style ("Pop", or "Pop 2" next to another one). */
+export const isAutoName = (name: string, theme: MapTheme) => [nameOf(theme), PRESETS[theme.preset]?.label].some((auto) => name === auto || (auto !== undefined && name.startsWith(`${auto} `) && /^\d+$/.test(name.slice(auto.length + 1))));
+/** A name no other look has: "Pop", then "Pop 2". */
+export function freeName(project: Pick<Project, "looks">, name: string, own?: MapLook): string {
+  const taken = new Set(project.looks.filter((look) => look !== own).map((look) => look.name));
+  let free = name;
+  for (let number = 2; taken.has(free); number += 1) free = `${name} ${number}`;
+  return free;
+}
+
 /** Adds a look, or finds the same one that is there already. Null: there are as many as a video can have. */
 export function addLook(project: Project, name: string, theme: MapTheme): MapLook | null {
   const same = project.looks.find((look) => JSON.stringify(look.theme) === JSON.stringify(theme));
@@ -242,7 +258,7 @@ export function addLook(project: Project, name: string, theme: MapTheme): MapLoo
   const taken = new Set(project.looks.map((look) => look.id));
   let number = 1;
   while (taken.has(`look${number}`)) number += 1;
-  const look = { id: `look${number}`, name, theme };
+  const look = { id: `look${number}`, name: freeName(project, name), theme };
   project.looks.push(look);
   return look;
 }

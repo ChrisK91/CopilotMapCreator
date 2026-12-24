@@ -78,6 +78,7 @@ CLAUDE.md (section 3) keeps only the general lessons; these are the area-specifi
 - **After a drag that began on something over the map, the browser sends a click to what is around both ends**, often the map's own container: MapLibre then takes it as a click on empty map and the leg closes. Drop it (`dropNextClick`).
 - **Out and back on the same road, the nearest point of the route is ambiguous**: look only near where the thing is and stay on its pass (`Route.nearest`).
 - The video-frame guide dims its surroundings with a huge box-shadow. The map stage must clip it, or it greys the sidebar on desktop.
+- **Something picked for the whole video (a camera switch, a map look) must not hide what is changed on a leg.** The editor map went on showing a picked moment's look, so a look chosen on a leg card seemed to do nothing. The Route tab shows the leg's, and opening a stop or leg drops the video's pick.
 
 ## Data and services
 

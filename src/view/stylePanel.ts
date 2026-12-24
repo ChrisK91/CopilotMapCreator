@@ -94,9 +94,9 @@ function lookBar({ edited, list }: LookTabs, video: VideoSettings, actions: Styl
     h("div", { class: "look-chips", role: "radiogroup", "aria-label": "Look to change" },
       ...list.map((look) => h("button", { type: "button", role: "radio", class: "look-chip", "aria-checked": String(look === now), "data-look": look.id, on: { click: () => actions.chooseLook(look.id) } },
         h("span", { class: "look-swatch", "aria-hidden": "true" }, thumbnail(look.theme)), h("span", {}, look === list[0] ? "Video" : look.name))),
-      list.length <= MAX_LOOKS ? h("button", { type: "button", class: "look-chip look-add", title: "Add a look for legs or the ending", on: { click: (event: Event) => actions.addLook(event.currentTarget as HTMLElement) } }, h("span", {}, "＋ Look")) : null),
+      list.length <= MAX_LOOKS ? h("button", { type: "button", class: "look-chip look-add", title: "Add a look for legs, moments, the night or the ending", on: { click: (event: Event) => actions.addLook(event.currentTarget as HTMLElement) } }, h("span", {}, "＋ Look")) : null),
     h("p", { class: "hint", id: "look-hint", role: "status" }, main
-      ? "You are changing the video's look. It shows wherever a leg or the ending has none of its own."
+      ? "You are changing the video's look. It shows wherever no other look does."
       : `You are changing “${now.name}”. ${now.where} Place names, text size, projection and 3D are the same in the whole video: change them with the video's look.`),
     main ? null : h("div", { class: "inline-form" },
       h("button", { type: "button", class: "button button-small button-ghost", on: { click: actions.renameLook } }, "Rename"),

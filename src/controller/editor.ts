@@ -58,7 +58,7 @@ import { closeLegSettings, openLegSettings, openTeamSettings, refreshOpenLegs, r
 import { showMenu, showPanel, type MenuItem } from "../view/popover";
 import { markTip, renderTip } from "../view/tips";
 import { routeData } from "../view/mapStyle";
-import { markItem, markMoment, markPicked, pickOnBar, renderTimeline } from "../view/timelineBar";
+import { markIndex, markItem, markMoment, markPicked, pickOnBar, renderTimeline } from "../view/timelineBar";
 import { DETOUR_KINDS, videoClock, type TimelineMark } from "../view/timelineMarks";
 import { legView, type LegItem } from "../view/legItems";
 import { videoLengthField } from "../view/videoLength";
@@ -834,6 +834,8 @@ export function setupEditor() {
   const actions: ItineraryActions = {
     select(selection) {
       selected = selection;
+      // One selection: it takes the place of a camera switch or a map look.
+      forgetCard(VIDEO);
       if (selection?.kind === "leg") markTip("open-leg");
       showSelection(true);
     },
@@ -1248,7 +1250,7 @@ export function setupEditor() {
   }
   /** A mark on the bar: its card, and the moment the video shows it. */
   function pickMark(mark: TimelineMark, keyboard: boolean) {
-    editFromTimeline(mark.team, mark.leg, mark.kind, mark.index ?? (mark.kind === "look" ? Number(mark.id.split(":")[1]) : 0), keyboard);
+    editFromTimeline(mark.team, mark.leg, mark.kind, markIndex(mark) ?? 0, keyboard);
     const items = legView(project(), buildTimeline(project(), store.routes, store.paths), store.routes, mark.team, mark.leg)?.lanes.flatMap((lane) => lane.rows.flat()) ?? [];
     showAt(items.find((item) => item.pick && itemId(item.pick.kind, item.pick.index) === markItem(mark))?.show ?? (mark.kind === "look" ? markMoment(mark) : mark.time));
   }
@@ -1443,13 +1445,14 @@ export function setupEditor() {
     showEditorAngle();
     drawRoute();
   };
-  /** The map shows the look that is being edited: the Map style tab's, the picked moment's or the open leg's; else the video's. */
+  /** The map shows the look that is being edited: the Map style tab's, in the Video tab the picked moment's, else the open leg's; else the video's. */
   const showLook = () => {
     const { looks, theme, video } = project();
     const leg = selected?.kind === "leg" ? activeTeam().legs[selected.index] : undefined;
     const picked = /^look:(\d+)$/.exec(pickedItem(VIDEO) ?? "");
-    const moment = picked && video.lookMoments[Number(picked[1])];
-    const look = document.body.dataset.tab === "style" ? style.editedLook() : lookById(project(), (moment ? moment.look : leg?.look) ?? null);
+    const { tab } = document.body.dataset;
+    const moment = tab === "video" && picked && video.lookMoments[Number(picked[1])];
+    const look = tab === "style" ? style.editedLook() : lookById(project(), (moment ? moment.look : leg?.look) ?? null);
     editorMap.setLook((looks.length && look ? look : { theme }).theme, video, theme);
   };
   for (const event of ["tabchange", LOOK_EVENT]) window.addEventListener(event, showLook);

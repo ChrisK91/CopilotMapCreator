@@ -1,7 +1,7 @@
 import { readStyle, readTheme, serializeStyle } from "../model/project";
 import { notify, store } from "../model/store";
 import { LAYERS, PRESETS, applyDetail, isCustomized, languageName, nameOf, themeFromPreset, untilOf, withStreetMap } from "../model/themes";
-import { addLook, isUsed, legsWith, lookById, MAIN_LOOK, removeLook } from "../model/looks";
+import { addLook, freeName, isAutoName, isUsed, legsWith, lookById, MAIN_LOOK, removeLook } from "../model/looks";
 import type { MapTheme } from "../model/types";
 import { $, download, h, setStatus } from "../view/dom";
 import type { EditorMap } from "../view/EditorMap";
@@ -129,7 +129,7 @@ export function setupStyle(editorMap: EditorMap) {
     const look = editedLook();
     if (look) {
       // A look keeps the name it was given; otherwise it is called after its style.
-      if ([nameOf(look.theme), PRESETS[look.theme.preset]?.label].includes(look.name)) look.name = nameOf(next);
+      if (isAutoName(look.name, look.theme)) look.name = freeName(store.project, nameOf(next), look);
       look.theme = next;
     } else store.project.theme = next;
     draw();
