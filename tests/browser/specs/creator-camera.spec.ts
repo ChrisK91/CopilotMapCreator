@@ -279,9 +279,29 @@ test("zoom on arrival: a pause comes along, one Undo takes both back; too fast f
   expect(await saved()).toMatchObject({ hold: 2, keys: [{ at: 1, zoom: 11, seconds: 3, anchor: "end" }] });
   await expect(leg.locator(".camera-key")).toContainText("on arrival");
   await expect(arrival.locator(".speed-note")).toBeHidden();
+  await expect(leg.locator(".leg-more-value")).toContainText("zoom 11 on arrival");
+  await expect(leg.locator('.drawer-tab[data-tab="Camera"]')).toHaveClass(/has-own/);
+  // Turned off, the pause that came along goes too; a camera step after arriving keeps it, long enough to zoom out in.
+  await box.uncheck();
+  await expect(page.locator("#status")).toContainText("The pause of 2 s is gone too");
+  expect(await saved()).toMatchObject({ hold: 0, keys: [] });
+  await box.check();
+  await leg.locator(".shot-field").getByText("Whole trip").click();
+  await expect(page.locator("#status")).toContainText("The pause is now 5 s");
+  await box.uncheck();
+  await expect(page.locator("#status")).toContainText("The pause of 5 s stays");
+  expect(await saved()).toMatchObject({ hold: 5, keys: [], shot: { kind: "trip" } });
+
+  // From a pause of 1 s; one Undo takes the zoom and the pause back.
+  await loadProject(page, { ...trip, teams: [{ ...team, legs: [{ ...team.legs[0], hold: 1 }, team.legs[1]] }] });
+  await openLeg(page, 0);
+  await openLegPanel(page.locator(".leg").nth(0), "Camera");
+  await box.check();
+  await expect(page.locator("#status")).toContainText("The pause is now 2 s");
+  await settle(page);
   await page.click("#undo-button");
   await settle(page);
-  expect(await saved()).toMatchObject({ hold: 0, keys: [] });
+  expect(await saved()).toMatchObject({ hold: 1, keys: [] });
 
   // A zoom of 10 all the way is too fast, and says what shows instead.
   await loadProject(page, { ...trip, teams: [{ ...team, legs: [{ ...team.legs[0], zoom: 10 }, team.legs[1]] }] });

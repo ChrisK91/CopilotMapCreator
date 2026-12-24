@@ -222,13 +222,22 @@ function readLeg(raw: any): Leg {
     shot: readShot(raw.shot),
     event: text(raw.event, 80).trim(),
     // Files from before "Zoom on arrival" had the zoom at the end on its own (`zoomEnd`): it is a move at 100 %.
-    keys: readKeys(typeof raw.zoomEnd === "number" && (!Array.isArray(raw.keys) || raw.keys.length < MAX_CAMERA_KEYS) ? [...(Array.isArray(raw.keys) ? raw.keys : []), { at: 1, zoom: raw.zoomEnd }] : raw.keys),
+    keys: readKeys(withZoomEnd(raw)),
     waits: readWaits(raw.waits),
     points: readAwards(raw.points),
     cameraStops: readCameraStops(raw.cameraStops),
     look: typeof raw.look === "string" ? text(raw.look, 40) || null : null,
     lookChange: raw.lookChange && typeof raw.lookChange === "object" ? readLookChange(raw.lookChange) : null,
   };
+}
+
+/** The camera moves of a file, its zoom at the end among them: the camera goes on looking where the last move looks. */
+function withZoomEnd(raw: any): unknown {
+  if (typeof raw.zoomEnd !== "number") return raw.keys;
+  const keys: any[] = Array.isArray(raw.keys) ? raw.keys.filter((key: any) => typeof key?.at === "number") : [];
+  if (keys.length >= MAX_CAMERA_KEYS) return raw.keys;
+  const last = keys.reduce((a, b) => (a && a.at > b.at ? a : b), null);
+  return [...keys, { at: 1, zoom: raw.zoomEnd, look: last?.look ?? null }];
 }
 
 /** How a look changes, as far as the file says it well; null when it says nothing. */

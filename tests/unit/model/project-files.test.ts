@@ -27,9 +27,10 @@ describe("reading project files", () => {
   });
 
   it("a zoom at the end of a leg becomes a camera move on arrival, which keeps its place among moves that are close", () => {
-    const legs = [{ mode: "rail", zoomEnd: 9, keys: [{ at: 0.4, zoom: 7 }] }, { mode: "walk", keys: [{ at: 1, zoom: 12, seconds: 3 }, { at: 0.995, zoom: 5 }] }];
+    const legs = [{ mode: "rail", zoomEnd: 9, keys: [{ at: 0.4, zoom: 7, look: { name: "Peak", lat: 47, lng: 11 } }, { at: 0.2, zoom: 6 }] }, { mode: "walk", keys: [{ at: 1, zoom: 12, seconds: 3 }, { at: 0.995, zoom: 5 }] }];
     const [first, second] = readProject(file({ teams: [{ id: "team-1", name: "Bears", stopIds: ["a", "b", "c"], legs }] })).teams[0].legs;
-    expect(first.keys.map(({ at, zoom, seconds }) => [at, zoom, seconds])).toEqual([[0.4, 7, undefined], [1, 9, undefined]]);
+    expect(first.keys.map(({ at, zoom, seconds }) => [at, zoom, seconds])).toEqual([[0.2, 6, undefined], [0.4, 7, undefined], [1, 9, undefined]]);
+    expect(first.keys[2].look?.name).toBe("Peak"); // the camera doesn't swing back to the marker
     expect(second.keys.map(({ at, zoom }) => [at, zoom])).toEqual([[0.99, 5], [1, 12]]);
   });
 

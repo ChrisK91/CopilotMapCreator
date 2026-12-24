@@ -696,11 +696,20 @@ function speedNote(actions: ItineraryActions, get: () => { wanted: number; shown
   return { element, refresh };
 }
 
+/** The camera move that zooms on arrival, if the leg has one. */
+const zoomOnArrival = (leg: Leg) => leg.keys.find((key) => key.at >= 1 && key.zoom !== null) ?? null;
+/** Seconds of pause a camera step or a circle after arriving brings. */
+const STEP_PAUSE = 3;
+/** Seconds for a camera step after a zoom on arrival: from so close, out to an area or the whole trip and on, it would rush in less. */
+const ZOOMED_STEP_PAUSE = 5;
+/** Pauses that came with a zoom on arrival, and what they were before: they go with it again. */
+const zoomPauses = new WeakMap<Leg, { before: number; given: number }>();
+
 /** Follow camera: a zoom that is reached as the marker arrives, e.g. in on the airport: the camera move at 100 % of the leg. */
 function arrivalZoomField(leg: Leg, index: number, actions: ItineraryActions, setPause: ((seconds: number) => void) | null, movesChanged: () => void) {
   const video = actions.videoCamera();
   const changed = () => { actions.legChanged(index, false); movesChanged(); };
-  const current = () => leg.keys.find((key) => key.at >= 1 && key.zoom !== null) ?? null;
+  const current = () => zoomOnArrival(leg);
   const box = h("input", { type: "checkbox" });
   const controls = h("div", { class: "zoom-end" });
   const note = h("p", { class: "hint", hidden: true });
@@ -709,6 +718,8 @@ function arrivalZoomField(leg: Leg, index: number, actions: ItineraryActions, se
   const refresh = () => {
     root.hidden = (leg.camera === "auto" ? video.mode : leg.camera) !== "follow";
     const key = current();
+    // Puts the dot on the tab, like a value of its own.
+    root.classList.toggle("is-own", Boolean(key));
     const full = !key && leg.keys.length >= MAX_CAMERA_KEYS && !leg.keys.some((other) => other.at >= 1);
     // The next leg's camera begins to move on at the arrival with 2 s of pause, before it with less.
     const short = key && actions.legsAfter(index) > 0 && (actions.stopPause(index) ?? 0) < MOVE_ON;
@@ -730,23 +741,39 @@ function arrivalZoomField(leg: Leg, index: number, actions: ItineraryActions, se
   };
   box.addEventListener("change", () => {
     const key = current();
-    let added = false;
+    let said = "";
     if (!box.checked) {
-      if (key && !key.angle && !key.look) drop(leg.keys, key);
+      // A place it only goes on looking at, from the move before, isn't a move.
+      const same = key?.look && JSON.stringify(leg.keys[leg.keys.indexOf(key) - 1]?.look) === JSON.stringify(key.look);
+      if (key && !key.angle && (!key.look || same)) drop(leg.keys, key);
       else if (key) key.zoom = null;
+      const pause = zoomPauses.get(leg);
+      zoomPauses.delete(leg);
+      if (setPause && pause && leg.hold > 0) {
+        const needed = Boolean(leg.shot || leg.cameraStops.some((stop) => stop.at >= 1));
+        if (leg.hold === pause.given && !needed) {
+          setPause(pause.before);
+          said = pause.before ? `The pause is ${pause.before} s again.` : `The pause of ${pause.given} s is gone too.`;
+        } else said = `The pause of ${leg.hold} s stays${needed ? " for the camera after arriving" : ""}.`;
+      }
     } else {
       const zoom = actions.arrivalZoom(index);
       const there = leg.keys.find((other) => other.at >= 1);
       if (there) there.zoom = zoom;
       else leg.keys.push({ at: 1, zoom, angle: null, look: leg.keys.at(-1)?.look ?? null, seconds: 3, anchor: "end" });
       // It needs a moment to be seen before the camera moves on.
-      if (setPause && actions.legsAfter(index) > 0 && leg.hold < MOVE_ON) { setPause(MOVE_ON); added = true; }
+      if (setPause && actions.legsAfter(index) > 0 && (leg.hold < MOVE_ON || (leg.shot && leg.hold <= STEP_PAUSE))) {
+        const [before, given] = [leg.hold, leg.shot ? ZOOMED_STEP_PAUSE : MOVE_ON];
+        setPause(given);
+        zoomPauses.set(leg, { before, given });
+        said = `${before ? `The pause is now ${given} s` : `Added a pause of ${given} s`}, so that the zoom is seen before the camera moves on.`;
+      }
     }
     // The cards of the other moves have new numbers.
     forgetCard(actions.cardKey(index));
     changed();
     draw();
-    if (added) setStatus(`Added a pause of ${MOVE_ON} s, so that the zoom is seen before the camera moves on.`, true);
+    if (said) setStatus(said, true);
   });
   draw();
   return Object.assign(root, { refresh, draw });
@@ -1029,13 +1056,17 @@ function shotField(leg: Leg, index: number, lead: Leg, leadIndex: number, action
       }
     } },
   }, input, h("button", { type: "submit", class: "button button-small" }, "Set"), status);
-  /** A shot or a circle needs time: without a pause, one of 3 s is added (seconds mode). */
+  /** No pause of the user's own: none, or the one that only came with the zoom on arrival. */
+  const noPause = () => leg.hold < 1 || leg.hold === zoomPauses.get(leg)?.given;
+  /** A shot or a circle needs time: without a pause, one of 3 s is added (seconds mode), or more for a step out from a zoom on arrival. */
   const ensurePause = () => {
     // The run is kept in step from this leg, so it must carry the stops the run's first leg has now.
     if (leg !== lead) leg.cameraStops = structuredClone(lead.cameraStops);
-    if (!clock && leg.hold < 1) {
-      leg.hold = 3;
+    if (!clock && noPause()) {
+      const far = Boolean(leg.shot && zoomOnArrival(leg));
+      leg.hold = Math.max(leg.hold, far ? ZOOMED_STEP_PAUSE : STEP_PAUSE);
       actions.legChanged(index, true);
+      if (far) setStatus(`The pause is now ${leg.hold} s: time to zoom out from the arrival and back.`, true);
     } else actions.legChanged(index, false);
   };
   /** One choice at a time: a camera step and a circle in the same pause would both play. */
@@ -1074,7 +1105,7 @@ function shotField(leg: Leg, index: number, lead: Leg, leadIndex: number, action
     if (value === "trip") { const had = dropOrbit(); leg.shot = { kind: "trip", name: "", bounds: null }; ensurePause(); if (had) stopsChanged(); return; }
     if (value === "orbit") {
       // On arrival: an existing stop there becomes the circle, else a new one (a leg has at most four).
-      const pauseBefore = clock || leg.hold >= 1;
+      const pauseBefore = clock || !noPause();
       const pause = pauseBefore ? actions.stopPause(leadIndex) : 3;
       const there = lead.cameraStops.find((stop) => stop.at >= 1);
       const circle = newOrbit(actions.viewMode(), pause, actions.stopEndsVideo(leadIndex));
@@ -1164,13 +1195,14 @@ const EASING_WORDS: Record<string, string> = { linear: "steady pace", gentle: "g
 
 /**
  * The folded "All settings" value: what this leg sets itself instead of taking the video's
- * setting ("zoom 8.5 · dashed line · slows down"), or "video settings". Pause, moves, detours, waits,
+ * setting ("zoom 8.5 · dashed line · slows down"), or "video settings". Pause, other moves, detours, waits,
  * points and the camera step are on the row's pills, so they aren't repeated here.
  */
 function legOwnSettings(leg: Leg, actions: ItineraryActions): string {
   const own = [
     leg.camera !== "auto" ? CAMERA_WORDS[leg.camera] : "",
     leg.zoom !== null ? `zoom ${leg.zoom}` : "",
+    zoomOnArrival(leg) ? `zoom ${zoomOnArrival(leg)!.zoom} on arrival` : "",
     leg.angle && actions.freeView() ? "own angle" : "",
     leg.markerShape !== "auto" ? `${SHAPE_NAMES[leg.markerShape].toLowerCase()} marker` : "",
     leg.line !== "solid" ? `${leg.line} line` : "",
