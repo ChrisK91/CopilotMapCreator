@@ -44,7 +44,7 @@ async function setup(page: Page) {
   Object.assign(zf.video.view3d, { mode: "free", pitch: 50, bearing: 0 });
   zf.teams[0].legs[0].hold = 1.5;
   zf.teams[0].legs[0].cameraStops = [{ at: 1, hold: 1, flyIn: 1, flyOut: 2, view: { look: "stop", turnBy: 90 } }];
-  return { cs, bar, first, stopsOf, openFold, atWait, co, ototal, zs, zf };
+  return { cs, bar, first, stopsOf, openFold, atWait, co, ototal, ctotal, zs, zf };
 }
 
 // Creators: circling a stop from the preview and the leg row, its notes and steppers, the way back, notes of an open leg, the 3D mode.
@@ -210,7 +210,7 @@ test("creator circle: circling a stop from the preview and the leg row, the way 
 
 test("creator circle: the preview bar's notes, the notes of an open leg, the 3D mode", async ({ app: page }) => {
   test.setTimeout(300_000);
-  const { cs, bar, first, stopsOf, openFold, atWait, co, ototal, zf } = await setup(page);
+  const { cs, bar, first, stopsOf, openFold, atWait, co, ototal, ctotal, zf } = await setup(page);
   // A camera step in the pause, which the circle replaces.
   co.teams[0].legs[0].shot = { kind: "area", name: "Area", bounds: [47.0, 12.0, 48.0, 14.0] };
   let leg;
@@ -261,6 +261,19 @@ test("creator circle: the preview bar's notes, the notes of an open leg, the 3D 
   await closePreview(page); await settle(page);
   expect([atHalf, below]).toEqual(["0.5", "-0.5"]);
   expect((await stopsOf())[0].view.zoomBy).toBe(-0.5);
+
+  // A circle that doesn't play (the camera is with another team) says only that, not that it needs a pause.
+  const other = clone(zf);
+  other.teams.push({ ...clone(other.teams[0]), id: "other", name: "Other", legs: other.teams[0].legs.map((l: any) => ({ ...clone(l), cameraStops: [] })) });
+  for (const follow of [other.teams[0].id, "other"]) {
+    other.video.follow = follow;
+    await atWait(other, 5.5, ctotal + 1.5);
+    await page.locator("#timeline .stop-mark").first().click({ force: true });
+    await expect(bar).toContainText("Circles the stop");
+    await expect(bar.locator(".phone-unseen")).toBeVisible({ visible: follow === "other" });
+    await expect(bar.locator(".pause-note")).toBeVisible({ visible: follow !== "other" });
+    await closePreview(page);
+  }
 
   // A circle's stored way back follows the turn down as well as up, unless it was set by hand.
   const fo = clone(zf);

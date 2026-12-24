@@ -856,6 +856,17 @@ const placeOf = (stops: Stop[], id: string | undefined): LatLng | null => {
   return stop ? [stop.lat, stop.lng] : null;
 };
 
+/** The track begins (or ends) exactly at a stop that is as good as there, so the marker waits on the stop's pin. A stop further away changes nothing. */
+function meetStop(leg: Leg, side: "start" | "end", place: LatLng | null) {
+  const { track } = leg;
+  if (!track || !place) return;
+  const near = side === "start" ? track[0] : track[track.length - 1];
+  if (!samePlace(place, near) || (place[0] === near[0] && place[1] === near[1])) return;
+  // A full track gives its own first or last point for it.
+  const spare = track.length >= MAX_TRACK_POINTS ? 1 : 0;
+  leg.track = side === "start" ? [place, ...track.slice(spare)] : [...track.slice(0, track.length - spare), place];
+}
+
 /** Puts the leg's start (and `end`, when that changed too) somewhere new: drops what only fitted the old way. True if a GPX track was dropped. */
 function newStart(leg: Leg, start: LatLng | null, end?: LatLng | null): boolean {
   leg.depart = null;
@@ -863,7 +874,11 @@ function newStart(leg: Leg, start: LatLng | null, end?: LatLng | null): boolean 
   if (leg.mode !== "gpx") return false;
   const { track } = leg;
   const fits = (place: LatLng | null, point: LatLng) => place !== null && samePlace(place, point);
-  if (track && fits(start, track[0]) && (end === undefined || fits(end, track[track.length - 1]))) return false;
+  if (track && fits(start, track[0]) && (end === undefined || fits(end, track[track.length - 1]))) {
+    meetStop(leg, "start", start);
+    if (end) meetStop(leg, "end", end);
+    return false;
+  }
   leg.mode = "line";
   leg.track = null;
   return true;
@@ -900,7 +915,8 @@ export interface RemovedStop {
 /**
  * Removes stop `index`; the leg to it goes too. Where the leg after it goes nowhere (two stops at the same place, as
  * between two GPX files), that one goes instead, so the leg to the stop keeps its track and settings. When a leg that
- * goes nowhere goes, its pause, event and camera step stay with the leg before, which arrives at the same place.
+ * goes nowhere goes, its pause, event and camera step stay with the leg before, which arrives at the same place. If it led
+ * to a stop that stays, what happens there wins over what happened at the removed one, and its points and arrival move along.
  */
 export function removeStopFromTeam(team: Team, index: number, stops: Stop[] = []): RemovedStop {
   if (!team.legs.length) {
@@ -922,14 +938,25 @@ export function removeStopFromTeam(team: Team, index: number, stops: Stop[] = []
   const before = team.legs[drop - 1];
   if (short && before && visible(drop === index ? index + 1 : drop)) {
     before.hold = Math.max(before.hold, gone.hold);
-    if (!before.event) { before.event = gone.event; gone.event = ""; }
+    // Its stop stays: what happens there counts first. `gone` takes what it replaces, to be named as lost.
+    const stays = drop === index;
+    if (gone.event && (stays || !before.event)) [before.event, gone.event] = [gone.event, before.event];
     // A camera step and a circle in the same pause would both play.
-    if (!before.shot && !before.cameraStops.some((stop) => stop.at >= 1 && stop.view.look === "stop")) { before.shot = gone.shot; gone.shot = null; }
+    const circled = before.cameraStops.some((stop) => stop.at >= 1 && stop.view.look === "stop");
+    if (gone.shot && !circled && (stays || !before.shot)) [before.shot, gone.shot] = [gone.shot, before.shot];
+    if (stays) {
+      const room = MAX_AWARDS - before.points.length;
+      before.points = [...before.points, ...gone.points.slice(0, room).map((award) => ({ ...award, at: 1 }))];
+      gone.points = gone.points.slice(room);
+      before.arrive = gone.arrive ?? before.arrive;
+    }
   }
   team.stopIds.splice(index, 1);
   team.legs.splice(drop, 1);
   // In the middle, the next leg now starts at the stop before.
   const next = drop < index ? team.legs[drop] : undefined;
+  if (short && next) meetStop(next, "start", place(index - 1));
+  if (short && before && drop === index) meetStop(before, "end", place(index));
   return { track: !short && next !== undefined && newStart(next, place(index - 1)), lost: legExtras(gone, true, run.first === run.last) };
 }
 

@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { closePreview, exportTimeout, ffprobe, GPX, legAuto, legMode, legSeconds, openPreview, openStop, routeReady, seconds, setBound, settle, solidPng, stageIdle, stopMenu } from "../helpers";
+import { closePreview, exportTimeout, ffprobe, GPX, legAuto, legMode, legSeconds, loadProject, openPreview, openStop, routeReady, seconds, setBound, settle, solidPng, stageIdle, stopMenu } from "../helpers";
 
 // Solo demo: opening, ending, arrival photo, export in parts, pace, credits, GPX, old and invalid files, globe.
 test("demo, arrival photo, opening and ending, parts export, even pace, GPX, old and invalid files, globe", async ({ app: page }, info) => {
@@ -98,8 +98,18 @@ test("demo, arrival photo, opening and ending, parts export, even pace, GPX, old
   await expect(page.locator(".stop")).toHaveCount(8);
   expect(await lastModes(2)).toEqual(["GPX", "GPX"]);
   await expect(page.locator("#status")).not.toContainText("straight line");
-  for (let i = 0; i < 2; i += 1) { await page.click("#undo-button"); await settle(page); }
+  // Without the stop where they meet, neither track fits: said once, for both.
+  await stopMenu(page, 6, "Remove stop");
+  await expect(page.locator("#status")).toContainText("Both GPX tracks at this stop are gone, and the leg is now a straight line.");
+  await expect(page.locator("#status")).not.toContainText("went with it");
+  for (let i = 0; i < 3; i += 1) { await page.click("#undo-button"); await settle(page); }
   await expect(page.locator(".stop")).toHaveCount(7);
+  // Too many for the trip: how many would fit, and which file can't be read.
+  const many = Array.from({ length: 97 }, (_, i) => ({ id: `s${i}`, name: `S${i}`, lat: 45 + i * 0.05, lng: 8 }));
+  await loadProject(page, { format: "waypoint-slop-project", version: 3, stops: many, teams: [{ id: "t", name: "T", stopIds: many.map((s) => s.id), legs: many.slice(1).map(() => ({ mode: "line", duration: 1 })) }] }, 15000);
+  const gpxFile = (name: string, text: string) => ({ name, mimeType: "application/gpx+xml", buffer: Buffer.from(text) });
+  await page.setInputFiles("#gpx-trip", [gpxFile("a.gpx", down), gpxFile("b.gpx", down), gpxFile("bad.gpx", "<gpx>")]);
+  await expect(page.locator("#status")).toContainText("only 1 of these 2 tracks would fit. bad.gpx: This file is not valid GPX.");
 
   // A version 1 project opens (mode, timing, style kept).
   const v1 = {

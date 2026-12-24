@@ -221,6 +221,17 @@ describe("editing the stops of a team", () => {
       expect(team.legs[1].depart).toBe(600);
     }
   });
+  it("what happens at a stop that stays counts first, and its points and arrival move along", () => {
+    const award = (at: number, value: number) => ({ at, value, note: "" });
+    for (const showMarker of [true, false]) {
+      const { project, team } = hike();
+      project.stops[1].showMarker = showMarker;
+      Object.assign(team.legs[0], { event: showMarker ? "Hut" : "", shot: showMarker ? { kind: "trip", name: "", bounds: null } : null, points: [award(0.5, 1)], arrive: 600 });
+      Object.assign(team.legs[1], { event: "Summit", shot: { kind: "area", name: "Top", bounds: [46, 10, 48, 12] }, points: [award(0.2, 5)], arrive: 610 });
+      expect(removeStopFromTeam(team, 1, project.stops).lost).toEqual(showMarker ? ["a camera step", "an event"] : []);
+      expect(team.legs[0]).toMatchObject({ event: "Summit", shot: { name: "Top" }, points: [award(0.5, 1), award(1, 5)], arrive: 610 });
+    }
+  });
   it("a circle at the summit isn't joined by the camera step of the short leg", () => {
     const { project, team } = hike();
     team.legs[0].cameraStops = [{ at: 1, hold: 2, flyIn: 0.5, flyOut: 2, view: { look: "stop", turnBy: 90 } }];
@@ -256,6 +267,9 @@ describe("editing the stops of a team", () => {
     expect(joinTracks(near.project, near.team, near.starts)).toEqual([{ to: near.project.stops[1], metres: 3 }]);
     expect(near.names()).toEqual(["Up start", "Up end", "Down end"]);
     expect(modes(near.team)).toEqual(["track", "track"]);
+    // The way down leaves from the stop itself, where the marker waits.
+    const pin = near.project.stops[1];
+    expect(near.team.legs[1].track!.slice(0, 2)).toEqual([[pin.lat, pin.lng], [47.02 + 3 * M, 11.01]]);
     expect(near.project.stops).toHaveLength(3);
     const far = hike(80);
     expect(joinTracks(far.project, far.team, far.starts)).toEqual([]);

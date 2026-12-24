@@ -269,7 +269,11 @@ async function importTrips(files: File[]) {
   }
   const problems = failed.length ? ` ${failed.join(" ")}` : "";
   if (!tracks.length) { setStatus(problems.trim()); return; }
-  if (project().stops.length + 2 * tracks.length > MAX_STOPS) { setStatus(`A trip can have up to ${MAX_STOPS} stops.`); return; }
+  const room = Math.floor((MAX_STOPS - project().stops.length) / 2);
+  if (tracks.length > room) {
+    setStatus(`A trip can have up to ${MAX_STOPS} stops, and a track needs two: ${room ? `only ${room} of these ${tracks.length} tracks would fit` : "there is no room for another one"}.${problems}`);
+    return;
+  }
   const team = activeTeam();
   const starts = addTracks(project(), team, sortTracks(tracks));
   const [{ name, points }] = tracks;
@@ -888,11 +892,13 @@ export function setupEditor() {
       const { track, lost } = removeStopFromTeam(team, index, project().stops);
       pruneStops(project());
       // Its photos stay while the trip, or another team, still goes there.
+      const both = track && lost.includes("a GPX track");
+      if (both) lost.splice(lost.indexOf("a GPX track"), 1);
       const photos = stop && !project().stops.includes(stop) ? stop.photos.length : 0;
       if (photos) lost.push(photos === 1 ? "a photo" : `${photos} photos`);
       notify("route");
       const went = lost.length > 1 ? `${lost.slice(0, -1).join(", ")} and ${lost.at(-1)}` : lost[0];
-      setStatus(`Removed ${stop?.name ?? "Stop"}.${track ? " The GPX track after it no longer fitted and is now a straight line." : ""}${went ? ` ${went[0].toUpperCase()}${went.slice(1)} went with it.` : ""}`, true);
+      setStatus(`Removed ${stop?.name ?? "Stop"}.${both ? " Both GPX tracks at this stop are gone, and the leg is now a straight line." : track ? " The GPX track after it no longer fitted and is now a straight line." : ""}${went ? ` ${went[0].toUpperCase()}${went.slice(1)} went with it.` : ""}`, true);
     },
     findAgain: (stop) => search.replaceStop(stop),
     addAfter: (index) => setInsertAfter(index),

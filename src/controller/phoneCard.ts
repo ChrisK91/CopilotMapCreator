@@ -302,7 +302,9 @@ export function setupPhoneCard(root: HTMLElement, hooks: CardHooks) {
     const waitNote = h("span", { class: "hint hint-warn pause-note", role: "status" });
     const setPause = project.timing.mode === "clock" ? null : (seconds: number) => edit(() => { setLength(project, { kind: "pause", team: t, leg: first }, seconds); });
     const drawNotes = () => {
-      showWarning(waitNote, orbitWaitWarning(leg, stop, pauseAt(timelineNow(), t, legRuns(project, team)[first].last), setPause));
+      // A circle that doesn't play needs no pause: the card says why it doesn't.
+      const plays = !whyUnseen(project, t, timed()?.start ?? hooks.time(), stop.view.look);
+      showWarning(waitNote, !plays ? { text: "" } : orbitWaitWarning(leg, stop, pauseAt(timelineNow(), t, legRuns(project, team)[first].last), setPause));
       capNote(orbitNote, mode, stop, (hold) => edit((need) => { stop.hold = hold; fitOrbitBack(mode, stop, need); }));
       backNote.textContent = circles ? orbitBackText(mode, stop) : "";
       backNote.hidden = !backNote.textContent;
