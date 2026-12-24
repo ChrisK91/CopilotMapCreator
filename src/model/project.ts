@@ -14,6 +14,7 @@ import { MODES, defaultLeg, legExtras } from "./modes";
 import { joinTracksAt, tracksMeet } from "./joinTrack";
 import { ownPause } from "./pause";
 import { legRuns } from "./runs";
+import { MOVE_ON, MOVE_ON_SECONDS } from "./timeline";
 import { HILL_LIGHTS, LAYERS, LAYER_IDS, MAX_ZOOM, PRESETS, defaultTheme, themeFromPreset, type LayerId, LABEL_LANGUAGES, FADE_RANGE, TOP_RANGE, type HillLight } from "./themes";
 import type { Aspect, Award, VideoCamera, CameraKey, CameraStop, StopView, CameraShot, Leg, LegAngle, LegWait, LatLng, LegMode, LookChange, LookMoment, MapLook, MapPicture, MapTheme, MarkerFine, MarkerShape, NightLook, Project, StartView, Stop, Team, TimingSettings, VideoSettings } from "./types";
 
@@ -218,6 +219,8 @@ function readLeg(raw: any): Leg {
     camera: oneOf(raw.camera, ["auto", "follow", "overview", "fixed"] as const, raw.camera === undefined ? "auto" : "follow"),
     zoom: raw.zoom === null ? null : typeof raw.zoom === "number" ? number(raw.zoom, 1, 18, 6) : null,
     blend: raw.blend == null ? null : number(raw.blend, 0.05, 0.5, 0.2),
+    moveOn: Number.isFinite(raw.moveOn) ? number(raw.moveOn, MOVE_ON_SECONDS.min, MOVE_ON_SECONDS.max, MOVE_ON) : null,
+    moveOnCurve: raw.moveOnCurve == null ? null : readCurve(raw.moveOnCurve, "ease"),
     curve: raw.curve == null ? null : readCurve(raw.curve, "ease"),
     flowing: typeof raw.flowing === "boolean" ? raw.flowing : null,
     fixed,
@@ -973,6 +976,7 @@ export function removeStopFromTeam(team: Team, index: number, stops: Stop[] = []
     // Each leg's own pause counts; what was added for a circle or an event stays only as long as something needs it (`settlePauses`).
     const own = Math.max(ownPause(before), ownPause(gone));
     before.hold = Math.max(before.hold, gone.hold);
+    if (gone.moveOn !== null && (drop === index || before.moveOn === null)) Object.assign(before, { moveOn: gone.moveOn, moveOnCurve: gone.moveOnCurve });
     if (before.hold > own) before.autoPause = { own, given: before.hold };
     else delete before.autoPause;
     // Its stop stays: what happens there counts first. `gone` takes what it replaces, to be named as lost.

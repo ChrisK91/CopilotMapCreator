@@ -2,7 +2,7 @@ import { cameraCurve, ease } from "./easing";
 import { between, flow, pace as paceOf, shortTurn, track, trackNow, unwrapTurns, type Pace } from "./cameraTracks";
 import { normalizeLongitude, wrappedLongitudeDelta } from "./geo";
 import type { Route } from "./Route";
-import type { Moment } from "./timeline";
+import { SHOT_MOVE, type Moment } from "./timeline";
 import type { Run } from "./runs";
 import type { CameraKey, CameraShot, LatLng, Leg, Team, VideoCamera } from "./types";
 import { OVERVIEW_PITCH } from "./view3d";
@@ -589,9 +589,6 @@ export function mix(a: Camera, b: Camera, t: number, frame: FrameSize, turn?: nu
 
 const smoothStep = (t: number) => ease("ease", t);
 
-/** Share of a pause used to move to a camera shot, and again to move on from it. */
-export const SHOT_MOVE = 0.3;
-
 /** The view of a camera shot: the area (no closer than street level) or the whole trip. */
 function shotCamera(shot: CameraShot, route: Route, frame: FrameSize): Camera {
   const key = `shot|${shot.kind}|${shot.bounds}|${frame.width}|${frame.height}|${frame.insetTop}|${frame.pitch}|${frame.bearing}`;
@@ -635,7 +632,7 @@ export function cameraAt(moment: Moment, legs: Leg[], route: Route, frame: Frame
     const curve = cameraCurve(legs[i], frame.camera);
     // The step is free of the marker pull: it starts from where the pull had the camera, or it snapped as the pause began.
     const toShot = mix(keepInView(current, [route.pointAt(moment.progress)], frame), view, ease(curve, moment.pause / SHOT_MOVE), frame);
-    const away = ease(curve, (moment.pause - (1 - SHOT_MOVE)) / SHOT_MOVE);
+    const away = blend;
     return { ...(next && away > 0 ? mix(view, next, away, frame) : toShot), shot: true };
   }
   if (blend <= 0 || !next) return current;
@@ -818,8 +815,7 @@ export function teamArea(state: TeamState, frame: FrameSize): LatLng[] {
       ? boxAround([[shot.bounds[0], shot.bounds[1]], [shot.bounds[2], shot.bounds[3]]], marker[1])
       : boxAround(route.points, marker[1]);
     const curve = cameraCurve(legs[i], frame.camera);
-    const away = ease(curve, (moment.pause - (1 - SHOT_MOVE)) / SHOT_MOVE);
-    box = next && away > 0 ? mixBox(view, next, away) : mixBox(current, view, ease(curve, moment.pause / SHOT_MOVE));
+    box = next && moment.blend > 0 ? mixBox(view, next, moment.blend) : mixBox(current, view, ease(curve, moment.pause / SHOT_MOVE));
   } else if (next && moment.blend > 0) {
     box = mixBox(current, next, moment.blend);
   }

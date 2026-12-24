@@ -1,4 +1,4 @@
-import { cameraAt, edgeShare, fitPoints, keepInView, legMode, mix, overviewFrame, pixelsPerMeter, project as project2d, sceneCamera, SHOT_MOVE, sightLine, teamsZoomLimit, turnAbout, turnBetween, unproject, wholeZoom, zoomAbout, type Camera, type FrameSize, type TeamState } from "../model/camera";
+import { cameraAt, edgeShare, fitPoints, keepInView, legMode, mix, overviewFrame, pixelsPerMeter, project as project2d, sceneCamera, sightLine, teamsZoomLimit, turnAbout, turnBetween, unproject, wholeZoom, zoomAbout, type Camera, type FrameSize, type TeamState } from "../model/camera";
 import { cameraAngle, isFree, MAX_PITCH, terrainOn } from "../model/view3d";
 import { globeView, raisedOnGlobe } from "../model/globe";
 import { normalizeLongitude, pathKm, wrappedLongitudeDelta } from "../model/geo";
@@ -10,7 +10,7 @@ import { Route } from "../model/Route";
 import { buildTimeline, formatClock, formatWait, type Timeline } from "../model/clock";
 import { stopById } from "../model/project";
 import type { Aspect, LatLng, Project } from "../model/types";
-import { eventLength, MOVE_ON, photosLength, type Moment } from "../model/timeline";
+import { easeMoveOn, eventLength, MOVE_ON, movesOnEarly, photosLength, SHOT_MOVE, type Moment } from "../model/timeline";
 import { mixColors } from "./ink";
 import { FADE_LEVELS, attributionFor, behindMap, groundOnly, legEnds, videoTheme, pictureData, routeData, stopData, travelerData, type TripData } from "./mapStyle";
 import type { OverlayInfo } from "./overlay";
@@ -296,6 +296,8 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   };
   /** The zoom under the speed limit and the way the camera faces, over time: worked out once per team. */
   const paceOf = (t: number) => once(`pace|${t}`, () => cameraPace(project, timeline, routes[t], t, frame, part && t === part.team ? part.lastLeg : null));
+  /** When the run of leg `leg` sets off (whole-video time). */
+  const runStart = (t: number, leg: number) => timeline.arrivals.find((arrival) => arrival.team === t && arrival.leg === legRuns(project, teams[t])[leg].last)!.at - runSeconds(project, teams[t], timeline.schedules?.[t] ?? null, leg);
   /**
    * When team `t`'s move on at the end of the run of leg `last` begins and when the next run starts, in whole-video
    * time. (Not the last leg: nothing comes after it.)
@@ -303,7 +305,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   const moveOnTimes = (t: number, last: number, at: number) => once(`moves-on|${t}|${last}`, () => {
     const { at: arrive, hold } = timeline.arrivals.find((arrival) => arrival.team === t && arrival.leg === last)!;
     // The move only goes on, so its beginning can be searched for.
-    let [before, during] = [arrive - runSeconds(project, teams[t], timeline.schedules?.[t] ?? null, last), at];
+    let [before, during] = [runStart(t, last), at];
     for (let i = 0; i < 30; i += 1) {
       const middle = (before + during) / 2;
       if (timeline.team(t, middle).moment.blend > 0) during = middle; else before = middle;
@@ -322,7 +324,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     const arrival = timeline.arrivals.find((item) => item.team === t && item.leg === last)!;
     const follows = (leg: number) => legMode(legs[leg], frame) === "follow";
     // (From a following camera to the next one the marker is in the picture all the time; into one, the speed limit comes in with it.)
-    if (!next || legs[last].shot || arrival.hold >= MOVE_ON || follows(next.first) && (follows(last) || (frame.camera?.maxSpeed ?? 0) > 0)) return null;
+    if (!next || legs[last].shot || !movesOnEarly(legs[last], arrival.at - runStart(t, last), arrival.hold) || follows(next.first) && (follows(last) || (frame.camera?.maxSpeed ?? 0) > 0)) return null;
     // (A part of the video opens on the view as it is.)
     if (part && ((t === part.team && part.lastLeg === last) || part.start > arrival.at - 1e-3)) return null;
     const { start, end } = moveOnTimes(t, last, arrival.at);
@@ -339,7 +341,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     const rush = easeCurve("ease", tooClose(start) / 1.5) * (1 - easeCurve("ease", (arrival.at - there - 0.5) / 0.7));
     if (!(rush > 0)) return null;
     const travel = timeline.arrivals.find((item) => item.team === t && item.leg === next.last)!.at - end;
-    return { start, begin: start + Math.max((arrival.at - start) * SETTLE_LATER, arrival.at - start - SETTLE_BEFORE) * rush, leaves: end - 2e-6, end: end + rush * Math.min(MOVE_ON - arrival.hold, travel / 2) };
+    return { start, begin: start + Math.max((arrival.at - start) * SETTLE_LATER, arrival.at - start - SETTLE_BEFORE) * rush, leaves: end - 2e-6, end: end + rush * Math.min(Math.max(0, MOVE_ON - arrival.hold), travel / 2) };
   });
   const steadied = (moment: Moment, t: number, at: number, seconds: number, damping: number) => {
     const half = Math.ceil(damping / DAMPING_STEP);
@@ -402,7 +404,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     }
     const turns = turnsWithRoute(legs, frame);
     const limited = (frame.camera?.maxSpeed ?? 0) > 0;
-    if (limited) moment.zoom = paceOf(t).zoom(at);
+    moment.zoom = paceOf(t).zoom(at);
     if (turns) Object.assign(moment, { heading: paceOf(t).heading(at), turnsOn: paceOf(t).turnsOn(at), turnBegan: paceOf(t).turnBegan(at) });
     // The move on goes to the camera the next run really has when it starts, and keeps turning the way
     // it began (see `mix`): it gets the moment just before it started.
@@ -414,7 +416,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     if (edge || !moment.run) return moment;
     /** How far the move on is by now, and how it speeds up and slows down. */
     const shareOf = ({ begin, end }: { begin: number; end: number }, last: number) =>
-      easeCurve(legs[last].curve ?? video.camera.blendCurve, (at - begin) / (end - begin));
+      easeMoveOn(legs[last], video.camera, (at - begin) / (end - begin), end - begin);
     const ahead = moment.run.next && (moment.blend > 0 || moment.pause !== undefined) ? settling(t, moment.run.last) : null;
     if (ahead) moment.moved = shareOf(ahead, moment.run.last);
     const before = moment.run.first - 1;

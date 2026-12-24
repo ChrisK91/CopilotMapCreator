@@ -49,7 +49,7 @@ export function joinTracksAt(team: Team, index: number, runs: Run[], clock: bool
   Object.assign(first, {
     track: track.length > MAX_TRACK_POINTS ? sampleCoordinates(track, MAX_TRACK_POINTS) : track, points: points.slice(0, MAX_AWARDS),
     duration: Math.min(LEG_SECONDS.max, first.duration + second.duration), autoDuration: first.autoDuration && second.autoDuration, arrive: second.arrive,
-    hold: second.hold, event: second.event, shot: second.shot, blend: second.blend, ...(second.autoPause ? { autoPause: second.autoPause } : {}),
+    hold: second.hold, event: second.event, shot: second.shot, blend: second.blend, moveOn: second.moveOn, moveOnCurve: second.moveOnCurve, ...(second.autoPause ? { autoPause: second.autoPause } : {}),
   });
   team.stopIds.splice(index, 1);
   team.legs.splice(index, 1);

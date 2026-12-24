@@ -23,7 +23,7 @@ export function dropArrivalZoom(leg: Leg) {
 const SAME: (keyof Leg)[] = ["camera", "zoom", "curve", "flowing", "angle"];
 const cameraOf = (lead: Leg, last: Leg) => {
   const arrival = zoomOnArrival(lead);
-  return JSON.stringify([...SAME.map((key) => lead[key]), last.blend, arrival && [arrival.zoom, arrival.seconds ?? 0, arrival.seconds ? arrival.anchor : ""]]);
+  return JSON.stringify([...SAME.map((key) => lead[key]), last.blend, last.moveOn, last.moveOnCurve, arrival && [arrival.zoom, arrival.seconds ?? 0, arrival.seconds ? arrival.anchor : ""]]);
 };
 
 /** The later runs of a team that travel like the run of leg `index`: how many, and how many have another camera. */
@@ -48,7 +48,7 @@ export function useCameraLater(project: Project, team: Team, index: number): { c
     if (item.first <= run.last || leg.mode !== lead.mode || cameraOf(leg, end) === own) continue;
     changed += 1;
     for (const key of SAME) (leg as any)[key] = structuredClone(lead[key]);
-    end.blend = last.blend;
+    Object.assign(end, { blend: last.blend, moveOn: last.moveOn, moveOnCurve: last.moveOnCurve });
     let there = leg.keys.find((key) => key.at >= 1);
     if (!arrival) dropArrivalZoom(leg);
     else if (!there && leg.keys.length >= MAX_CAMERA_KEYS) full += 1;

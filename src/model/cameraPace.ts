@@ -6,7 +6,7 @@ import type { Route } from "./Route";
 import { legRuns } from "./runs";
 import type { Leg, Project } from "./types";
 import { runSeconds } from "./waits";
-import { MOVE_ON, type Moment } from "./timeline";
+import { MOVE_ON, movesOnEarly, type Moment } from "./timeline";
 
 // How a following camera takes the pace of the trip, over time: the zoom under the speed limit ("Fast legs") and the
 // way it faces when it turns with the route. Both look some seconds around each moment, so both are smooth curves of
@@ -17,6 +17,9 @@ import { MOVE_ON, type Moment } from "./timeline";
 const STEP = 0.1;
 /** The limited zoom is averaged over this many seconds before and after, so it never moves in a rush. */
 const ZOOM_SPAN = 1.5;
+/** Without the limit the zoom is averaged only around a stop, over at most this many seconds before and after, at this many points on each side. */
+const STOP_SPAN = 1;
+const STOP_STEPS = 12;
 /** The heading, too: at the turning point of a way there and back it swings round instead of flipping. */
 const HEADING_SPAN = 1.25;
 /** The pace at a moment is taken over this many seconds before and after. */
@@ -78,7 +81,7 @@ interface Chain {
 }
 
 export interface CameraPace {
-  /** The following camera's zoom at a time of the whole video, the move on to the next leg included; undefined where the camera doesn't follow or there is no limit. */
+  /** The following camera's zoom at a time of the whole video, the move on to the next leg included; undefined where the camera doesn't follow, and without a limit away from the stops it goes past. */
   zoom(time: number): number | undefined;
   /** The same without the limit. */
   wanted(time: number): number | undefined;
@@ -121,7 +124,9 @@ export function cameraPace(project: Project, timeline: Timeline, route: Route, t
     if (!run.follow) return;
     const before = stretches[i - 1];
     const pause = before ? before.until - before.arrive : 0;
-    const through = before?.follow && pause < MOVE_ON && !(pause > 0 && legs[before.last].shot);
+    /** The camera goes past the stop without holding there. */
+    const past = Boolean(before) && movesOnEarly(legs[before!.last], before!.arrive - before!.start, pause);
+    const through = before?.follow && past && !(pause > 0 && legs[before.last].shot);
     let chain = chains.at(-1);
     if (chain && through) {
       chain.runs.push(run);
@@ -129,7 +134,7 @@ export function cameraPace(project: Project, timeline: Timeline, route: Route, t
     } else {
       const last = chain;
       // Straight from another view ("Whole leg"), the camera moves on while the marker still has the pace of that leg.
-      const low = before && !before.follow && pause < MOVE_ON ? before.from : run.from;
+      const low = before && !before.follow && past ? before.from : run.from;
       chain = { runs: [run], start: run.start, end: run.arrive, low, next: null };
       if (last && before?.follow && !legs[before.last].shot) last.next = chain;
       chains.push(chain);
@@ -150,7 +155,7 @@ export function cameraPace(project: Project, timeline: Timeline, route: Route, t
     // From leg to leg at a like pace a steadied camera glides past the stop. In a pause it holds, and to or from a much
     // faster leg the other pace would pull it far away. A marker that stops all at once still gets a soft stop.
     const alike = !run.landing && (!next || Math.min(speedOf(run), speedOf(next)) >= SLOWER * Math.max(speedOf(run), speedOf(next)));
-    run.across = Math.max(run.fast ? ZOOM_SPAN : 0, alike && run.until - run.arrive < MOVE_ON ? MAX_DAMPING : 0);
+    run.across = Math.max(run.fast ? ZOOM_SPAN : 0, alike && movesOnEarly(legs[run.last], run.arrive - run.start, run.until - run.arrive) ? MAX_DAMPING : 0);
   });
 
   /** A time that is surely on the chain's own legs: right at its ends, rounding can make it the leg before or after. */
@@ -306,10 +311,37 @@ export function cameraPace(project: Project, timeline: Timeline, route: Route, t
     }
     return weights ? sum / weights : null;
   };
+  /**
+   * "Keep my zoom": from a leg at one zoom to one many levels away, the move on would set off and stop within a moment on
+   * a short leg. So the zoom is averaged over up to `STOP_SPAN` seconds before and after a stop the camera goes past,
+   * fewer the farther it is away; undefined elsewhere (it is what was asked for). Not next to camera moves: their zooms
+   * are placed to the moment.
+   */
+  const acrossStop = (time: number): number | undefined => {
+    const run = within(momentAt(time));
+    const chain = run && chainOf.get(run);
+    if (!chain) return undefined;
+    let span = 0;
+    chain.runs.slice(0, -1).forEach((a, i) => {
+      const b = chain.runs[i + 1];
+      if ([a, b].some(({ first }) => legs[first].keys.length)) return;
+      const room = Math.min(STOP_SPAN, (a.arrive - a.start) / 2, (b.arrive - b.start) / 2);
+      const away = time < a.arrive ? a.arrive - time : Math.max(0, time - b.start);
+      span = Math.max(span, room * ease("ease", 2 - away / room));
+    });
+    if (span < 1e-3) return undefined;
+    let [zoom, weights] = [0, 0];
+    for (let k = -STOP_STEPS; k <= STOP_STEPS; k += 1) {
+      const weight = 1 + Math.cos((Math.PI * k) / (STOP_STEPS + 1));
+      zoom += wantedIn(chain, time + (k / (STOP_STEPS + 1)) * span) * weight;
+      weights += weight;
+    }
+    return zoom / weights;
+  };
   const began = new Map<Stretch, number | null>();
 
   return {
-    zoom: (time) => (maxSpeed > 0 ? zoomAt(time) : undefined),
+    zoom: (time) => (maxSpeed > 0 ? zoomAt(time) : acrossStop(time)),
     wanted: (time) => zoomAt(time, wantedIn),
     heading: headingAtTime,
     turnBegan(time) {

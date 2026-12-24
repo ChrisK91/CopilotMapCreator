@@ -40,6 +40,8 @@ export function defaultLeg(mode: LegMode = "road", duration = 6): Leg {
     camera: "auto",
     zoom: null,
     blend: null,
+    moveOn: null,
+    moveOnCurve: null,
     curve: null,
     flowing: null,
     fixed: null,
@@ -81,6 +83,6 @@ export function legExtras(leg: Leg, own: boolean, shared: boolean): string[] {
       leg.camera !== "auto" || leg.zoom !== null || leg.angle || leg.curve || leg.flowing !== null ? "its own camera" : "",
       leg.icon !== look.icon || leg.line !== look.line || leg.markerShape !== "auto" || leg.look ? "its own look" : "",
     ] : []),
-    ...(own ? [leg.shot ? "a camera step" : "", leg.event ? "an event" : "", leg.points.length ? "points" : "", leg.track ? "a GPX track" : ""] : []),
+    ...(own ? [leg.shot ? "a camera step" : "", leg.moveOn !== null || leg.moveOnCurve ? "its own moving on" : "", leg.event ? "an event" : "", leg.points.length ? "points" : "", leg.track ? "a GPX track" : ""] : []),
   ].filter(Boolean);
 }

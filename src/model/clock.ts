@@ -317,10 +317,6 @@ function buildMainTimeline(project: Project, routes: Route[], paths: LatLng[][][
   const schedules = teams.map((team, t) => teamSchedule(team, paths[t], runs[t]));
   const map = new TimeMap(schedules, timing.scale, timing.skipQuiet);
 
-  const { blend: share, blendCurve } = project.video.camera;
-  /** The camera's move on to the next leg, `at` video seconds after the leg set off (it travels for `travel`, then waits for `wait`). */
-  const movesOn = (last: Leg, at: number, travel: number, wait: number) => moveOn(at, travel, wait, last.blend ?? share, last.curve ?? blendCurve, Boolean(last.shot));
-
   function team(index: number, time: number): TeamFrame {
     const legs = teams[index].legs;
     const times = schedules[index];
@@ -350,7 +346,7 @@ function buildMainTimeline(project: Project, routes: Route[], paths: LatLng[][][
         const legT = Math.max(0, Math.min(1, (reached - times[k].depart) / Math.max(1e-6, times[k].arrive - times[k].depart)));
         // Without a wait at the next stop (or a very short one), the camera moves on during the last part of the leg.
         const [from, to] = [map.toVideo(depart), map.toVideo(arrive)];
-        const blend = next ? movesOn(legs[run.last], time - from, to - from, map.toVideo(next.depart) - to) : 0;
+        const blend = next ? moveOn(time - from, to - from, map.toVideo(next.depart) - to, legs[run.last], project.video.camera) : 0;
         return {
           moment: { time, legIndex: k, legT, progress: at(k) + (at(k + 1) - at(k)) * legT, blend, elapsed: time - from, run: { first: run.first, last: run.last, t: lead.waits.length ? Math.max(0, raw) : eased, next: nextRun, raw: Math.max(0, raw), seconds: to - from } },
           waiting: null,
@@ -360,7 +356,7 @@ function buildMainTimeline(project: Project, routes: Route[], paths: LatLng[][][
       if (next && trip < next.depart) {
         // Waiting at the stop between leg i and i + 1: the camera holds, then moves on.
         const [start, from, until] = [depart, arrive, next.depart].map((minutes) => map.toVideo(minutes));
-        const blend = movesOn(legs[run.last], time - start, from - start, until - from);
+        const blend = moveOn(time - start, from - start, until - from, legs[run.last], project.video.camera);
         const pause = Math.min(1, (time - from) / Math.max(1e-6, until - from));
         return {
           // (`raw` and `seconds` too: camera moves that take their own time are measured in the leg's.)

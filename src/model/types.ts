@@ -46,7 +46,11 @@ export interface Leg {
   camera: CameraMode | "auto";
   /** null: the video's zoom (`video.camera.zoom`). */
   zoom: number | null;
-  /** Share of the leg (0.05..0.5) in which the camera moves on to the next leg; null = the video's. */
+  /** Seconds the camera's move on to the next leg takes: it ends as that leg starts (`moveOnSeconds`). null = automatic. */
+  moveOn: number | null;
+  /** How that move speeds up and slows down; null = the leg's camera motion. */
+  moveOnCurve: Easing | null;
+  /** Files from before `moveOn`: the share of the leg (0.05..0.5) the automatic move on takes instead of the video's. */
   blend: number | null;
   /** This leg's camera motion curve (moves, detours, camera step, move on); null = the video's. */
   curve: Easing | null;

@@ -163,7 +163,7 @@ function cutLeg(project: Project, team: Team, t: number, index: number, share: n
   const typed = team.legs[run.last].arrive !== null;
 
   const second: Leg = { ...structuredClone(first), track: down, depart: null };
-  Object.assign(first, { track: up, hold: 0, shot: null, event: "", arrive: null });
+  Object.assign(first, { track: up, hold: 0, shot: null, event: "", arrive: null, moveOn: null, moveOnCurve: null });
   delete first.autoPause;
   if (pause >= 0) {
     first.hold = Math.min(MAX_PAUSE, waits[pause].seconds);
