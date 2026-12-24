@@ -58,7 +58,7 @@ That's it. Apart from that you can ignore everything below.
 - **Teams.** Several markers race at once, with a leaderboard, points, real departure times and a camera that switches between them.
 - **Chapters and photos.** Title cards for sections, and up to six photos when the marker arrives.
 - **For your own edit.** Up to 4K and 60 fps, parts, one video per team, a timecode track, YouTube chapters, or the route alone on a key colour.
-- **Map style.** 24 map layers to fiddle with, if you are into that.
+- **Map style.** 27 map layers to fiddle with, if you are into that. The look can also change during the video: per leg, from a moment on or at night.
 
 The close-up shows one leg in detail, here the train to Kyoto with its wait, camera moves and circle:
 
@@ -66,7 +66,7 @@ The close-up shows one leg in detail, here the train to Kyoto with its wait, cam
 
 <p>
   <img src="docs/readme/video-tab.jpg" alt="The Video tab" width="49%">
-  <img src="docs/readme/style-tab.jpg" alt="The Map style tab" width="49%">
+  <img src="docs/readme/style-tab.jpg" alt="The Map style tab, with the three looks of Round the world" width="49%">
 </p>
 
 It also works on your phone. The preview goes full screen, and you tap things on the timeline to change them. 720p always works there, 4K might not.
