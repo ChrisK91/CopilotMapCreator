@@ -165,6 +165,40 @@ export function lookPlan(project: Project, timeline: Times, follow: Pick<VideoSe
   }).map((step) => (step.at <= 0 ? { ...step, seconds: 0 } : step));
 }
 
+/** Shorter than this (seconds) a look that is covered, or one that shows, isn't worth a word. */
+const WORTH_SAYING = 0.5;
+/** What covers a leg's own look: all of it or a part, the night and the moments with a look. */
+export interface HiddenLook { all: boolean; night: boolean; moments: LookMoment[] }
+
+/**
+ * Whether the look chosen for the legs `first` to `last` of a team (legs joined at bend points share one) shows less
+ * than it would without the looks of moments and of the night. Null: nothing covers it, or it wouldn't show anyway.
+ */
+export function hiddenLook(project: Project, timeline: Times, t: number, first: number, last: number): HiddenLook | null {
+  const { video } = project;
+  const look = lookById(project, project.teams[t].legs[first]?.look ?? null)?.id;
+  if (!look) return null;
+  const legs = lookPlan({ ...project, video: { ...video, lookMoments: [], night: { ...video.night, on: false } } }, timeline, video);
+  const plan = lookPlan(project, timeline, video);
+  const left = (leg: number) => timeline.arrivals.filter((arrival) => arrival.team === t && arrival.leg === leg).map(({ at, hold }) => at + hold)[0];
+  const from = first ? left(first - 1) ?? 0 : 0;
+  const until = left(last) ?? timeline.duration;
+  const edges = [from, ...[...legs, ...plan].map(({ at }) => at).filter((at) => at > from && at < until).sort((a, b) => a - b), until];
+  let [shown, hidden, night] = [0, 0, 0];
+  const covering = new Map<LookMoment, number>();
+  edges.slice(1).forEach((end, i) => {
+    const seconds = end - edges[i];
+    if (lookIn(legs, edges[i]) !== look) return;
+    if (lookIn(plan, edges[i]) === look) { shown += seconds; return; }
+    hidden += seconds;
+    const moment = video.lookMoments.reduce<LookMoment | null>((best, item) => (item.at <= edges[i] + 1e-9 && item.at >= (best?.at ?? -Infinity) ? item : best), null);
+    if (moment && moment.look !== null) covering.set(moment, (covering.get(moment) ?? 0) + seconds);
+    else night += seconds;
+  });
+  if (hidden < WORTH_SAYING) return null;
+  return { all: shown < WORTH_SAYING, night: night > 0, moments: [...covering.keys()] };
+}
+
 /** The look a plan has reached at `time` (or is changing to). */
 export const lookIn = (plan: LookStep[], time: number) => plan.filter((step) => step.at <= time + 1e-9).at(-1)?.look ?? MAIN_LOOK;
 

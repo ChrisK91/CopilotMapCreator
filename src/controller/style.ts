@@ -1,3 +1,4 @@
+import { buildTimeline } from "../model/clock";
 import { readStyle, readTheme, serializeStyle } from "../model/project";
 import { notify, store } from "../model/store";
 import { LAYERS, PRESETS, applyDetail, isCustomized, languageName, nameOf, themeFromPreset, untilOf, withStreetMap } from "../model/themes";
@@ -9,7 +10,7 @@ import { VIEW3D_EVENT, renderStylePanel, showMapZoom, showStyleHints, thumbnail,
 import { icon } from "../view/icons";
 import { styleTheme } from "../view/lookField";
 import { showMenu } from "../view/popover";
-import { videoClock } from "../view/timelineMarks";
+import { momentWords } from "../view/timelineMarks";
 import { decompress, linkTo } from "./links";
 
 // The Map style tab: styles, detail level, fine-tuning and saved styles.
@@ -153,9 +154,10 @@ export function setupStyle(editorMap: EditorMap) {
     const { video } = store.project;
     const legs = legsWith(store.project, id);
     const moments = video.lookMoments.filter((moment) => moment.look === id);
+    const timeline = buildTimeline(store.project, store.routes, store.paths);
     const places = [
       legs.length ? store.project.teams.length > 1 || legs.length > 3 ? `on ${legs.length} leg${legs.length === 1 ? "" : "s"}` : `on ${legs.map(({ leg }) => `leg ${leg + 1}`).join(", ")}` : "",
-      moments.length ? `from ${moments.length > 3 ? `${moments.length} moments` : moments.map(({ at }) => videoClock(at, true)).join(", ")} on` : "",
+      moments.length ? `from ${moments.length > 3 ? `${moments.length} moments` : moments.map(({ at }) => momentWords(timeline, at)).join(", ")} on` : "",
       video.night.on && video.night.look === id ? "at night" : "",
       video.endLook === id ? "in the ending" : "",
     ].filter(Boolean);

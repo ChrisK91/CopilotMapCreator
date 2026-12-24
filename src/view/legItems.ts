@@ -1,4 +1,4 @@
-import { formatClock, type Timeline } from "../model/clock";
+import type { Timeline } from "../model/clock";
 import { followAt } from "../model/follow";
 import { legMode, legZoom, zoomAlong } from "../model/camera";
 import { moveSpan } from "../model/cameraKeys";
@@ -15,7 +15,7 @@ import type { CameraKey, Project } from "../model/types";
 import { runSeconds, waitTimes } from "../model/waits";
 import { ORBIT_TURN, orbitMotion } from "../model/cameraStops";
 import type { ItemKind } from "./itemCard";
-import { DETOUR_KINDS, legTimesText, secs, timelineMarks, videoClock, type MarkKind, type TimelineMark } from "./timelineMarks";
+import { DETOUR_KINDS, legTimesText, secs, timelineMarks, timeOfDay, videoClock, type MarkKind, type TimelineMark } from "./timelineMarks";
 
 // What happens on one leg, as plain data for the close-up: every item of the marker, the camera and the screen
 // with its seconds in the video, in lanes, and what can be dragged of it. No DOM and no pixels here. What a drag
@@ -285,7 +285,7 @@ const wayOf = (view: LegView) => view.lanes.flatMap((lane) => lane.rows.flat()).
 export function dragWords(project: Project, timeline: Timeline, view: LegView, before: LegView, item: TimedItem, part: "place" | "length"): { main: string; rest: string } {
   const now = itemOf(view, item);
   if (!now) return { main: item.kind === "pause" ? "No pause" : "", rest: "" };
-  const time = (at: number) => { const minutes = timeline.clockAt(at); return minutes === null ? videoClock(at, true) : formatClock(minutes % 1440); };
+  const time = (at: number) => timeOfDay(timeline, at) || videoClock(at, true);
   const length = now.end - now.start;
   if (item.kind === "follow") return { main: `Camera with ${now.text === "Everyone" ? "everyone" : now.text} from ${time(project.video.switches[item.index].at)}`, rest: "" };
   if (item.kind === "look") return { main: `${now.text} from ${time(project.video.lookMoments[item.index].at)}`, rest: "" };

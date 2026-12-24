@@ -146,6 +146,8 @@ export interface ItineraryActions {
   lengthen(index: number, seconds: number): void;
   /** The map looks a leg can show. */
   looks: LookActions;
+  /** What the card of leg `index` says when a moment or the night covers its own look ("": nothing does). */
+  hiddenLook(index: number): string;
   /** Trip clock: the fields of the times of leg `index` (of its run), and what a change of them did (controller/legTimes.ts). */
   legTimes(index: number): { element: HTMLElement; refresh(): void };
 }
@@ -1202,7 +1204,10 @@ function legBody(team: Team, leg: Leg, index: number, states: LegStates, actions
   const lookChanged = () => { refreshLook(); actions.legChanged(index, false); };
   const lookField = lookSelect({ label: "Map look", none: () => `Video (${nameOf(actions.looks.project().theme)})`, get: () => leg.look, set: (id) => { leg.look = id; lookChanged(); } }, actions.looks);
   const lookFold = lookChangeFold(leg, lookFoldOpen, (open) => { lookFoldOpen = open; }, lookChanged, actions.looks);
+  const lookHidden = h("p", { class: "hint", "data-look-hidden": index });
   const refreshLook = () => {
+    lookHidden.textContent = actions.hiddenLook(index);
+    lookHidden.hidden = !lookHidden.textContent;
     lookField.refresh();
     lookFold.refresh();
     lookFold.hidden = !changesAt(team.legs, actions.runStart(index));
@@ -1224,7 +1229,7 @@ function legBody(team: Team, leg: Leg, index: number, states: LegStates, actions
     h("p", { class: noteClass, "data-leg-note": index, role: "status" }, note, states.failed.has(index) ? " " : null, states.failed.has(index) ? retryButton() : null),
     leg.mode === "gpx" ? h("label", { class: "file-button" }, gpxInput, leg.track ? `GPX loaded (${leg.track.length} points) · replace` : "Load GPX track for this leg") : null,
     h("div", { class: "leg-info" }, h("div", { class: "leg-info-item" }, h("span", { class: "field-label" }, times ? "Times" : "Duration"), duration), body.pauseItem, body.eventItem(),
-      editTarget("look", h("div", { class: "leg-info-item leg-look" }, h("span", { class: "field-label" }, "Map look"), lookField, lookFold))),
+      editTarget("look", h("div", { class: "leg-info-item leg-look" }, h("span", { class: "field-label" }, "Map look"), lookField, lookHidden, lookFold))),
     opener,
     drawer,
   );

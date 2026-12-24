@@ -59,6 +59,7 @@ test("a leg gets a look from its card; Map style changes that look alone; trying
   await expect(leg.locator(".look-change")).toBeHidden();
   await expect(page.locator(".look-bar")).toHaveCount(0);
   for (const label of ["Night", "Pop", "Journal", "Mono", "Pastel", "Satellite"]) await select.selectOption({ label });
+  await expect(page.locator("#status")).toContainText("a free service with limits");
   await leg.locator(".look-change summary").click();
   await leg.locator(".look-change").getByRole("button", { name: "More Fades in" }).click();
   await expect(leg.locator(".look-change .more-value")).toHaveText("fades in 2 s");
@@ -95,6 +96,12 @@ test("a leg gets a look from its card; Map style changes that look alone; trying
   // A file that lost a look says so and shows the video's.
   saved.looks = [];
   await loadProject(page, saved);
+  await expect(page.locator("#status")).toContainText("One map look is missing in it");
+  // What to expect of the pictures was said the first time only.
+  await page.click("#tab-route");
+  await (await openLeg(page, 1)).locator(".leg-look select").selectOption({ label: "Satellite" });
+  await expect(leg.locator(".leg-look select")).not.toHaveClass(/is-inherited/);
+  await settle(page);
   await expect(page.locator("#status")).toContainText("One map look is missing in it");
 });
 
@@ -188,6 +195,29 @@ test("night look after dark: one switch on the trip clock, its hours and its loo
   await expect(page.locator("#stage")).toHaveAttribute("data-look", "0.00 1.00");
   await stageIdle(page, () => scrubTo(page, (18 / 23) * 1000));
   await expect(page.locator("#stage")).toHaveAttribute("data-look", "1.00 0.00");
+  // A look of the third leg (4:00 to 9:00) shows from 6:00 on only: its card says so, and nothing where it isn't covered.
+  await page.click("#tab-route");
+  const [third, second] = [await openLeg(page, 2), page.locator(".leg").nth(1)];
+  await expect(third.locator("[data-look-hidden]")).toBeHidden();
+  await third.locator(".leg-look select").selectOption({ label: "Mono" });
+  await expect(third.locator("[data-look-hidden]")).toHaveText("Shows only in part: the night look covers the rest (Video tab).");
+  await openLeg(page, 1);
+  await second.locator(".leg-look select").selectOption({ label: "Mono" });
+  await expect(second.locator("[data-look-hidden]")).toHaveText("Doesn't show: the night look covers it (Video tab).");
+  await second.locator(".leg-look .inherit-back").first().click();
+  // The look from a moment on has the time of day beside its seconds, in its row and in Map style.
+  await stageIdle(page, () => scrubTo(page, (18 / 23) * 1000));
+  await addHere(page, /^Map look/);
+  await page.locator(".popover").getByRole("menuitemradio", { name: "Mono" }).click();
+  const time = page.locator("#look-list .clock-at");
+  await expect(time).toHaveText("10:00");
+  await page.locator("#look-list .look-edit").click();
+  await expect(page.locator("#look-hint")).toContainText("from 0:18.0 (10:00) on");
+  await page.click("#tab-video");
+  await page.getByRole("button", { name: "Remove map look 1" }).click();
+  await page.click("#tab-route");
+  await (await openLeg(page, 2)).locator(".leg-look .inherit-back").first().click();
+  await page.click("#tab-video");
   await page.locator("#night-more > summary").click();
   await page.getByLabel("The night begins at").fill("10:00");
   await page.getByLabel("The night ends at").fill("10:30");

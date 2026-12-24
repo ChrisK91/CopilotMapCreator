@@ -39,8 +39,8 @@ import { ensureSheet, setupSheet } from "./sheet";
 import { setupShortcuts } from "./shortcuts";
 import { LOOK_EVENT, savedStyles, setupStyle } from "./style";
 import { setupLookMoments } from "./lookMoments";
-import { lookById } from "../model/looks";
-import { lookSelect, type LookActions } from "../view/lookField";
+import { hiddenLook, lookById } from "../model/looks";
+import { hiddenWords, lookSelect, type LookActions } from "../view/lookField";
 import { $, bindForms, h, isPhone, previewCovers, removeButton, setStatus, stepper } from "../view/dom";
 import { icon } from "../view/icons";
 import { EditorMap, type MapTarget } from "../view/EditorMap";
@@ -59,7 +59,7 @@ import { showMenu, showPanel, type MenuItem } from "../view/popover";
 import { markTip, renderTip } from "../view/tips";
 import { routeData } from "../view/mapStyle";
 import { markIndex, markItem, markMoment, markPicked, pickOnBar, renderTimeline } from "../view/timelineBar";
-import { DETOUR_KINDS, videoClock, type TimelineMark } from "../view/timelineMarks";
+import { DETOUR_KINDS, momentWords, timeOfDay, videoClock, type TimelineMark } from "../view/timelineMarks";
 import { legView, type LegItem } from "../view/legItems";
 import { videoLengthField } from "../view/videoLength";
 import { knownPaths, legStates, retryRouting, routeState, scheduleRouting } from "./routing";
@@ -352,6 +352,7 @@ function renderSwitches() {
         notify("look");
         if (now !== i) renderSwitches();
       } }),
+      h("span", { class: "mini-label clock-at" }),
       h("span", { class: "keep-together" },
         h("span", { class: "mini-label" }, "follow"),
         target(item.follow, (value) => { item.follow = value; changed(); }, `Who the camera follows from switch ${i + 1}`),
@@ -361,6 +362,12 @@ function renderSwitches() {
       : previewCovers() ? "To switch teams during the video, pause the preview where it should happen and press Add."
       : "To switch teams during the video, move the play head there and press “Add at …” under the map."));
   markSwitch();
+  drawSwitchTimes();
+}
+/** On the trip clock: the time of day beside the seconds of each switch. */
+function drawSwitchTimes() {
+  const timeline = buildTimeline(project(), store.routes, store.paths);
+  document.querySelectorAll("#switch-list .clock-at").forEach((element, i) => { element.textContent = timeOfDay(timeline, project().video.switches[i]?.at ?? 0); });
 }
 
 /** The picked camera switch is marked in the list too. */
@@ -912,6 +919,12 @@ export function setupEditor() {
       focusSection(at, SECTION_MORE);
     },
     looks: lookActions,
+    hiddenLook(index) {
+      if (!activeTeam().legs[index]?.look) return "";
+      const run = legRuns(project(), activeTeam())[index];
+      const timeline = buildTimeline(project(), store.routes, store.paths);
+      return hiddenWords(hiddenLook(project(), timeline, store.activeTeam, run?.first ?? index, run?.last ?? index), (at) => momentWords(timeline, at));
+    },
     videoCamera: () => project().video.camera,
     videoZoom: (index) => videoZoom(index),
     videoLegDefaults: () => { const { overlap, view3d } = project().video; return { overlap, pitch: view3d.pitch, bearing: view3d.bearing, turn: view3d.turn }; },
@@ -1190,7 +1203,7 @@ export function setupEditor() {
     markSegment();
   }
   /** A moment as the play head says it: seconds of the video, or the time of day on the trip clock. */
-  const saysTime = (time: number) => { const minutes = buildTimeline(project(), store.routes, store.paths).clockAt(time); return minutes === null ? videoClock(time, true) : formatClock(minutes % 1440); };
+  const saysTime = (time: number) => timeOfDay(buildTimeline(project(), store.routes, store.paths), time) || videoClock(time, true);
   const seek = (time: number) => document.dispatchEvent(new CustomEvent(SEEK_EVENT, { detail: time }));
   /** Shows the moment of something picked: also outside the previewed part, which ends then. */
   const showAt = (time: number) => document.dispatchEvent(new CustomEvent(SHOW_EVENT, { detail: time }));
@@ -1794,6 +1807,10 @@ export function setupEditor() {
         // Estimated times depend on the routed distances.
         if (retimed || clockMode()) {
           drawTimeline();
+          // The times of day beside them, too.
+          drawSwitchTimes();
+          lookMoments.draw();
+          style.sync();
           renderSummary($("#summary"), project(), activeTeam(), activeSchedule());
           updateLegTimes(list, activeTeam().legs, activeSchedule());
         }

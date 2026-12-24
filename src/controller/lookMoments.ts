@@ -5,6 +5,7 @@ import { notify, store } from "../model/store";
 import type { LookMoment } from "../model/types";
 import { $, drop, h, removeButton, setStatus, stepper } from "../view/dom";
 import { forgetCard, itemId, openCard, pickedItem, VIDEO } from "../view/itemCard";
+import { timeOfDay } from "../view/timelineMarks";
 import { dropUntouched, lookChangeFold, lookSelect, styleTheme, type LookActions } from "../view/lookField";
 
 // The Video tab's part of the changing looks: the list of the looks at a moment (added in the timeline) and, on the
@@ -34,10 +35,12 @@ export function setupLookMoments(actions: LookActions, timeline: () => Timeline)
       openCard(VIDEO, "look", video.lookMoments.indexOf(item));
       changed();
     } });
+    /** On the trip clock: the time of day beside the seconds. */
+    const time = h("span", { class: "mini-label clock-at" });
     const look = lookSelect({ label: `Map look ${i + 1}`, none: () => "The legs' looks", main: true, plain: true, get: () => item.look, set: (id) => { item.look = id; changed(); } }, actions);
     const fold = lookChangeFold(item, open.has(item), (now) => { if (now) open.add(item); else open.delete(item); }, changed, actions, true);
     const element = h("div", { class: "switch-row look-row", on: { focusin: () => openCard(VIDEO, "look", video.lookMoments.indexOf(item)) } },
-      h("span", { class: "mini-label" }, "From"), when,
+      h("span", { class: "mini-label" }, "From"), when, time,
       h("span", { class: "keep-together" }, look, removeButton(`Remove map look ${i + 1}`, () => {
         drop(video.lookMoments, item);
         forgetCard(VIDEO);
@@ -46,7 +49,7 @@ export function setupLookMoments(actions: LookActions, timeline: () => Timeline)
         (list.querySelector<HTMLElement>(".look-row input") ?? $("#add-button")).focus({ preventScroll: true });
       })), fold);
     // One at the very start is simply there.
-    const refresh = () => { when.setValue(item.at); look.refresh(); fold.refresh(); fold.hidden = item.at <= 0; };
+    const refresh = () => { when.setValue(item.at); time.textContent = timeOfDay(timeline(), item.at); look.refresh(); fold.refresh(); fold.hidden = item.at <= 0; };
     refresh();
     return { element, refresh };
   }

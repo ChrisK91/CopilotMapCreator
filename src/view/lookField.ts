@@ -1,9 +1,11 @@
-import { addLook, isAutoName, isUsed, lookById, lookChangeOf, MAIN_LOOK, MAX_LOOKS, MAX_LOOK_OFFSET, MAX_LOOK_SECONDS } from "../model/looks";
+import { addLook, isAutoName, isUsed, lookById, lookChangeOf, MAIN_LOOK, MAX_LOOKS, MAX_LOOK_OFFSET, MAX_LOOK_SECONDS, type HiddenLook } from "../model/looks";
 import { nameOf, PRESETS, themeFromPreset } from "../model/themes";
 import type { Leg, LookChange, LookMoment, MapTheme, Project } from "../model/types";
 import { CURVE_INFO, curveChip } from "./curvePicker";
-import { h, stepper } from "./dom";
+import { $, h, setStatus, stepper } from "./dom";
 import { icon } from "./icons";
+import { playhead } from "../model/playhead";
+import { firstTime } from "./tips";
 
 // "Map look": the choice of a look for a leg, a moment, the night or the ending, and how the map goes over to it. A style that is
 // picked here becomes a look of the video (the same one is used again); Map style then shows it for fine-tuning.
@@ -43,6 +45,17 @@ export function pickedLook(value: string, { project, savedStyles }: LookActions)
 }
 
 /**
+ * What to expect of the satellite pictures, the first time a look with them is picked away from the Map style tab (which
+ * always says it). Short: the status line has room for two lines. Where the preview covers that one, the preview's says it.
+ */
+export function sayPictureLimits(project: Project, id: string | null) {
+  if (!lookById(project, id)?.theme.layers.satellite.show || !firstTime("satellite-pictures")) return;
+  const text = "Satellite pictures are from a free service with limits: some may be missing when it's busy.";
+  if (playhead.covers) $("#export-status").textContent = text;
+  else setStatus(text);
+}
+
+/**
  * The choice of a look, muted while it has none of its own (`none`: what shows then), with a way back and one to
  * the Map style tab. `main`: the video's look can be chosen too, where none means something else. `plain`: none is
  * a choice like the others (`none` as null: there is no such choice).
@@ -56,6 +69,7 @@ export function lookSelect(options: { label: string; none: (() => string) | null
     options.set(pickedLook(value, actions) ?? (value ? options.get() : null));
     dropUntouched(actions);
     refresh();
+    sayPictureLimits(project(), options.get());
   };
   let shown = "";
   const refresh = () => {
@@ -126,6 +140,16 @@ export function lookChangeFold(leg: Pick<Leg, "lookChange"> | Pick<LookMoment, "
     h("summary", {}, "Look change ", value), takes.element, h("div", { class: "field field-row" }, h("span", { class: "field-label" }, "Curve"), curve), moment ? "" : starts.element);
   refresh();
   return Object.assign(fold, { refresh });
+}
+
+/** What a leg card says when a moment or the night covers the look chosen there (all of it or a part); "" when nothing does. */
+export function hiddenWords(hidden: HiddenLook | null, at: (seconds: number) => string): string {
+  if (!hidden) return "";
+  const { all, night, moments } = hidden;
+  const from = moments.length > 2 ? `${moments.length} map looks from a moment on` : moments.length ? `the map look${moments.length > 1 ? "s" : ""} from ${moments.map((moment) => at(moment.at)).join(" and ")} on` : "";
+  const who = [night ? "the night look" : "", from].filter(Boolean).join(" and ");
+  const cover = moments.length + Number(night) > 1 ? "cover" : "covers";
+  return `${all ? "Doesn't show" : "Shows only in part"}: ${who} ${cover} ${all ? "it" : "the rest"} (Video tab).`;
 }
 
 /** When a change begins, after its seconds ("0.5 s before the leg starts"). */

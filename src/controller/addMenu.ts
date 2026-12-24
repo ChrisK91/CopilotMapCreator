@@ -5,7 +5,7 @@ import { nameOf, PRESETS, swatchOf } from "../model/themes";
 import type { MapTheme } from "../model/types";
 import { h, removeButton, stepper } from "../view/dom";
 import { icon } from "../view/icons";
-import { isStyle, pickedLook, SAVED, STYLE } from "../view/lookField";
+import { isStyle, pickedLook, SAVED, sayPictureLimits, STYLE } from "../view/lookField";
 import { showMenu, showPanel, type MenuItem } from "../view/popover";
 import { detourOffer, dropLook, dropSwitch, followFrom, followHere, lookFrom, looksHere, moveOffer, pointsHere, reasons, waitOffer, whereOf, type Add, type Item, type Now } from "./moment";
 import { savedStyles } from "./style";
@@ -100,6 +100,7 @@ function showLooks(anchor: HTMLElement, hooks: AddMenuHooks, now: Now, at: strin
     const look = value === null ? null : pickedLook(value, actions);
     if (value !== null && look === null) return;
     hooks.show(lookFrom(now, look));
+    sayPictureLimits(store.project, look);
   };
   const full = project.looks.length >= MAX_LOOKS;
   /** A style the video has already is in the list as its look. */

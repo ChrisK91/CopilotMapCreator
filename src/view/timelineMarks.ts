@@ -63,6 +63,16 @@ export function videoClock(seconds: number, tenths = false) {
   const rest = whole - minutes * 60;
   return `${minutes}:${tenths ? rest.toFixed(1).padStart(4, "0") : String(Math.round(rest)).padStart(2, "0")}`;
 }
+/** The time of day at a moment of the video ("21:40"), as the play head says it; "" without the trip clock. */
+export const timeOfDay = (timeline: Pick<Timeline, "clockAt">, seconds: number) => {
+  const minutes = timeline.clockAt(seconds);
+  return minutes === null ? "" : formatClock(minutes % 1440);
+};
+/** A moment in the video's seconds and, on the trip clock, its time of day: "0:52.0 (21:40)". */
+export const momentWords = (timeline: Pick<Timeline, "clockAt">, seconds: number) => {
+  const time = timeOfDay(timeline, seconds);
+  return `${videoClock(seconds, true)}${time ? ` (${time})` : ""}`;
+};
 /** Seconds with their unit, kept together. */
 export const secs = (value: number) => `${Math.round(value * 10) / 10}\u00a0s`;
 

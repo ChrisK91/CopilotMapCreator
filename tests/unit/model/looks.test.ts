@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { buildTimeline } from "../../../src/model/clock";
-import { MAIN_LOOK, MAX_LOOKS, addLook, nightTimes, removeLook } from "../../../src/model/looks";
+import { MAIN_LOOK, MAX_LOOKS, addLook, hiddenLook, nightTimes, removeLook } from "../../../src/model/looks";
 import { defaultLeg } from "../../../src/model/modes";
 import { createTeam, lostLooks, readProject, serializeProject } from "../../../src/model/project";
 import { videoParts } from "../../../src/model/parts";
 import { syncRun } from "../../../src/model/runs";
 import { themeFromPreset } from "../../../src/model/themes";
-import { dropUntouched } from "../../../src/view/lookField";
+import { dropUntouched, hiddenWords } from "../../../src/view/lookField";
+import { momentWords } from "../../../src/view/timelineMarks";
 import { straightTrip } from "../../fixtures/trip";
 import { trip } from "../helpers/frames";
 
@@ -105,7 +106,35 @@ describe("a look for a leg", () => {
 });
 
 describe("a look at a moment", () => {
-  const at = (project: ReturnType<typeof looksTrip>["project"]) => (time: number) => trip(project).frame(time).look!.shares;
+  type Trip = ReturnType<typeof looksTrip>["project"];
+  const at = (project: Trip) => (time: number) => trip(project).frame(time).look!.shares;
+  /** What the cards of the legs say. */
+  const cards = (project: Trip, t = 0) => {
+    const { paths, routes } = trip(project), timeline = buildTimeline(project, routes, paths);
+    return project.teams[t].legs.map((_, i) => hiddenWords(hiddenLook(project, timeline, t, i, i), (time) => momentWords(timeline, time)));
+  };
+
+  it("a leg says when one covers its own look, all of it or a part, and only then", () => {
+    const { project, team } = looksTrip([null, "rail", "rail", "satellite"], 2);
+    const { video } = project;
+    // Legs start at 1, 5, 9 and 13 s.
+    expect(cards(project)).toEqual(["", "", "", ""]);
+    video.lookMoments = [{ at: 4, look: "satellite", lookChange: null }, { at: 11, look: null, lookChange: null }];
+    expect(cards(project)).toEqual(["", "Doesn't show: the map look from 0:04.0 on covers it (Video tab).", "Shows only in part: the map look from 0:04.0 on covers the rest (Video tab).", ""]);
+    // The same look covers nothing, nor does one for a moment at the edge.
+    video.lookMoments = [{ at: 5, look: "rail", lookChange: null }, { at: 12.8, look: "satellite", lookChange: null }];
+    expect(cards(project)).toEqual(["", "", "", ""]);
+    // The night and a moment together; the time of day beside the seconds on the trip clock.
+    Object.assign(project.timing, { mode: "clock", scale: 1, skipQuiet: false });
+    team.legs.forEach((leg, i) => Object.assign(leg, { depart: (18 + i * 4) * 60, arrive: (22 + i * 4) * 60 }));
+    Object.assign(video.night, { on: true, look: "satellite" });
+    video.lookMoments = [{ at: 7, look: MAIN_LOOK, lookChange: null }, { at: 8, look: null, lookChange: null }];
+    expect(cards(project)[1]).toBe("Doesn't show: the night look and the map look from 0:07.0 (00:00) on cover it (Video tab).");
+    // A leg nobody would see anyway: the camera is with everyone.
+    project.teams.push({ ...structuredClone(team), id: "other" });
+    video.follow = "all";
+    expect(cards(project)).toEqual(["", "", "", ""]);
+  });
 
   it("holds over the legs' looks until the next one, or until the legs' looks come back; the ending's own is over it", () => {
     const { project } = looksTrip([null, "rail", null, null], 2);

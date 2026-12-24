@@ -1,5 +1,5 @@
 import { notify, onChange, store } from "../model/store";
-import { buildTimeline, formatClock } from "../model/clock";
+import { buildTimeline } from "../model/clock";
 import { draft, onDraft, shownProject } from "../model/draft";
 import { pictures, pictureView, playhead, setPlayhead } from "../model/playhead";
 import { routeState } from "./routing";
@@ -7,7 +7,7 @@ import { $, COVERING, download, h, isPhone, removeButton, setStatus, stepper } f
 import { icon } from "../view/icons";
 import { drawPlane, setupSeek } from "../view/playhead";
 import { closeMenuOf, menuIsOpen } from "../view/popover";
-import { videoClock } from "../view/timelineMarks";
+import { timeOfDay, videoClock } from "../view/timelineMarks";
 import { formatTime } from "../view/itinerary";
 import { describeFrame, frameSize } from "../view/scene";
 import { heightsLoading, retryHeights } from "../services/elevation";
@@ -313,8 +313,7 @@ export function setupPlayer() {
 
   /** A moment of the whole video in the play head's words: seconds, or the time of day on the trip clock. */
   function says(at: number, { project, routes, paths }: Trip = shown()) {
-    const minutes = buildTimeline(project, routes, paths).clockAt(at);
-    return minutes === null ? exact(at) : formatClock(minutes % 1440);
+    return timeOfDay(buildTimeline(project, routes, paths), at) || exact(at);
   }
   /** The play head on the bar, with the previewed part and the in/out stretch. The bar is always the whole video. */
   function drawHead(at = videoTime(), trip: Trip = shown()) {
