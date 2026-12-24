@@ -3,7 +3,7 @@ import { MAX_CAMERA_KEYS, MAX_CAMERA_STOPS } from "../../../src/model/project";
 import { freeKeyAt, insertKey, moveSpan, takeView } from "../../../src/model/cameraKeys";
 import {
   ORBIT_FLY_IN, ORBIT_SPEED, ORBIT_TURN, fitOrbitBack, freeStopAt, insertStop, mapTurnWords, newOrbit, orbitBearing, orbitCapText, orbitEase,
-  orbitMotion, orbitNeed, orbitStayFor, orbitTurnBack, orbitUnwind, stopFlyOut, turnSide,
+  orbitMotion, orbitNeed, orbitStayFor, orbitTurnBack, orbitUnwind, orbitWait, stopFlyOut, turnSide,
 } from "../../../src/model/cameraStops";
 import type { CameraKey, CameraStop, Leg } from "../../../src/model/types";
 import { defaultLeg } from "../../../src/model/modes";
@@ -108,6 +108,14 @@ describe("circling a stop (orbit)", () => {
     expect(newOrbit("free", 1).hold).toBe(2);
     const last = newOrbit("free", 10, true);
     expect(last.hold + last.flyIn + last.flyOut).toBeLessThanOrEqual(10 + 1e-9);
+  });
+  it("a circle says how long a pause it needs, or that the marker travels on", () => {
+    expect(orbitWait([], orbit(3), 4)).toBeNull();
+    expect(orbitWait([], orbit(3), 2)).toBe(3.5);
+    expect(orbitWait([], orbit(2.2), null)).toBe(3); // in half seconds
+    expect(orbitWait([], { ...orbit(3), at: 0.5 }, 9)).toBe("travels");
+    expect(orbitWait([{ at: 0.5, seconds: 4, note: "" }], { ...orbit(3), at: 0.5 }, null)).toBeNull();
+    expect(orbitWait([], { ...orbit(3), view: { look: "marker" } }, null)).toBeNull();
   });
   it("fitOrbitBack grows the way back to what a longer turn needs, and follows a default value back down", () => {
     const stop = orbit(10, 180, 2);

@@ -227,6 +227,11 @@ test("creator circle: the preview bar's notes, the notes of an open leg, the 3D 
   expect(await orbitNote()).toBe("Turns 45° in 1 s: at most 45°/s. Stay 2 s for the full 90°.");
   await setIn(stays(), 4);
   expect(await orbitNote()).toBe("");
+  // Now the 4 s pause is too short for the circle: the same words and one-tap pause as in the leg's card.
+  const waitNote = bar.locator(".pause-note");
+  await expect(waitNote).toHaveText("The marker sets off before the circle ends: Pause 4.5 s at the end of the leg, or make the stay shorter.");
+  await waitNote.locator(".stop-fix").click();
+  await expect(waitNote).toBeHidden();
   await setIn(stays(), 1);
   await bar.locator(".orbit-fix").click();
   await expect(stays()).toHaveValue("2");
@@ -244,6 +249,7 @@ test("creator circle: the preview bar's notes, the notes of an open leg, the 3D 
   expect(saved).toHaveLength(1);
   expect(saved[0].flyOut).toBe(2);
   expect(saved[0].hold).toBe(4);
+  expect((await saveProject(page)).teams[0].legs[0].hold, "the pause the circle needs").toBe(4.5);
   await atWait(co, 3.0, ototal);
   await addHere(page, /^Zoom in/);
   const zoomIn = bar.locator('input[aria-label="How much closer camera detour 1 zooms"]');

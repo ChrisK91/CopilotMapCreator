@@ -2,7 +2,7 @@ import { buildTimeline, type Timeline } from "../model/clock";
 import { CURVE_INFO, curveChip } from "../view/curvePicker";
 import { cameraElsewhere, whyUnseen } from "../model/itemMoment";
 import { movePlay, moveSpan, takeView } from "../model/cameraKeys";
-import { fitOrbitBack, ORBIT_TURN, orbitBackText, orbitMotion, orbitNeed, timedStops, turnSide, mapTurnWords, ZOOM_STOP } from "../model/cameraStops";
+import { fitOrbitBack, ORBIT_TURN, orbitBackText, orbitMotion, orbitNeed, pauseAt, timedStops, turnSide, mapTurnWords, ZOOM_STOP } from "../model/cameraStops";
 import { zoomName } from "../model/cameraPresets";
 import { cameraCurve } from "../model/easing";
 import { endingSeconds } from "../model/ending";
@@ -22,7 +22,7 @@ import { icon, type IconName } from "../view/icons";
 import { dropUntouched, lookSelect } from "../view/lookField";
 import { moveStrip } from "../view/moveStrip";
 import { moveTiming } from "../view/moveTiming";
-import { capNote } from "../view/stopsField";
+import { capNote, orbitWaitWarning, showWarning } from "../view/stopsField";
 import { barPick, MARK_ICONS, markMoment, onBarPick, pickOnBar } from "../view/timelineBar";
 import { barSteps, DETOUR_KINDS, videoClock, type BarStep } from "../view/timelineMarks";
 import { largerScreenTip } from "../view/tips";
@@ -298,7 +298,11 @@ export function setupPhoneCard(root: HTMLElement, hooks: CardHooks) {
     const orbitNote = h("span", { class: "hint hint-warn orbit-note", role: "status" });
     /** A circle's way back as it plays, when it is longer than the stepper says. */
     const backNote = h("span", { class: "hint orbit-back", role: "status" });
+    /** The marker sets off before the circle ends, with the pause it needs as a one-tap fix. */
+    const waitNote = h("span", { class: "hint hint-warn pause-note", role: "status" });
+    const setPause = project.timing.mode === "clock" ? null : (seconds: number) => edit(() => { setLength(project, { kind: "pause", team: t, leg: first }, seconds); });
     const drawNotes = () => {
+      showWarning(waitNote, orbitWaitWarning(leg, stop, pauseAt(timelineNow(), t, legRuns(project, team)[first].last), setPause));
       capNote(orbitNote, mode, stop, (hold) => edit((need) => { stop.hold = hold; fitOrbitBack(mode, stop, need); }));
       backNote.textContent = circles ? orbitBackText(mode, stop) : "";
       backNote.hidden = !backNote.textContent;
@@ -319,7 +323,7 @@ export function setupPhoneCard(root: HTMLElement, hooks: CardHooks) {
     return {
       icon: MARK_ICONS[stop.view.look === "marker" ? "zoom" : circles ? "circle" : "hold"], title: `Detour ${index + 1} · ${legName(t, first)}`, panel: true,
       what: () => (stop.view.look === "marker" ? "Zooms in, then back to the route" : flat ? "Pushes in on the stop (flat video)" : circles ? "Circles the stop" : stop.view.name ? `Looks at ${stop.view.name}` : "Holds a view, then back to the route"),
-      rows, notes: [unseen(t, stop.view.look, () => timed()?.start ?? hooks.time()), orbitNote, backNote],
+      rows, notes: [unseen(t, stop.view.look, () => timed()?.start ?? hooks.time()), orbitNote, waitNote, backNote],
       remove: { label: `Remove ${name}`, run: () => { drop(leg.cameraStops, stop); edited(); } },
       play: () => { const now = timed(); return { from: (now?.start ?? hooks.time()) - 0.5, to: (now?.end ?? hooks.time()) + 0.5 }; },
     };

@@ -28,7 +28,7 @@ import { draft, shownProject } from "../model/draft";
 import { legRuns, syncRun, tidyRuns } from "../model/runs";
 import { cutDepartures, partTeam } from "../model/parts";
 import { canStartSection, joinSection, moveSection, renameSection, sectionsFromDays, setSectionTitle, sectionsOf, startSection, tidyMessage, tidySections } from "../model/sections";
-import { MAX_CAMERA_STOPS, pauseEndsVideo, playingStops, reconcileStops, replaceShot, stopHiddenSeconds, timedStops } from "../model/cameraStops";
+import { MAX_CAMERA_STOPS, pauseAt, pauseEndsVideo, playingStops, reconcileStops, replaceShot, stopHiddenSeconds, timedStops } from "../model/cameraStops";
 import { nextWait, runSeconds } from "../model/waits";
 import { setupSearch } from "./search";
 import { setupGuide } from "./guide";
@@ -1059,9 +1059,7 @@ export function setupEditor() {
     stopPause(index) {
       const run = legRuns(project(), activeTeam())[index];
       if (!run) return null;
-      const timeline = buildTimeline(project(), store.routes, store.paths);
-      const arrival = timeline.arrivals.find((candidate) => candidate.team === store.activeTeam && candidate.leg === run.last);
-      return arrival && arrival.hold > 0 ? arrival.hold : null;
+      return pauseAt(buildTimeline(project(), store.routes, store.paths), store.activeTeam, run.last);
     },
     stopEndsVideo(index) {
       const run = legRuns(project(), activeTeam())[index];

@@ -161,6 +161,24 @@ export function setStopHold(mode: VideoSettings["view3d"]["mode"], stop: CameraS
   fitOrbitBack(mode, stop, need);
 }
 
+/** How long a team waits at the end of leg `last` (a run's last leg) as the video plays, or null for no wait there. */
+export function pauseAt(timeline: Timeline, team: number, last: number): number | null {
+  const arrival = timeline.arrivals.find((candidate) => candidate.team === team && candidate.leg === last);
+  return arrival && arrival.hold > 0 ? arrival.hold : null;
+}
+
+/**
+ * Whether the marker stands still while the camera circles its stop. "travels": the circle starts on the way, where
+ * no wait is; otherwise the seconds of pause it needs (half seconds), when the pause at the end of the leg is shorter;
+ * null: all is well, or it is no circle.
+ */
+export function orbitWait(waits: Leg["waits"], stop: CameraStop, pause: number | null): "travels" | number | null {
+  if (stop.view.look !== "stop") return null;
+  if (stop.at < 1) return waits.some((wait) => Math.abs(wait.at - stop.at) < 0.01) ? null : "travels";
+  const need = stop.flyIn + stop.hold;
+  return need <= (pause ?? 0) + 0.05 ? null : Math.ceil(need * 2 - 1e-9) / 2;
+}
+
 /** A camera stop placed in video time (whole video, with the opening). */
 export interface TimedStop {
   /** Stable within a project version: team, run's first leg, index. */

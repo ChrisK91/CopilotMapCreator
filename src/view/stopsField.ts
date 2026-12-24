@@ -1,5 +1,6 @@
-import { fitOrbitBack, freeStopAt, mapTurnWords, MAX_CAMERA_STOPS, newOrbit, ORBIT_TURN, orbitBackText, orbitCapParts, orbitMotion, orbitNeed, orbitStayFor, setStopHold, STOP_FLY, STOP_HOLD, stopFlyOut, turnSide, ZOOM_STOP } from "../model/cameraStops";
+import { fitOrbitBack, freeStopAt, mapTurnWords, MAX_CAMERA_STOPS, newOrbit, ORBIT_TURN, orbitBackText, orbitCapParts, orbitMotion, orbitNeed, orbitStayFor, orbitWait, setStopHold, STOP_FLY, STOP_HOLD, stopFlyOut, turnSide, ZOOM_STOP } from "../model/cameraStops";
 import { zoomName } from "../model/cameraPresets";
+import { MAX_PAUSE } from "../model/project";
 import { MAX_PITCH } from "../model/view3d";
 import type { CameraStop, Leg, VideoSettings } from "../model/types";
 import { CURVE_INFO, curveChip } from "./curvePicker";
@@ -12,7 +13,32 @@ const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.fl
 const round = (value: number, digits: number) => Math.round(value * 10 ** digits) / 10 ** digits;
 
 /** A warning under a camera detour, optionally with a one-tap fix after its text ("…, or [Stay 2 s] to be back in time."). */
-interface Warning { text: string; fix?: { words: string; after: string; run: () => void } }
+export interface Warning { text: string; fix?: { words: string; after: string; run: () => void } }
+
+/** Shows a warning in its line, or hides the line. The same warning keeps the same nodes, so a fix's button isn't swapped under a tap. */
+export function showWarning(line: HTMLElement, warning: Warning) {
+  const { text, fix } = warning;
+  const key = text + (fix ? `|${fix.words}` : "");
+  line.hidden = !text;
+  if (line.dataset.text === key) return;
+  line.dataset.text = key;
+  if (!text) { line.replaceChildren(); return; }
+  line.replaceChildren(icon("warning", 16), text,
+    ...(fix ? [h("button", { type: "button", class: "link-button stop-fix", on: { click: fix.run } }, fix.words), fix.after] : []));
+}
+
+/**
+ * A circle on arrival needs the marker to wait as long: the fix is the pause (the circle stays as set). `setPause`
+ * writes it, null where the pause isn't a setting (the trip clock). Used by the leg's card and a phone's card.
+ */
+export function orbitWaitWarning(lead: Leg, stop: CameraStop, pause: number | null, setPause: ((seconds: number) => void) | null): Warning {
+  const need = orbitWait(lead.waits, stop, pause);
+  if (need === null) return { text: "" };
+  if (need === "travels") return { text: "The marker travels on while the camera circles here: start it on arrival (100 %) or add a wait at this point (Timing)." };
+  if (need > MAX_PAUSE) return { text: `The marker sets off before the circle ends: a pause is at most ${MAX_PAUSE} s, so make the stay shorter.` };
+  if (!setPause) return { text: `The marker sets off before the circle ends: make the pause at least ${need} s, or the stay shorter.` };
+  return { text: "The marker sets off before the circle ends: ", fix: { words: `Pause ${need} s`, after: " at the end of the leg, or make the stay shorter.", run: () => setPause(need) } };
+}
 
 /**
  * The note that a short stay turns a circle less than asked ("Turns 45° in 1 s: at most 45°/s.
@@ -231,16 +257,8 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
       const hidden = item && !item.skipped && stop.view.look !== "marker" && stop.hold > 0 && item.away > stop.hold / 2 ? item.away : 0;
       const plain = item?.skipped || (hidden ? `The marker is out of the picture for ${round(hidden, 1)} s of the ${stop.hold} s hold.` : "");
       const note: Warning = plain ? { text: plain } : orbitWarning(stop, k, (value) => { holdStepper.setValue(value); setHold(value); });
-      // The same warning keeps the same nodes, so a fix's button isn't swapped under a tap.
-      const key = note.text + (note.fix ? `|${note.fix.words}` : "");
-      warn.hidden = !note.text;
       card.warn(Boolean(note.text));
-      if (warn.dataset.text === key) return;
-      warn.dataset.text = key;
-      if (!note.text) { warn.replaceChildren(); return; }
-      const fix = note.fix;
-      warn.replaceChildren(icon("warning", 16), note.text,
-        ...(fix ? [h("button", { type: "button", class: "link-button stop-fix", on: { click: fix.run } }, fix.words), fix.after] : []));
+      showWarning(warn, note);
     };
     const card = itemCard({ leg: cardLeg, kind: "detour", index: k, class: "camera-key camera-stop", data: { "data-stop": k }, says: () => says(stop, k),
       watch: () => { const at = actions.moments(leadIndex).detours[k]; if (at != null) actions.editInPreview(at, leadIndex, "detour", k); } },
@@ -257,7 +275,7 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
   };
   /** A stop that the video's end cuts short, or a circle whose marker travels on or sets off before it ends. */
   function orbitWarning(stop: CameraStop, k: number, setHold: (hold: number) => void): Warning {
-    return endWarning(stop, k, setHold) ?? orbitWait(stop);
+    return endWarning(stop, k, setHold) ?? orbitWaitWarning(lead, stop, actions.stopPause(leadIndex), setPause && ((seconds) => { setPause(seconds); refreshNotes(); }));
   }
   /**
    * Without an ending the video stops at its last frame: say when a stop isn't back on the route by
@@ -276,17 +294,6 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
     const turnsAll = stop.view.look !== "stop" || actions.viewMode() === "2d" || most >= orbitStayFor(stop.view.turnBy ?? ORBIT_TURN);
     if (most >= 0.5 && turnsAll) return { text: `${text}, or `, fix: { words: `Stay ${most} s`, after: " to be back in time.", run: () => setHold(most) } };
     return { text: `${text}.` };
-  }
-  /** A circle on arrival needs the marker to wait as long: the fix is the pause (the circle stays as set). */
-  function orbitWait(stop: CameraStop): Warning {
-    if (stop.view.look !== "stop") return { text: "" };
-    if (stop.at < 1) return { text: lead.waits.some((wait) => Math.abs(wait.at - stop.at) < 0.01) ? "" : "The marker travels on while the camera circles here: start it on arrival (100 %) or add a wait at this point (Timing)." };
-    const pause = actions.stopPause(leadIndex) ?? 0;
-    const need = round(Math.ceil((stop.flyIn + stop.hold) * 2 - 1e-9) / 2, 1);
-    if (stop.flyIn + stop.hold <= pause + 0.05) return { text: "" };
-    if (!setPause) return { text: `The marker sets off before the circle ends: make the pause at least ${need} s, or the stay shorter.` };
-    const pauseTo = setPause;
-    return { text: "The marker sets off before the circle ends: ", fix: { words: `Pause ${need} s`, after: " at the end of the leg, or make the stay shorter.", run: () => { pauseTo(need); refreshNotes(); } } };
   }
   /** Keeps stored numbers tidy (a view from the map has long decimals). */
   function round2(stop: CameraStop) {
