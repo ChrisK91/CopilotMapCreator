@@ -1,5 +1,5 @@
 import { moveSpan } from "./cameraKeys";
-import { fitOrbitPause, setStopHold, STOP_APART, stopFlyOut, stopShare, timedStops } from "./cameraStops";
+import { setStopHold, STOP_APART, stopFlyOut, stopShare, timedStops } from "./cameraStops";
 import type { Timeline } from "./clock";
 import { ease, unease } from "./easing";
 import { endingSeconds } from "./ending";
@@ -9,6 +9,7 @@ import { LEG_SECONDS, MAX_MOVE_SECONDS, MAX_PAUSE, MIN_MOVE_SECONDS, stopById } 
 import type { Route } from "./Route";
 import { legRuns, syncRun } from "./runs";
 import type { CameraKey, CameraStop, Leg, LegWait, Project } from "./types";
+import { fitCircle } from "./pause";
 import { MOST_WAITING, onGrid, PLACE_GRID, runSeconds, WAIT_APART, waitedProgress, waitSpans } from "./waits";
 
 // What can be timed on the timeline, as plain functions: where an item sits in the video's time, which values it
@@ -116,7 +117,12 @@ export function setLength(project: Project, item: LengthItem, seconds: number): 
   if (Math.abs(value - lengthOf(project, item)) < 1e-6) return false;
   if (item.kind === "opening") project.video.intro = value;
   else if (item.kind === "ending") project.video.outro = value;
-  else if (item.kind === "pause") project.teams[item.team].legs[runOf(project, item.team, item.leg).last].hold = value;
+  else if (item.kind === "pause") {
+    const leg = project.teams[item.team].legs[runOf(project, item.team, item.leg).last];
+    leg.hold = value;
+    // From here on it is the user's own.
+    delete leg.autoPause;
+  }
   else {
     const legs = runLegs(project, item.team, item.leg);
     shareOut(value, legs.map((leg) => leg.duration)).forEach((duration, i) => Object.assign(legs[i], { duration, autoDuration: false }));
@@ -320,7 +326,7 @@ function writePlace(project: Project, timeline: Timeline, item: MarkItem, at: nu
   if (mark.at === at) return false;
   mark.at = at;
   // A circle has its pause with it: at the arrival it makes room for itself, and leaves none behind.
-  if (item.kind === "detour") fitOrbitPause(project, project.teams[item.team], item.leg, lead.cameraStops[item.index], timeline.schedules?.[item.team] ?? null);
+  if (item.kind === "detour") fitCircle(project, project.teams[item.team], item.leg, lead.cameraStops[item.index], timeline.schedules?.[item.team] ?? null);
   syncRun(project, project.teams[item.team], item.leg);
   return true;
 }
@@ -494,13 +500,14 @@ export function setMarkLength(project: Project, timeline: Timeline, item: MarkIt
     // Waits that were too long together get the seconds they really had: what is dragged is what is seen.
     playedWaits(lead, length).forEach((played, k) => { lead.waits[k].seconds = played; });
     lead.waits[item.index].seconds = value;
+    delete lead.waits[item.index].auto;
   } else if (item.kind === "move") {
     const key = lead.keys[item.index];
     key.seconds = value;
     key.anchor ??= "end";
   } else {
     setStopHold(project.video.view3d.mode, lead.cameraStops[item.index], value);
-    fitOrbitPause(project, team, first, lead.cameraStops[item.index], timeline.schedules?.[item.team] ?? null);
+    fitCircle(project, team, first, lead.cameraStops[item.index], timeline.schedules?.[item.team] ?? null);
   }
   syncRun(project, team, first);
   return true;

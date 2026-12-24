@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { createStop, emptyProject, MAX_CAMERA_KEYS, MAX_CAMERA_STOPS } from "../../../src/model/project";
+import { createStop, emptyProject, MAX_CAMERA_KEYS, MAX_CAMERA_STOPS, readProject, removeStopFromTeam, serializeProject } from "../../../src/model/project";
+import { legRuns, syncRun, tidyRuns } from "../../../src/model/runs";
 import { freeKeyAt, insertKey, moveSpan, takeView } from "../../../src/model/cameraKeys";
 import {
-  ORBIT_SPEED, ORBIT_SPEEDS, ORBIT_TURN, fitOrbitBack, fitOrbitPause, fitStay, freeStopAt, insertStop, mapTurnWords, newOrbit, orbitBearing, orbitCapText,
-  orbitMotion, orbitNeed, orbitPause, orbitSpeedText, orbitStayFor, orbitTurnBack, orbitUnwind, orbitWait, setOrbit, stopFlyOut, turnSide,
+  ORBIT_SPEED, ORBIT_SPEEDS, ORBIT_TURN, fitOrbitBack, fitStay, freeStopAt, insertStop, mapTurnWords, newOrbit, orbitBearing, orbitCapText,
+  orbitMotion, orbitNeed, orbitPause, orbitSpeedText, orbitStayFor, orbitTurnBack, orbitUnwind, reconcileStops, orbitWait, setOrbit, stopFlyOut, turnSide,
 } from "../../../src/model/cameraStops";
+import { fitCircle, fitPause, settlePauses } from "../../../src/model/pause";
 import type { CameraKey, CameraStop, Leg } from "../../../src/model/types";
 import { defaultLeg } from "../../../src/model/modes";
 
@@ -146,7 +148,7 @@ describe("circling a stop (orbit)", () => {
       team.stopIds = project.stops.map((stop) => stop.id);
       team.legs = [defaultLeg("road", 6), defaultLeg("road", 6)].map((leg) => ({ ...leg, autoDuration: false, hold }));
       const [leg] = team.legs;
-      return { project, team, leg, fit: (stop: CameraStop) => fitOrbitPause(project, team, 0, stop) };
+      return { project, team, leg, fit: (stop: CameraStop) => fitCircle(project, team, 0, stop) };
     };
     it("its pause is as long as the circle and its way back need, and follows it down again", () => {
       const { project, leg, fit } = trip(1);
@@ -187,6 +189,14 @@ describe("circling a stop (orbit)", () => {
       event.leg.cameraStops.pop();
       event.fit(stop);
       expect(event.leg.hold).toBe(3);
+      // Shorter by hand: another change than one of the circle's times leaves it.
+      const short = trip(0);
+      short.leg.cameraStops.push(stop);
+      short.fit(stop);
+      short.leg.hold = 2;
+      expect([fitCircle(short.project, short.team, 0, null), short.leg.hold]).toEqual(["", 2]);
+      fitPause(short.project, short.team, 0, "event");
+      expect(short.leg.hold).toBe(2);
     });
     it("at a wait along the way the wait gets longer, as far as the leg has room", () => {
       const { leg, fit } = trip(0);
@@ -198,6 +208,72 @@ describe("circling a stop (orbit)", () => {
       setOrbit("free", stop, { turnBy: 360 });
       fit(stop);
       expect(leg.waits[0].seconds).toBe(4.8);
+      leg.cameraStops.pop();
+      expect(fit(stop)).toBe("The wait is 1 s again.");
+      expect(leg.waits).toEqual([{ at: 0.5, seconds: 1, note: "" }]);
+    });
+    /** The four things that bring a pause, each switched on and off. */
+    const things = (leg: Leg) => {
+      const stop = newOrbit("free", null);
+      return {
+        circle: (on: boolean) => { if (on) leg.cameraStops.push(stop); else leg.cameraStops = []; },
+        zoom: (on: boolean) => { leg.keys = on ? [{ at: 1, zoom: 12, angle: null, look: null }] : []; },
+        step: (on: boolean) => { leg.shot = on ? { kind: "trip", name: "", bounds: null } : null; },
+        event: (on: boolean) => { leg.event = on ? "Summit" : ""; },
+      };
+    };
+    it("two things in one pause, on and off in any order, also with the trip clock or a file in between: only the user's pause is left", () => {
+      const kinds = ["circle", "zoom", "step", "event"] as const;
+      for (const hold of [0, 1.5]) for (const a of kinds) for (const b of kinds) for (const between of ["", "file", "clock"]) for (const first of [a, b]) {
+        if (a === b) continue;
+        const made = trip(hold);
+        let { project } = made;
+        const on = things(made.leg);
+        for (const kind of [a, b]) { on[kind](true); fitPause(project, project.teams[0], 0, kind); }
+        const most = project.teams[0].legs[0].hold;
+        if (between === "file") project = readProject(JSON.parse(JSON.stringify(serializeProject(project))));
+        if (between === "clock") project.timing.mode = "clock";
+        const team = project.teams[0];
+        const off = things(team.legs[0]);
+        for (const kind of [first, first === a ? b : a]) { off[kind](false); fitPause(project, team, 0); expect(team.legs[0].hold).toBeLessThanOrEqual(most); }
+        expect(team.legs[0].hold, `${hold} s: ${a}, ${b}, first off ${first}, ${between}`).toBe(hold);
+      }
+    });
+    it("a stop in between that becomes a bend point, or a stop that goes, doesn't take another circle's pause", () => {
+      const { project, team } = trip(0);
+      for (const i of [0, 1]) { const stop = newOrbit("free", null); team.legs[i].cameraStops = [stop]; fitCircle(project, team, i, stop); }
+      expect(team.legs.map((leg) => leg.hold)).toEqual([5, 5]);
+      const runs = legRuns(project, team).map((run) => ({ ...run }));
+      project.stops[1].showMarker = false;
+      tidyRuns(project);
+      reconcileStops(project, team, runs);
+      settlePauses(project);
+      const [travels, circle] = team.legs[0].cameraStops;
+      expect([travels.at, circle.at, team.legs[1].hold]).toEqual([0.5, 1, 5]);
+      setOrbit("free", travels, { turnBy: 45 });
+      expect([fitCircle(project, team, 0, travels), team.legs[1].hold]).toEqual(["", 5]);
+      team.legs[0].cameraStops = [];
+      expect([settlePauses(project), team.legs[1].hold]).toEqual(["The pause of 5 s is gone too.", 0]);
+      // Removed: a leg that goes nowhere hands on what happens there, not the pause of its circle.
+      const other = trip(0);
+      other.project.stops[1].lat = other.project.stops[2].lat;
+      const stop = newOrbit("free", null);
+      other.team.legs[1].cameraStops = [stop];
+      fitCircle(other.project, other.team, 1, stop);
+      removeStopFromTeam(other.team, 2, other.project.stops);
+      settlePauses(other.project);
+      expect(other.team.legs.map((leg) => leg.hold)).toEqual([0]);
+    });
+    it("the cards of joined legs keep their detour when another leg of the run changed", () => {
+      const { project, team } = trip(0);
+      project.stops[1].showMarker = false;
+      const stop = newOrbit("free", null);
+      team.legs[0].cameraStops.push(stop);
+      syncRun(project, team, 0);
+      team.legs[1].zoom = 9;
+      const list = team.legs[0].cameraStops;
+      syncRun(project, team, 1);
+      expect([team.legs[0].zoom, team.legs[0].cameraStops === list, list[0] === stop, team.legs[1].cameraStops[0] === stop]).toEqual([9, true, true, false]);
     });
   });
   it("a detour in a pause stays as long as fits, or says how long a pause it needs", () => {

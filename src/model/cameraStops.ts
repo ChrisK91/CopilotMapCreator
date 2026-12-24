@@ -1,11 +1,11 @@
-import type { LegTimes, Timeline } from "./clock";
+import type { Timeline } from "./clock";
 import { followAt } from "./follow";
 import type { Part } from "./parts";
-import { MAX_CAMERA_STOPS, MAX_PAUSE, ORBIT_SPEEDS, STOP_APART, stopsClash } from "./project";
+import { MAX_CAMERA_STOPS, ORBIT_SPEEDS, STOP_APART, stopsClash } from "./project";
 import { legRuns, syncRun } from "./runs";
-import type { CameraStop, Easing, Leg, Project, StopView, Team, VideoSettings } from "./types";
-import { editWaits, MOST_WAITING, runSeconds, WAIT_EASE, waitedProgress } from "./waits";
-import { ease } from "./easing";
+import type { CameraStop, Easing, Leg, Project, StopView, VideoSettings } from "./types";
+import { runSeconds, WAIT_EASE, waitedProgress } from "./waits";
+import { softEase } from "./easing";
 import { MOVE_ON } from "./timeline";
 import { uneasedProgress } from "./geo";
 import { project as projectPoint, type Camera, type FrameSize } from "./camera";
@@ -78,6 +78,8 @@ export function orbitSpeedText(mode: Mode, stop: Pick<CameraStop, "hold" | "view
   const rest = tenth(stop.hold - seconds);
   return `${Math.round(Math.abs(turn))}° in ${tenth(seconds)} s${rest >= 0.1 ? `, then still for ${rest} s` : ""}`;
 }
+/** A detour that circles its stop. */
+export const circles = (stop: CameraStop) => stop.view.look === "stop";
 /** Which way a circle goes, seen from above, and which way the map then turns on screen. */
 export const turnSide = (value: number) => (value < 0 ? "anticlockwise" : "clockwise");
 export const mapTurnWords = (value: number) => `(the map turns ${value < 0 ? "clockwise" : "anticlockwise"})`;
@@ -98,9 +100,10 @@ export function replaceShot(project: Pick<Project, "stops">, team: Project["team
 
 /**
  * The bearing of a circle `s` (0..1) through its turn: worked out from where it starts, never by
- * blending two bearings, so a half or whole circle can't take the short way round and flip.
+ * blending two bearings, so a half or whole circle can't take the short way round and flip. `seconds`: how long the
+ * turn takes, for a soft start and stop on any curve (`softEase`).
  */
-export const orbitBearing = (start: number, turn: number, s: number, curve: Easing = "ease") => start + turn * ease(curve, s);
+export const orbitBearing = (start: number, turn: number, s: number, curve: Easing = "ease", seconds = Infinity) => start + turn * softEase(curve, s, seconds);
 
 /**
  * The way back from a circle's last bearing to the route camera's: the short way, but a tie (about
@@ -143,7 +146,7 @@ export function orbitBackText(mode: Mode, stop: Pick<CameraStop, "flyOut" | "hol
 /**
  * A new circle on arrival (90°, flying there in 0.5 s): it stays for what a pause of `pause` seconds leaves
  * between its flights (at least 2 s, at most 30 s, in half seconds), or `ORBIT_HOLD` without a pause;
- * `fitOrbitPause` then makes the pause fit. Its stored way back is what the turn needs
+ * `fitCircle` (pause.ts) then makes the pause fit. Its stored way back is what the turn needs
  * (`stopFlyOut`), so the stepper shows the truth.
  */
 export function newOrbit(mode: Mode, pause: number | null): CameraStop {
@@ -202,44 +205,7 @@ export const orbitPause = (mode: Mode, stop: CameraStop, movesOn: boolean) => ha
 /** The wait along the way that a circle is at: the circle starts as the marker stops there. */
 export const orbitsAt = <T extends { at: number }>(waits: T[], at: number) => waits.find((wait) => at <= wait.at + 1e-9 && wait.at - at < 0.01);
 /** The seconds a wait needs for a circle: the marker slows into it and out of it, and stands still in between. */
-const waitFor = (stop: CameraStop) => halves(stop.flyIn + stop.hold + 2 * WAIT_EASE);
-
-/**
- * Makes the marker wait for a circle, after every change of it: the pause at the end of the run gets as long as it needs
- * (`orbitPause`; not on the trip clock, whose times say how long the marker waits), or the wait along the way does, as
- * far as the leg has room. Never shorter than it was without the circle: `stop.paused` remembers that, so a pause that
- * the circle made longer follows it down again, and goes with it (`stop` no longer on the leg, or no circle).
- * `times`: the team's schedule on the trip clock. Returns what to say about it, "" when nothing changed.
- */
-export function fitOrbitPause(project: Project, team: Team, leg: number, stop: CameraStop, times: LegTimes[] | null = null): string {
-  const run = legRuns(project, team)[leg];
-  if (!run) return "";
-  const [lead, last] = [team.legs[run.first], team.legs[run.last]];
-  const circles = stop.view.look === "stop" && lead.cameraStops.includes(stop);
-  const wait = circles && stop.at < 1 ? orbitsAt(lead.waits, stop.at) : undefined;
-  let said = "";
-  if (wait) {
-    const seconds = runSeconds(project, team, times, run.first);
-    const others = lead.waits.reduce((sum, other) => sum + (other === wait ? 0 : other.seconds), 0);
-    const room = Math.floor(Math.min(30, MOST_WAITING * seconds - others) * 10 + 1e-6) / 10;
-    const needed = Math.min(waitFor(stop), room);
-    if (needed > wait.seconds + 1e-6) {
-      editWaits(lead, () => { wait.seconds = needed; }, seconds);
-      said = `The wait is now ${needed} s, so that the circle fits in.`;
-    }
-  }
-  if (project.timing.mode === "clock") return said;
-  const was = last.hold;
-  // What else came to need the pause meanwhile keeps its part of it.
-  const rest = last.event || last.shot ? 3 : lead.keys.some((key) => key.at >= 1) ? MOVE_ON : 0;
-  const own = stop.paused?.given === was ? Math.max(stop.paused.before, Math.min(was, rest)) : was;
-  const need = circles && stop.at >= 1 ? Math.min(MAX_PAUSE, orbitPause(project.video.view3d.mode, stop, run.last < team.legs.length - 1)) : 0;
-  last.hold = Math.max(own, need);
-  if (need > own) stop.paused = { before: own, given: need };
-  else delete stop.paused;
-  if (last.hold === was) return said;
-  return need > own ? `The pause is now ${need} s, so that the circle fits in.` : own ? `The pause is ${own} s again.` : `The pause of ${was} s is gone too.`;
-}
+export const waitFor = (stop: CameraStop) => halves(stop.flyIn + stop.hold + 2 * WAIT_EASE);
 
 /** How long a team waits at the end of leg `last` (a run's last leg) as the video plays, or null for no wait there. */
 export function pauseAt(timeline: Timeline, team: number, last: number): number | null {

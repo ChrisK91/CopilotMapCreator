@@ -39,6 +39,8 @@ export interface Leg {
   autoDuration: boolean;
   /** Seconds the marker waits at the end of the leg. */
   hold: number;
+  /** What was added to that pause by itself (model/pause.ts): the user's `own` seconds and those `given`. A `hold` other than `given` is the user's. */
+  autoPause?: { own: number; given: number };
   easing: Easing;
   /** "auto": the video's camera (`video.camera.mode`). */
   camera: CameraMode | "auto";
@@ -161,14 +163,14 @@ export interface CameraStop {
   flyIn: number;
   flyOut: number;
   view: StopView;
-  /** A circle on arrival made the leg's pause longer: `given` seconds in place of `before`. It goes with the circle, unless it was changed since. */
-  paused?: { before: number; given: number };
 }
 
 /** A wait along a leg: where (a share of the way, 0.05..0.95) and how long (video seconds). */
 export interface LegWait {
   at: number;
   seconds: number;
+  /** A circle made it longer, as `leg.autoPause`. */
+  auto?: { own: number; given: number };
   /** A caption shown as a banner while the marker waits ("Lunch in Lyon"); "" = none. At most 60 characters. */
   note: string;
 }

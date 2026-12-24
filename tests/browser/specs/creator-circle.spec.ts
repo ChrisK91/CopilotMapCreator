@@ -80,11 +80,11 @@ test("creator circle: circling a stop from the preview and the leg row, the way 
   await expect(await addHere(page)).toContainText("On arrival; adds the pause for it");
   await circleItem.click();
   await expect(bar).toContainText("Circles the stop while the marker waits 5 s");
-  await expect(bar.locator(".phone-note")).toHaveText("The pause is now 5 s, so that the circle fits in.");
+  await expect(bar.locator(".phone-note")).toHaveText("Added a pause of 5 s, so that the circle fits in.");
   await setIn(bar.locator('input[aria-label="How long camera detour 1 stays"]'), 3);
   await expect(bar).toContainText("Circles the stop while the marker waits 5.5 s");
   await expect(bar.locator(".phone-note"), "said once").toHaveCount(0);
-  await expect(page.locator("#status")).toContainText("The pause is now 5 s, so that the circle fits in.");
+  await expect(page.locator("#status")).toContainText("Added a pause of 5 s, so that the circle fits in.");
   await bar.locator(".remove-button").click();
   await closePreview(page); await settle(page);
   expect((await saveProject(page)).teams[0].legs[0]).toMatchObject({ hold: 0, cameraStops: [] });
@@ -133,14 +133,33 @@ test("creator circle: circling a stop from the preview and the leg row, the way 
   await expect(segmentValue(leg, "Camera after arriving")).toHaveValue("orbit");
   await expect(segmentValue(leg, "Camera detour 1 looks at")).toHaveValue("stop");
   await expect(leg.locator('input[aria-label="Pause at end"]')).toHaveValue("5");
+  // A camera step needs less: the pause goes down with it, and to nothing with "Stay".
+  await pickSegment(leg, "Camera after arriving", "trip"); await settle(page);
+  await expect(page.locator("#status")).toContainText("The pause is now 3 s.");
   await pickSegment(leg, "Camera after arriving", "none"); await settle(page);
   expect((await saveProject(page)).teams[0].legs[0], "Stay on the marker takes the circle and its pause away").toMatchObject({ cameraStops: [], hold: 0 });
+
+  // Joined legs (a bend point): the cards go on editing the circle, whichever leg of the run changed.
+  const bent = clone(co);
+  bent.stops[1].showMarker = false;
+  bent.teams[0].legs[0].hold = 0;
+  await first(bent); await page.click("#tab-route");
+  leg = await openLeg(page, 1);
+  await openLegPanel(leg, "Camera");
+  await pickSegment(leg, "Camera after arriving", "orbit"); await settle(page);
+  const joined = async () => (await saveProject(page)).teams[0].legs.slice(0, 2).map((l: any) => [l.hold, l.cameraStops[0]?.hold]);
+  expect(await joined()).toEqual([[0, 2.5], [5, 2.5]]);
+  await openItemCard(leg.locator(".camera-stops"));
+  await setIn(leg.locator('input[aria-label="How long camera detour 1 stays"]'), 6); await settle(page);
+  await expect(page.locator("#status")).toContainText("The pause is now 8.5 s");
+  expect(await joined()).toEqual([[0, 6], [8.5, 6]]);
 
   // "Looks at: Circle the stop" in the fold: on arrival, with the turn and the flat-video note.
   await first(zs); await page.click("#tab-route");
   let { fold: ofold } = await openFold();
   await pickSegment(ofold, "Camera detour 1 looks at", "stop");
-  expect(await stopsOf()).toEqual([{ at: 1, hold: 2, flyIn: 0.5, flyOut: 2, view: { look: "stop", turnBy: 90 }, paused: { before: 4, given: 4.5 } }]);
+  expect(await stopsOf()).toEqual([{ at: 1, hold: 2, flyIn: 0.5, flyOut: 2, view: { look: "stop", turnBy: 90 } }]);
+  expect((await saveProject(page)).teams[0].legs[0]).toMatchObject({ hold: 4.5, autoPause: { own: 4, given: 4.5 } });
   await expect(ofold).toContainText("pushes in instead of turning");
   const turnBox = ofold.locator('input[aria-label="How far camera detour 1 circles"]');
   await expect(turnBox).toHaveCount(0);
@@ -150,6 +169,14 @@ test("creator circle: circling a stop from the preview and the leg row, the way 
   await expect(turnBox).toHaveValue("90");
   const speed = ofold.locator(".orbit-speed");
   await expect(speed.locator("output")).toHaveText("Auto: 90° in 2 s");
+  await setIn(turnBox, 15);
+  await setIn(ofold.locator('input[aria-label="How long camera detour 1 stays"]'), 5);
+  // Slower than can be set: "−" would make it faster, so it does nothing.
+  const slower = speed.locator(".stepper-button").first();
+  await expect(slower).toHaveAttribute("aria-disabled", "true");
+  await slower.click({ force: true });
+  await expect(speed.locator("output")).toHaveText("Auto: 15° in 5 s");
+  await setIn(ofold.locator('input[aria-label="How long camera detour 1 stays"]'), 2);
   await setIn(turnBox, 360);
   await expect(speed.locator("output")).toHaveText("Auto: 360° in 8 s");
   await setIn(speed.locator("input"), 90);

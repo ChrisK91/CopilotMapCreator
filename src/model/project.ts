@@ -11,6 +11,7 @@ import { isEasing, readCurve } from "./easing";
 import { defaultLookChange, defaultNight, MAIN_LOOK, MAX_LOOK_MOMENTS, MAX_LOOKS, MAX_LOOK_OFFSET, MAX_LOOK_SECONDS } from "./looks";
 import { samePlace, validPoint } from "./geo";
 import { MODES, defaultLeg, legExtras } from "./modes";
+import { ownPause } from "./pause";
 import { legRuns } from "./runs";
 import { HILL_LIGHTS, LAYERS, LAYER_IDS, MAX_ZOOM, PRESETS, defaultTheme, themeFromPreset, type LayerId, LABEL_LANGUAGES, FADE_RANGE, TOP_RANGE, type HillLight } from "./themes";
 import type { Aspect, Award, VideoCamera, CameraKey, CameraStop, StopView, CameraShot, Leg, LegAngle, LegWait, LatLng, LegMode, LookChange, LookMoment, MapLook, MapPicture, MapTheme, MarkerFine, MarkerShape, NightLook, Project, StartView, Stop, Team, TimingSettings, VideoSettings } from "./types";
@@ -187,6 +188,10 @@ function readStop(raw: any): Stop {
   };
 }
 
+/** What the app added to a pause or a wait (`leg.autoPause`, `wait.auto`), as a field to spread; none when the file has no such thing. */
+const readAuto = <K extends string>(key: K, raw: any): { [k in K]?: { own: number; given: number } } =>
+  (typeof raw?.own === "number" && typeof raw.given === "number" ? { [key]: { own: number(raw.own, 0, MAX_PAUSE, 0), given: number(raw.given, 0, MAX_PAUSE, 0) } } : {}) as { [k in K]?: { own: number; given: number } };
+
 function readLeg(raw: any): Leg {
   const mode = oneOf<LegMode>(raw?.mode, Object.keys(MODES) as LegMode[], "line");
   const leg = defaultLeg(mode);
@@ -206,6 +211,7 @@ function readLeg(raw: any): Leg {
     overlap: oneOf(raw.overlap, ["auto", "group", "side", "combine"] as const, "auto"),
     markerShape: oneOf(raw.markerShape, ["auto", ...MARKER_SHAPES] as const, "auto"),
     hold: number(raw.hold, 0, MAX_PAUSE, 0),
+    ...readAuto("autoPause", raw.autoPause),
     easing: readCurve(raw.easing, "ease"),
     // Files from before the video-wide camera kept the camera and zoom on every leg.
     camera: oneOf(raw.camera, ["auto", "follow", "overview", "fixed"] as const, raw.camera === undefined ? "auto" : "follow"),
@@ -298,7 +304,7 @@ export const MAX_CAMERA_STOPS = 4;
 /** Camera detours are at least this share apart. */
 export const STOP_APART = 0.005;
 /** The speeds a circle round a stop can be given (degrees per second, on average over its turn). Faster than 90, the map's tiles came in late in a first preview. */
-export const ORBIT_SPEEDS = { min: 15, max: 90, step: 5 };
+export const ORBIT_SPEEDS = { min: 5, max: 90, step: 5 };
 /** Whether two detours would be too near each other. Exactly `STOP_APART` is not, whatever the rounding makes of it. */
 export const stopsClash = (a: number, b: number) => Math.abs(a - b) < STOP_APART - 1e-9;
 
@@ -365,7 +371,6 @@ function readCameraStops(raw: unknown): CameraStop[] {
         flyIn: number(stop.flyIn, 0.5, 5, 1.5),
         flyOut: number(stop.flyOut, 0.5, 5, 1.5),
         view: read,
-        ...(look === "stop" && typeof stop.paused?.before === "number" && typeof stop.paused.given === "number" ? { paused: { before: number(stop.paused.before, 0, MAX_PAUSE, 0), given: number(stop.paused.given, 0, MAX_PAUSE, 0) } } : {}),
       };
     })
     .filter((stop): stop is CameraStop => stop !== null)
@@ -378,7 +383,7 @@ function readWaits(raw: unknown): LegWait[] {
   if (!Array.isArray(raw)) return [];
   const waits = raw.filter((wait) => wait && typeof wait === "object" && typeof wait.at === "number" && Number.isFinite(wait.at) && typeof wait.seconds === "number" && Number.isFinite(wait.seconds))
     .slice(0, MAX_WAITS)
-    .map((wait): LegWait => ({ at: onGrid(number(wait.at, 0.05, 0.95, 0.5)), seconds: number(wait.seconds, 0.5, 30, 2), note: text(wait.note, 1000).trim().slice(0, WAIT_NOTE).trim() }))
+    .map((wait): LegWait => ({ at: onGrid(number(wait.at, 0.05, 0.95, 0.5)), seconds: number(wait.seconds, 0.5, 30, 2), note: text(wait.note, 1000).trim().slice(0, WAIT_NOTE).trim(), ...readAuto("auto", wait.auto) }))
     .sort((a, b) => a.at - b.at);
   return waits.filter((wait, i) => i === 0 || wait.at - waits[i - 1].at >= 0.049);
 }
@@ -958,7 +963,11 @@ export function removeStopFromTeam(team: Team, index: number, stops: Stop[] = []
   const gone: Leg = { ...team.legs[drop] };
   const before = team.legs[drop - 1];
   if (short && before && visible(drop === index ? index + 1 : drop)) {
+    // Each leg's own pause counts; what was added for a circle or an event stays only as long as something needs it (`settlePauses`).
+    const own = Math.max(ownPause(before), ownPause(gone));
     before.hold = Math.max(before.hold, gone.hold);
+    if (before.hold > own) before.autoPause = { own, given: before.hold };
+    else delete before.autoPause;
     // Its stop stays: what happens there counts first. `gone` takes what it replaces, to be named as lost.
     const stays = drop === index;
     if (gone.event && (stays || !before.event)) [before.event, gone.event] = [gone.event, before.event];

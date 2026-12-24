@@ -215,7 +215,7 @@ export function sightLine(camera: Camera, frame: FrameSize, shares = [1, 0.75, 0
 }
 
 /** The map point that appears at a screen offset (inverse of `project`). */
-function unproject(camera: Camera, [px, py]: [number, number], frame: FrameSize): LatLng {
+export function unproject(camera: Camera, [px, py]: [number, number], frame: FrameSize): LatLng {
   let sx = px;
   let sy = py;
   if (camera.pitch) {

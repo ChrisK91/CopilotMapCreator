@@ -1,4 +1,4 @@
-import { fitPoints, legMode, mix, overviewFrame, pixelsPerMeter, project as project2d, sceneCamera, SHOT_MOVE, sightLine, teamsZoomLimit, turnAbout, turnBetween, wholeZoom, zoomAbout, type Camera, type FrameSize, type TeamState } from "../model/camera";
+import { fitPoints, legMode, mix, overviewFrame, pixelsPerMeter, project as project2d, sceneCamera, SHOT_MOVE, sightLine, teamsZoomLimit, turnAbout, turnBetween, unproject, wholeZoom, zoomAbout, type Camera, type FrameSize, type TeamState } from "../model/camera";
 import { cameraAngle, isFree, MAX_PITCH, terrainOn } from "../model/view3d";
 import { globeView, raisedOnGlobe } from "../model/globe";
 import { normalizeLongitude, pathKm, wrappedLongitudeDelta } from "../model/geo";
@@ -23,7 +23,7 @@ import { groundAt as heightAt, heightFailed } from "../services/elevation";
 import { AWARD_SECONDS, scoresAt, signed, timedAwards } from "../model/points";
 import { runSeconds, timedWaits } from "../model/waits";
 import { cameraPace, turnsWithRoute } from "../model/cameraPace";
-import { cameraCurve, ease as easeCurve } from "../model/easing";
+import { cameraCurve, ease as easeCurve, softEase } from "../model/easing";
 import { orbitBearing, orbitMotion, orbitTurnBack, playingStops, stopPlaceCamera, type TimedStop } from "../model/cameraStops";
 import type { StartView, StopView } from "../model/types";
 
@@ -444,7 +444,9 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       const local = time - stop.start;
       const holdEnd = stop.flyIn + stop.hold;
       const curve = curveOf(stop);
-      const share = local < stop.flyIn ? easeCurve(curve, local / stop.flyIn) : local < holdEnd ? 1 : 1 - easeCurve(curve, (local - holdEnd) / stop.flyOut);
+      // (A circle turns on its way back too: it never stops at full speed.)
+      const eased = (t: number, seconds: number) => (stop.view.look === "stop" ? softEase(curve, t, seconds) : easeCurve(curve, t));
+      const share = local < stop.flyIn ? eased(local / stop.flyIn, stop.flyIn) : local < holdEnd ? 1 : 1 - eased((local - holdEnd) / stop.flyOut, stop.flyOut);
       if (stop.view.look === "marker") {
         const point = states[stop.team]?.point;
         if (point) camera = zoomAbout(camera, point, (stop.view.zoomBy ?? 0) * share, frame);
@@ -456,7 +458,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       const viewIn = orbit ? orbit(0) : placeView(stop.view);
       camera = local < stop.flyIn ? mix(camera, viewIn, share, frame, stopTurn(stop, "in"))
         : local < holdEnd ? (orbit ? orbit(local - stop.flyIn) : viewIn)
-        : orbit ? orbitBack(stop, camera, share, states[stop.team]?.point ?? null)
+        : orbit ? orbitBack(stop, camera, share, (local - holdEnd) / stop.flyOut)
         : mix(viewIn, camera, 1 - share, frame, stopTurn(stop, "out"));
       away = Math.max(away, share);
     }
@@ -497,33 +499,39 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     const curve = curveOf(stop);
     return (seconds: number) => {
       const s = length > 0 ? seconds / length : 1;
-      const turned = turnAbout(camera, point, orbitBearing(0, turn, s, curve), frame);
-      return { ...zoomAbout(turned, point, Math.min(18, camera.zoom + (stop.view.zoomBy ?? 0) + push * easeCurve(curve, s)) - camera.zoom, frame), shot: true };
+      const turned = turnAbout(camera, point, orbitBearing(0, turn, s, curve, length), frame);
+      return { ...zoomAbout(turned, point, Math.min(18, camera.zoom + (stop.view.zoomBy ?? 0) + push * softEase(curve, s, length)) - camera.zoom, frame), shot: true };
     };
   };
   /**
    * The way back from a circle, `share` (1..0) of it left, to the live route camera (`to`). It turns to the bearing the
    * route camera has when it gets there: that camera may turn with the route or move on to the next leg meanwhile, and
-   * going after it added both turns up. The camera goes on turning about the marker, so the marker keeps its place on
-   * screen (not when the route camera shows something else, where the marker is out of the picture).
+   * going after it added both turns up. It ends at the speed the route camera turns at then (`onwards`), so it doesn't
+   * stop and set off again. Both cameras are turned about where the marker is on screen (`seat`: its place when the
+   * camera is back), so it stays there (not when the route camera shows something else, with the marker out of the picture).
    */
-  const orbitBack = (stop: TimedStop, to: Camera, share: number, marker: LatLng | null): Camera => {
+  const orbitBack = (stop: TimedStop, to: Camera, share: number, passed: number): Camera => {
     const from = orbitAt(stop)!(stop.hold);
-    const { turn, about } = once(`orbit-back|${stop.id}`, () => {
+    const { turn, onwards, seat } = once(`orbit-back|${stop.id}`, () => {
       const begin = beneath(stop, stop.start + stop.flyIn + stop.hold);
       const end = beneath(stop, stop.end);
       const seen = (camera: Camera, time: number) => {
         const at = project2d(camera, routes[stop.team].pointAt(timeline.team(stop.team, time).moment.progress), frame);
-        return at !== null && Math.abs(at[0]) < frame.width / 2 && Math.abs(at[1]) < frame.height / 2;
+        return at !== null && Math.abs(at[0]) < frame.width / 2 && Math.abs(at[1]) < frame.height / 2 ? at : null;
       };
+      const there = seen(end, stop.end);
+      const onwards = turnBetween(end.bearing, beneath(stop, stop.end + 0.05).bearing) / 0.05;
       return {
         turn: orbitTurnBack(from.bearing, end.bearing, orbitMotion(video.view3d.mode, stop.view, stop.hold).turn),
-        about: seen(begin, stop.start + stop.flyIn + stop.hold) && seen(end, stop.end),
+        // (Faster than 90°/s is a cut to another view, not a turn.)
+        onwards: Math.abs(onwards) <= 90 ? onwards : 0,
+        seat: seen(begin, stop.start + stop.flyIn + stop.hold) && there,
       };
     });
-    const bearing = from.bearing + turn * (1 - share);
-    if (!about || !marker) return { ...mix(from, to, 1 - share, frame), bearing };
-    return mix(turnAbout(from, zoomMemo.orbits.get(stop.id)!.point, bearing - from.bearing, frame), turnAbout(to, marker, bearing - to.bearing, frame), 1 - share, frame, 0);
+    // (A cubic that changes neither where the turn begins and ends nor how it begins, only its speed at the end.)
+    const bearing = from.bearing + turn * (1 - share) + onwards * stop.flyOut * passed * passed * (passed - 1);
+    if (!seat) return { ...mix(from, to, 1 - share, frame), bearing };
+    return mix(turnAbout(from, zoomMemo.orbits.get(stop.id)!.point, bearing - from.bearing, frame), turnAbout(to, unproject(to, seat, frame), bearing - to.bearing, frame), 1 - share, frame, 0);
   };
   /** The view a stop's flight there goes to. */
   const orbitOr = (stop: TimedStop) => (stop.view.look === "stop" && orbitAt(stop)?.(0)) || placeView(stop.view);

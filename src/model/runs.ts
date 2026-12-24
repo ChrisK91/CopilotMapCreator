@@ -32,6 +32,19 @@ export const singleRuns = (legs: Leg[]): Run[] => legs.map((_, i) => ({ first: i
 /** What a leg's look and camera are; the same along a whole run, so it reads as one leg. */
 const SHARED: (keyof Leg)[] = ["icon", "color", "line", "width", "easing", "curve", "flowing", "camera", "zoom", "fixed", "overlap", "markerShape", "angle", "keys", "waits", "cameraStops", "look", "lookChange"];
 
+/** Gives `leg` the value `source` has, as a copy. A list and the items that stay are kept as objects: the cards of an open leg hold on to them. */
+function mirror(leg: any, source: any, key: keyof Leg) {
+  if (JSON.stringify(leg[key]) === JSON.stringify(source[key])) return;
+  const copy = structuredClone(source[key]);
+  if (!Array.isArray(copy) || !Array.isArray(leg[key])) { leg[key] = copy; return; }
+  const kept: any[] = leg[key];
+  kept.splice(0, kept.length, ...copy.map((item: any, i) => {
+    if (!kept[i]) return item;
+    for (const field of Object.keys(kept[i])) if (!(field in item)) delete kept[i][field];
+    return Object.assign(kept[i], item);
+  }));
+}
+
 /**
  * Copies the look and camera of `team.legs[index]` to the other legs of its run, and its travel
  * mode (except to and from GPX legs, which follow their own track).
@@ -43,7 +56,7 @@ export function syncRun(project: Pick<Project, "stops">, team: Team, index: numb
   for (let k = run.first; k <= run.last; k += 1) {
     if (k === index) continue;
     const leg = team.legs[k];
-    for (const key of SHARED) (leg as any)[key] = structuredClone(source[key]);
+    for (const key of SHARED) mirror(leg, source, key);
     if (source.mode !== "gpx" && leg.mode !== "gpx") leg.mode = source.mode;
   }
 }
@@ -60,6 +73,7 @@ export function tidyRuns(project: Project): boolean {
       if (runs[i].last === i) return;
       if (leg.hold || leg.shot || leg.event) changed = true;
       leg.hold = 0;
+      delete leg.autoPause;
       leg.shot = null;
       leg.event = "";
     });

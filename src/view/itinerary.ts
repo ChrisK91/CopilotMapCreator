@@ -22,6 +22,7 @@ import { icon, type IconName } from "./icons";
 import { legTimesText, videoClock } from "./timelineMarks";
 import { stopsField } from "./stopsField";
 import { MAX_CAMERA_STOPS, newOrbit } from "../model/cameraStops";
+import { ownPause, type PauseFor } from "../model/pause";
 import { MAX_PITCH } from "../model/view3d";
 import { showMenu } from "./popover";
 import { CURVE_INFO, curveChip } from "./curvePicker";
@@ -109,8 +110,10 @@ export interface ItineraryActions {
   zoomShown(index: number): { leg: ZoomShown; arrival: ZoomShown; moves: ZoomShown[] };
   /** "Fast legs" of the Video tab: every zoom shows as it was set. */
   keepZooms(): void;
-  /** After a change of a circle (or its end): the pause or the wait it is in follows (`fitOrbitPause`), and the status says so, with Undo. */
-  fitCircle(index: number, stop: CameraStop): void;
+  /** After a change of camera detours: the pause or the wait follows (`fitCircle`; `grown`: the circle that needs more or less time now), and the status says so, with Undo. */
+  fitCircle(index: number, grown: CameraStop | null): void;
+  /** The pause at the end of leg `index`'s run follows what needs it (`fitPause`). Returns what to say. */
+  fitPause(index: number, wants?: PauseFor): string;
   /** The video's 3D mode (circling a stop needs a tilted view). */
   viewMode(): "2d" | "tilt" | "free";
   /** A circle on arrival replaces a camera step at the end of the run: clears it, says so with Undo; "" when there was none. */
@@ -390,7 +393,7 @@ function dragHandle(stop: Stop, index: number, count: number, actions: Itinerary
 function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: Leg, drawValue: () => void = () => {}) {
   const look = () => { drawValue(); actions.legChanged(index, false); };
   const number = (key: "hold" | "width", label: string, min: number, max: number, step = 1, unit?: string) =>
-    stepper({ value: leg[key], min, max, step, label, unit, onChange: (value) => { leg[key] = value; look(); } });
+    stepper({ value: leg[key], min, max, step, label, unit, onChange: (value) => { leg[key] = value; if (key === "hold") delete leg.autoPause; look(); } });
   const select = <K extends "overlap" | "markerShape">(key: K, options: [Leg[K], string][], after?: () => void) => {
     const element = h("select", { on: { change: () => { (leg as any)[key] = element.value; after?.(); look(); } } },
       ...options.map(([value, text]) => h("option", { value, selected: leg[key] === value }, text)));
@@ -476,12 +479,6 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
   // "After arriving" can be a circle round the stop, which is a camera stop: each refreshes the other.
   let shot: (HTMLElement & { refresh: () => void }) | null = null;
   const endsAtBend = Boolean(actions.runOf(index)?.endsAtBend);
-  // A zoom on arrival brings a pause: only where that is this leg's own setting (seconds mode, and the leg that ends the run).
-  const setPause = actions.schedule() || endsAtBend ? null : (seconds: number) => {
-    leg.hold = seconds;
-    holdStepper.setValue(seconds);
-    look();
-  };
   const stops = stopsField(lead ?? leg, leadIndex, actions, () => shot?.refresh());
   const waits = waitsField(leg, index, actions, () => moves.refresh());
   const holdStepper = number("hold", "Pause at end", 0, 30, 0.5, "s");
@@ -503,15 +500,14 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
       const row = eventInput.closest(".leg");
       row?.querySelector(".leg-event")?.remove();
       if (leg.event) row?.querySelector(".leg-mode")?.after(h("span", { class: "leg-event", title: `Event: ${leg.event}` }, "⚑"));
-      if (leg.event && !actions.schedule() && leg.hold < 2) {
-        leg.hold = 3;
-        (holdStepper.querySelector("input") as HTMLInputElement).value = "3";
-      }
+      const said = actions.fitPause(index, leg.event ? "event" : undefined);
+      if (said && !leg.event) setStatus(said, true);
+      drawPause();
       look();
     } },
   });
   // (On the last leg of a run: a bend point is no arrival.)
-  const arrivalZoom = endsAtBend ? null : arrivalZoomField(leg, index, actions, setPause, () => moves.refresh());
+  const arrivalZoom = endsAtBend ? null : arrivalZoomField(leg, index, actions, () => moves.refresh());
   const zoomSpeed = speedNote(actions, () => actions.zoomShown(index).leg);
   zoomSpeed.refresh();
   const zoomField = h("div", { class: "field field-wide", hidden: mode() === "overview" }, h("span", { class: "field-label" }, "Zoom"), zoomRow, zoomSpeed.element, arrivalZoom);
@@ -699,15 +695,9 @@ function speedNote(actions: ItineraryActions, get: () => { wanted: number; shown
 
 /** The camera move that zooms on arrival, if the leg has one. */
 const zoomOnArrival = (leg: Leg) => leg.keys.find((key) => key.at >= 1 && key.zoom !== null) ?? null;
-/** Seconds of pause a camera step after arriving brings. */
-const STEP_PAUSE = 3;
-/** Seconds for a camera step after a zoom on arrival: from so close, out to an area or the whole trip and on, it would rush in less. */
-const ZOOMED_STEP_PAUSE = 5;
-/** Pauses that came with a zoom on arrival, and what they were before: they go with it again. */
-const zoomPauses = new WeakMap<Leg, { before: number; given: number }>();
 
 /** Follow camera: a zoom that is reached as the marker arrives, e.g. in on the airport: the camera move at 100 % of the leg. */
-function arrivalZoomField(leg: Leg, index: number, actions: ItineraryActions, setPause: ((seconds: number) => void) | null, movesChanged: () => void) {
+function arrivalZoomField(leg: Leg, index: number, actions: ItineraryActions, movesChanged: () => void) {
   const video = actions.videoCamera();
   const changed = () => { actions.legChanged(index, false); movesChanged(); };
   const current = () => zoomOnArrival(leg);
@@ -748,27 +738,16 @@ function arrivalZoomField(leg: Leg, index: number, actions: ItineraryActions, se
       const same = key?.look && JSON.stringify(leg.keys[leg.keys.indexOf(key) - 1]?.look) === JSON.stringify(key.look);
       if (key && !key.angle && (!key.look || same)) drop(leg.keys, key);
       else if (key) key.zoom = null;
-      const pause = zoomPauses.get(leg);
-      zoomPauses.delete(leg);
-      if (setPause && pause && leg.hold > 0) {
-        const needed = Boolean(leg.shot || leg.cameraStops.some((stop) => stop.at >= 1));
-        if (leg.hold === pause.given && !needed) {
-          setPause(pause.before);
-          said = pause.before ? `The pause is ${pause.before} s again.` : `The pause of ${pause.given} s is gone too.`;
-        } else said = `The pause of ${leg.hold} s stays${needed ? " for the camera after arriving" : ""}.`;
-      }
+      // The pause that came along goes too, as far as nothing else needs it.
+      said = actions.fitPause(index);
+      if (!said && leg.autoPause) said = `The pause of ${leg.hold} s stays for the ${leg.event ? "event" : "camera after arriving"}.`;
     } else {
       const zoom = actions.arrivalZoom(index);
       const there = leg.keys.find((other) => other.at >= 1);
       if (there) there.zoom = zoom;
       else leg.keys.push({ at: 1, zoom, angle: null, look: leg.keys.at(-1)?.look ?? null, seconds: 3, anchor: "end" });
       // It needs a moment to be seen before the camera moves on.
-      if (setPause && actions.legsAfter(index) > 0 && (leg.hold < MOVE_ON || (leg.shot && leg.hold <= STEP_PAUSE))) {
-        const [before, given] = [leg.hold, leg.shot ? ZOOMED_STEP_PAUSE : MOVE_ON];
-        setPause(given);
-        zoomPauses.set(leg, { before, given });
-        said = `${before ? `The pause is now ${given} s` : `Added a pause of ${given} s`}, so that the zoom is seen before the camera moves on.`;
-      }
+      said = actions.fitPause(index, "zoom");
     }
     // The cards of the other moves have new numbers.
     forgetCard(actions.cardKey(index));
@@ -1004,7 +983,7 @@ function waitsField(leg: Leg, index: number, actions: ItineraryActions, movesCha
             openCard(cardLeg, "wait", leg.waits.filter((other) => other.at < wait.at).length);
           }) }),
         removeButton(`Remove wait ${k + 1}`, () => { forgetCard(cardLeg); change(() => { leg.waits.splice(k, 1); }); }, "key-remove")]),
-      cardRow("Stays", stepper({ value: wait.seconds, min: 0.5, max: () => waitMost(leg.waits, leg.waits.indexOf(wait), actions.runSeconds(index)), step: 0.5, unit: "s", label: `How long wait ${k + 1} is`, onChange: (value) => { nextWait.seconds = value; change(() => { wait.seconds = value; }, false); } })),
+      cardRow("Stays", stepper({ value: wait.seconds, min: 0.5, max: () => waitMost(leg.waits, leg.waits.indexOf(wait), actions.runSeconds(index)), step: 0.5, unit: "s", label: `How long wait ${k + 1} is`, onChange: (value) => { nextWait.seconds = value; change(() => { wait.seconds = value; delete wait.auto; }, false); } })),
       cardRow("Caption", (() => {
         // A caption shows as a banner while the marker waits ("Lunch in Lyon").
         const caption = h("input", { type: "text", class: "wait-note", maxLength: WAIT_NOTE, value: wait.note, placeholder: "Caption (optional)", "aria-label": `Caption of wait ${k + 1}`,
@@ -1051,31 +1030,28 @@ function shotField(leg: Leg, index: number, lead: Leg, leadIndex: number, action
         leg.shot = { kind: "area", name: area.name, bounds: area.bounds };
         input.value = area.name;
         status.textContent = `Shows ${area.name}.`;
-        ensurePause();
+        stepChanged();
       } catch (error) {
         status.textContent = (error as Error).message;
       }
     } },
   }, input, h("button", { type: "submit", class: "button button-small" }, "Set"), status);
-  /** No pause of the user's own: none, or the one that only came with the zoom on arrival. */
-  const noPause = () => leg.hold < 1 || leg.hold === zoomPauses.get(leg)?.given;
-  /** A shot needs time: without a pause, one of 3 s is added (seconds mode), or more for a step out from a zoom on arrival. */
-  const ensurePause = () => {
+  /** No pause of the user's own: none, or one that something else brought. */
+  const noPause = () => ownPause(leg) < 1;
+  /** The camera step was set or taken away (and with it a circle): the pause follows. */
+  const stepChanged = () => {
     // The run is kept in step from this leg, so it must carry the stops the run's first leg has now.
     if (leg !== lead) leg.cameraStops = structuredClone(lead.cameraStops);
-    if (!clock && noPause()) {
-      const far = Boolean(leg.shot && zoomOnArrival(leg));
-      leg.hold = Math.max(leg.hold, far ? ZOOMED_STEP_PAUSE : STEP_PAUSE);
-      actions.legChanged(index, true);
-      if (far) setStatus(`The pause is now ${leg.hold} s: time to zoom out from the arrival and back.`, true);
-    } else actions.legChanged(index, false);
+    const had = leg.hold;
+    const said = actions.fitPause(index, leg.shot ? "step" : undefined);
+    actions.legChanged(index, leg.hold !== had);
+    if (said) setStatus(said, true);
   };
   /** One choice at a time: a camera step and a circle in the same pause would both play. */
   const dropOrbit = () => {
     const circle = orbit();
     if (!circle) return false;
     drop(lead.cameraStops, circle);
-    actions.fitCircle(leadIndex, circle);
     return true;
   };
   // The explanation only matters once a camera step or a circle is chosen.
@@ -1099,12 +1075,11 @@ function shotField(leg: Leg, index: number, lead: Leg, leadIndex: number, action
     if (value === "none") {
       leg.shot = null;
       const had = dropOrbit();
-      if (leg !== lead) leg.cameraStops = structuredClone(lead.cameraStops);
-      actions.legChanged(index, false);
+      stepChanged();
       if (had) stopsChanged();
       return;
     }
-    if (value === "trip") { const had = dropOrbit(); leg.shot = { kind: "trip", name: "", bounds: null }; ensurePause(); if (had) stopsChanged(); return; }
+    if (value === "trip") { const had = dropOrbit(); leg.shot = { kind: "trip", name: "", bounds: null }; stepChanged(); if (had) stopsChanged(); return; }
     if (value === "orbit") {
       // On arrival: an existing stop there becomes the circle, else a new one (a leg has at most four).
       const pause = clock || !noPause() ? actions.stopPause(leadIndex) : null;

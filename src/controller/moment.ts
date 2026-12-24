@@ -1,7 +1,7 @@
 import type { Timeline } from "../model/clock";
 import { buildTimeline } from "../model/clock";
 import { cameraTeam, insertKey, moveSpot, waitSpot, type MoveSpot, type WaitSpot } from "../model/cameraKeys";
-import { fitOrbitPause, fitStay, insertStop, newOrbit, replaceShot, STOP_FLY, STOP_HOLD, stopSpot, timedStops, ZOOM_STOP, type StopSpot } from "../model/cameraStops";
+import { fitStay, insertStop, newOrbit, replaceShot, STOP_FLY, STOP_HOLD, stopSpot, timedStops, ZOOM_STOP, type StopSpot } from "../model/cameraStops";
 import { followAt, tidySwitches } from "../model/follow";
 import { LOOKS_APART, lookIn, lookPlan, lookShown, lookWords, MAIN_LOOK, MAX_LOOK_MOMENTS, noMap } from "../model/looks";
 import type { Part } from "../model/parts";
@@ -10,6 +10,7 @@ import { MAX_AWARDS, timedAwards } from "../model/points";
 import { MAX_CAMERA_KEYS, stopById, stopsClash } from "../model/project";
 import { legRuns, syncRun } from "../model/runs";
 import { notify, store } from "../model/store";
+import { fitCircle, fitPause } from "../model/pause";
 import { MOVE_ON } from "../model/timeline";
 import type { CameraStop } from "../model/types";
 import { editWaits, nextWait, waitTimes } from "../model/waits";
@@ -151,7 +152,7 @@ export function detourOffer(now: Now): Offer<Extract<StopSpot, { ok: true }>> {
     const added = insertStop(leg, stop);
     if (!added) return null;
     // A circle makes the marker wait for it.
-    const note = fitOrbitPause(project, team, spot.leg, added, timelineNow().schedules?.[spot.team] ?? null) || undefined;
+    const note = fitCircle(project, team, spot.leg, added, timelineNow().schedules?.[spot.team] ?? null) || undefined;
     syncRun(project, team, spot.leg);
     changed();
     const index = leg.cameraStops.indexOf(added);
@@ -170,9 +171,9 @@ export function detourOffer(now: Now): Offer<Extract<StopSpot, { ok: true }>> {
     const fit = fitStay(spot.pause, stop.hold, least, spot.endsVideo ? stop.flyOut : movesOn ? MOVE_ON : 0);
     const clock = project.timing.mode === "clock";
     const hold = fit.lengthen !== null && clock ? Math.max(0.5, stop.hold - (fit.lengthen - spot.pause)) : fit.hold;
-    if (fit.lengthen !== null && !clock) team.legs[last].hold = fit.lengthen;
+    if (fit.lengthen !== null) fitPause(project, team, spot.leg, fit.lengthen);
     const item = add({ ...stop, hold: round(hold, 1) });
-    if (item && fit.lengthen !== null && !clock) setStatus(`The pause is now ${fit.lengthen} s, so that the detour fits in.`, true);
+    if (item && fit.lengthen !== null && !clock) setStatus(`The pause is now ${team.legs[last].hold} s, so that the detour fits in.`, true);
     return item;
   };
   const followsOne = project.teams.length < 2 || project.teams.some((other) => other.id === followAt(project.video, now.time).to);

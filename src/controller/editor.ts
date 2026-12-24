@@ -29,7 +29,7 @@ import { draft, shownProject } from "../model/draft";
 import { legRuns, syncRun, tidyRuns } from "../model/runs";
 import { cutDepartures, partTeam } from "../model/parts";
 import { canStartSection, joinSection, moveSection, renameSection, sectionsFromDays, setSectionTitle, sectionsOf, startSection, tidyMessage, tidySections } from "../model/sections";
-import { fitOrbitPause, MAX_CAMERA_STOPS, pauseAt, playingStops, reconcileStops, replaceShot, stopHiddenSeconds, timedStops } from "../model/cameraStops";
+import { MAX_CAMERA_STOPS, pauseAt, playingStops, reconcileStops, replaceShot, stopHiddenSeconds, timedStops } from "../model/cameraStops";
 import { nextWait, runSeconds } from "../model/waits";
 import { setupSearch } from "./search";
 import { setupGuide } from "./guide";
@@ -58,6 +58,7 @@ import { hasPicture, markerLook, markerPreview, markerSettings } from "../view/m
 import { SHAPES, SHAPE_HINTS, SHAPE_NAMES } from "../view/markerShape";
 import { closeLegSettings, openLegSettings, openTeamSettings, refreshOpenLegs, renderItinerary, renderPictures, renderSummary, renderTeams, updateLegNotes, updateLegTimes, updateSectionInfos, type ItineraryActions, type PictureActions, type Selection, type TeamActions } from "../view/itinerary";
 import { showMenu, showPanel, type MenuItem } from "../view/popover";
+import { fitCircle, fitPause, settlePauses } from "../model/pause";
 import { markTip, renderTip } from "../view/tips";
 import { routeData } from "../view/mapStyle";
 import { markIndex, markItem, markMoment, markPicked, pickOnBar, renderTimeline } from "../view/timelineBar";
@@ -1131,9 +1132,14 @@ export function setupEditor() {
       setStatus("Every leg now keeps the zoom you set (Video tab → Fast legs).", true);
       notify("look");
     },
-    fitCircle(index, stop) {
-      const said = fitOrbitPause(project(), activeTeam(), index, stop, activeSchedule());
+    fitCircle(index, grown) {
+      syncRun(project(), activeTeam(), index);
+      const said = fitCircle(project(), activeTeam(), index, grown, activeSchedule());
       if (said) setStatus(said, true);
+    },
+    fitPause(index, wants) {
+      syncRun(project(), activeTeam(), index);
+      return fitPause(project(), activeTeam(), index, wants);
     },
     viewMode: () => project().video.view3d.mode,
     replaceShot(index) {
@@ -1814,6 +1820,10 @@ export function setupEditor() {
     if (change === "stops" || change === "route") {
       const dropped = project().teams.reduce((sum, team) => sum + reconcileStops(project(), team, runsSeen.get(team.id) ?? []), 0);
       if (dropped) window.setTimeout(() => setStatus(`The joined leg had more than ${MAX_CAMERA_STOPS} camera detours: ${dropped} ${dropped === 1 ? "was" : "were"} removed.`, true));
+    }
+    if (change === "stops" || change === "route" || change === "look") {
+      const settled = settlePauses(project());
+      if (settled) window.setTimeout(() => setStatus(settled, true));
     }
     if (change !== "geometry" && change !== "notes") for (const team of project().teams) runsSeen.set(team.id, legRuns(project(), team).map((run) => ({ ...run })));
     const retimed = change !== "notes" && retime(change);

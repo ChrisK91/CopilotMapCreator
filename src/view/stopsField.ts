@@ -29,7 +29,7 @@ export function showWarning(line: HTMLElement, warning: Warning) {
 }
 
 /**
- * A circle needs the marker to wait as long. The app sees to it (`fitOrbitPause`), so this is for a pause that was made
+ * A circle needs the marker to wait as long. The app sees to it (`fitCircle`), so this is for a pause that was made
  * shorter since, with the pause as the fix (the circle stays as set). `setPause` sets it, null where the pause isn't a
  * setting (the trip clock). `movesOn`: a leg comes after. Used by the leg's card and a phone's card.
  */
@@ -68,7 +68,11 @@ export function orbitControls(mode: VideoSettings["view3d"]["mode"], stop: Camer
     get: () => view.curve ?? null, set: (curve) => set({ curve: curve ?? undefined }),
     inherit: () => ({ label: `Leg (${CURVE_INFO[legCurve()].label})`, curve: legCurve(), detail: "Follows the leg's camera motion." }),
   });
+  const less = steps.querySelector<HTMLButtonElement>(".stepper-button")!;
+  less.addEventListener("click", (event) => { if (less.ariaDisabled === "true") event.stopImmediatePropagation(); }, true);
   const refresh = () => {
+    // An automatic speed can be slower than one that can be set: "−" would make it faster.
+    less.ariaDisabled = String(shown() <= ORBIT_SPEEDS.min);
     steps.classList.toggle("is-inherited", !own());
     back.hidden = !own();
     // Not over a number that is being typed.
@@ -109,8 +113,8 @@ export function capNote(note: HTMLElement, mode: VideoSettings["view3d"]["mode"]
  */
 export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActions, afterChange: () => void = () => {}) {
   const stops = lead.cameraStops;
-  /** `stop`: the one that changed; a circle's pause goes with it. */
-  const changed = (stop: CameraStop) => { actions.fitCircle(leadIndex, stop); actions.legChanged(leadIndex, false); afterChange(); };
+  /** `timed`: the detour whose times changed; a circle's pause goes with them. */
+  const changed = (timed: CameraStop | null = null) => { actions.fitCircle(leadIndex, timed); actions.legChanged(leadIndex, false); afterChange(); };
   const bends = actions.runOf(leadIndex) !== null;
   const cardLeg = actions.cardKey(leadIndex);
   const list = h("div", { class: "camera-keys stop-list" });
@@ -182,7 +186,8 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
       setOrbit(actions.viewMode(), stop, change);
       holdStepper.setValue(stop.hold);
       backStepper.setValue(stop.flyOut, backMin());
-      changed(stop);
+      // (Another motion needs no more time.)
+      changed("turnBy" in change || "speed" in change ? stop : null);
       refreshNotes();
     };
     // Short names, side by side over the card's whole width (that fits a phone).
@@ -216,7 +221,7 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
         skipZero: true,
         onChange: (value) => {
           stop.view.zoomBy = value;
-          changed(stop);
+          changed();
         } });
       extra.push(cardRow("Zoom by", zoomBy));
     } else if (stop.view.look === "stop") {
@@ -281,20 +286,20 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
     // A circle has a motion of its own.
     if (stop.view.look !== "stop") more.append(cardRow("Motion", curveChip({
       label: "Camera motion for this leg", title: "How the camera speeds up and slows down in this leg (moves, detours, camera step, moving on)",
-      get: () => lead.curve, set: (curve) => { lead.curve = curve; changed(stop); },
+      get: () => lead.curve, set: (curve) => { lead.curve = curve; changed(); },
       inherit: () => { const video = actions.videoCamera().curve; return { label: `Video (${CURVE_INFO[video].label})`, curve: video }; },
     })));
     if (stop.view.look === "stop") {
       const view = stop.view;
       more.append(cardRow("Zoom in by",
-        stepper({ value: view.zoomBy ?? 0, min: -4, max: 6, step: 0.5, label: `How much closer camera detour ${number} circles`, describe: (value) => `${value > 0 ? "+" : ""}${value}`, onChange: (value) => { view.zoomBy = value; changed(stop); } })));
+        stepper({ value: view.zoomBy ?? 0, min: -4, max: 6, step: 0.5, label: `How much closer camera detour ${number} circles`, describe: (value) => `${value > 0 ? "+" : ""}${value}`, onChange: (value) => { view.zoomBy = value; changed(); } })));
     } else if (stop.view.look === "place") {
       const view = stop.view;
       more.append(cardRow("Zoom",
-        stepper({ value: view.zoom ?? 10, min: 1, max: 18, step: 0.5, label: `Zoom of camera detour ${number}`, describe: zoomName, onChange: (value) => { view.zoom = value; changed(stop); } })));
+        stepper({ value: view.zoom ?? 10, min: 1, max: 18, step: 0.5, label: `Zoom of camera detour ${number}`, describe: zoomName, onChange: (value) => { view.zoom = value; changed(); } })));
       if (actions.freeView()) {
-        more.append(cardRow("Tilt", stepper({ value: view.pitch ?? 0, min: 0, max: MAX_PITCH, step: 5, unit: "°", label: `Tilt of camera detour ${number}`, onChange: (value) => { view.pitch = value; changed(stop); } })),
-          cardRow("Turn", stepper({ value: view.bearing ?? 0, min: -180, max: 180, step: 5, unit: "°", label: `Turn of camera detour ${number}`, onChange: (value) => { view.bearing = value; changed(stop); } })));
+        more.append(cardRow("Tilt", stepper({ value: view.pitch ?? 0, min: 0, max: MAX_PITCH, step: 5, unit: "°", label: `Tilt of camera detour ${number}`, onChange: (value) => { view.pitch = value; changed(); } })),
+          cardRow("Turn", stepper({ value: view.bearing ?? 0, min: -180, max: 180, step: 5, unit: "°", label: `Turn of camera detour ${number}`, onChange: (value) => { view.bearing = value; changed(); } })));
       } else more.append(h("p", { class: "hint stop-note" }, "Tilt and turn follow the video's 3D setting (Free 3D lets a detour have its own)."));
     }
 
@@ -311,7 +316,7 @@ export function stopsField(lead: Leg, leadIndex: number, actions: ItineraryActio
     const card = itemCard({ leg: cardLeg, kind: "detour", index: k, class: "camera-key camera-stop", data: { "data-stop": k }, says: () => says(stop, k),
       watch: () => { const at = actions.moments(leadIndex).detours[k]; if (at != null) actions.editInPreview(at, leadIndex, "detour", k); } },
       cardRow("At", [atStepper, when,
-        removeButton(`Remove camera detour ${number}`, () => { stops.splice(k, 1); forgetCard(cardLeg); changed(stop); draw(); }, "key-remove")]),
+        removeButton(`Remove camera detour ${number}`, () => { stops.splice(k, 1); forgetCard(cardLeg); changed(); draw(); }, "key-remove")]),
       look,
       cardRow("Stays", holdStepper),
       cardRow("Back in", backStepper),

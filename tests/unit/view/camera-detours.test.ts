@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ORBIT_SPEED } from "../../../src/model/cameraStops";
+import { buildTimeline } from "../../../src/model/clock";
+import { ORBIT_SPEED, timedStops } from "../../../src/model/cameraStops";
 import { partDuration, videoParts } from "../../../src/model/parts";
 import type { Project, StopView } from "../../../src/model/types";
 import { demo } from "../../fixtures/demo";
@@ -179,8 +180,35 @@ describe("camera stops: circling a stop", () => {
     };
     // 180° at 60°/s: 3 s, then the bearing is held to the end of the stay.
     expect([at(1.5, {}), at(3, {}), at(6.9, {})].map((b) => Math.round(((b % 360) + 360) % 360))).toEqual([90, 180, 180]);
-    expect(at(0.75, { curve: "linear" })).toBeCloseTo(45, 1);
+    expect(at(1.5, { curve: "linear" }) - at(0.5, { curve: "linear" })).toBeCloseTo(66, 0);
     expect(at(0.75, {})).toBeLessThan(35);
+    // Even and Slow start don't set off or stop at full speed either, there and back.
+    for (const curve of ["linear", "ease-in", "ease-out"]) {
+      const bearings = range(300, 1 / 30, -0.5).map((seconds) => at(seconds, { curve, speed: 90 }));
+      const speeds = turned(bearings).map((step) => step * 30);
+      expect(Math.max(...speeds.slice(1).map((v, i) => Math.abs(v - speeds[i]))), curve).toBeLessThan(35);
+    }
+  });
+
+  it("on a winding way the way back ends at the speed the view turns at, without a jolt", () => {
+    const project = base();
+    Object.assign(project.video.view3d, { mode: "free", pitch: 50, turn: "route" });
+    const leg = first(project);
+    // Two thirds of a ring: the view turns all the time.
+    const track = range(241, 1).map((i): [number, number] => [48 + 0.01 * Math.sin((i * Math.PI) / 180), 15 + 0.015 * Math.cos((i * Math.PI) / 180)]);
+    const at = (id: string, [lat, lng]: [number, number]) => Object.assign(project.stops.find((stop) => stop.id === id)!, { lat, lng });
+    at(project.teams[0].stopIds[0], track[0]);
+    at(project.teams[0].stopIds[1], track[240]);
+    Object.assign(leg, { mode: "gpx", track, duration: 12, zoom: 11, waits: [{ at: 0.4, seconds: 3, note: "" }], cameraStops: [{ at: 0.4, hold: 2, flyIn: 0.5, flyOut: 2, view: { look: "stop", turnBy: 90 } }] });
+    const t = trip(project);
+    const [stop] = timedStops(project, buildTimeline(project, t.routes, t.paths));
+    const cameras = t.frames(range(72, 1 / 30, stop.end - 2.1)).map((f) => f.camera);
+    const speeds = turned(cameras.map((c) => c.bearing)).map((step) => step * 30);
+    expect(Math.abs(speeds.at(-1)!), "the view turns").toBeGreaterThan(10);
+    expect(Math.max(...speeds.slice(1).map((v, i) => Math.abs(v - speeds[i])))).toBeLessThan(8);
+    // The picture doesn't change its pace there either.
+    const moves = cameras.slice(1).map((c, i) => framePx(cameras[i], c));
+    expect(Math.max(...moves.slice(1).map((m, i) => Math.abs(m - moves[i])))).toBeLessThan(0.1);
   });
 
   it("the way back goes to where the route camera will be: a view that turns with the route doesn't add its own turn", () => {

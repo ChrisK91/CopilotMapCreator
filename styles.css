@@ -613,7 +613,7 @@ svg.icon { flex: none; }
 .phone-controls .stepper-words { min-width: 0; white-space: normal; }
 .phone-card :is(.stepper-button, .sfield) { height: 44px; }
 .phone-card .stepper-button { width: 44px; }
-.phone-card .stepper-button[aria-disabled="true"] { opacity: 0.4; }
+.stepper-button[aria-disabled="true"] { opacity: 0.4; }
 .phone-card .sfield { min-width: 76px; }
 .phone-card .stepper-input { width: 72px; }
 .phone-card .sfield:has(.stepper-unit) .stepper-input { width: 4ch; }

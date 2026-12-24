@@ -2,7 +2,7 @@ import { buildTimeline, type Timeline } from "../model/clock";
 import { CURVE_INFO, curveChip } from "../view/curvePicker";
 import { cameraElsewhere, whyUnseen } from "../model/itemMoment";
 import { movePlay, moveSpan, takeView } from "../model/cameraKeys";
-import { fitOrbitPause, ORBIT_TURN, orbitBackText, orbitMotion, orbitNeed, pauseAt, setOrbit, setStopHold, timedStops, turnSide, mapTurnWords, ZOOM_STOP } from "../model/cameraStops";
+import { ORBIT_TURN, orbitBackText, orbitMotion, orbitNeed, pauseAt, setOrbit, setStopHold, timedStops, turnSide, mapTurnWords, ZOOM_STOP } from "../model/cameraStops";
 import { zoomName } from "../model/cameraPresets";
 import { cameraCurve } from "../model/easing";
 import { endingSeconds } from "../model/ending";
@@ -14,6 +14,7 @@ import { stopById } from "../model/project";
 import { legRuns, syncRun } from "../model/runs";
 import { notify, store } from "../model/store";
 import { autoLength, isAutoLength, lengthOf, lengthRange, placeOf, setLength, setPlace, setsOff, stepLength, stepPlace, waitMost, type LengthItem, type MarkItem } from "../model/timelineEdit";
+import { fitCircle } from "../model/pause";
 import { editWaits, gaveLonger, longerBy, nextWait, runSeconds, WAIT_NOTE, waitTimes, waitWords } from "../model/waits";
 import type { Project } from "../model/types";
 import { chooseEnding, drawEndingChoice, endingHint } from "../view/endingField";
@@ -264,7 +265,7 @@ export function setupPhoneCard(root: HTMLElement, hooks: CardHooks) {
       rows: [
         placeRow(() => "Starts at", `when ${name} starts`, { kind: "wait", team: t, leg: first, index }),
         // The next new wait is as long as the last one set.
-        row("Stays", number({ value: stays(), min: 0.5, max: () => waitMost(leg.waits, index, seconds()), step: 0.5, unit: "s", label: `How long ${name} is`, onChange: (value) => { nextWait.seconds = value; edit((waits) => { waits[index].seconds = value; }); } }, stays)),
+        row("Stays", number({ value: stays(), min: 0.5, max: () => waitMost(leg.waits, index, seconds()), step: 0.5, unit: "s", label: `How long ${name} is`, onChange: (value) => { nextWait.seconds = value; edit((waits) => { waits[index].seconds = value; delete waits[index].auto; }); } }, stays)),
         row("Caption", caption),
       ],
       notes: [h("p", { class: "hint wait-cost" }, words, longer)],
@@ -283,10 +284,10 @@ export function setupPhoneCard(root: HTMLElement, hooks: CardHooks) {
     const timed = () => timedStops(project, timelineNow()).find((other) => other.team === t && other.leg === first && other.index === index);
     const edited = () => { syncRun(project, team, first); changed(); };
     /** Changes the stop; the moment on screen stays in it (back to where it holds, if it moved out). */
-    const edit = (mutate: () => void) => {
+    const edit = (mutate: () => void, time = true) => {
       mutate();
-      // A circle's pause goes with it.
-      fitOrbitPause(project, team, first, stop, timelineNow().schedules?.[t] ?? null);
+      // A circle's pause goes with it (`time`: the change was one of its times).
+      fitCircle(project, team, first, time ? stop : null, timelineNow().schedules?.[t] ?? null);
       edited();
       const now = timed();
       if (now && (hooks.time() < now.start || hooks.time() >= now.end)) showItem();
@@ -326,7 +327,7 @@ export function setupPhoneCard(root: HTMLElement, hooks: CardHooks) {
     if (circles && !flat) rows.push(row("Turns", number({ value: stop.view.turnBy ?? ORBIT_TURN, min: -360, max: 360, step: 15, unit: "°", skipZero: true, label: `How far ${name} circles`,
       describe: (value) => `${turnSide(value)} ${mapTurnWords(value)}`, onChange: (value) => edit(() => setOrbit(mode, stop, { turnBy: value })) }, () => stop.view.turnBy ?? ORBIT_TURN)));
     if (circles) {
-      const controls = orbitControls(mode, stop, name, (change) => edit(() => setOrbit(mode, stop, change)), () => cameraCurve(leg, project.video.camera));
+      const controls = orbitControls(mode, stop, name, (change) => edit(() => setOrbit(mode, stop, change), "speed" in change), () => cameraCurve(leg, project.video.camera));
       refreshers.push(controls.refresh);
       rows.push(...(flat ? [] : [row("Speed", controls.speed)]), more(() => CURVE_INFO[stop.view.curve ?? cameraCurve(leg, project.video.camera)].label.toLowerCase(), row("Motion", controls.motion)));
     }
@@ -336,7 +337,7 @@ export function setupPhoneCard(root: HTMLElement, hooks: CardHooks) {
       icon: MARK_ICONS[stop.view.look === "marker" ? "zoom" : circles ? "circle" : "hold"], title: `Detour ${index + 1} · ${legName(t, first)}`, panel: true,
       what: () => (stop.view.look === "marker" ? "Zooms in, then back to the route" : flat ? `Pushes in on the stop${waits()}` : circles ? `Circles the stop${waits()}` : stop.view.name ? `Looks at ${stop.view.name}` : "Holds a view, then back to the route"),
       rows, notes: [unseen(t, stop.view.look, () => timed()?.start ?? hooks.time()), orbitNote, waitNote, backNote, flat ? flatNote("span", "flat-note") : null],
-      remove: { label: `Remove ${name}`, run: () => { drop(leg.cameraStops, stop); fitOrbitPause(project, team, first, stop); edited(); } },
+      remove: { label: `Remove ${name}`, run: () => { drop(leg.cameraStops, stop); fitCircle(project, team, first, null, timelineNow().schedules?.[t] ?? null); edited(); } },
       play: () => { const now = timed(); return { from: (now?.start ?? hooks.time()) - 0.5, to: (now?.end ?? hooks.time()) + 0.5 }; },
     };
   }

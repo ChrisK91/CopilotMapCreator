@@ -242,12 +242,17 @@ describe("editing the stops of a team", () => {
   });
   it("a circle's speed, motion and the pause it made are kept, and only valid ones are read", () => {
     const { project, team } = hike();
-    const circle = (view: object, paused?: object) => ({ at: 1, hold: 2, flyIn: 0.5, flyOut: 2, view: { look: "stop", turnBy: 90, ...view }, ...(paused ? { paused } : {}) });
+    const circle = (view: object) => ({ at: 1, hold: 2, flyIn: 0.5, flyOut: 2, view: { look: "stop", turnBy: 90, ...view } });
     const read = (stop: object) => { team.legs[0].cameraStops = [stop as never]; return readProject(JSON.parse(JSON.stringify(serializeProject(project)))).teams[0].legs[0].cameraStops[0]; };
-    const full = circle({ speed: 90, curve: "snappy" }, { before: 1, given: 4.5 });
+    const full = circle({ speed: 90, curve: "snappy" });
     expect(read(full)).toEqual(full);
-    expect(read(circle({ speed: 900, curve: "wild" }, { before: "1" }))).toEqual(circle({ speed: 90 }));
+    expect(read(circle({ speed: 900, curve: "wild" }))).toEqual(circle({ speed: 90 }));
     expect(read(circle({}))).toEqual(circle({}));
+    Object.assign(team.legs[0], { hold: 4.5, autoPause: { own: 1, given: 4.5 }, waits: [{ at: 0.5, seconds: 4, note: "", auto: { own: 2, given: 4 } }] });
+    const again = () => readProject(JSON.parse(JSON.stringify(serializeProject(project)))).teams[0].legs[0];
+    expect(again()).toMatchObject({ autoPause: { own: 1, given: 4.5 }, waits: [{ auto: { own: 2, given: 4 } }] });
+    Object.assign(team.legs[0], { autoPause: { own: "1" } });
+    expect("autoPause" in again()).toBe(false);
   });
   it("a circle at the summit isn't joined by the camera step of the short leg", () => {
     const { project, team } = hike();
