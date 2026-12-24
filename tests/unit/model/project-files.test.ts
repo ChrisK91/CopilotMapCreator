@@ -207,14 +207,14 @@ describe("editing the stops of a team", () => {
 
   // Two GPX files whose ends meet: A, up to B, 3 m by a free leg to C, down to D.
   const M = 1 / 111195; // a metre of latitude
-  function hike(gap = 3) {
+  function hike(gap = 3, tracks = ["Up", "Down"]) {
     const project = emptyProject();
     const team = project.teams[0];
-    addTracks(project, team, [
-      { name: "Up", points: [[47, 11], [47.02, 11.01]], time: null },
-      { name: "Down", points: [[47.02 + gap * M, 11.01], [47.05, 11.02]], time: null },
+    const starts = addTracks(project, team, [
+      { name: tracks[0], points: [[47, 11], [47.02, 11.01]], time: null },
+      { name: tracks[1], points: [[47.02 + gap * M, 11.01], [47.05, 11.02]], time: null },
     ]);
-    return { project, team, starts: [project.stops[0], project.stops[2]], names: () => team.stopIds.map((id) => project.stops.find((s) => s.id === id)!.name) };
+    return { project, team, starts, names: () => team.stopIds.map((id) => project.stops.find((s) => s.id === id)!.name) };
   }
   const modes = (team: Team) => team.legs.map((leg) => (leg.track ? "track" : leg.mode));
   it("between two GPX files, removing either stop keeps both tracks", () => {
@@ -283,6 +283,22 @@ describe("editing the stops of a team", () => {
     expect(modes(team)).toEqual(["track", "track", "line"]);
     // The leg that goes to another stop as well keeps nothing.
     expect(moveStopInTeam(team, 1, 0, project.stops)).toBe(2);
+  });
+  it("tracks of the same name don't give two stops the same name, joined or not, imported together or one by one", () => {
+    const joined = (tracks: string[], change: (hike_: ReturnType<typeof hike>) => void = () => {}) => {
+      const both = hike(3, tracks);
+      change(both);
+      joinTracks(both.project, both.team, both.starts);
+      return both;
+    };
+    expect(hike(900, ["Hike", "Hike"]).names()).toEqual(["Hike start", "Hike end", "Hike 2 start", "Hike 2 end"]);
+    const { project, team, names } = joined(["Hike", "Hike"]);
+    expect(names()).toEqual(["Hike start", "Hike stop", "Hike end"]);
+    joinTracks(project, team, addTracks(project, team, [{ name: "Hike", points: [[47.05, 11.02], [47.09, 11.05]], time: null }]));
+    expect(names()).toEqual(["Hike start", "Hike stop", "Hike stop 2", "Hike end"]);
+    // Other names are kept as they are, the person's too.
+    expect(joined(["Day 1", "Day 2"]).names()).toEqual(["Day 1 start", "Day 1 end", "Day 2 end"]);
+    expect(joined(["Hike", "Hike"], (both) => { both.project.stops[1].name = "Hut"; }).names()).toEqual(["Hike start", "Hut", "Hike 2 end"]);
   });
   it("a GPX file that begins where the trip ends leaves from that stop (within 50 m)", () => {
     const near = hike(3);

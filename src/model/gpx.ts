@@ -42,35 +42,62 @@ export function sortTracks<T extends Track & { file: string }>(tracks: T[]): T[]
   return tracks.slice().sort((a, b) => (timed ? a.time! - b.time! : 0) || a.file.localeCompare(b.file, "en", { numeric: true }));
 }
 
-/** Adds each track to the end of the team's route as two stops with a GPX leg, a free leg leading there. Returns their start stops. */
-export function addTracks(project: Project, team: Team, tracks: Track[]): Stop[] {
-  return tracks.map(({ name, points, top }) => {
+const namesOf = (project: Project) => new Set(project.stops.map((stop) => stop.name));
+/** The first of "Hike", "Hike 2", "Hike 3" … that `free` takes. */
+function numbered(name: string, free: (name: string) => boolean): string {
+  let number = 1;
+  while (!free(number > 1 ? `${name} ${number}` : name)) number += 1;
+  return number > 1 ? `${name} ${number}` : name;
+}
+
+/** A track in the trip: the stop it starts at, and what it is called in its file. */
+interface Added { start: Stop; name: string }
+
+/**
+ * Adds each track to the end of the team's route as two stops with a GPX leg, a free leg leading there. Returns their
+ * start stops and names. A track with a name that is there already gets a number ("Hike 2 start"): watches call them all the same.
+ */
+export function addTracks(project: Project, team: Team, tracks: Track[]): Added[] {
+  return tracks.map(({ name: recorded, points, top }) => {
+    const taken = namesOf(project);
+    const name = numbered(recorded, (as) => !taken.has(`${as} start`) && !taken.has(`${as} end`));
     const start = createStop(`${name} start`, ...points[0]);
     const end = createStop(`${name} end`, ...points[points.length - 1]);
     project.stops.push(start, end);
     if (team.stopIds.length) team.legs.push(defaultLeg("line"));
     team.stopIds.push(start.id, end.id);
     team.legs.push({ ...defaultLeg("gpx", 12), track: points, ...(top ? { top } : {}) });
-    return start;
+    return { start, name: recorded };
   });
 }
 
 /**
  * Where a track begins at the stop before it, it leaves from that stop: its own start stop goes, with the leg between
- * the two. No stop is moved. Returns the stops joined to and how far they were from the track's start.
+ * the two. No stop is moved. Two tracks of the same name are one way then: "Hike start", "Hike stop", "Hike end". Returns the stops joined to and how far they were from the track's start.
  */
-export function joinTracks(project: Project, team: Team, starts: Stop[]): { to: Stop; metres: number }[] {
+export function joinTracks(project: Project, team: Team, added: Added[]): { to: Stop; metres: number }[] {
   const joined: { to: Stop; metres: number }[] = [];
-  for (const start of starts) {
+  for (const { start, name } of added) {
     const index = team.stopIds.indexOf(start.id);
     const to = index > 0 ? stopById(project, team.stopIds[index - 1]) : undefined;
     // A bend point is no stop to leave from.
     if (!to?.showMarker) continue;
     const [here, there]: LatLng[] = [[to.lat, to.lng], [start.lat, start.lng]];
     if (!samePlace(here, there)) continue;
+    const end = stopById(project, team.stopIds[index + 1]);
     removeStopFromTeam(team, index, project.stops);
+    pruneStops(project);
+    if (end) nameMeeting(project, name, to, end);
     joined.push({ to, metres: Math.round(pathKm([here, there]) * 1000) });
   }
-  pruneStops(project);
   return joined;
+}
+
+/** Names the stop where two tracks called `name` meet, and the end of the second, unless the person named them. */
+function nameMeeting(project: Project, name: string, meeting: Stop, end: Stop) {
+  const way = meeting.name.slice(0, -" end".length);
+  if (!meeting.name.endsWith(" end") || (way !== name && !(way.startsWith(`${name} `) && /^\d+$/.test(way.slice(name.length + 1))))) return;
+  const taken = namesOf(project);
+  end.name = meeting.name;
+  meeting.name = numbered(`${way} stop`, (as) => !taken.has(as));
 }
