@@ -9,7 +9,7 @@ import { createStop, emptyProject, legKey } from "../../../src/model/project";
 import { Route } from "../../../src/model/Route";
 import type { LatLng } from "../../../src/model/types";
 import { contourMetres, type ContourSpacing } from "../../../src/model/contours";
-import { FADE_LEVELS, attributionFor, buildStyle, routeData, travelerData, videoTheme, type TravelerMark } from "../../../src/view/mapStyle";
+import { FADE_LEVELS, attributionFor, buildStyle, routeData, steadyTilt, travelerData, videoTheme, type TravelerMark } from "../../../src/view/mapStyle";
 import { lookKeys } from "../../../src/view/ink";
 import { trip, turn } from "../helpers/frames";
 
@@ -109,6 +109,31 @@ describe("the styles so far", () => {
     }));
     if (process.env.UPDATE_GOLDEN) writeFileSync(GOLDEN, `${JSON.stringify(built, null, 1)}\n`);
     expect(built).toEqual(JSON.parse(readFileSync(GOLDEN, "utf8")));
+  });
+});
+
+describe("3D terrain that holds still while the camera turns", () => {
+  it("the height tiles of the terrain keep MapLibre's own choice, which fits its mesh", () => {
+    const sources = new Map<string, object>();
+    const set: string[] = [];
+    let changed = () => {};
+    steadyTilt({
+      on: (_: string, apply: () => void) => { changed = apply; },
+      getSource: (id: string) => sources.get(id) ?? sources.set(id, {}).get(id),
+      setSourceTileLodParams: (_: number, __: number, id: string) => set.push(id),
+    } as any);
+    changed();
+    expect(set).toEqual(expect.arrayContaining(["omt", "dem", "contours"]));
+    expect(set).not.toContain("terrain");
+  });
+
+  it("the light of the hill shading stays on the ground", () => {
+    for (const light of ["all", "side"] as const) {
+      const theme = themeFromPreset("relief");
+      theme.layers.hillshade.light = light;
+      const layer = buildStyle(theme, "flat").layers.find(({ id }) => id === "hillshade") as any;
+      expect(layer.paint["hillshade-illumination-anchor"], light).toBe("map");
+    }
   });
 });
 

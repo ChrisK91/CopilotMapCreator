@@ -38,7 +38,7 @@ Each leg picks a camera: **follow** (smoothed position along the route, so small
 - **Follow → follow blends** (`cameraAt`): the camera keeps following the marker and only blends zoom, tilt and turn. Blending towards the next leg's start made it race ahead at high zoom. The following camera is worked out again at the blended zoom and angle (`legCamera(…, angle)`), because smoothing, look-ahead and the marker offset are measured in screen pixels; keeping the old center let the marker drift during the blend and jump by up to 160 px when the next leg started.
 - **Zoom along a leg** (`leg.zoomEnd`) and **camera shots** (`leg.shot`: an area with bounds from Nominatim's bounding box, or the whole trip) during the pause (`moment.pause`, also the wait with the trip clock): 30 % move there, hold, 30 % move on. A shot isn't pulled towards the marker (`camera.shot` skips `keepInView`).
 - **Video frame guide:** the dimming around the frame is a large box-shadow, clipped by the map stage so it never greys the sidebar.
-- **Tilted views** (`steadyTilt`): at most 2 zoom levels on screen (MapLibre's default is 4), so distant areas pop in and change less.
+- **Tilted views** (`steadyTilt`): at most 2 zoom levels on screen (MapLibre's default is 4), so distant areas pop in and change less. Not the 3D terrain's heights, which must fit its mesh (`docs/pitfalls.md`).
 
 ### For video editors: steadiness and follow switches
 

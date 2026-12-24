@@ -180,14 +180,19 @@ const contourSource = (setting: LayerSetting, i: number) => (i ? `contours-${set
 
 /** Hill shading. "From all sides" can't be mixed with "From one side" (the method is no color or strength): looks that differ in it get a layer each. */
 function hillPaint(light: LayerSetting["light"], ink: Ink) {
+  // The light stays on the ground, like a sun. Turning with the camera (MapLibre's default), it flipped
+  // the shading of 3D terrain: tiles keep the light of the angle they were last drawn at.
+  const fixed = { "hillshade-illumination-anchor": "map" };
   if (light !== "all") {
     return {
+      ...fixed,
       "hillshade-exaggeration": ink.strength("hillshade", 0.7, 3),
       // A list of one: MapLibre takes no sum of colors here.
       "hillshade-shadow-color": ink.color((look) => [look.layers.hillshade.color]), "hillshade-highlight-color": "rgba(255,255,255,0.18)",
     };
   }
   return {
+    ...fixed,
     "hillshade-method": "multidirectional",
     "hillshade-exaggeration": ink.strength("hillshade", 0.45, 3),
     "hillshade-illumination-direction": LIGHTS.map(([direction]) => direction),
@@ -452,6 +457,10 @@ export function buildStyle(look: MapTheme | MapTheme[], view: "flat" | "globe", 
  * screen). Coarse tiles lack small lakes and many names, so they popped in and names switched as
  * the camera moved. Fewer levels (and room for more tiles) keeps the distance closer to the
  * detail of the foreground. Sources are recreated with styles, so this is set after each change.
+ *
+ * Not for the 3D terrain: MapLibre picks the tiles of its mesh without this setting, so the height
+ * tiles didn't fit them, parts fell back to very coarse heights and the ground jumped as the camera
+ * turned.
  */
 export function steadyTilt(map: maplibregl.Map) {
   // Only for sources not seen before: setting it also updates the style, which would loop.
@@ -459,7 +468,7 @@ export function steadyTilt(map: maplibregl.Map) {
   const apply = () => {
     for (const id of Object.keys(TILE_SOURCES)) {
       // Pictures have nothing that pops in: MapLibre's own choice loads up to half as many and keeps the foreground sharper.
-      if (id === "satellite") continue;
+      if (id === "satellite" || id === "terrain") continue;
       const source = map.getSource(id);
       if (!source || done.has(source)) continue;
       done.add(source);
