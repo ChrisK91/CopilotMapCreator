@@ -68,6 +68,17 @@ describe("history", () => {
     expect(h.stops()).toBe(1);
   });
 
+  it("nor when a tweak was still waiting as the edit came", async () => {
+    const h = await start();
+    h.addStop("A");
+    h.store.project.video.headline = "Trip"; h.notify("look");
+    h.addStop("B");
+    h.store.project.teams[0].legs[0].duration = 7.5;
+    h.absorb();
+    h.undo();
+    expect(h.stops()).toBe(1);
+  });
+
   it("quick style tweaks are grouped into one step after 500 ms", async () => {
     const h = await start();
     for (const title of ["T", "Tr", "Tri", "Trip"]) { h.store.project.video.headline = title; h.notify("look"); vi.advanceTimersByTime(100); }

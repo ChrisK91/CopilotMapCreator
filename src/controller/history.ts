@@ -196,6 +196,8 @@ export function setupHistory() {
   onChange((change) => {
     if (change === "geometry" || change === "notes" || change === "history" || change === "team") return;
     clearTimeout(timer);
+    // Cleared for real: `absorb` would take it for an edit still waiting, and Undo would first take back the automatic seconds.
+    timer = 0;
     markPending("history", false);
     // Structural edits (stops, teams, loading) are one undo step each. Quick style tweaks,
     // like dragging a color or typing a title, are grouped into one step.
