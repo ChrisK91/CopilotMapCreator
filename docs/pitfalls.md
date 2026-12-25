@@ -58,6 +58,7 @@ CLAUDE.md (section 3) keeps only the general lessons; these are the area-specifi
 ### Moving marker
 
 - **Don't draw the moving marker as a GeoJSON layer.** MapLibre processes source data in a worker, so the marker trails the camera by a frame or more. It jumped by 33 px per frame at zoom 9 and was mostly off screen at zoom 15. It is now drawn on the overlay canvas (`Stage.placeMarkers`, `map.project` right after `jumpTo`). Syncing the camera to data events made it worse, so that approach was dropped.
+- **MapLibre draws a name only while the tile holding its spot is in view**, so stop names popped in and out whole at the frame's edge. While a named stop is just outside the frame, `namesAtEdges` hangs its name on a point inside it with a matching offset.
 - **The map can't avoid the moving marker** (it is on the overlay): keep stop names clear of it by offset, sized by the marker.
 - **Never hand the moving marker's data to a map style.** `Stage.setLook` used to pass the last frame's `traveler` data into `buildStyle`, which left a frozen copy of the marker on the map (preview, export), most visible with a team's own emoji marker.
 - **Every marker shape has a canvas size of its own** (an arrow's is 208 px, a round one's 96): the look before was drawn at the new look's size while it faded, so a round marker grew to 2.2 times its size before a leg with an arrow, and stayed solid until it vanished. Keep icon, size, anchor and shadow together (`MarkerLookOnScreen`), and dissolve both looks.

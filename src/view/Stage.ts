@@ -1,4 +1,6 @@
 import { crossesSeam, wrappedLongitudeDelta } from "../model/geo";
+import { behindGlobe } from "./EditorMap";
+import { namesAtEdges } from "./edgeNames";
 import { perspectiveScale, projectRaised, sightLine, type Camera, type FrameSize } from "../model/camera";
 import { globeView, lineOnGlobe, raisedOnGlobe } from "../model/globe";
 import type { LatLng } from "../model/types";
@@ -10,7 +12,7 @@ import { styleExtras } from "../model/view3d";
 import { flagsReady } from "./flags";
 import { enableMapImages, iconCanvas, iconGeometry, iconSize, imagesReady, preloadImages } from "./images";
 import { lookKeys } from "./ink";
-import { FADE_LEVELS, behindMap, buildStyle, groundOnly, levelKey, namesOverTerrain, steadyTilt, videoTheme, type SourceId, type TripData } from "./mapStyle";
+import { FADE_LEVELS, behindMap, buildStyle, groundOnly, levelKey, namesOverTerrain, steadyTilt, videoTheme, type StopNamePlace, type SourceId, type TripData } from "./mapStyle";
 import { drawOverlay, type MarkerLookOnScreen, type ScreenLine, type ScreenMarker } from "./overlay";
 import type { FrameState } from "./scene";
 
@@ -121,6 +123,7 @@ export class Stage {
     // Route and markers alone ("plain", "key"): no map layers, no terrain.
     const themes = videoLooks(project).map((look) => videoTheme(look.theme, video.layers, video.keyColor));
     const extras = groundOnly(video.layers) ? { ...styleExtras(video), terrain: null, buildings: false } : styleExtras(video);
+    this.names = { place: extras.stopNamePlace ?? "right", markerSize: extras.markerSize ?? 0 };
     this.root.style.background = this.last?.look && themes.length > 1 ? this.last.space : behindMap(themes[0], video.view);
     this.globe = video.view === "globe";
     // The moving marker is drawn on the overlay, never by the map: passing its data into the
@@ -159,8 +162,6 @@ export class Stage {
     this.last = frame;
     this.root.dataset.frame = String(Number(this.root.dataset.frame ?? 0) + 1);
     preloadImages(frame.images);
-    this.data = frame.data;
-    this.applyData();
     const camera = this.view(frame.camera);
     const { center, zoom, pitch, bearing } = camera;
     this.applyState(frame);
@@ -182,7 +183,29 @@ export class Stage {
     const padding = { top: Math.max(0, -2 * this.shift), bottom: Math.max(0, 2 * this.shift), left: 0, right: 0 };
     this.map.jumpTo({ center: [center[1], center[0]], zoom, pitch, bearing, padding, ...(elevation !== undefined ? { elevation } : {}) });
     this.root.dataset.pitch = pitch.toFixed(2);
+    // The trip's data last: where a stop's name hangs depends on the camera.
+    this.data = this.withEdgeNames(frame.data);
+    this.applyData();
     this.showMarkers(frame, this.placeMarkers(frame));
+  }
+
+  private names: { place: StopNamePlace; markerSize: number } = { place: "right", markerSize: 0 };
+
+  /** Stops just outside the frame keep their names in view (`view/edgeNames.ts`). */
+  private withEdgeNames(data: TripData): TripData {
+    if (!data.stops) return data;
+    const hidden = this.globe ? behindGlobe(this.map) : () => false;
+    // The map draws text smaller further away: by how much, at a height on screen.
+    const centre = this.map.project(this.map.getCenter()).y;
+    const tilt = Math.tan((this.map.getPitch() * Math.PI) / 180) / (1.5 * this.height);
+    const stops = namesAtEdges(data.stops, {
+      width: this.width,
+      height: this.height,
+      project: ([lng, lat]) => (hidden([lat, lng]) ? null : this.onGround([lat, lng])),
+      unproject: (x, y) => this.map.unproject([x, y]).toArray(),
+      scale: (y) => 1 - (tilt * (centre - y)) / 2,
+    }, this.names.place, this.names.markerSize);
+    return { ...data, stops };
   }
 
   private showMarkers(frame: FrameState, markers: ScreenMarker[]) {

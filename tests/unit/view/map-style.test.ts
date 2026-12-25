@@ -29,7 +29,7 @@ describe("named stops and the map's own place names", () => {
       const layer = layers[blocker] as any;
       // Invisible, only for named stops, and it must take up room.
       expect(layer.paint["text-opacity"]).toBe(0);
-      expect(layer.filter).toEqual(["has", "title"]);
+      expect(layer.filter).toEqual(["all", ["has", "title"], ["!", ["has", "edge"]]]);
       expect(layer.layout["text-ignore-placement"]).toBeUndefined();
     }
   });

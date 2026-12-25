@@ -349,10 +349,12 @@ function tripLayers(looks: MapTheme[], words: MapTheme, ink: Ink, extras: Look3D
     // Invisible, only for label placement: it keeps the map's own place name from showing half
     // hidden under a named stop, a second time beside the stop's name. Stop names lie above it
     // (placed first), so it never hides them.
-    { id: "stop-clear", type: "symbol", source: "stops", filter: ["has", "title"], layout: { "text-field": "MM", "text-font": BOLD, "text-size": 16, "text-padding": 8, "text-allow-overlap": true }, paint: { "text-opacity": 0 } },
-    { id: "stops", type: "circle", source: "stops", filter: ["!", ["has", "icon"]], paint: { "circle-radius": 6, "circle-color": "#ffffff", "circle-stroke-color": text, "circle-stroke-width": 2.5 } },
+    { id: "stop-clear", type: "symbol", source: "stops", filter: ["all", ["has", "title"], ["!", ["has", "edge"]]], layout: { "text-field": "MM", "text-font": BOLD, "text-size": 16, "text-padding": 8, "text-allow-overlap": true }, paint: { "text-opacity": 0 } },
+    { id: "stops", type: "circle", source: "stops", filter: ["all", ["!", ["has", "icon"]], ["!", ["has", "edge"]]], paint: { "circle-radius": 6, "circle-color": "#ffffff", "circle-stroke-color": text, "circle-stroke-width": 2.5 } },
     { id: "stop-images", type: "symbol", source: "stops", filter: ["has", "icon"], layout: { "icon-image": ["get", "icon"], ...always } },
-    { id: "stop-names", type: "symbol", source: "stops", filter: ["has", "title"], layout: { "text-field": ["get", "title"], "text-font": BOLD, "text-size": STOP_TEXT, ...stopNameLayout(extras.stopNamePlace ?? "right", extras.markerSize ?? 0), "text-optional": true }, paint: { "text-color": text, "text-halo-color": land, "text-halo-width": 2 } },
+    { id: "stop-names", type: "symbol", source: "stops", filter: ["all", ["has", "title"], ["!", ["has", "edge"]]], layout: { "text-field": ["get", "title"], "text-font": BOLD, "text-size": STOP_TEXT, ...stopNameLayout(extras.stopNamePlace ?? "right", extras.markerSize ?? 0), "text-optional": true }, paint: { "text-color": text, "text-halo-color": land, "text-halo-width": 2 } },
+    // A name whose stop is just outside the frame (`view/edgeNames.ts`).
+    { id: "stop-names-edge", type: "symbol", source: "stops", filter: ["has", "edge"], layout: { "text-field": ["get", "title"], "text-font": BOLD, "text-size": STOP_TEXT, "text-anchor": ["get", "anchor"], "text-offset": ["get", "offset"] }, paint: { "text-color": text, "text-halo-color": land, "text-halo-width": 2 } },
     {
       id: "pictures", type: "symbol", source: "pictures",
       layout: {
@@ -524,22 +526,31 @@ export interface Look3D {
 const FLAT: Look3D = { terrain: null, buildings: false };
 
 /** Stop name text size (px); offsets below are in ems of it. */
-const STOP_TEXT = 14;
+export const STOP_TEXT = 14;
+
+export type StopNamePlace = VideoSettings["stopNamePlace"];
+
+/** A stop name's anchor and offset (ems) beside its spot, clear of the stop's picture and of the moving marker. */
+export function stopNameOffset(place: Exclude<StopNamePlace, "auto">, picture: boolean, markerSize: number) {
+  const marker = markerSize ? (24 * markerSize + 5) / STOP_TEXT : 0;
+  const distance = Math.max(picture ? 1.6 : 0.9, marker);
+  const [anchor, dx, dy] = ({ right: ["left", 1, 0], left: ["right", -1, 0], above: ["bottom", 0, -1], below: ["top", 0, 1] } as const)[place];
+  return { anchor, offset: [dx * distance, dy * distance] as [number, number] };
+}
 
 /**
  * Where a stop's name sits. It keeps clear of the stop's own picture and of the moving marker
  * (drawn on the overlay, so the map can't see it): the marker is 48 px × its size across, and it
  * covered the start of the name when it arrived (e.g. "raha hl.n." for Praha hl.n.).
  */
-function stopNameLayout(place: NonNullable<Look3D["stopNamePlace"]>, markerSize: number): SymbolLayerSpecification["layout"] {
+function stopNameLayout(place: StopNamePlace, markerSize: number): SymbolLayerSpecification["layout"] {
   const marker = markerSize ? (24 * markerSize + 5) / STOP_TEXT : 0;
-  const gap: ExpressionSpecification = ["case", ["has", "icon"], Math.max(1.6, marker), Math.max(0.9, marker)];
   if (place === "auto") {
+    const gap: ExpressionSpecification = ["case", ["has", "icon"], Math.max(1.6, marker), Math.max(0.9, marker)];
     return { "text-variable-anchor": ["left", "right", "bottom", "top"], "text-radial-offset": gap };
   }
-  const [anchor, dx, dy] = ({ right: ["left", 1, 0], left: ["right", -1, 0], above: ["bottom", 0, -1], below: ["top", 0, 1] } as const)[place];
-  const offset = (distance: number): ExpressionSpecification => ["literal", [dx * distance, dy * distance]];
-  return { "text-anchor": anchor, "text-offset": ["case", ["has", "icon"], offset(Math.max(1.6, marker)), offset(Math.max(0.9, marker))] };
+  const offset = (picture: boolean): ExpressionSpecification => ["literal", stopNameOffset(place, picture, markerSize).offset];
+  return { "text-anchor": stopNameOffset(place, false, markerSize).anchor, "text-offset": ["case", ["has", "icon"], offset(true), offset(false)] };
 }
 
 /** Buildings as blocks at street level, in the style's building color. */
