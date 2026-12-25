@@ -133,7 +133,7 @@ const LEVEL_GROUPS: Record<string, [number, ExpressionSpecification | null][]> =
   // Straits (sounds and channels) come as a batch of small names at 8; only the largest seas earlier.
   waterNames: [[8, isClass("strait")]],
   // Names by rank bands whose members all arrive with that level (a few change rank and dip briefly).
-  cityNames: [[6, rankIn(7, 7)], [7, rankIn(8, 99)]],
+  cityNames: [[6, rankIn(7, 7)], [7, rankIn(8, 11)], [8, rankIn(12, 99)]],
   townNames: [
     [7, ["all", isClass("town"), rankIn(8, 14)]],
     [8, ["all", isClass("village"), rankIn(11, 14)]],
@@ -462,18 +462,24 @@ export function buildStyle(look: MapTheme | MapTheme[], view: "flat" | "globe", 
  * Not for the 3D terrain: MapLibre picks the tiles of its mesh without this setting, so the height
  * tiles didn't fit them, parts fell back to very coarse heights and the ground jumped as the camera
  * turned.
+ *
+ * On the globe MapLibre would take the next level's tiles before the whole zoom level, the sooner
+ * the more tilted: their features showed, went again as their fade began at the whole level, and
+ * faded in. There the tiles change at the whole level, with the fades.
  */
 export function steadyTilt(map: maplibregl.Map) {
   // Only for sources not seen before: setting it also updates the style, which would loop.
-  const done = new WeakSet<object>();
+  const done = new WeakMap<object, boolean>();
   const apply = () => {
+    const globe = map.getProjection()?.type === "globe";
     for (const id of Object.keys(TILE_SOURCES)) {
       // Pictures have nothing that pops in: MapLibre's own choice loads up to half as many and keeps the foreground sharper.
       if (id === "satellite" || id === "terrain") continue;
       const source = map.getSource(id);
-      if (!source || done.has(source)) continue;
-      done.add(source);
-      map.setSourceTileLodParams(2, 6, id);
+      if (!source || done.get(source) === globe) continue;
+      done.set(source, globe);
+      if (globe) source.calculateTileZoom = (zoom: number) => zoom;
+      else map.setSourceTileLodParams(2, 6, id);
     }
   };
   map.on("styledata", apply);

@@ -117,14 +117,23 @@ describe("3D terrain that holds still while the camera turns", () => {
     const sources = new Map<string, object>();
     const set: string[] = [];
     let changed = () => {};
+    let projection: { type: string } | undefined;
     steadyTilt({
       on: (_: string, apply: () => void) => { changed = apply; },
       getSource: (id: string) => sources.get(id) ?? sources.set(id, {}).get(id),
       setSourceTileLodParams: (_: number, __: number, id: string) => set.push(id),
+      getProjection: () => projection,
     } as any);
     changed();
     expect(set).toEqual(expect.arrayContaining(["omt", "dem", "contours"]));
     expect(set).not.toContain("terrain");
+
+    // On the globe the tiles change at the whole zoom level, as the fades do.
+    projection = { type: "globe" };
+    changed();
+    const omt = sources.get("omt") as { calculateTileZoom: (zoom: number, distance: number) => number };
+    expect(omt.calculateTileZoom(7.9, 3)).toBe(7.9);
+    expect(sources.get("terrain")).toBeUndefined();
   });
 
   it("the light of the hill shading stays on the ground", () => {
