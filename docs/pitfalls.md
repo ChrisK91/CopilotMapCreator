@@ -66,7 +66,8 @@ CLAUDE.md (section 3) keeps only the general lessons; these are the area-specifi
 
 ## 3D and terrain
 
-- MapLibre can't raise lines, so lines are draped on the terrain. Symbols get `symbol-height-offset` (about 14 px). Terrain is off on the globe.
+- MapLibre can't raise lines, so lines are draped on the terrain. Terrain is off on the globe.
+- **Don't lift symbols with `symbol-height-offset`.** It is in meters and worked out once per map tile, so at zoom 3.5 names sat about 70 km up and dropped by 10 px in one frame when their tile changed level. Terrain hides symbols by a depth test (which also lags behind a moving camera); `namesOverTerrain` hands it an all-white picture instead. It reaches into MapLibre's terrain object, so check it after an upgrade.
 - **Never trust the map's own camera height on terrain.** MapLibre clamps the camera's target to the loaded terrain at the current tile zoom: it jumped up to 997 m between frames over the Alps. The scene now gives a smoothed `camera.elevation` from its own height tiles.
 - **On terrain `map.project` needs the ground tile.** After a jump while paused it arrives later than the frame, and the marker sat about 100 px off until the next frame: the Stage places the markers again when the map is `idle`.
 - **Tilted terrain can miss a pixel of the top edge** for a frame while zooming; what is behind the map shows there. So that is the land's color on a flat map (`behindMap` in `view/mapStyle.ts`), and space only on the globe.

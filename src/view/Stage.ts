@@ -10,7 +10,7 @@ import { styleExtras } from "../model/view3d";
 import { flagsReady } from "./flags";
 import { enableMapImages, iconCanvas, iconGeometry, iconSize, imagesReady, preloadImages } from "./images";
 import { lookKeys } from "./ink";
-import { FADE_LEVELS, behindMap, buildStyle, groundOnly, levelKey, steadyTilt, videoTheme, type SourceId, type TripData } from "./mapStyle";
+import { FADE_LEVELS, behindMap, buildStyle, groundOnly, levelKey, namesOverTerrain, steadyTilt, videoTheme, type SourceId, type TripData } from "./mapStyle";
 import { drawOverlay, type MarkerLookOnScreen, type ScreenLine, type ScreenMarker } from "./overlay";
 import type { FrameState } from "./scene";
 
@@ -57,6 +57,7 @@ export class Stage {
     });
     enableMapImages(this.map);
     steadyTilt(this.map);
+    namesOverTerrain(this.map);
     // The map counts a tile that failed as loaded, and one that doesn't exist (404) comes without an
     // error: so failures are noted here, also those from the preview before an export.
     this.map.on("error", (event) => {

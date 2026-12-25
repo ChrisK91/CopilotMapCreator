@@ -446,8 +446,7 @@ export function buildStyle(look: MapTheme | MapTheme[], view: "flat" | "globe", 
     layers: [
       ...mapLayers(ink),
       ...(look3d.buildings ? [buildings3d(ink)] : []),
-      // On terrain, markers and names float a little above the ground instead of being cut by slopes.
-      ...(terrain ? trip.map(liftSymbol) : trip),
+      ...trip,
     ],
   };
 }
@@ -475,6 +474,34 @@ export function steadyTilt(map: maplibregl.Map) {
       map.setSourceTileLodParams(2, 6, id);
     }
   };
+  map.on("styledata", apply);
+}
+
+/**
+ * On terrain, names and pictures are never hidden behind hills. MapLibre hides a symbol whose
+ * spot fails a test against a picture of the terrain's depth. Its own way around that, lifting
+ * symbols by meters (`symbol-height-offset`), is worked out once per map tile: names dropped by
+ * several pixels in one frame whenever a tile was swapped for another level. So the test gets an
+ * all-white picture instead: nothing is ever in front.
+ */
+export function namesOverTerrain(map: maplibregl.Map) {
+  const done = new WeakSet<object>();
+  const apply = () => {
+    const terrain = map.terrain;
+    if (!terrain || done.has(terrain)) return;
+    done.add(terrain);
+    const original = terrain.getTerrainData.bind(terrain);
+    let white = false;
+    terrain.getTerrainData = (tile) => {
+      const data = original(tile);
+      // Made by the call above; MapLibre uses it until it has drawn a depth picture.
+      if (!white) terrain._emptyDepthTexture.update({ width: 1, height: 1, data: new Uint8Array([255, 255, 255, 255]) } as Parameters<typeof terrain._emptyDepthTexture.update>[0], { premultiply: false });
+      white = true;
+      data.depthTexture = terrain._emptyDepthTexture.texture;
+      return data;
+    };
+  };
+  map.on("terrain", apply);
   map.on("styledata", apply);
 }
 
@@ -526,15 +553,6 @@ function buildings3d(ink: Ink): LayerSpecification {
       "fill-extrusion-opacity": ["interpolate", ["linear"], ["zoom"], 14, 0, 14.5, 0.9],
     },
   };
-}
-
-/** About 14 screen pixels at every zoom, in meters (map units at the equator, 512 px tiles). */
-const LIFT: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"],
-  ...Array.from({ length: 23 }, (_, zoom) => [zoom, (14 * 78271.5) / 2 ** zoom]).flat()] as ExpressionSpecification;
-
-function liftSymbol(layer: LayerSpecification): LayerSpecification {
-  if (layer.type !== "symbol") return layer;
-  return { ...layer, layout: { ...layer.layout, "symbol-height-offset": LIFT } } as LayerSpecification;
 }
 
 // --- Data for the trip layers --------------------------------------------
