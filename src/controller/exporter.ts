@@ -190,15 +190,22 @@ async function drawFrame(stage: Stage, { project, routes, paths }: Trip, time: n
     retryHeights(again.tiles.map((entry) => entry.tile!));
     frame = await completeFrame(project, routes, paths, time, part);
   }
-  if (frame.heightsFailed) gaps.note(["heights"], at);
+  // Noted after the map's own gaps, the order in which the warning names them.
+  const noteHeights = () => { if (frame.heightsFailed) gaps.note(["heights"], at); };
   // The highest level fading in right now (levels not listed show fully).
   const level = twin ? Math.max(0, ...Object.entries(frame.levels).filter(([, share]) => share < 1).map(([key]) => Number(key))) : 0;
-  if (!twin || !level) return { settled: await drawMap(stage, frame, gaps, at, signal) };
+  if (!twin || !level) {
+    const settled = await drawMap(stage, frame, gaps, at, signal);
+    noteHeights();
+    return { settled };
+  }
   // That level shows fully (the two maps do its fading); levels fading beside it keep their own share.
   const full = { ...frame, levels: { ...frame.levels, [level]: 1 } };
   twin.capDetail(level);
   const older = await drawMap(twin, full, gaps, at, signal);
-  return { settled: (await drawMap(stage, full, gaps, at, signal)) && older, under: { stage: twin, share: frame.levels[level] } };
+  const newer = await drawMap(stage, full, gaps, at, signal);
+  noteHeights();
+  return { settled: older && newer, under: { stage: twin, share: frame.levels[level] } };
 }
 
 /** Draws a described frame on a stage and waits for its tiles. */
