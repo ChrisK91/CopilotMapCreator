@@ -19,7 +19,6 @@ The direction: telling a trip as a story, e.g. a long bike ride posted as daily 
 - **Names and activity for GPX imports.** Stops are named after the track file and the ending card says "by gpx". Offer place names (one lookup per end) and bike, walk … for the leg.
 - **Day by day.** *Add today's ride*: import a track, start a "Day 4" section, open that part. The clip shows earlier days faintly and ends with the day and the total ("Day 4 · 86 km"). Rest days need a card without a leg.
 - **Goal and progress** ("1,240 of 6,800 km"): planned legs drawn faint, not counted or played.
-- **Travelling together.** People join and leave at stops and share the itinerary and marker, so later edits reach everyone riding along, meetings wait by themselves and no leaderboard shows. Today joining a stretch is a one-time copy.
 - **Full-frame photos with a caption each**, and on 9:16 a card that doesn't cover the marker.
 - **Diary line**: a sentence at any moment, without stopping the marker.
 - **Recap**: one short video from the finished days.
@@ -44,6 +43,7 @@ The direction: telling a trip as a story, e.g. a long bike ride posted as daily 
 
 ## Teams and race videos
 
+- **Later: travelling together** (groups rather than racers; much the same as teams, seen from another side). First step: a ride-along stays linked, so a stop added while together goes to everyone until someone leaves, the first to arrive waits also without the trip clock, and a second team is asked *Together or racing* (no leaderboard when together). Today *Ride with …* copies the other team's stops once. Only if that falls short: one route that people join and leave.
 - Leaderboard gaps (by how much a team leads) and finish times.
 - Importing each team's real GPX track as its own timeline.
 - Day markers taken from the trip clock's dates.
