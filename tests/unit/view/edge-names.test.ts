@@ -18,7 +18,8 @@ describe("names of stops just outside the frame", () => {
   });
 
   it("stay as they are inside the frame, far outside it and where the map hides them", () => {
-    const data = stops([480, 270], [-2000, 100]);
+    // Right of the frame, or far left of it, a name right of its spot can't be seen.
+    const data = stops([480, 270], [-2000, 100], [990, 100], [-260, 100]);
     expect(namesAtEdges(data, view, "right", 0)).toBe(data);
     const behind = stops([-60, 100]);
     expect(namesAtEdges(behind, { ...view, project: () => null }, "right", 0)).toBe(behind);
