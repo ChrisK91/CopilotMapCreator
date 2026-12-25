@@ -2,6 +2,36 @@
 
 Feature ideas and open work, roughly by area. Nothing here is promised; the owner picks what gets built. When something is built, remove it here and describe it in /docs/areas/<area>.md.
 
+## Storytelling
+
+The direction: telling a trip as a story, e.g. a long bike ride posted as daily reels, or a group on an adventure together.
+
+### Picked
+
+- **Sharp arrival photos.** Stop photos are kept at 256 px and drawn at about 450 px in a 1080p video. Keep about 1200 px (markers stay small). Needs photos kept once in IndexedDB instead of in every autosave and undo step (the saved file still holds them), and higher project and picture limits. Watch phone memory, old files, and share links (they fall back to a file).
+- **Paste or drop a photo on a stop, or add it from a link**, beside choosing files. Today a dropped photo starts *Trip from photos*. A link works only where the site allows reading it (CORS), else say "copy the picture and paste it". Fetch only on *Add*, without cookies or referrer, and name it in the README's network table.
+- **A GPX leg at its recorded speed** (optional; constant speed as today). Keep a time per track point (import keeps only the first, and thinning drops them); the leg keeps its seconds, so no trip clock is needed. Shorten breaks, smooth jitter; camera moves, waits and timeline dragging must use the same curve; cutting and joining tracks cut and join the times; no times, no choice.
+- **Visited areas light up** as the marker enters them, animated: countries, regions or states, chosen by the person (with *Add an area*). The map tiles only have border lines. Shapes from Nominatim on a tap (one request a second, only outside the areas already found, stored in the project), or bundled Natural Earth data (uneven regions). Put the fill under the water, one layer per area (fades, docs/pitfalls.md), and count an area only after a few kilometres.
+
+### Ideas
+
+- **A photo at the end of a part is lost.** A photo brings no pause, so it plays over the next leg, which a part that ends at that stop doesn't have. Adding a photo could bring its pause, as camera circles do (`model/pause.ts`).
+- **Names and activity for GPX imports.** Stops are named after the track file and the ending card says "by gpx". Offer place names (one lookup per end) and bike, walk … for the leg.
+- **Day by day.** *Add today's ride*: import a track, start a "Day 4" section, open that part. The clip shows earlier days faintly and ends with the day and the total ("Day 4 · 86 km"). Rest days need a card without a leg.
+- **Goal and progress** ("1,240 of 6,800 km"): planned legs drawn faint, not counted or played.
+- **Travelling together.** People join and leave at stops and share the itinerary and marker, so later edits reach everyone riding along, meetings wait by themselves and no leaderboard shows. Today joining a stretch is a one-time copy.
+- **Full-frame photos with a caption each**, and on 9:16 a card that doesn't cover the marker.
+- **Diary line**: a sentence at any moment, without stopping the marker.
+- **Recap**: one short video from the finished days.
+- **Height profile** of a ride.
+
+### Editor
+
+- After a GPX import, offer the next step (name the places, make this a new day); accept dropped GPX files; *Import GPX* nearer the search (on phones it is below the fold).
+- *New day here* in a stop's menu.
+- The parts list shows day and kilometres, not cut-off names.
+- The tip about picking train or flight doesn't fit GPX trips.
+
 ## Camera
 
 - **Tilting while circling a stop.** A circle (🔄) turns at the tilt the camera has; changing the tilt during it is still open (a place stop in Free 3D can have its own tilt).
