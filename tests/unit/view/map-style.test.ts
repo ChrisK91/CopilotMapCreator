@@ -148,7 +148,7 @@ describe("3D terrain that holds still while the camera turns", () => {
 
 describe("names on 3D terrain", () => {
   it("are not lifted by meters, which MapLibre works out per tile: they dropped when a tile changed level", () => {
-    const layers = buildStyle(defaultTheme(), "flat", undefined, { terrain: { exaggeration: 1 }, buildings: false }).layers;
+    const layers = buildStyle(defaultTheme(), "flat", undefined, { terrain: 1, buildings: false }).layers;
     expect(layers.filter((layer: any) => layer.layout?.["symbol-height-offset"] !== undefined)).toEqual([]);
   });
 
