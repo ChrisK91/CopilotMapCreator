@@ -51,7 +51,7 @@ const GUESS: Record<number, Speed> = {
 function speeds(): Record<string, Speed> {
   try { return JSON.parse(localStorage.getItem(SPEED_KEY) ?? "{}"); } catch { return {}; }
 }
-const speedKey = (quality: number, heavy: boolean) => `${quality}${heavy ? "-3d" : ""}`;
+const speedKey = (quality: number, heavy: boolean, smooth = false) => `${quality}${heavy ? "-3d" : ""}${smooth ? "-smooth" : ""}`;
 function learn(key: string, speed: Speed) {
   const all = speeds();
   const before = all[key];
@@ -64,13 +64,13 @@ function learn(key: string, speed: Speed) {
  * Rough render time (seconds) and file size (bytes) of an export of `seconds` of video, plus the
  * still end (`endHold`), at `fps` and a bitrate choice. Sizes are learned at "standard" and 30 fps.
  */
-export function exportEstimate(seconds: number, quality: number, heavy: boolean, endHold = 1, fps = FPS, bitrate: keyof typeof BITRATE_QUALITY = "standard") {
-  const known = speeds()[speedKey(quality, heavy)];
+export function exportEstimate(seconds: number, quality: number, heavy: boolean, endHold = 1, fps = FPS, bitrate: keyof typeof BITRATE_QUALITY = "standard", smooth = false) {
+  const known = speeds()[speedKey(quality, heavy, smooth)];
   const speed = known ?? GUESS[quality] ?? GUESS[1080];
   const frames = Math.ceil((seconds + endHold) * fps);
   // 3D terrain and buildings take much longer per frame.
   const measured = Boolean(known);
-  return { renderSeconds: (frames * speed.msPerFrame * (heavy && !measured ? 4 : 1)) / 1000, bytes: (seconds + endHold) * speed.bytesPerSecond * sizeFactor(bitrate, fps), measured };
+  return { renderSeconds: (frames * speed.msPerFrame * (heavy && !measured ? 4 : 1) * (smooth && !measured ? 1.3 : 1)) / 1000, bytes: (seconds + endHold) * speed.bytesPerSecond * sizeFactor(bitrate, fps), measured };
 }
 
 /** Keeps a phone's screen on while it renders (where the browser allows it). */
@@ -126,10 +126,12 @@ export async function exportVideo(stage: Stage, { project, routes, paths }: Trip
   const release = await stayAwake();
   let slowFrames = 0;
   let frames = 0;
+  let twin: Stage | null = null;
   const started = performance.now();
   const waitedBefore = gaps.waited;
   try {
     await output.start();
+    twin = await detailStage(stage, project);
     // The last frame stays on screen a little longer (`endHold`), so the video doesn't end abruptly.
     // A range is exported exactly as marked.
     const from = range ? Math.max(0, Math.min(duration, range.from)) : 0;
@@ -137,8 +139,9 @@ export async function exportVideo(stage: Stage, { project, routes, paths }: Trip
     frames = Math.max(1, Math.ceil((to - from + (range ? 0 : project.video.endHold)) * fps));
     for (let i = 0; i < frames; i += 1) {
       if (signal.aborted) throw new DOMException("Export cancelled.", "AbortError");
-      if (!(await drawFrame(stage, { project, routes, paths }, Math.min(to, from + i / fps), part, gaps, i / fps, signal))) slowFrames += 1;
-      stage.composite(context, scale);
+      const { settled, under } = await drawFrame(stage, { project, routes, paths }, Math.min(to, from + i / fps), part, gaps, i / fps, signal, twin);
+      if (!settled) slowFrames += 1;
+      stage.composite(context, scale, under);
       await source.add(i / fps, 1 / fps);
       onProgress((i + 1) / frames);
     }
@@ -147,6 +150,7 @@ export async function exportVideo(stage: Stage, { project, routes, paths }: Trip
     await output.cancel().catch(() => undefined);
     throw error;
   } finally {
+    twin?.destroy();
     release?.();
     stage.setPixelRatio(previousRatio);
   }
@@ -159,7 +163,7 @@ export async function exportVideo(stage: Stage, { project, routes, paths }: Trip
   }
   const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "video/mp4" });
   // Sizes are learned as if at "standard" and 30 fps, so every choice can be estimated from them.
-  learn(speedKey(project.video.quality, heavy3d(project.video)), { msPerFrame: (performance.now() - started - (gaps.waited - waitedBefore)) / frames, bytesPerSecond: blob.size / (frames / fps) / sizeFactor(bitrate, fps) });
+  learn(speedKey(project.video.quality, heavy3d(project.video), project.video.smoothDetail), { msPerFrame: (performance.now() - started - (gaps.waited - waitedBefore)) / frames, bytesPerSecond: blob.size / (frames / fps) / sizeFactor(bitrate, fps) });
   return { blob, slowFrames, frames };
 }
 
@@ -173,9 +177,11 @@ const pause = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, 
 
 /**
  * Draws a frame with everything it needs. What failed to load is asked for again a few times; what
- * is still missing then is noted in `gaps` (at `at` seconds of the file). False: the map was too slow.
+ * is still missing then is noted in `gaps` (at `at` seconds of the file). `settled` false: the map
+ * was too slow. With a twin stage, a frame in which new map detail fades in comes as two maps: the
+ * twin's, from the tiles of the level before, goes `under` the stage's, which shows all of the new.
  */
-async function drawFrame(stage: Stage, { project, routes, paths }: Trip, time: number, part: Part | null, gaps: TileGaps, at?: number, signal?: AbortSignal): Promise<boolean> {
+async function drawFrame(stage: Stage, { project, routes, paths }: Trip, time: number, part: Part | null, gaps: TileGaps, at?: number, signal?: AbortSignal, twin?: Stage | null): Promise<{ settled: boolean; under?: { stage: Stage; share: number } }> {
   let frame = await completeFrame(project, routes, paths, time, part);
   while (frame.heightsFailed) {
     const again = gaps.retry(failedHeights().map((tile) => ({ source: "heights", tile })));
@@ -184,6 +190,19 @@ async function drawFrame(stage: Stage, { project, routes, paths }: Trip, time: n
     retryHeights(again.tiles.map((entry) => entry.tile!));
     frame = await completeFrame(project, routes, paths, time, part);
   }
+  if (frame.heightsFailed) gaps.note(["heights"], at);
+  // The highest level fading in right now (levels not listed show fully).
+  const level = twin ? Math.max(0, ...Object.entries(frame.levels).filter(([, share]) => share < 1).map(([key]) => Number(key))) : 0;
+  if (!twin || !level) return { settled: await drawMap(stage, frame, gaps, at, signal) };
+  // That level shows fully (the two maps do its fading); levels fading beside it keep their own share.
+  const full = { ...frame, levels: { ...frame.levels, [level]: 1 } };
+  twin.capDetail(level);
+  const older = await drawMap(twin, full, gaps, at, signal);
+  return { settled: (await drawMap(stage, full, gaps, at, signal)) && older, under: { stage: twin, share: frame.levels[level] } };
+}
+
+/** Draws a described frame on a stage and waits for its tiles. */
+async function drawMap(stage: Stage, frame: ReturnType<typeof describeFrame>, gaps: TileGaps, at?: number, signal?: AbortSignal): Promise<boolean> {
   stage.render(frame);
   let settled = await stage.settle();
   let failed = stage.failedTiles();
@@ -195,8 +214,19 @@ async function drawFrame(stage: Stage, { project, routes, paths }: Trip, time: n
     settled = await stage.settle();
     failed = stage.failedTiles();
   }
-  gaps.note([...failed.map((entry) => entry.source), ...(frame.heightsFailed ? ["heights"] : [])], at);
+  gaps.note(failed.map((entry) => entry.source), at);
   return settled;
+}
+
+/** The second stage for "Smoother map detail", ready to draw; null where it has nothing to do. */
+async function detailStage(stage: Stage, project: Project): Promise<Stage | null> {
+  const { smoothDetail, layers } = project.video;
+  // Without a map in the video there is no detail to fade.
+  if (!smoothDetail || (layers !== "all" && layers !== "map")) return null;
+  const twin = stage.twin();
+  twin.setLook(project);
+  await twin.settle();
+  return twin;
 }
 
 /** A frame whose ground heights have all arrived (on terrain the camera's height needs them). */
@@ -220,10 +250,13 @@ export async function exportStill(stage: Stage, { project, routes, paths }: Trip
   canvas.height = Math.round(frame.height * scale);
   const previousRatio = stage.map.getPixelRatio();
   stage.setPixelRatio(scale);
+  let twin: Stage | null = null;
   try {
-    await drawFrame(stage, { project, routes, paths }, time, part, gaps);
-    stage.composite(canvas.getContext("2d")!, scale);
+    twin = await detailStage(stage, project);
+    const { under } = await drawFrame(stage, { project, routes, paths }, time, part, gaps, undefined, undefined, twin);
+    stage.composite(canvas.getContext("2d")!, scale, under);
   } finally {
+    twin?.destroy();
     stage.setPixelRatio(previousRatio);
   }
   return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Could not save the image."))), "image/png"));

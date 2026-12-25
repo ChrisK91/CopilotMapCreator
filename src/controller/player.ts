@@ -103,8 +103,8 @@ export function setupPlayer() {
   function estimate() {
     const { quality, fps, bitrate, endHold } = store.project.video;
     const { renderSeconds, bytes, measured } = range
-      ? exportEstimate(range.to - range.from, quality, heavy3d(store.project.video), 0, fps, bitrate)
-      : exportEstimate(duration(), quality, heavy3d(store.project.video), endHold, fps, bitrate);
+      ? exportEstimate(range.to - range.from, quality, heavy3d(store.project.video), 0, fps, bitrate, store.project.video.smoothDetail)
+      : exportEstimate(duration(), quality, heavy3d(store.project.video), endHold, fps, bitrate, store.project.video.smoothDetail);
     const time = renderSeconds < 60 ? `${Math.max(5, Math.round(renderSeconds / 5) * 5)} s` : `${Math.round(renderSeconds / 60)} min`;
     const size = bytes < 1e6 ? "under 1 MB" : `${Math.round(bytes / 1e6)} MB`;
     const what = range ? `${exact(range.from)}–${exact(range.to)}` : part ? `Part ${part.index + 1}` : "Video";

@@ -370,6 +370,8 @@ export interface VideoSettings {
   progressBar: boolean;
   legCaption: boolean;
   stopNames: boolean;
+  /** Export only: where the map gains detail with a zoom level, the old and new map cross-fade (slower). */
+  smoothDetail: boolean;
   /** Where stop names sit next to their stop; "auto" picks a side that is free. */
   stopNamePlace: "right" | "left" | "above" | "below" | "auto";
   /** Map data credits in the corner. Only for strictly private videos may they be turned off. */

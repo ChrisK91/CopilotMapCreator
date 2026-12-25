@@ -101,6 +101,37 @@ export class Stage {
     this.setSize(this.width, this.height);
   }
 
+  /**
+   * A second, unseen stage of the same size for "Smoother map detail": it draws a frame's map from
+   * the tiles of the level before (`capDetail`), to lie under this one's. `destroy` it after use.
+   */
+  twin(): Stage {
+    const root = document.createElement("div");
+    root.className = "stage";
+    root.setAttribute("aria-hidden", "true");
+    root.style.position = "fixed";
+    root.style.left = "-20000px";
+    root.style.top = "0";
+    document.body.append(root);
+    const twin = new Stage(root);
+    twin.setSize(this.width, this.height);
+    twin.setPixelRatio(this.map.getPixelRatio());
+    return twin;
+  }
+
+  /** Takes no tiles finer than those before `level` (the vector tiles and contour lines, whose new features fade). */
+  capDetail(level: number) {
+    for (const id of ["omt", "contours"]) {
+      const source = this.map.getSource(id);
+      if (source) (source as maplibregl.VectorTileSource).maxzoom = level - 1;
+    }
+  }
+
+  destroy() {
+    this.map.remove();
+    this.root.remove();
+  }
+
   get frameWidth() { return this.width; }
   get frameHeight() { return this.height; }
 
@@ -428,11 +459,17 @@ export class Stage {
   }
 
   /** Copies the finished frame (background, map, overlay) onto a canvas of the export size. */
-  composite(context: CanvasRenderingContext2D, scale: number) {
+  composite(context: CanvasRenderingContext2D, scale: number, under?: { stage: Stage; share: number }) {
     const { canvas } = context;
     context.fillStyle = this.last?.space ?? "#000000";
     context.fillRect(0, 0, canvas.width, canvas.height);
+    if (under) {
+      // This map over the older one, as much as its new detail shows.
+      context.drawImage(under.stage.map.getCanvas(), 0, 0, canvas.width, canvas.height);
+      context.globalAlpha = under.share;
+    }
     context.drawImage(this.map.getCanvas(), 0, 0, canvas.width, canvas.height);
+    context.globalAlpha = 1;
     if (this.last) drawOverlay(context, canvas.width, canvas.height, scale, this.last.overlay, this.placeMarkers(this.last), this.lines(this.last));
   }
 
