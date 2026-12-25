@@ -40,6 +40,7 @@ CLAUDE.md (section 3) keeps only the general lessons; these are the area-specifi
   - Ground: glaciers are there from 0, rock, sand and wetland come at 7. Nearly all paths come at 13 (a few long trails at 12), peaks at 7. Not groupable: ferries grow by a few at each level from 4 on, and later peaks can't be told from old ones (`rank` is worked out anew per level).
   - Grouped name layers lie **below** the rest, so the bigger names keep their collision priority.
   - The fade samples the camera on a 0.1 s grid and keeps those zooms between frames (`zoomMemo`, keyed by everything that moves the camera). Without that, the extra camera calls made a Chase-cam frame 10–28 ms instead of 1–2.
+- **On the globe MapLibre takes the next tile level before the whole zoom** (at 7.4–7.6 when tilted 45°), so its features showed, vanished as the fade began, and faded in. `steadyTilt` sets `calculateTileZoom` to the camera zoom there.
 - **Contour spacings must divide each other** (200, 100, 50, 10; not 20 or 25 between 100 and 50): otherwise lines vanish at a tile level, and only new lines can fade. Don't use the library's `level` for major lines, it changes with the tile level. The same line still shifts a little between levels, as each is worked out from other height tiles.
 - **Not everything can be mixed by global state.** `color-relief-color` knows only the height, and `hillshade-method` is no color: looks that differ there get a layer each (`Ink.split`), faded by `color-relief-opacity` and `hillshade-exaggeration`. A list of colors (one per light) takes no sum either, only an `interpolate` between lists. The route's glow has a color and an opacity per feature: its share is in the data.
 - **Two half-strong layers on top of each other don't make a full one** (0.5 and 0.5 cover 0.75): the lower one must be drawn stronger (`stacked`), or the land shines through halfway between two looks.
@@ -58,6 +59,7 @@ CLAUDE.md (section 3) keeps only the general lessons; these are the area-specifi
 ### Moving marker
 
 - **Don't draw the moving marker as a GeoJSON layer.** MapLibre processes source data in a worker, so the marker trails the camera by a frame or more. It jumped by 33 px per frame at zoom 9 and was mostly off screen at zoom 15. It is now drawn on the overlay canvas (`Stage.placeMarkers`, `map.project` right after `jumpTo`). Syncing the camera to data events made it worse, so that approach was dropped.
+- **MapLibre draws a name only while the tile holding its spot is in view**, so stop names popped in and out whole at the frame's edge. While a named stop is just outside the frame, `namesAtEdges` hangs its name on a point inside it with a matching offset.
 - **The map can't avoid the moving marker** (it is on the overlay): keep stop names clear of it by offset, sized by the marker.
 - **Never hand the moving marker's data to a map style.** `Stage.setLook` used to pass the last frame's `traveler` data into `buildStyle`, which left a frozen copy of the marker on the map (preview, export), most visible with a team's own emoji marker.
 - **Every marker shape has a canvas size of its own** (an arrow's is 208 px, a round one's 96): the look before was drawn at the new look's size while it faded, so a round marker grew to 2.2 times its size before a leg with an arrow, and stayed solid until it vanished. Keep icon, size, anchor and shadow together (`MarkerLookOnScreen`), and dissolve both looks.
@@ -66,7 +68,8 @@ CLAUDE.md (section 3) keeps only the general lessons; these are the area-specifi
 
 ## 3D and terrain
 
-- MapLibre can't raise lines, so lines are draped on the terrain. Symbols get `symbol-height-offset` (about 14 px). Terrain is off on the globe.
+- MapLibre can't raise lines, so lines are draped on the terrain. Terrain is off on the globe.
+- **Don't lift symbols with `symbol-height-offset`.** It is in meters and worked out once per map tile, so at zoom 3.5 names sat about 70 km up and dropped by 10 px in one frame when their tile changed level. Terrain hides symbols by a depth test (which also lags behind a moving camera); `namesOverTerrain` hands it an all-white picture instead. It reaches into MapLibre's terrain object, so check it after an upgrade.
 - **Never trust the map's own camera height on terrain.** MapLibre clamps the camera's target to the loaded terrain at the current tile zoom: it jumped up to 997 m between frames over the Alps. The scene now gives a smoothed `camera.elevation` from its own height tiles.
 - **On terrain `map.project` needs the ground tile.** After a jump while paused it arrives later than the frame, and the marker sat about 100 px off until the next frame: the Stage places the markers again when the map is `idle`.
 - **Tilted terrain can miss a pixel of the top edge** for a frame while zooming; what is behind the map shows there. So that is the land's color on a flat map (`behindMap` in `view/mapStyle.ts`), and space only on the globe.

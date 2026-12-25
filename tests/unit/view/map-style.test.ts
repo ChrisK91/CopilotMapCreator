@@ -9,7 +9,7 @@ import { createStop, emptyProject, legKey } from "../../../src/model/project";
 import { Route } from "../../../src/model/Route";
 import type { LatLng } from "../../../src/model/types";
 import { contourMetres, type ContourSpacing } from "../../../src/model/contours";
-import { FADE_LEVELS, attributionFor, buildStyle, routeData, steadyTilt, travelerData, videoTheme, type TravelerMark } from "../../../src/view/mapStyle";
+import { FADE_LEVELS, attributionFor, buildStyle, namesOverTerrain, routeData, steadyTilt, travelerData, videoTheme, type TravelerMark } from "../../../src/view/mapStyle";
 import { lookKeys } from "../../../src/view/ink";
 import { trip, turn } from "../helpers/frames";
 
@@ -29,7 +29,7 @@ describe("named stops and the map's own place names", () => {
       const layer = layers[blocker] as any;
       // Invisible, only for named stops, and it must take up room.
       expect(layer.paint["text-opacity"]).toBe(0);
-      expect(layer.filter).toEqual(["has", "title"]);
+      expect(layer.filter).toEqual(["all", ["has", "title"], ["!", ["has", "edge"]]]);
       expect(layer.layout["text-ignore-placement"]).toBeUndefined();
     }
   });
@@ -117,14 +117,23 @@ describe("3D terrain that holds still while the camera turns", () => {
     const sources = new Map<string, object>();
     const set: string[] = [];
     let changed = () => {};
+    let projection: { type: string } | undefined;
     steadyTilt({
       on: (_: string, apply: () => void) => { changed = apply; },
       getSource: (id: string) => sources.get(id) ?? sources.set(id, {}).get(id),
       setSourceTileLodParams: (_: number, __: number, id: string) => set.push(id),
+      getProjection: () => projection,
     } as any);
     changed();
     expect(set).toEqual(expect.arrayContaining(["omt", "dem", "contours"]));
     expect(set).not.toContain("terrain");
+
+    // On the globe the tiles change at the whole zoom level, as the fades do.
+    projection = { type: "globe" };
+    changed();
+    const omt = sources.get("omt") as { calculateTileZoom: (zoom: number, distance: number) => number };
+    expect(omt.calculateTileZoom(7.9, 3)).toBe(7.9);
+    expect(sources.get("terrain")).toBeUndefined();
   });
 
   it("the light of the hill shading stays on the ground", () => {
@@ -134,6 +143,29 @@ describe("3D terrain that holds still while the camera turns", () => {
       const layer = buildStyle(theme, "flat").layers.find(({ id }) => id === "hillshade") as any;
       expect(layer.paint["hillshade-illumination-anchor"], light).toBe("map");
     }
+  });
+});
+
+describe("names on 3D terrain", () => {
+  it("are not lifted by meters, which MapLibre works out per tile: they dropped when a tile changed level", () => {
+    const layers = buildStyle(defaultTheme(), "flat", undefined, { terrain: 1, buildings: false }).layers;
+    expect(layers.filter((layer: any) => layer.layout?.["symbol-height-offset"] !== undefined)).toEqual([]);
+  });
+
+  it("are never hidden behind hills: the depth test gets an all-white picture", () => {
+    const uploaded: number[][] = [];
+    const white = { texture: "white", update: (image: { data: Uint8Array }) => uploaded.push([...image.data]) };
+    const terrain = { _emptyDepthTexture: white, getTerrainData: () => ({ depthTexture: "hills" }) };
+    const events: Record<string, () => void> = {};
+    namesOverTerrain({ terrain, on: (event: string, apply: () => void) => { events[event] = apply; } } as any);
+    events.styledata();
+    events.terrain();
+    expect([terrain.getTerrainData(), terrain.getTerrainData()]).toEqual([{ depthTexture: "white" }, { depthTexture: "white" }]);
+    expect(uploaded).toEqual([[255, 255, 255, 255]]);
+    // These are MapLibre's own names, not part of its interface: a new version has to keep them.
+    const source = readFileSync("node_modules/maplibre-gl/src/render/terrain.ts", "utf8");
+    expect(source).toContain("_emptyDepthTexture: Texture;");
+    expect(source).toContain("depthTexture: (this._fboDepthTexture || this._emptyDepthTexture).texture");
   });
 });
 

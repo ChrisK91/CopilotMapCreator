@@ -426,6 +426,8 @@
               </select>
             </label>
             <p class="hint">60 fps takes twice as long to render. “High” makes a file about twice as big that cuts and scrubs well in an editor.</p>
+            <label class="switch"><input type="checkbox" data-bind="video.smoothDetail"><span>Smoother map detail (slower)</span></label>
+            <p class="hint">As the camera zooms, rivers and parks dissolve into their finer shapes instead of jumping. Exported videos only; needs more memory.</p>
             <label class="field field-row"><span class="field-label">In the video</span>
               <select data-bind="video.layers" aria-label="What the video shows">
                 <option value="all">Everything</option>

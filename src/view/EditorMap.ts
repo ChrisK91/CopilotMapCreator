@@ -7,7 +7,7 @@ import type { LatLng, MapPicture, MapTheme, Project, VideoSettings } from "../mo
 import { MAX_PITCH, styleExtras, type View3DMode } from "../model/view3d";
 import { icon, type IconName } from "./icons";
 import { enableMapImages } from "./images";
-import { ATTRIBUTION, buildStyle, steadyTilt, type TripData } from "./mapStyle";
+import { ATTRIBUTION, buildStyle, namesOverTerrain, steadyTilt, type TripData } from "./mapStyle";
 
 export interface EditorMapHandlers {
   /** Click on empty map while editing. */
@@ -87,6 +87,7 @@ export class EditorMap {
     });
     enableMapImages(this.map);
     steadyTilt(this.map);
+    namesOverTerrain(this.map);
     // Start with the attribution folded into its (i) button so it doesn't cover small maps.
     this.map.once("load", () => container.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"));
     const showZoom = () => { zoomLabel.textContent = cameraLabel(this.map.getZoom(), this.map.getPitch(), this.map.getBearing()); };

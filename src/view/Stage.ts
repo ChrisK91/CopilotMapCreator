@@ -1,4 +1,6 @@
 import { crossesSeam, wrappedLongitudeDelta } from "../model/geo";
+import { behindGlobe } from "./EditorMap";
+import { namesAtEdges } from "./edgeNames";
 import { perspectiveScale, projectRaised, sightLine, type Camera, type FrameSize } from "../model/camera";
 import { globeView, lineOnGlobe, raisedOnGlobe } from "../model/globe";
 import type { LatLng } from "../model/types";
@@ -10,7 +12,7 @@ import { styleExtras } from "../model/view3d";
 import { flagsReady } from "./flags";
 import { enableMapImages, iconCanvas, iconGeometry, iconSize, imagesReady, preloadImages } from "./images";
 import { lookKeys } from "./ink";
-import { FADE_LEVELS, behindMap, buildStyle, groundOnly, levelKey, steadyTilt, videoTheme, type SourceId, type TripData } from "./mapStyle";
+import { FADE_LEVELS, behindMap, buildStyle, groundOnly, levelKey, namesOverTerrain, steadyTilt, videoTheme, type StopNamePlace, type SourceId, type TripData } from "./mapStyle";
 import { drawOverlay, type MarkerLookOnScreen, type ScreenLine, type ScreenMarker } from "./overlay";
 import type { FrameState } from "./scene";
 
@@ -57,6 +59,7 @@ export class Stage {
     });
     enableMapImages(this.map);
     steadyTilt(this.map);
+    namesOverTerrain(this.map);
     // The map counts a tile that failed as loaded, and one that doesn't exist (404) comes without an
     // error: so failures are noted here, also those from the preview before an export.
     this.map.on("error", (event) => {
@@ -98,6 +101,37 @@ export class Stage {
     this.setSize(this.width, this.height);
   }
 
+  /**
+   * A second, unseen stage of the same size for "Smoother map detail": it draws a frame's map from
+   * the tiles of the level before (`capDetail`), to lie under this one's. `destroy` it after use.
+   */
+  twin(): Stage {
+    const root = document.createElement("div");
+    root.className = "stage";
+    root.setAttribute("aria-hidden", "true");
+    root.style.position = "fixed";
+    root.style.left = "-20000px";
+    root.style.top = "0";
+    document.body.append(root);
+    const twin = new Stage(root);
+    twin.setSize(this.width, this.height);
+    twin.setPixelRatio(this.map.getPixelRatio());
+    return twin;
+  }
+
+  /** Takes no tiles finer than those before `level` (the vector tiles and contour lines, whose new features fade). */
+  capDetail(level: number) {
+    for (const id of ["omt", "contours"]) {
+      const source = this.map.getSource(id);
+      if (source) (source as maplibregl.VectorTileSource).maxzoom = level - 1;
+    }
+  }
+
+  destroy() {
+    this.map.remove();
+    this.root.remove();
+  }
+
   get frameWidth() { return this.width; }
   get frameHeight() { return this.height; }
 
@@ -120,6 +154,7 @@ export class Stage {
     // Route and markers alone ("plain", "key"): no map layers, no terrain.
     const themes = videoLooks(project).map((look) => videoTheme(look.theme, video.layers, video.keyColor));
     const extras = groundOnly(video.layers) ? { ...styleExtras(video), terrain: null, buildings: false } : styleExtras(video);
+    this.names = { place: extras.stopNamePlace ?? "right", markerSize: extras.markerSize ?? 0 };
     this.root.style.background = this.last?.look && themes.length > 1 ? this.last.space : behindMap(themes[0], video.view);
     this.globe = video.view === "globe";
     // The moving marker is drawn on the overlay, never by the map: passing its data into the
@@ -158,8 +193,6 @@ export class Stage {
     this.last = frame;
     this.root.dataset.frame = String(Number(this.root.dataset.frame ?? 0) + 1);
     preloadImages(frame.images);
-    this.data = frame.data;
-    this.applyData();
     const camera = this.view(frame.camera);
     const { center, zoom, pitch, bearing } = camera;
     this.applyState(frame);
@@ -181,7 +214,29 @@ export class Stage {
     const padding = { top: Math.max(0, -2 * this.shift), bottom: Math.max(0, 2 * this.shift), left: 0, right: 0 };
     this.map.jumpTo({ center: [center[1], center[0]], zoom, pitch, bearing, padding, ...(elevation !== undefined ? { elevation } : {}) });
     this.root.dataset.pitch = pitch.toFixed(2);
+    // The trip's data last: where a stop's name hangs depends on the camera.
+    this.data = this.withEdgeNames(frame.data);
+    this.applyData();
     this.showMarkers(frame, this.placeMarkers(frame));
+  }
+
+  private names: { place: StopNamePlace; markerSize: number } = { place: "right", markerSize: 0 };
+
+  /** Stops just outside the frame keep their names in view (`view/edgeNames.ts`). */
+  private withEdgeNames(data: TripData): TripData {
+    if (!data.stops) return data;
+    const hidden = this.globe ? behindGlobe(this.map) : () => false;
+    // The map draws text smaller further away: by how much, at a height on screen.
+    const centre = this.map.project(this.map.getCenter()).y;
+    const tilt = Math.tan((this.map.getPitch() * Math.PI) / 180) / (1.5 * this.height);
+    const stops = namesAtEdges(data.stops, {
+      width: this.width,
+      height: this.height,
+      project: ([lng, lat]) => (hidden([lat, lng]) ? null : this.onGround([lat, lng])),
+      unproject: (x, y) => this.map.unproject([x, y]).toArray(),
+      scale: (y) => 1 - (tilt * (centre - y)) / 2,
+    }, this.names.place, this.names.markerSize);
+    return { ...data, stops };
   }
 
   private showMarkers(frame: FrameState, markers: ScreenMarker[]) {
@@ -404,11 +459,17 @@ export class Stage {
   }
 
   /** Copies the finished frame (background, map, overlay) onto a canvas of the export size. */
-  composite(context: CanvasRenderingContext2D, scale: number) {
+  composite(context: CanvasRenderingContext2D, scale: number, under?: { stage: Stage; share: number }) {
     const { canvas } = context;
     context.fillStyle = this.last?.space ?? "#000000";
     context.fillRect(0, 0, canvas.width, canvas.height);
+    if (under) {
+      // This map over the older one, as much as its new detail shows.
+      context.drawImage(under.stage.map.getCanvas(), 0, 0, canvas.width, canvas.height);
+      context.globalAlpha = under.share;
+    }
     context.drawImage(this.map.getCanvas(), 0, 0, canvas.width, canvas.height);
+    context.globalAlpha = 1;
     if (this.last) drawOverlay(context, canvas.width, canvas.height, scale, this.last.overlay, this.placeMarkers(this.last), this.lines(this.last));
   }
 

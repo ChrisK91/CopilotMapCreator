@@ -133,7 +133,7 @@ const LEVEL_GROUPS: Record<string, [number, ExpressionSpecification | null][]> =
   // Straits (sounds and channels) come as a batch of small names at 8; only the largest seas earlier.
   waterNames: [[8, isClass("strait")]],
   // Names by rank bands whose members all arrive with that level (a few change rank and dip briefly).
-  cityNames: [[6, rankIn(7, 7)], [7, rankIn(8, 99)]],
+  cityNames: [[6, rankIn(7, 7)], [7, rankIn(8, 11)], [8, rankIn(12, 99)]],
   townNames: [
     [7, ["all", isClass("town"), rankIn(8, 14)]],
     [8, ["all", isClass("village"), rankIn(11, 14)]],
@@ -349,10 +349,12 @@ function tripLayers(looks: MapTheme[], words: MapTheme, ink: Ink, extras: Look3D
     // Invisible, only for label placement: it keeps the map's own place name from showing half
     // hidden under a named stop, a second time beside the stop's name. Stop names lie above it
     // (placed first), so it never hides them.
-    { id: "stop-clear", type: "symbol", source: "stops", filter: ["has", "title"], layout: { "text-field": "MM", "text-font": BOLD, "text-size": 16, "text-padding": 8, "text-allow-overlap": true }, paint: { "text-opacity": 0 } },
-    { id: "stops", type: "circle", source: "stops", filter: ["!", ["has", "icon"]], paint: { "circle-radius": 6, "circle-color": "#ffffff", "circle-stroke-color": text, "circle-stroke-width": 2.5 } },
+    { id: "stop-clear", type: "symbol", source: "stops", filter: ["all", ["has", "title"], ["!", ["has", "edge"]]], layout: { "text-field": "MM", "text-font": BOLD, "text-size": 16, "text-padding": 8, "text-allow-overlap": true }, paint: { "text-opacity": 0 } },
+    { id: "stops", type: "circle", source: "stops", filter: ["all", ["!", ["has", "icon"]], ["!", ["has", "edge"]]], paint: { "circle-radius": 6, "circle-color": "#ffffff", "circle-stroke-color": text, "circle-stroke-width": 2.5 } },
     { id: "stop-images", type: "symbol", source: "stops", filter: ["has", "icon"], layout: { "icon-image": ["get", "icon"], ...always } },
-    { id: "stop-names", type: "symbol", source: "stops", filter: ["has", "title"], layout: { "text-field": ["get", "title"], "text-font": BOLD, "text-size": STOP_TEXT, ...stopNameLayout(extras.stopNamePlace ?? "right", extras.markerSize ?? 0), "text-optional": true }, paint: { "text-color": text, "text-halo-color": land, "text-halo-width": 2 } },
+    { id: "stop-names", type: "symbol", source: "stops", filter: ["all", ["has", "title"], ["!", ["has", "edge"]]], layout: { "text-field": ["get", "title"], "text-font": BOLD, "text-size": STOP_TEXT, ...stopNameLayout(extras.stopNamePlace ?? "right", extras.markerSize ?? 0), "text-optional": true }, paint: { "text-color": text, "text-halo-color": land, "text-halo-width": 2 } },
+    // A name whose stop is just outside the frame (`view/edgeNames.ts`).
+    { id: "stop-names-edge", type: "symbol", source: "stops", filter: ["has", "edge"], layout: { "text-field": ["get", "title"], "text-font": BOLD, "text-size": STOP_TEXT, "text-anchor": ["get", "anchor"], "text-offset": ["get", "offset"] }, paint: { "text-color": text, "text-halo-color": land, "text-halo-width": 2 } },
     {
       id: "pictures", type: "symbol", source: "pictures",
       layout: {
@@ -446,8 +448,7 @@ export function buildStyle(look: MapTheme | MapTheme[], view: "flat" | "globe", 
     layers: [
       ...mapLayers(ink),
       ...(look3d.buildings ? [buildings3d(ink)] : []),
-      // On terrain, markers and names float a little above the ground instead of being cut by slopes.
-      ...(terrain ? trip.map(liftSymbol) : trip),
+      ...trip,
     ],
   };
 }
@@ -461,20 +462,54 @@ export function buildStyle(look: MapTheme | MapTheme[], view: "flat" | "globe", 
  * Not for the 3D terrain: MapLibre picks the tiles of its mesh without this setting, so the height
  * tiles didn't fit them, parts fell back to very coarse heights and the ground jumped as the camera
  * turned.
+ *
+ * On the globe MapLibre would take the next level's tiles before the whole zoom level, the sooner
+ * the more tilted: their features showed, went again as their fade began at the whole level, and
+ * faded in. There the tiles change at the whole level, with the fades.
  */
 export function steadyTilt(map: maplibregl.Map) {
   // Only for sources not seen before: setting it also updates the style, which would loop.
-  const done = new WeakSet<object>();
+  const done = new WeakMap<object, boolean>();
   const apply = () => {
+    const globe = map.getProjection()?.type === "globe";
     for (const id of Object.keys(TILE_SOURCES)) {
       // Pictures have nothing that pops in: MapLibre's own choice loads up to half as many and keeps the foreground sharper.
       if (id === "satellite" || id === "terrain") continue;
       const source = map.getSource(id);
-      if (!source || done.has(source)) continue;
-      done.add(source);
-      map.setSourceTileLodParams(2, 6, id);
+      if (!source || done.get(source) === globe) continue;
+      done.set(source, globe);
+      if (globe) source.calculateTileZoom = (zoom: number) => zoom;
+      else map.setSourceTileLodParams(2, 6, id);
     }
   };
+  map.on("styledata", apply);
+}
+
+/**
+ * On terrain, names and pictures are never hidden behind hills. MapLibre hides a symbol whose
+ * spot fails a test against a picture of the terrain's depth. Its own way around that, lifting
+ * symbols by meters (`symbol-height-offset`), is worked out once per map tile: names dropped by
+ * several pixels in one frame whenever a tile was swapped for another level. So the test gets an
+ * all-white picture instead: nothing is ever in front.
+ */
+export function namesOverTerrain(map: maplibregl.Map) {
+  const done = new WeakSet<object>();
+  const apply = () => {
+    const terrain = map.terrain;
+    if (!terrain || done.has(terrain)) return;
+    done.add(terrain);
+    const original = terrain.getTerrainData.bind(terrain);
+    let white = false;
+    terrain.getTerrainData = (tile) => {
+      const data = original(tile);
+      // Made by the call above; MapLibre uses it until it has drawn a depth picture.
+      if (!white) terrain._emptyDepthTexture.update({ width: 1, height: 1, data: new Uint8Array([255, 255, 255, 255]) } as Parameters<typeof terrain._emptyDepthTexture.update>[0], { premultiply: false });
+      white = true;
+      data.depthTexture = terrain._emptyDepthTexture.texture;
+      return data;
+    };
+  };
+  map.on("terrain", apply);
   map.on("styledata", apply);
 }
 
@@ -497,22 +532,31 @@ export interface Look3D {
 const FLAT: Look3D = { terrain: null, buildings: false };
 
 /** Stop name text size (px); offsets below are in ems of it. */
-const STOP_TEXT = 14;
+export const STOP_TEXT = 14;
+
+export type StopNamePlace = VideoSettings["stopNamePlace"];
+
+/** A stop name's anchor and offset (ems) beside its spot, clear of the stop's picture and of the moving marker. */
+export function stopNameOffset(place: Exclude<StopNamePlace, "auto">, picture: boolean, markerSize: number) {
+  const marker = markerSize ? (24 * markerSize + 5) / STOP_TEXT : 0;
+  const distance = Math.max(picture ? 1.6 : 0.9, marker);
+  const [anchor, dx, dy] = ({ right: ["left", 1, 0], left: ["right", -1, 0], above: ["bottom", 0, -1], below: ["top", 0, 1] } as const)[place];
+  return { anchor, offset: [dx * distance, dy * distance] as [number, number] };
+}
 
 /**
  * Where a stop's name sits. It keeps clear of the stop's own picture and of the moving marker
  * (drawn on the overlay, so the map can't see it): the marker is 48 px × its size across, and it
  * covered the start of the name when it arrived (e.g. "raha hl.n." for Praha hl.n.).
  */
-function stopNameLayout(place: NonNullable<Look3D["stopNamePlace"]>, markerSize: number): SymbolLayerSpecification["layout"] {
+function stopNameLayout(place: StopNamePlace, markerSize: number): SymbolLayerSpecification["layout"] {
   const marker = markerSize ? (24 * markerSize + 5) / STOP_TEXT : 0;
-  const gap: ExpressionSpecification = ["case", ["has", "icon"], Math.max(1.6, marker), Math.max(0.9, marker)];
   if (place === "auto") {
+    const gap: ExpressionSpecification = ["case", ["has", "icon"], Math.max(1.6, marker), Math.max(0.9, marker)];
     return { "text-variable-anchor": ["left", "right", "bottom", "top"], "text-radial-offset": gap };
   }
-  const [anchor, dx, dy] = ({ right: ["left", 1, 0], left: ["right", -1, 0], above: ["bottom", 0, -1], below: ["top", 0, 1] } as const)[place];
-  const offset = (distance: number): ExpressionSpecification => ["literal", [dx * distance, dy * distance]];
-  return { "text-anchor": anchor, "text-offset": ["case", ["has", "icon"], offset(Math.max(1.6, marker)), offset(Math.max(0.9, marker))] };
+  const offset = (picture: boolean): ExpressionSpecification => ["literal", stopNameOffset(place, picture, markerSize).offset];
+  return { "text-anchor": stopNameOffset(place, false, markerSize).anchor, "text-offset": ["case", ["has", "icon"], offset(true), offset(false)] };
 }
 
 /** Buildings as blocks at street level, in the style's building color. */
@@ -526,15 +570,6 @@ function buildings3d(ink: Ink): LayerSpecification {
       "fill-extrusion-opacity": ["interpolate", ["linear"], ["zoom"], 14, 0, 14.5, 0.9],
     },
   };
-}
-
-/** About 14 screen pixels at every zoom, in meters (map units at the equator, 512 px tiles). */
-const LIFT: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"],
-  ...Array.from({ length: 23 }, (_, zoom) => [zoom, (14 * 78271.5) / 2 ** zoom]).flat()] as ExpressionSpecification;
-
-function liftSymbol(layer: LayerSpecification): LayerSpecification {
-  if (layer.type !== "symbol") return layer;
-  return { ...layer, layout: { ...layer.layout, "symbol-height-offset": LIFT } } as LayerSpecification;
 }
 
 // --- Data for the trip layers --------------------------------------------

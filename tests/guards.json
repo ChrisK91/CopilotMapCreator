@@ -2,6 +2,18 @@
   "_about": "Fixes of the pitfalls in CLAUDE.md and docs/pitfalls.md and the check that guards each: layer 'unit' or 'browser', the file and a test title or assertion message (tests/unit, tests/browser/specs). tests/unit/guards.test.ts checks every entry exists. Never remove or rename a guarded check: move the entry when the check moves. A pitfall may be guarded in both layers: the unit test covers the logic, the browser check the wiring (camera, scene, UI).",
   "guards": [
     {
+      "pitfall": "Stop names popping in and out whole at the frame's edge",
+      "layer": "unit",
+      "file": "tests/unit/view/edge-names.test.ts",
+      "title": "hang on a point inside it, offset back to where they were"
+    },
+    {
+      "pitfall": "Names on 3D terrain dropping when a map tile changes level (symbol-height-offset)",
+      "layer": "unit",
+      "file": "tests/unit/view/map-style.test.ts",
+      "title": "are not lifted by meters, which MapLibre works out per tile: they dropped when a tile changed level"
+    },
+    {
       "pitfall": "The moving marker as a GeoJSON layer lags the camera",
       "layer": "browser",
       "file": "tests/browser/specs/marker.spec.ts",

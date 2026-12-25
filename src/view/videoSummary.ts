@@ -51,6 +51,7 @@ export function renderVideoSummaries(project: Project, photos: boolean) {
     timing: timing.mode === "clock" ? `Trip clock${video.night.on ? " · night look" : ""}` : "Seconds per leg",
     export: [
       `${video.fps} fps`,
+      video.smoothDetail ? "smoother detail" : "",
       { small: "small file", standard: "standard quality", high: "high quality for editing" }[video.bitrate],
       { all: "", map: "map only, no text", plain: "route on a plain ground", key: "route on a key colour", overlay: "text only" }[video.layers],
       video.timecode !== "off" ? "timecode" : "",
