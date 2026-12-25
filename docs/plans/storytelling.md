@@ -6,7 +6,7 @@ Items 1, 2, 12, 13, 5 and 6 of the list, as seven steps. Each step is one or mor
 |---|---|---|---|---|
 | 1 | A photo is always seen | 1 | S | |
 | 2 | Better names and an activity for GPX rides | 2 | M | |
-| 3 | Photos stored once (nothing to see) | 12 | M | |
+| 3 | Photos and tracks stored once (nothing to see) | 12 | M | |
 | 4 | Sharper photos | 12 | S–M | 3 |
 | 5 | Paste, drop or link a photo | 13 | S–M | 4 |
 | 6 | Add today's ride | 5 | M | 2 helps |
@@ -52,7 +52,7 @@ Each step: `npm run build`, the unit and browser tests of the touched code, a ne
 - Two ends in the same village give the same name: number them.
 - A file with no type and no times stays without an activity, and the card says nothing instead of "by gpx".
 
-## Step 3: photos stored once
+## Step 3: photos and tracks stored once
 
 **Why.** Photos are text inside the project. The autosave keeps the project in about 5 MB of browser storage, and undo keeps up to 80 full copies. At 1200 px a photo is roughly 150–400 KB as text (estimate), so a few dozen would break both.
 
@@ -65,6 +65,8 @@ Each step: `npm run build`, the unit and browser tests of the touched code, a ne
 - Loading the autosave becomes asynchronous (`main.ts`): nothing may be saved before the restore is done.
 - Without IndexedDB (some private modes) pictures stay embedded, as today.
 - Unused pictures are removed only at start, and not ones added within the last day (another tab may hold them).
+
+**GPX tracks too.** A ride keeps up to 2,000 points, roughly 45 KB of text. About 100 rides would fill the autosave without any photo, so tracks are stored once the same way (estimate).
 
 ## Step 4: sharper photos
 
@@ -110,7 +112,8 @@ Undo takes it all back in one step. Earlier days are already drawn in each part,
 **How.** Uses `addTracks` / `joinTracks` and `startSection` (`model/sections.ts`). The ride's date is kept on the leg (`leg.date`, from the file), and the day number is counted from the first ride, so **a rest day is skipped by itself** (Day 3, then Day 5). Without dates it is the last day plus one. The name can be changed.
 
 **Watch out**
-- The limit is **32 parts**: a longer tour would stop there. Raise it to 100 in this step.
+- **The limit of 32 parts goes** (`MAX_PARTS`). Cuts sit on stops, so the stop limit bounds them already. Sections, Trip as text and the parts dialog are checked with more than 32.
+- The **100 stops** stay: with joined rides that is about 99 days.
 - Two files from one day make one day.
 - GPX times are UTC; the date is taken in your device's time zone. A ride around midnight abroad may need its name changed.
 - Posted clips don't change, but if you export Day 3 again after adding Day 4, it no longer ends like the last part.
