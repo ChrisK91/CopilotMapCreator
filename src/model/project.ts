@@ -10,13 +10,13 @@ import { CONTOUR_SPACINGS, type ContourSpacing } from "./contours";
 import { isEasing, readCurve } from "./easing";
 import { defaultLookChange, defaultNight, MAIN_LOOK, MAX_LOOK_MOMENTS, MAX_LOOKS, MAX_LOOK_OFFSET, MAX_LOOK_SECONDS } from "./looks";
 import { samePlace, validPoint } from "./geo";
-import { MODES, defaultLeg, legExtras } from "./modes";
+import { ACTIVITIES, MODES, defaultLeg, legExtras } from "./modes";
 import { joinTracksAt, tracksMeet } from "./joinTrack";
 import { ownPause } from "./pause";
 import { legRuns } from "./runs";
 import { MOVE_ON, MOVE_ON_SECONDS } from "./timeline";
 import { HILL_LIGHTS, LAYERS, LAYER_IDS, MAX_ZOOM, PRESETS, defaultTheme, themeFromPreset, type LayerId, LABEL_LANGUAGES, FADE_RANGE, TOP_RANGE, type HillLight } from "./themes";
-import type { Aspect, Award, VideoCamera, CameraKey, CameraStop, StopView, CameraShot, Leg, LegAngle, LegWait, LatLng, LegMode, LookChange, LookMoment, MapLook, MapPicture, MapTheme, MarkerFine, MarkerShape, NightLook, Project, StartView, Stop, Team, TimingSettings, VideoSettings } from "./types";
+import type { Activity, Aspect, Award, VideoCamera, CameraKey, CameraStop, StopView, CameraShot, Leg, LegAngle, LegWait, LatLng, LegMode, LookChange, LookMoment, MapLook, MapPicture, MapTheme, MarkerFine, MarkerShape, NightLook, Project, StartView, Stop, Team, TimingSettings, VideoSettings } from "./types";
 
 export const FORMAT = "waypoint-slop-project";
 export const VERSION = 3;
@@ -183,6 +183,7 @@ function readStop(raw: any): Stop {
     name: raw.name.trim().slice(0, 200),
     lat: raw.lat,
     lng: raw.lng,
+    ...(typeof raw.generated === "string" ? { generated: raw.generated.slice(0, 200) } : {}),
     label: text(raw.label, 40),
     showMarker: bool(raw.showMarker, true),
     image: image(raw.image),
@@ -204,6 +205,7 @@ function readLeg(raw: any): Leg {
     : null;
   return {
     mode,
+    ...(mode === "gpx" && ACTIVITIES.includes(raw.activity) ? { activity: raw.activity as Activity } : {}),
     icon: text(raw.icon, 8, leg.icon) || leg.icon,
     color: isColor(raw.color) ? raw.color : leg.color,
     line: oneOf(raw.line, ["solid", "dashed", "dotted"] as const, leg.line),
@@ -803,7 +805,7 @@ function sameStretch(project: Project, team: Team, index: number) {
 export function syncSharedLeg(project: Project, team: Team, index: number) {
   const source = team.legs[index];
   for (const { leg } of sameStretch(project, team, index)) {
-    Object.assign(leg, { mode: source.mode, track: source.track ? source.track.slice() : null, top: source.top, color: source.color, line: source.line, width: source.width });
+    Object.assign(leg, { mode: source.mode, activity: source.activity, track: source.track ? source.track.slice() : null, top: source.top, color: source.color, line: source.line, width: source.width });
   }
 }
 

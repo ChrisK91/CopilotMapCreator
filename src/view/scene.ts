@@ -1046,7 +1046,8 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       const key = legKey(team, i);
       if (seen.has(key)) return;
       seen.add(key);
-      byMode.set(leg.mode, (byMode.get(leg.mode) ?? 0) + pathKm(paths[t]?.[i] ?? []));
+      const by = leg.activity ?? leg.mode;
+      byMode.set(by, (byMode.get(by) ?? 0) + pathKm(paths[t]?.[i] ?? []));
     }));
     const total = [...byMode.values()].reduce((sum, km) => sum + km, 0);
     const flown = endingView().spin ? flyOut() : video.outroMove;
@@ -1062,7 +1063,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
         // With one travel mode the split would only repeat the total; show its icon instead.
         ...(modes.length > 1
           ? modes.slice(0, 4).map(([mode, value]) => `${MODES[mode as keyof typeof MODES].icon} ${km(value)}`)
-          : modes.map(([mode]) => `by ${MODES[mode as keyof typeof MODES].label.toLowerCase()} ${MODES[mode as keyof typeof MODES].icon}`)),
+          : modes.filter(([mode]) => mode !== "gpx").map(([mode]) => `by ${MODES[mode as keyof typeof MODES].label.toLowerCase()} ${MODES[mode as keyof typeof MODES].icon}`)),
       ].join("  ·  "),
       opacity: ease((phase.outro - flown * from) / (flown * (1 - from))),
     };

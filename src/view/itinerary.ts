@@ -1,5 +1,5 @@
 import { dropArrivalZoom, zoomOnArrival } from "../model/laterCamera";
-import { MODES, MODE_ORDER } from "../model/modes";
+import { ACTIVITIES, legDefaults, MODES, MODE_ORDER } from "../model/modes";
 import { freeKeyAt, insertKey, movePlay, newMoveAt, takeView } from "../model/cameraKeys";
 import { zoomName } from "../model/cameraPresets";
 import { MAX_AWARDS } from "../model/points";
@@ -12,7 +12,7 @@ import { MOVE_ON, projectDuration } from "../model/timeline";
 import { endingSeconds } from "../model/ending";
 import { cutCandidates, partTeam } from "../model/parts";
 import { sectionsOf, type Section } from "../model/sections";
-import type { CameraKey, CameraStop, Leg, LegMode, MapPicture, Project, Stop, Team, VideoCamera, VideoSettings } from "../model/types";
+import type { Activity, CameraKey, CameraStop, Leg, LegMode, MapPicture, Project, Stop, Team, VideoCamera, VideoSettings } from "../model/types";
 import { drop, h, previewCovers, removeButton, segmented, setStatus, stepper } from "./dom";
 import { lookChangeFold, lookSelect, type LookActions } from "./lookField";
 import { changesAt, lookById } from "../model/looks";
@@ -74,6 +74,10 @@ export interface ItineraryActions {
   /** Back to automatic seconds (a run of legs joined at bend points as a whole). */
   autoDuration(legIndex: number): void;
   loadGpx(legIndex: number, file: File): void;
+  /** How the leg's GPX track was travelled. */
+  setActivity(legIndex: number, activity: Activity | null): void;
+  /** Names the leg's ends after the places there, or null when both have names of their own. */
+  placesToName(legIndex: number): (() => void) | null;
   /** Where a stop can go on the leg's GPX track (or why none can): its highest or farthest place, and the play head. */
   trackStops(legIndex: number): { label: string; detail: string; add(): void }[] | string;
   /** Later legs that travel like this one: how many, and how many of them have another camera. */
@@ -405,6 +409,17 @@ function dragHandle(stop: Stop, index: number, count: number, actions: Itinerary
 
 // --- Legs ----------------------------------------------------------------------------
 
+/** How a GPX track was travelled, and a way to name its ends while they are called after the file. */
+function activityField(leg: Leg, index: number, actions: ItineraryActions) {
+  const select = h("select", { "aria-label": "Travelled by", on: { change: () => actions.setActivity(index, (select.value || null) as Activity | null) } },
+    h("option", { value: "", selected: !leg.activity }, "Not said"),
+    ...ACTIVITIES.map((activity) => h("option", { value: activity, selected: leg.activity === activity }, `${MODES[activity].icon} ${MODES[activity].label}`)));
+  const name = actions.placesToName(index);
+  return h("div", { class: "inline-form leg-activity" },
+    h("span", { class: "field-label" }, "Travelled by"), select,
+    name ? h("button", { type: "button", class: "button button-small", on: { click: name } }, "Name the places") : null);
+}
+
 function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: Leg, drawValue: () => void = () => {}) {
   const look = () => { drawValue(); actions.legChanged(index, false); };
   const number = (key: "hold" | "width", label: string, min: number, max: number, step = 1, unit?: string) =>
@@ -459,7 +474,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
   }, placeInput, h("button", { type: "submit", class: "button button-small" }, "Set"), placeStatus);
 
   const emoji = h("input", { value: leg.icon, maxLength: 8, class: "emoji-input", "aria-label": "Marker emoji",
-    on: { change: () => { leg.icon = emoji.value.trim() || MODES[leg.mode].icon; emoji.value = leg.icon; look(); } } });
+    on: { change: () => { leg.icon = emoji.value.trim() || legDefaults(leg).icon; emoji.value = leg.icon; look(); } } });
   const color = h("input", { type: "color", value: leg.color, "aria-label": "Line color", on: { input: () => { leg.color = color.value; look(); } } });
   const video = actions.videoCamera();
   const mode = () => (leg.camera === "auto" ? video.mode : leg.camera);
@@ -1337,6 +1352,7 @@ function legBody(team: Team, leg: Leg, index: number, states: LegStates, actions
     h("p", { class: noteClass, "data-leg-note": index, role: "status" }, note, states.failed.has(index) ? " " : null, states.failed.has(index) ? retryButton() : null),
     leg.mode === "gpx" ? h("label", { class: "file-button" }, gpxInput, leg.track ? `GPX loaded (${leg.track.length} points) · replace` : "Load GPX track for this leg") : null,
     leg.mode === "gpx" && leg.track ? trackStopButton(index, actions) : null,
+    leg.mode === "gpx" && leg.track ? activityField(leg, index, actions) : null,
     h("div", { class: "leg-info" }, h("div", { class: "leg-info-item" }, h("span", { class: "field-label" }, times ? "Times" : "Duration"), duration), body.pauseItem, body.eventItem(),
       editTarget("look", h("div", { class: "leg-info-item leg-look" }, h("span", { class: "field-label" }, "Map look"), lookField, lookHidden, lookFold))),
     opener,

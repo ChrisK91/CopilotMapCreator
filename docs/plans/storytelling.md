@@ -37,7 +37,7 @@ Each step: `npm run build`, the unit and browser tests of the touched code, a ne
 - **Q1.** Pause as long as the whole slideshow, or a fixed short pause with the rest playing on the way? *Recommended: the whole slideshow.*
 - **Q2.** First stop: show its photos at the end of the opening, with the marker waiting? *Recommended: yes, in this step.* It needs its own small change in the timeline.
 
-## Step 2: GPX names and activity
+## Step 2: GPX names and activity (built)
 
 **Now.** Stops are called "Morning Ride start / end", and the ending card says "by gpx 📍".
 

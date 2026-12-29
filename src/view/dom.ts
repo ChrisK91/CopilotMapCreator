@@ -177,7 +177,7 @@ export const setUndoHandler = (handler: () => void) => { undoHandler = handler; 
 let justSaid = false;
 
 /** Shows a status message; with `undoable`, an Undo button follows it. */
-export function setStatus(message: string, undoable = false) {
+export function setStatus(message: string, undoable = false, action?: { label: string; run(): void }) {
   const status = $("#status");
   status.replaceChildren(...(message ? [h("span", { class: "status-text" }, message)] : []));
   delete status.dataset.old;
@@ -188,6 +188,7 @@ export function setStatus(message: string, undoable = false) {
   status.title = message;
   // The Route tab's first hint gives way to the first message.
   document.getElementById("start-hint")?.remove();
+  if (action) status.append(" ", h("button", { type: "button", class: "link-button", on: { click: () => action.run() } }, action.label));
   if (undoable && undoHandler) {
     const run = undoHandler;
     status.append(" ", h("button", { type: "button", class: "link-button", on: { click: () => run() } }, "Undo"));

@@ -90,6 +90,12 @@ test("demo, arrival photo, opening and ending, parts export, even pace, GPX, old
   await page.setInputFiles("#gpx-trip", { name: "hike.gpx", mimeType: "application/gpx+xml", buffer: Buffer.from(GPX) });
   await expect(page.locator(".stop")).toHaveCount(7);
   await expect(page.locator(".leg-mode").last()).toHaveText("GPX");
+  // Its ends are called after the file until a tap looks them up; Undo takes the names back.
+  await page.locator("#status").getByRole("button", { name: "Name the places" }).click();
+  await expect(page.locator("#status")).toContainText("Named 2 places.");
+  await expect(page.locator(".stop-name").last()).not.toHaveValue("Alpine hike end");
+  await page.locator("#status").getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator(".stop-name").last()).toHaveValue("Alpine hike end");
   // The way down begins 3 m from there: it goes on from that stop. Undo takes back only the join; without its start stop the track stays.
   await settle(page);
   const [lat, lon] = [47.3 + 79 * 0.004 + 3 / 111195, 11.4 + 79 * 0.006 + 0.01 * Math.sin(79 / 4)];

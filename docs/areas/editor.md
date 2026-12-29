@@ -10,6 +10,8 @@ The editing side of the app: stops and legs in the list, bend points and runs, t
   - Hidden stops (`showMarker: false`) are **bend points**. The legs on both sides form a run that plays as one leg: one easing curve, pace shared by distance, one caption, and the camera blend, pause, camera step and event only at the run's end (`model/runs.ts`). Changing one part changes the run (`syncRun`).
   - A moved stop brings its incoming leg along; a removed stop keeps the leg into the next one. A GPX track that begins at the new start stays, and the status names what went with a removed stop.
   - *Import GPX tracks* takes several files at once, in the order they were recorded. A track that begins where the trip ends (within 50 m) goes on from that stop; Undo takes back only the join.
+- A GPX leg says how it was **travelled by** (bike, walk, road, rail, boat), guessed from the file: its icon, colour and the ending card's words follow.
+- **Name the places** (after an import and in the leg's card) replaces the names taken from the file with the places at those points. Never by itself.
   - **A stop on a GPX track:** *Make a stop on the track* in the leg's card offers the highest point (when the file has heights), the turning point (the place farthest from the start, when that is elsewhere) and the play head; *Stop here* in *Add at …* and *Make a stop here* in the route's right-click (or long-press) menu put one anywhere else. The leg is cut in two, one undo step; the camera goes on as before. Automatic lengths are worked out for each half, so the video usually gets longer, and the status says by how much. Removing the stop makes the two one leg again.
   - Right-click or long-press the map to add a stop; on the route also *Wait here* and *Camera move here* (timeline.md → Items on the map). "Edit on map" lets you drag pins and add bend points.
   - A stop can have up to six arrival photos (a slideshow during the pause). Adding them pauses the marker long enough to see them; removing them gives the pause back.
@@ -98,6 +100,10 @@ A moved stop brings the leg that leads to it (`moveStopInTeam`); removing a stop
 ### GPX files
 
 `importTrips` (`controller/editor.ts`) reads the files, puts them in order (`sortTracks` in `model/gpx.ts`: by the first time in each, or all by file name when one has none) and makes two undo steps: `addTracks` adds each as a start stop, a GPX leg and an end stop, with a free leg leading there; `joinTracks` then removes each start stop that lies within 50 m of the stop before it (`removeStopFromTeam`). No stop is moved: the track that stays is led to the stop (`meetStop` in `model/project.ts`, also when a stop is moved or removed), so the marker waits on the pin and walks the few metres between. Tracks of the same name get numbers (`namesOf`), and the stop two of them share is called after neither end: "Hike start", "Hike stop", "Hike end" (`nameMeeting`; names typed by hand and different track names stay). A file that can't be read is named in the status, the others are imported. `nameStep` (`controller/history.ts`) names the steps in the history.
+
+**How it was travelled** (`leg.activity`, GPX legs only; the mode stays "gpx", so routing and shared stretches don't change): `parseGpx` takes the file's `<type>`, else the average speed between the first and last time, breaks included (under 7 km/h walk, under 35 bike, else road); rail and boat only come from the type. `legDefaults` (`model/modes.ts`) is what icon and colour count as untouched. A GPX leg without one is left out of the ending card's words.
+
+**Names** (`stop.generated`): an import notes the name it gave; while the stop still has it, `namePlaces` may replace it (one reverse lookup per stop, `placeNameAt`; equal places get numbers). It is a tap because the ends of a ride are often someone's home.
 
 ### A stop on a GPX track
 

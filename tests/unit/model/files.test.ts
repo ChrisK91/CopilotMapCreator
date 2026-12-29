@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 import { MAX_TRACK_POINTS } from "../../../src/model/project";
-import { parseGpx, sortTracks } from "../../../src/model/gpx";
+import { emptyProject, readProject, serializeProject } from "../../../src/model/project";
+import { changeMode } from "../../../src/model/modes";
+import { addTracks, namePlaces, parseGpx, sortTracks } from "../../../src/model/gpx";
 import { crc32, zip } from "../../../src/model/zip";
 import { startFrame, timecodeLabel } from "../../../src/model/timecode";
 
@@ -82,6 +84,27 @@ describe("GPX", () => {
     const mixed = gpx(`<trk><trkseg><trkpt lat="95" lon="0"/><trkpt lat="1" lon="1"/><trkpt lat="2" lon="2"/></trkseg></trk>`);
     expect(parseGpx(mixed).points).toEqual([[1, 1], [2, 2]]);
     expect(() => parseGpx(gpx(pts("trkpt", 1)))).toThrow(/at least two/);
+  });
+  it("says how a track was travelled: from its type, else from its speed", () => {
+    const timed = (type: string, hours: number) => gpx(`<trk>${type && `<type>${type}</type>`}<trkseg><trkpt lat="47" lon="11"><time>2026-06-01T08:00:00Z</time></trkpt><trkpt lat="47.09" lon="11"><time>2026-06-01T${String(8 + hours).padStart(2, "0")}:00:00Z</time></trkpt></trkseg></trk>`);
+    const says = (type: string, hours = 1) => parseGpx(timed(type, hours)).activity;
+    expect(["cycling", "mountain_biking", "motorcycling", "trail running", "rail", "sailing"].map((type) => says(type))).toEqual(["bike", "bike", "road", "walk", "rail", "boat"]);
+    // 10 km in one, two and no hours.
+    expect([says("", 1), says("", 2), says("", 0)]).toEqual(["bike", "walk", undefined]);
+  });
+  it("names the stops after places while they are called after the file", () => {
+    const project = emptyProject();
+    const team = project.teams[0];
+    addTracks(project, team, [{ ...parseGpx(gpx(`<trk><name>Ride</name><trkseg>${pts("trkpt", 3)}</trkseg></trk>`)), activity: "bike" }]);
+    expect([team.legs[0].activity, team.legs[0].icon]).toEqual(["bike", "🚲"]);
+    const [start, end] = project.stops;
+    end.name = "Home";
+    expect(namePlaces(project, [{ id: start.id, name: "Home" }, { id: end.id, name: "Elsewhere" }])).toBe(1);
+    expect([start.name, end.name]).toEqual(["Home 2", "Home"]);
+    const read = readProject(serializeProject(project));
+    expect(read.teams[0].legs[0].activity).toBe("bike");
+    changeMode(team.legs[0], "line");
+    expect([team.legs[0].activity, team.legs[0].icon]).toEqual([undefined, "✦"]);
   });
   it("rejects what is not XML", () => {
     expect(() => parseGpx("<gpx><trk>")).toThrow(/not valid GPX/);

@@ -1,4 +1,4 @@
-import type { Leg, LegMode, LineStyle } from "./types";
+import type { Activity, Leg, LegMode, LineStyle } from "./types";
 
 interface ModeInfo {
   label: string;
@@ -22,6 +22,26 @@ export const MODES: Record<LegMode, ModeInfo> = {
 };
 
 export const MODE_ORDER = Object.keys(MODES) as LegMode[];
+
+export const ACTIVITIES: readonly Activity[] = ["bike", "walk", "road", "rail", "boat"];
+
+/** The icon, color and line a leg has by default: its mode's, with its activity's icon and color on a GPX leg. */
+export function legDefaults(leg: Pick<Leg, "mode" | "activity">): ModeInfo {
+  const mode = MODES[leg.mode];
+  if (!leg.activity) return mode;
+  const { icon, color } = MODES[leg.activity];
+  return { ...mode, icon, color };
+}
+
+/** Says how a GPX leg was travelled; icon and color follow while they are still the defaults. */
+export function setActivity(leg: Leg, activity: Activity | null): void {
+  const before = legDefaults(leg);
+  if (activity) leg.activity = activity;
+  else delete leg.activity;
+  const after = legDefaults(leg);
+  if (leg.icon === before.icon) leg.icon = after.icon;
+  if (leg.color === before.color) leg.color = after.color;
+}
 
 export function defaultLeg(mode: LegMode = "road", duration = 6): Leg {
   const info = MODES[mode];
@@ -62,8 +82,9 @@ export function defaultLeg(mode: LegMode = "road", duration = 6): Leg {
 
 /** Switches the mode and carries over every setting the user changed. */
 export function changeMode(leg: Leg, mode: LegMode): void {
-  const before = MODES[leg.mode];
+  const before = legDefaults(leg);
   const after = MODES[mode];
+  if (mode !== "gpx") delete leg.activity;
   if (leg.icon === before.icon) leg.icon = after.icon;
   if (leg.color === before.color) leg.color = after.color;
   if (leg.line === before.line) leg.line = after.line;
@@ -76,7 +97,7 @@ export function changeMode(leg: Leg, mode: LegMode): void {
  */
 export function legExtras(leg: Leg, own: boolean, shared: boolean): string[] {
   const count = (n: number, one: string) => (n ? `${n} ${one}${n === 1 ? "" : "s"}` : "");
-  const look = MODES[leg.mode];
+  const look = legDefaults(leg);
   return [
     ...(shared ? [
       count(leg.keys.length, "camera move"), count(leg.cameraStops.length, "camera detour"), count(leg.waits.length, "wait"),

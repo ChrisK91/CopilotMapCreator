@@ -15,7 +15,6 @@ The direction: telling a trip as a story, e.g. a long bike ride posted as daily 
 
 ### Ideas
 
-- **Names and activity for GPX imports.** Stops are named after the track file and the ending card says "by gpx". Offer place names (one lookup per end) and bike, walk … for the leg.
 - **Day by day.** *Add today's ride*: import a track, start a "Day 4" section, open that part. The clip shows earlier days faintly and ends with the day and the total ("Day 4 · 86 km"). Rest days need a card without a leg.
 - **Goal and progress** ("1,240 of 6,800 km"): planned legs drawn faint, not counted or played.
 - **Full-frame photos with a caption each**, and on 9:16 a card that doesn't cover the marker.

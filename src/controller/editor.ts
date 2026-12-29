@@ -10,8 +10,8 @@ import { VIEW3D_EVENT } from "../view/stylePanel";
 import { mountCameraMotion } from "../view/curvePicker";
 import { exampleProject } from "../model/example";
 import { rememberPaths } from "../services/routing";
-import { addTracks, joinTracks, parseGpx, sortTracks, MAX_GPX_BYTES, type Track } from "../model/gpx";
-import { changeMode, defaultLeg, MODES } from "../model/modes";
+import { addTracks, hasImportName, joinTracks, namePlaces, parseGpx, sortTracks, MAX_GPX_BYTES, type Track } from "../model/gpx";
+import { changeMode, defaultLeg, MODES, setActivity as setLegActivity } from "../model/modes";
 import { ARROW_STEADY, createStop, createTeam, joinOptions, joinTeam, legKey, moveStopInTeam, removeStopFromTeam, MARKER_FINE, MAX_CAMERA_KEYS, MAX_PICTURES, MAX_STOP_PHOTOS, MAX_STOPS, newId, pruneStops, removeTeam, stopById, syncSharedLeg, teamStops, usesShape } from "../model/project";
 import { onPlayhead, pictures, pictureView, playhead } from "../model/playhead";
 import { activeTeam, allRoutePoints, notify, onChange, photosEnabled, store, teamsEnabled, type Change } from "../model/store";
@@ -42,7 +42,7 @@ import { LOOK_EVENT, savedStyles, setupStyle } from "./style";
 import { setupLookMoments } from "./lookMoments";
 import { hiddenLook, lookById } from "../model/looks";
 import { hiddenWords, lookSelect, type LookActions } from "../view/lookField";
-import { $, addStatus, bindForms, h, isPhone, previewCovers, removeButton, renameSaid, setStatus, stepper } from "../view/dom";
+import { $, addStatus, setBusy, bindForms, h, isPhone, previewCovers, removeButton, renameSaid, setStatus, stepper } from "../view/dom";
 import { icon } from "../view/icons";
 import { EditorMap, type MapTarget } from "../view/EditorMap";
 import { pickImage, pickImages } from "../view/images";
@@ -245,12 +245,13 @@ async function readGpx(file: File) {
 
 async function loadLegGpx(legIndex: number, file: File) {
   try {
-    const { points, top } = await readGpx(file);
+    const { points, top, activity } = await readGpx(file);
     const team = activeTeam();
     const stops = teamStops(project(), team);
     const leg = team.legs[legIndex];
     changeMode(leg, "gpx");
     leg.track = points;
+    setLegActivity(leg, activity ?? null);
     if (top) leg.top = top;
     else delete leg.top;
     syncSharedLeg(project(), team, legIndex);
@@ -262,6 +263,32 @@ async function loadLegGpx(legIndex: number, file: File) {
   } catch (error) {
     setStatus((error as Error).message);
   }
+}
+
+/** "Name the places" for the stops that still have the names an import gave them. */
+function nameAction(team: Team) {
+  const stops = teamStops(project(), team).filter(hasImportName);
+  return stops.length ? { label: "Name the places", run: () => void nameStops(stops) } : undefined;
+}
+
+let naming = false;
+
+/** Looks up what is at these stops and names them after it, in one undo step. A tap only: ends of rides are often homes. */
+async function nameStops(stops: Stop[]) {
+  if (naming) return;
+  naming = true;
+  const found: { id: string; name: string | null }[] = [];
+  for (const [i, stop] of stops.entries()) {
+    setBusy("search", `Naming places ${i + 1}/${stops.length}…`);
+    found.push({ id: stop.id, name: await placeNameAt(stop.lat, stop.lng) });
+  }
+  setBusy("search", "");
+  naming = false;
+  const named = namePlaces(project(), found);
+  if (!named) { setStatus("No names found for these places."); return; }
+  setStatus(`Named ${named} place${named === 1 ? "" : "s"}.`, true);
+  nameStep("Named the places");
+  notify("stops");
 }
 
 /**
@@ -290,7 +317,7 @@ async function importTrips(files: File[]) {
   const starts = addTracks(project(), team, sortTracks(tracks));
   const [{ name, points }] = tracks;
   const imported = tracks.length > 1 ? `Imported ${tracks.length} tracks.` : `Imported “${name}” (${points.length} points).`;
-  setStatus(`${imported}${problems}`);
+  setStatus(`${imported}${problems}`, false, nameAction(team));
   fitNext = true;
   nameStep(tracks.length > 1 ? `Imported ${tracks.length} GPX tracks` : "Imported a GPX track");
   notify("route");
@@ -298,7 +325,7 @@ async function importTrips(files: File[]) {
   if (!joined.length) return;
   const away = (metres: number) => (metres < 1 ? "less than 1 m" : `${metres} m`);
   const farthest = Math.max(...joined.map(({ metres }) => metres));
-  setStatus(`${tracks.length > 1 ? `${imported} ` : ""}Joined ${joined.length > 1 ? `${joined.length} where they meet (up to ${away(farthest)} apart)` : `to ${joined[0].to.name} (${away(farthest)} apart)`}.${problems}`, true);
+  setStatus(`${tracks.length > 1 ? `${imported} ` : ""}Joined ${joined.length > 1 ? `${joined.length} where they meet (up to ${away(farthest)} apart)` : `to ${joined[0].to.name} (${away(farthest)} apart)`}.${problems}`, true, nameAction(team));
   nameStep("Joined GPX tracks");
   notify("route");
 }
@@ -1050,6 +1077,15 @@ export function setupEditor() {
       notify("route");
     },
     loadGpx: loadLegGpx,
+    setActivity(index, activity) {
+      setLegActivity(activeTeam().legs[index], activity);
+      syncRunAndShared(index);
+      notify("route");
+    },
+    placesToName(index) {
+      const stops = teamStops(project(), activeTeam()).slice(index, index + 2).filter(hasImportName);
+      return stops.length ? () => void nameStops(stops) : null;
+    },
     trackStops(index) {
       const t = store.activeTeam;
       const leg = activeTeam().legs[index];

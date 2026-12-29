@@ -15,6 +15,8 @@ export interface Stop {
   name: string;
   lat: number;
   lng: number;
+  /** The name an import gave it; while `name` is still that, "Name the places" may replace it. */
+  generated?: string;
   /** Short text shown next to the marker, e.g. "Team A". */
   label: string;
   /** Hidden stops still shape the route but draw no marker. */
@@ -25,9 +27,14 @@ export interface Stop {
   photos: string[];
 }
 
+/** How a GPX track was travelled. */
+export type Activity = "bike" | "walk" | "road" | "rail" | "boat";
+
 /** The way from one stop to the next. `team.legs[i]` connects `team.stopIds[i]` and `team.stopIds[i + 1]`. */
 export interface Leg {
   mode: LegMode;
+  /** A GPX leg's: how it was travelled. */
+  activity?: Activity;
   /** Emoji shown on the moving marker during this leg. */
   icon: string;
   color: string;
