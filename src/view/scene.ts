@@ -38,6 +38,9 @@ const ASPECT_SIZE: Record<Aspect, [number, number]> = {
   "4:5": [540, 675],
 };
 
+/** Seconds before an arrival photo shows that it starts to decode. */
+const PHOTO_AHEAD = 3;
+
 export function frameSize(project: Project): FrameSize {
   const [width, height] = ASPECT_SIZE[project.video.aspect];
   const hasTitle = Boolean(project.video.headline || project.video.subtitle);
@@ -54,6 +57,8 @@ export interface FrameState {
   space: string;
   /** Pictures used in this frame, so they can be decoded before drawing. */
   images: string[];
+  /** Those of them that are only arrival photos: the one that shows and the next ones. The others are forgotten again. */
+  photos: string[];
   /** How much of each tile level's new features shows (`FADE_LEVELS`); levels not listed show fully. */
   levels: Record<number, number>;
   /** How the looks of the video mix (`videoLooks`); null: it has one. */
@@ -1082,6 +1087,8 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   // Arrival photos: after a marker reaches a stop, its photos show one after another, each for
   // a few seconds, stretched over the whole pause if that is longer. Bend points show none.
   let photo: OverlayInfo["photo"] = null;
+  // Those to decode by now, also of a team that only comes into the picture: showing, or starting soon.
+  const near: string[] = [];
   // The first stop has no arrival: its photos end with the opening, while everyone waits there.
   const departures = teams.some((team) => team.legs.length) ? teams.map((team, t) => {
     const count = stopById(project, team.stopIds[0])?.photos.length ?? 0;
@@ -1090,12 +1097,13 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   // Arrivals come after: where they overlap, the newer photo shows.
   for (const arrival of [...departures, ...timeline.arrivals]) {
     const stop = stopById(project, arrival.stopId);
-    if (!stop?.photos.length || !stop.showMarker || !onScreen(arrival.team)) continue;
+    if (!stop?.photos.length || !stop.showMarker) continue;
     const count = stop.photos.length;
     const age = time - arrival.at;
     const length = photosLength(video.photoSeconds, count, arrival.hold);
-    if (age < 0 || age > length) continue;
     const slot = length / count;
+    near.push(...stop.photos.filter((_, i) => age >= i * slot - PHOTO_AHEAD && age <= (i + 1) * slot));
+    if (age < 0 || age > length || !onScreen(arrival.team)) continue;
     const k = Math.min(count - 1, Math.floor(age / slot));
     const local = age - k * slot;
     const title = stop.label ? `${stop.name} · ${stop.label}` : stop.name;
@@ -1170,12 +1178,13 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     }));
   }
 
-  const images = [
-    ...project.stops.flatMap((stop) => stop.photos),
+  const pictures = [
     ...project.stops.flatMap((stop) => (stop.image ? [stop.image] : [])),
     ...project.pictures.map((picture) => picture.image),
     ...teams.flatMap((team) => (team.image ? [team.image] : [])),
   ];
+  const texts = video.layers === "all" || video.layers === "overlay";
+  const photos = [...new Set(texts ? [...(photo ? [photo.image] : []), ...near] : [])].filter((image) => !pictures.includes(image));
   return {
     camera,
     levels,
@@ -1196,7 +1205,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
     },
     // "Map only" and the plain or keyed grounds leave out every text card (for compositing);
     // the map credits still follow their own switch.
-    overlay: video.layers === "all" || video.layers === "overlay" ? {
+    overlay: texts ? {
       headline: video.headline.trim(),
       subtitle: video.subtitle.trim(),
       progress: !video.progressBar ? null : part ? Math.min(1, at / partDuration(project, part)) : duration ? Math.min(1, time / duration) : null,
@@ -1216,6 +1225,7 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
       attribution: video.credits ? attributionFor(look ? shownLooks(project, lookSteps) : theme, terrainOn(video) && !groundOnly(video.layers)) : "",
     },
     space: look ? mixColors(looks.map((one) => behindMap(one.theme, video.view)), look.shares) : behindMap(videoTheme(theme, video.layers, video.keyColor), video.view),
-    images,
+    images: [...photos, ...pictures],
+    photos,
   };
 }

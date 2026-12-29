@@ -488,6 +488,7 @@ export function drawOverlay(context: CanvasRenderingContext2D, width: number, he
       context.fillStyle = "#ffffff";
       context.fillRect(0, 0, cardWidth, cardHeight);
       context.shadowColor = "transparent";
+      context.imageSmoothingQuality = "high"; // it is several times as large as its card
       context.drawImage(picture, border, border, photoWidth, photoHeight);
       context.fillStyle = "#161512";
       context.font = `700 ${u(13)}px ${FONT}`;

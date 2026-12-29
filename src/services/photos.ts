@@ -1,4 +1,5 @@
 import { validPoint } from "../model/geo";
+import { encode, PICTURE_SIDE } from "./encode";
 
 // Reads where and when photos were taken, from the EXIF data cameras and phones write into
 // them. Everything happens in the browser: the photos are never uploaded anywhere.
@@ -83,10 +84,10 @@ export async function readPhotos(files: File[], onProgress: (done: number) => vo
 }
 
 /**
- * A small preview of a photo as a data URL (at most `side` pixels), or null if this browser
+ * A photo as a data URL of at most `side` pixels, shorter than `maxLength`, or null if this browser
  * can't show the format (e.g. HEIC outside Safari) and the photo has no embedded preview.
  */
-export async function photoPreview(file: File, side = 256): Promise<string | null> {
+export async function photoPreview(file: File, side = PICTURE_SIDE, maxLength?: number): Promise<string | null> {
   let bitmap: ImageBitmap | null = await createImageBitmap(file).catch(() => null);
   if (!bitmap) {
     const { default: exifr } = await import("exifr/dist/lite.esm.mjs");
@@ -94,11 +95,9 @@ export async function photoPreview(file: File, side = 256): Promise<string | nul
     if (thumb) bitmap = await createImageBitmap(new Blob([thumb as BlobPart], { type: "image/jpeg" })).catch(() => null);
   }
   if (!bitmap) return null;
-  const scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  return canvas.toDataURL("image/webp", 0.85);
+  try {
+    return encode(bitmap, side, maxLength);
+  } finally {
+    bitmap.close();
+  }
 }

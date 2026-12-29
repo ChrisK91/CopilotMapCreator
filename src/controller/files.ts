@@ -1,4 +1,4 @@
-import { lostLooks, readProject, serializeProject } from "../model/project";
+import { allPictures, lostLooks, readProject, serializeProject } from "../model/project";
 import { notify, store } from "../model/store";
 import type { Project } from "../model/types";
 import { pack } from "../services/blobStore";
@@ -25,8 +25,11 @@ function projectFile(type = "application/json") {
 // ---- Links: the whole project, compressed into the part after "#" ----------
 // The part after "#" never reaches a server, so a shared trip stays between the people who have the link.
 
-async function shareLink(): Promise<string> {
-  return `${location.origin}${location.pathname}${LINK_PREFIX}${await compress(projectJson())}`;
+/** The link, or null when the trip is too big for one. Pictures don't get smaller by compressing: with more than fits, it isn't even tried (sharing the file must follow the tap at once). */
+async function shareLink(): Promise<string | null> {
+  if (allPictures(store.project).reduce((sum, picture) => sum + picture.length, 0) > MAX_LINK_LENGTH) return null;
+  const url = `${location.origin}${location.pathname}${LINK_PREFIX}${await compress(projectJson())}`;
+  return url.length <= MAX_LINK_LENGTH ? url : null;
 }
 
 /** A warning for a file this app would refuse to open again, "" for any other. */
@@ -142,7 +145,7 @@ export function openFromLinks() {
 async function share() {
   try {
     const url = await shareLink();
-    if (url.length <= MAX_LINK_LENGTH) {
+    if (url) {
       if (navigator.share) return await navigator.share({ title: "Waypoint trip", url });
       await navigator.clipboard.writeText(url);
       return setStatus("Link copied. Anyone with the link can open this trip.");

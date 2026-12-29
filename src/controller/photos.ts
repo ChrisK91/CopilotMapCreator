@@ -1,10 +1,11 @@
 import { dayOf, groupPhotos, guessMode, middlePhoto, minutesOfDay } from "../model/photoTrip";
 import { MAX_DAYS } from "../model/clock";
-import { MAX_STOPS } from "../model/project";
+import { allPictures, MAX_IMAGE_LENGTH, MAX_STOPS } from "../model/project";
 import { editorBlocked } from "../model/playhead";
 import { store } from "../model/store";
 import type { LegMode } from "../model/types";
 import { placeNameAt } from "../services/geocoding";
+import { PHOTO_SIDE } from "../services/encode";
 import { photoPreview, readPhotos, type PhotoInfo } from "../services/photos";
 import { $, h, setBusy, setStatus } from "../view/dom";
 import { renderPhotoProblem, renderPhotoReview, type PhotoProblem, type ReviewState } from "../view/photoImport";
@@ -18,7 +19,7 @@ export interface PlannedStop {
   lat: number;
   lng: number;
   label: string;
-  /** Arrival photos (small data URLs): the chosen one first. */
+  /** Arrival photos (data URLs, `PHOTO_SIDE`): the chosen one first. */
   photos: string[];
   /** Trip clock minutes (after midnight of the first day) of the first and last photo here. */
   arrive: number;
@@ -142,7 +143,7 @@ export function setupPhotos(handlers: PhotoHandlers) {
           dialog.close();
           setBusy("photos", "Adding stops…");
           try {
-            handlers.apply(await plan(state, photos));
+            handlers.apply(await plan(state, photos, (done, all) => setBusy("photos", `Preparing photos ${done}/${all}…`)));
           } finally {
             setBusy("photos", "");
           }
@@ -203,9 +204,31 @@ function guessModes(state: ReviewState, photos: PhotoInfo[]) {
 /** Photos added per place besides the chosen one (a short slideshow). */
 const EXTRA_PHOTOS = 2;
 
+/** Room for all pictures of a project, so that its file stays under the 50 MB the app opens. */
+const PICTURE_ROOM = 45 * 1024 * 1024;
+/** No photo gets less than this: about 700 px. */
+const LEAST_PHOTO = 60_000;
+
+/** How long each of `count` new photos may be (`MAX_IMAGE_LENGTH` at most), next to the pictures that stay. */
+function photoBudget(count: number, replace: boolean): number {
+  const { stops, teams, pictures } = store.project;
+  // The stops of the only team go when its route is replaced.
+  const kept = allPictures({ stops: replace && teams.length === 1 ? [] : stops, teams, pictures });
+  const room = PICTURE_ROOM - kept.reduce((sum, picture) => sum + picture.length, 0);
+  return Math.max(LEAST_PHOTO, Math.min(MAX_IMAGE_LENGTH, Math.floor(room / Math.max(1, count))));
+}
+
 /** The stops to add, in order, with names, times, day labels and arrival photos. */
-async function plan(state: ReviewState, photos: PhotoInfo[]): Promise<PhotoPlan> {
+async function plan(state: ReviewState, photos: PhotoInfo[], onProgress: (done: number, all: number) => void): Promise<PhotoPlan> {
   const chosen = state.stops.filter((item) => item.chosen);
+  const count = state.usePhotos ? chosen.reduce((sum, { stop }) => sum + Math.min(1 + EXTRA_PHOTOS, stop.photos.length), 0) : 0;
+  const budget = photoBudget(count, state.replace);
+  let done = 0;
+  // Read again: the previews of the review are small.
+  const sharp = (index: number) => {
+    onProgress(done += 1, count);
+    return photoPreview(photos[index].file, PHOTO_SIDE, budget);
+  };
   const firstDay = chosen.length ? dayOf(chosen[0].stop.firstLocal) : 0;
   let lastDay = -1;
   const stops: PlannedStop[] = [];
@@ -216,12 +239,12 @@ async function plan(state: ReviewState, photos: PhotoInfo[]): Promise<PhotoPlan>
     const pictures: string[] = [];
     if (state.usePhotos) {
       // The chosen photo first, then up to two more from the place, spread over the visit.
-      const picked = item.preview ?? (await photoPreview(photos[item.stop.photos[item.pick]].file));
+      const picked = await sharp(item.stop.photos[item.pick]);
       if (picked) pictures.push(picked);
       const others = item.stop.photos.filter((_, k) => k !== item.pick);
       const extra = Math.min(EXTRA_PHOTOS, others.length);
       for (let k = 0; k < extra; k += 1) {
-        const preview = await photoPreview(photos[others[Math.floor(((k + 0.5) * others.length) / extra)]].file);
+        const preview = await sharp(others[Math.floor(((k + 0.5) * others.length) / extra)]);
         if (preview) pictures.push(preview);
       }
     }

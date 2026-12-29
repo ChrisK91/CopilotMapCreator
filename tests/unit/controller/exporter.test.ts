@@ -1,6 +1,7 @@
-import { expect, it } from "vitest";
-import { freezeTrip } from "../../../src/controller/exporter";
+import { expect, it, vi } from "vitest";
+import { exportStill, freezeTrip } from "../../../src/controller/exporter";
 import { store } from "../../../src/model/store";
+import { TileGaps } from "../../../src/model/tileGaps";
 import { straightTrip } from "../../fixtures/trip";
 
 it("an export's trip stays as it was: an edit, a route written into the path lists or a new list doesn't reach it", () => {
@@ -15,4 +16,16 @@ it("an export's trip stays as it was: an edit, a route written into the path lis
   store.paths = [];
   expect(JSON.stringify([trip.project, trip.paths])).toBe(before);
   expect(trip.routes[0]).toBe(route);
+});
+
+it("the warning names a photo that couldn't be drawn", async () => {
+  const { project, routes, paths } = straightTrip([4, 6]);
+  project.stops[1].photos = ["data:image/webp;base64,broken"];
+  project.teams[0].legs[0].hold = 3;
+  vi.stubGlobal("document", { createElement: () => ({ getContext: () => ({}), toBlob: (done: (blob: object) => void) => done({}) }) });
+  const stage = { map: { getPixelRatio: () => 1 }, setPixelRatio() {}, render() {}, settle: async () => true, failedTiles: () => [], composite() {} };
+  const said = async (time: number) => { const gaps = new TileGaps(); await exportStill(stage as never, { project, routes, paths }, time, null, gaps); return gaps.text(String); };
+  expect(await said(5)).toBe("the photo “Stop 2”");
+  expect(await said(2)).toBe("");
+  vi.unstubAllGlobals();
 });

@@ -5,6 +5,8 @@ import { lookKeys } from "../../../src/view/ink";
 import { straightTrip } from "../../fixtures/trip";
 import { trip } from "../helpers/frames";
 
+const shown = vi.hoisted(() => ({ drawn: 0, late: null as Promise<void> | null }));
+
 // A map that has only what a restyle does to the global state: a new style starts at its own defaults, and says so later.
 vi.mock("maplibre-gl", () => {
   class Map {
@@ -30,8 +32,8 @@ vi.mock("maplibre-gl", () => {
   return { Map, addProtocol: () => {} };
 });
 // An icon without a real canvas.
-vi.mock("../../../src/view/images", async (original) => ({ ...await original<object>(), iconCanvas: () => document.createElement("canvas"), preloadImages: () => {} }));
-vi.mock("../../../src/view/overlay", () => ({ drawOverlay: () => {} }));
+vi.mock("../../../src/view/images", async (original) => ({ ...await original<object>(), iconCanvas: () => document.createElement("canvas"), preloadImages: () => shown.late }));
+vi.mock("../../../src/view/overlay", () => ({ drawOverlay: () => { shown.drawn += 1; } }));
 
 beforeAll(() => { HTMLCanvasElement.prototype.getContext = (() => ({ clearRect() {}, setTransform() {} })) as never; });
 
@@ -70,4 +72,20 @@ it("the marker goes with ground that arrives after its frame", async () => {
   map.ground = { x: 100, y: 185 };
   map.idle();
   expect(stage.root.dataset.markerAt).toBe("100.00,185.00");
+});
+
+it("a paused frame is drawn again when its photo is decoded, a frame that is gone isn't", async () => {
+  const { Stage } = await import("../../../src/view/Stage");
+  const { project } = straightTrip([4, 4]);
+  const stage = new Stage(document.createElement("div"));
+  const t = trip(project);
+  const ready: (() => void)[] = [];
+  const render = (at: number) => { shown.late = new Promise((resolve) => ready.push(resolve)); stage.render(t.frame(at)); };
+  render(1); render(2);
+  const before = shown.drawn;
+  ready[0](); await Promise.resolve(); await Promise.resolve();
+  expect(shown.drawn, "the first frame is gone").toBe(before);
+  ready[1](); await shown.late; await Promise.resolve();
+  expect(shown.drawn).toBe(before + 1);
+  shown.late = null;
 });

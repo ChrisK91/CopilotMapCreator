@@ -1,46 +1,80 @@
 import { fillInked, GEOMETRY, paintShape, readStyleKey } from "./markerShape";
 import type * as maplibregl from "maplibre-gl";
+import { encode, PHOTO_SIDE, PICTURE_SIDE } from "../services/encode";
 
 // Pictures for markers and the map. They are stored in the project as small data URLs;
 // this module shrinks new ones, decodes them once and paints the map icons from them.
 
-const MAX_SIDE = 256;
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
 const EMOJI_FONT = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
 /** Letters and words in the app's font; emoji and flags fall back to the emoji fonts. */
 const MARK_FONT = `"Archivo", "Helvetica Neue", Arial, ${EMOJI_FONT}`;
 
+/** Arrival photos are big (about 6 MB each once decoded): only this many stay, and all of the current frame's. */
+const MAX_PHOTOS = 8;
+
 const urls = new Map<string, string>();
 const decoded = new Map<string, HTMLImageElement>();
 const loading = new Map<string, Promise<void>>();
+/** Pictures that can't be decoded: they aren't tried again with every frame. */
+const failed = new Set<string>();
+/** The keys of the pictures seen: working one out takes a while for a big photo. */
+const keys = new Map<string, string>();
+/** Arrival photos that are decoded or on their way, the one needed longest ago first. All other pictures stay. */
+const photos = new Set<string>();
 
 /** Short stable id for a data URL, used in map image names. */
 export function imageKey(url: string): string {
-  let hash = 5381;
-  for (let i = 0; i < url.length; i += 7) hash = ((hash * 33) ^ url.charCodeAt(i)) >>> 0;
-  const key = `${hash.toString(36)}${url.length.toString(36)}`;
-  urls.set(key, url);
+  let key = keys.get(url);
+  if (key === undefined) {
+    let hash = 5381;
+    for (let i = 0; i < url.length; i += 7) hash = ((hash * 33) ^ url.charCodeAt(i)) >>> 0;
+    key = `${hash.toString(36)}${url.length.toString(36)}`;
+    keys.set(url, key);
+    urls.set(key, url);
+  }
   return key;
 }
 
+/** Whether there is nothing to wait for: the picture is ready, or never will be. */
+const done = (key: string) => decoded.has(key) || failed.has(key);
+
 function decode(key: string): Promise<void> {
-  if (decoded.has(key)) return Promise.resolve();
+  if (done(key)) return Promise.resolve();
   let promise = loading.get(key);
   if (!promise) {
     const element = new Image();
     element.src = urls.get(key)!;
     promise = element.decode().then(
-      () => { decoded.set(key, element); },
-      () => undefined,
+      // (A photo may have been dropped in the meantime.)
+      () => { if (urls.has(key)) decoded.set(key, element); },
+      () => { failed.add(key); },
     ).finally(() => loading.delete(key));
     loading.set(key, promise);
   }
   return promise;
 }
 
-/** Starts decoding pictures before the map asks for them, so exported frames are complete. */
-export function preloadImages(list: string[]) {
-  for (const url of list) decode(imageKey(url));
+/**
+ * Starts decoding pictures before the map asks for them, so exported frames are complete. `near` are those of them
+ * that are only arrival photos: of these, just the latest stay. Resolves when all of them are ready; null: they are.
+ */
+export function preloadImages(list: string[], near: string[] = []): Promise<unknown> | null {
+  const ahead = new Set(near.map(imageKey));
+  const others = list.map(imageKey).filter((key) => !ahead.has(key));
+  for (const key of others) photos.delete(key); // needed as another picture too: it stays
+  const now = [...ahead].filter((key) => photos.has(key) || !decoded.has(key));
+  for (const key of now) { photos.delete(key); photos.add(key); }
+  for (const key of photos) {
+    if (photos.size <= MAX_PHOTOS) break;
+    if (ahead.has(key)) continue;
+    photos.delete(key);
+    decoded.delete(key);
+    keys.delete(urls.get(key)!);
+    urls.delete(key);
+  }
+  const missing = [...others, ...now].filter((key) => !done(key));
+  return missing.length ? Promise.all(missing.map(decode)) : null;
 }
 
 /** A decoded picture for drawing on a canvas, once it is ready. */
@@ -49,8 +83,10 @@ export const decodedImage = (url: string) => decoded.get(imageKey(url));
 /** Resolves when every picture that is being decoded is ready (export waits for this). */
 export const imagesReady = () => Promise.all(loading.values()).then(() => undefined);
 
-/** Lets the person pick an image file and returns it shrunk to at most 256 px as a data URL. */
-/** Several pictures at once (e.g. photos for a stop), each shrunk like `pickImage`; at most `max`. */
+/** Pictures that couldn't be decoded get another chance (as an export starts: a phone may have been short of memory). */
+export const retryImages = () => failed.clear();
+
+/** Several photos at once, for a stop, as data URLs of at most `PHOTO_SIDE` pixels; at most `max`. */
 export function pickImages(max: number): Promise<string[]> {
   return new Promise((resolve, reject) => {
     const input = document.createElement("input");
@@ -63,7 +99,7 @@ export function pickImages(max: number): Promise<string[]> {
         const images: string[] = [];
         for (const file of files) {
           if (file.size > MAX_FILE_BYTES) throw new Error("Pictures can be up to 15 MB.");
-          images.push(await shrink(file));
+          images.push(await shrink(file, PHOTO_SIDE));
         }
         resolve(images);
       } catch (error) {
@@ -74,6 +110,7 @@ export function pickImages(max: number): Promise<string[]> {
   });
 }
 
+/** Lets the person pick a picture for a marker, a stop or the map; at most `PICTURE_SIDE` pixels. */
 export function pickImage(): Promise<string | null> {
   return new Promise((resolve, reject) => {
     const input = document.createElement("input");
@@ -84,7 +121,7 @@ export function pickImage(): Promise<string | null> {
       if (!file) return resolve(null);
       try {
         if (file.size > MAX_FILE_BYTES) throw new Error("Pictures can be up to 15 MB.");
-        resolve(await shrink(file));
+        resolve(await shrink(file, PICTURE_SIDE));
       } catch (error) {
         reject(error instanceof Error ? error : new Error("This picture can't be read."));
       }
@@ -93,16 +130,13 @@ export function pickImage(): Promise<string | null> {
   });
 }
 
-async function shrink(file: File): Promise<string> {
+async function shrink(file: File, side: number): Promise<string> {
   const source = await createImageBitmap(file).catch(() => { throw new Error("This picture can't be read."); });
-  const scale = Math.min(1, MAX_SIDE / Math.max(source.width, source.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(source.width * scale));
-  canvas.height = Math.max(1, Math.round(source.height * scale));
-  canvas.getContext("2d")!.drawImage(source, 0, 0, canvas.width, canvas.height);
-  source.close();
-  // WebP keeps files small and transparent; browsers that can't write it return PNG.
-  return canvas.toDataURL("image/webp", 0.85);
+  try {
+    return encode(source, side);
+  } finally {
+    source.close();
+  }
 }
 
 // --- Map icons -----------------------------------------------------------------
@@ -300,7 +334,7 @@ export function iconCanvas(name: string): HTMLCanvasElement | null {
   const size = sizeOf(kind, parts);
   if (!size) return null;
   const keys = kind === "combo" ? parts.map((part) => part.split("~")[0]).filter((key) => key !== "-") : kind === "traveler" ? [] : [parts[0]];
-  const ready = keys.every((key) => !urls.has(key) || decoded.has(key));
+  const ready = keys.every((key) => !urls.has(key) || done(key));
   const cached = iconCanvases.get(name);
   if (cached && (cached.complete || !ready)) return cached.canvas;
   const canvas = cached?.canvas ?? document.createElement("canvas");
@@ -309,7 +343,7 @@ export function iconCanvas(name: string): HTMLCanvasElement | null {
   iconCanvases.set(name, { canvas, complete: ready });
   // An arrow is painted once per heading: keep the cache from growing without end.
   if (iconCanvases.size > 600) iconCanvases.delete(iconCanvases.keys().next().value!);
-  if (!ready) keys.forEach((key) => { if (urls.has(key) && !decoded.has(key)) decode(key); });
+  if (!ready) keys.forEach((key) => { if (urls.has(key) && !done(key)) decode(key); });
   return canvas;
 }
 
@@ -355,7 +389,7 @@ export function enableMapImages(map: maplibregl.Map) {
     map.addImage(id, paint(kind, parts, size), { pixelRatio: 2 });
     // Pictures that are still decoding are filled in when ready.
     const keys = kind === "combo" ? parts.map((part) => part.split("~")[0]) : kind === "traveler" ? [] : [parts[0]];
-    const missing = keys.filter((key) => urls.has(key) && !decoded.has(key));
+    const missing = keys.filter((key) => urls.has(key) && !done(key));
     if (missing.length) {
       Promise.all(missing.map(decode)).then(() => {
         if (map.hasImage(id)) map.updateImage(id, paint(kind, parts, size));

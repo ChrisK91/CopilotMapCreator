@@ -1,10 +1,18 @@
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "../fixtures";
-import { closePreview, legMode, loadProject, openPreview, openStop, saveProject, settle } from "../helpers";
+import type { Page } from "@playwright/test";
+import { png } from "../fakes/dem";
+import { closePreview, countPixels, legMode, loadProject, openPreview, openStop, saveProject, settle } from "../helpers";
 
 const dir = (name: string) => { const root = join(fileURLToPath(new URL("../../fixtures/", import.meta.url)), name); return readdirSync(root).sort().map((f) => join(root, f)); };
+
+/** The kind and long side of each picture (data URLs). */
+const kinds = (page: Page, urls: string[]) => page.evaluate((all) => Promise.all(all.map(async (url) => {
+  const { width, height } = await createImageBitmap(await (await fetch(url)).blob());
+  return `${/^data:image\/(\w+)/.exec(url)![1]} ${Math.max(width, height)}`;
+})), urls);
 
 test.describe("a trip from photos, in another time zone", () => {
   test.use({ timezoneId: "America/New_York" });
@@ -52,6 +60,10 @@ test.describe("a trip from photos, in another time zone", () => {
     // More photos are an edit, not another trip: a map picture that shows up in the ending still does.
     const data = await saveProject(page);
     const length = async () => Number(await page.locator(".video-length input").first().inputValue());
+    // The chosen photos and the extra ones as large as they came, not as small as the previews.
+    const added: string[] = data.stops.flatMap((stop: any) => stop.photos);
+    expect(added.length).toBeGreaterThan(3);
+    expect(new Set(await kinds(page, added))).toEqual(new Set(["webp 640"]));
     data.video.outro = 3;
     data.pictures = [{ id: "p", lat: 50, lng: 14, image: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", label: "", size: 1, appearAt: 0 }];
     await loadProject(page, data);
@@ -71,6 +83,52 @@ test.describe("a trip from photos, in another time zone", () => {
     expect(longer).toBeGreaterThan(whole + 3);
     expect(Math.abs((await saveProject(page)).pictures[0].appearAt - (longer - 1))).toBeLessThan(0.2);
   });
+});
+
+test("arrival photos are kept at 1200 px, a marker picture at 256; a still at a late photo has it", async ({ app: page }) => {
+  const colors = ["#808000", "#008080", "#800080", "#804000", "#004080", "#408000", "#ff00ff"];
+  const photos: string[] = await page.evaluate((all) => all.map((color) => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: 1200, height: 900 });
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = color;
+    context.fillRect(0, 0, 1200, 900);
+    return canvas.toDataURL("image/webp", 0.85);
+  }), colors);
+  await loadProject(page, {
+    format: "waypoint-slop-project", version: 3,
+    stops: photos.map((photo, i) => ({ id: `s${i}`, name: `S${i}`, lat: 50, lng: 8 + i, photos: [photo] })),
+    teams: [{ id: "t", name: "T", stopIds: photos.map((_, i) => `s${i}`), legs: photos.slice(1).map(() => ({ mode: "line", duration: 4, autoDuration: false, hold: 3 })) }],
+    video: { intro: 0, outro: 0, quality: 720 },
+  });
+  await openPreview(page);
+  await page.waitForFunction(() => Number((document.querySelector("#scrubber") as HTMLElement).dataset.time) < 8);
+  // Straight to the last photo and save: nothing has decoded it yet, and that takes its time.
+  const download = page.waitForEvent("download");
+  await page.evaluate(() => {
+    const { decode } = HTMLImageElement.prototype;
+    HTMLImageElement.prototype.decode = async function () { await new Promise((done) => setTimeout(done, 2500)); return decode.call(this); };
+    const scrubber = document.querySelector<HTMLInputElement>("#scrubber")!;
+    scrubber.value = "965"; // 40.5 of 42 s
+    scrubber.dispatchEvent(new Event("input", { bubbles: true }));
+    document.querySelector<HTMLButtonElement>("#still-button")!.click();
+  });
+  const still = readFileSync((await (await download).path())!);
+  expect(await countPixels(page, still, "r > 240 && g < 20 && b > 240"), "pixels of the photo").toBeGreaterThan(50_000);
+  await closePreview(page);
+
+  const big = png(2000, 1500, Uint8Array.from({ length: 2000 * 1500 * 3 }, (_, i) => (((i / 3) % 2000) >> 6) * 6 + ((i / 6000) >> 6) * 2));
+  const choose = async (button: string) => {
+    const chooser = page.waitForEvent("filechooser");
+    await page.locator(".stop.is-open").getByRole("button", { name: button }).click();
+    await (await chooser).setFiles({ name: "big.png", mimeType: "image/png", buffer: big });
+  };
+  await openStop(page, 1);
+  await choose("Add photos");
+  await expect(page.locator(".stop.is-open .photo-thumb")).toHaveCount(2);
+  await choose("Use a picture");
+  await expect(page.locator(".stop-badge-image")).toHaveCount(1);
+  const { photos: [, photo], image } = (await saveProject(page)).stops[1];
+  expect(await kinds(page, [photo, image])).toEqual(["webp 1200", "webp 256"]);
 });
 
 test.describe("photos as Android's photo picker hands them over", () => {

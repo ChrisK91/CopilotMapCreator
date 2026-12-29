@@ -42,4 +42,21 @@ describe("project files", () => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
+
+  it("a trip with more pictures than a link holds goes straight to a file, without trying the link", async () => {
+    const project = emptyProject();
+    project.stops = [{ ...createStop("A", 1, 1), photos: [`data:image/webp;base64,${"A".repeat(30_000)}`] }];
+    project.teams[0].stopIds = [project.stops[0].id];
+    store.project = project;
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:x");
+    const compress = vi.fn(function () { throw new Error("not needed"); });
+    vi.stubGlobal("CompressionStream", compress);
+    document.querySelector<HTMLButtonElement>("#share-project")!.click();
+    await vi.waitFor(() => expect(status()).toContain("too big for a link"));
+    expect(click).toHaveBeenCalled();
+    expect(compress).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 });

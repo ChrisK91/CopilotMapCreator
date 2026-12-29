@@ -94,6 +94,12 @@ Each step: `npm run build`, the unit and browser tests of the touched code, a ne
 
 - **Q3.** 1200 px, or 1920 px (sharp for a future full-screen photo, about twice the size)? *Recommended: 1200.*
 
+**Built, with these changes** (details: `docs/areas/editor.md`, Arrival photos)
+- 1200 px. The limit per photo stays 400,000 characters: a photo that would be longer loses quality first, then size.
+- *Trip from photos* shares 45 MB among its photos, so that a long trip's file still opens.
+- An export's warning names a photo that couldn't be decoded.
+- Shared links open over the last trip only once it is kept as a version: a broken link used to delete its photos.
+
 ## Step 5: paste, drop or link
 
 **Then.** An open stop offers **Add photos** (files, as today), **Paste** and **From a link**.

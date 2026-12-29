@@ -27,7 +27,8 @@ export const MAX_PICTURES = 30;
 export const MAX_STOP_PHOTOS = 6;
 export const MAX_TRACK_POINTS = 10000;
 /** Pictures are shrunk before they are stored, so this only rejects broken or hand-made files. */
-const MAX_IMAGE_LENGTH = 400_000;
+/** A picture's data URL has to be shorter (`services/encode.ts` sees to it). */
+export const MAX_IMAGE_LENGTH = 400_000;
 
 const ASPECTS: Aspect[] = ["16:9", "9:16", "1:1", "4:5"];
 const QUALITIES = [720, 1080, 2160];
@@ -764,6 +765,10 @@ export function readProject(data: any): Project {
 }
 
 // --- Helpers used while editing --------------------------------------------
+
+/** Every picture in the project (data URLs), each one once. */
+export const allPictures = ({ stops, teams, pictures }: Pick<Project, "stops" | "teams" | "pictures">): string[] =>
+  [...new Set([...stops.flatMap((stop) => [stop.image, ...stop.photos]), ...teams.map((team) => team.image), ...pictures.map((picture) => picture.image)])].filter((image) => image !== null);
 
 export const stopById = (project: Project, id: string) => project.stops.find((stop) => stop.id === id);
 
