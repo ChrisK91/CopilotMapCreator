@@ -86,25 +86,22 @@ export const imagesReady = () => Promise.all(loading.values()).then(() => undefi
 /** Pictures that couldn't be decoded get another chance (as an export starts: a phone may have been short of memory). */
 export const retryImages = () => failed.clear();
 
-/** Several photos at once, for a stop, as data URLs of at most `PHOTO_SIDE` pixels; at most `max`. */
-export function pickImages(max: number): Promise<string[]> {
-  return new Promise((resolve, reject) => {
+/** Several photos at once, for a stop, as data URLs of at most `PHOTO_SIDE` pixels; at most `max`. `failed` names those that can't be used, and why. */
+export function pickImages(max: number): Promise<{ images: string[]; failed: string[] }> {
+  return new Promise((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = "image/*";
     input.multiple = true;
     input.addEventListener("change", async () => {
       const files = Array.from(input.files ?? []).slice(0, max);
-      try {
-        const images: string[] = [];
-        for (const file of files) {
-          if (file.size > MAX_FILE_BYTES) throw new Error("Pictures can be up to 15 MB.");
-          images.push(await shrink(file, PHOTO_SIDE));
-        }
-        resolve(images);
-      } catch (error) {
-        reject(error instanceof Error ? error : new Error("This picture can't be read."));
+      const images: string[] = [];
+      const failed: string[] = [];
+      for (const file of files) {
+        if (file.size > MAX_FILE_BYTES) failed.push(`${file.name} (over 15 MB)`);
+        else await shrink(file, PHOTO_SIDE).then((image) => images.push(image), () => failed.push(`${file.name} (can't be read)`));
       }
+      resolve({ images, failed });
     });
     input.click();
   });

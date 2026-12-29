@@ -1,11 +1,11 @@
 import { allPictures, lostLooks, readProject, serializeProject } from "../model/project";
+import { tripPrint } from "../model/sameTrip";
 import { notify, store } from "../model/store";
 import type { Project } from "../model/types";
-import { pack } from "../services/blobStore";
 import { $, download, h, setStatus } from "../view/dom";
 import { settle } from "./history";
 import { compress, decompress } from "./links";
-import { saveVersion, tidyVersions } from "./versions";
+import { hasVersion, refreshVersions, saveVersion } from "./versions";
 
 const MAX_PROJECT_BYTES = 50 * 1024 * 1024;
 /** A link's trip, unpacked: nobody makes bigger ones (`MAX_LINK_LENGTH`), so this only stops hostile links. */
@@ -49,29 +49,33 @@ function open(project: Project) {
   notify("load");
 }
 
-/** The trip as text to compare it by: as a file would bring it back, without the ids that reading a file renews and the automatic seconds, which change while the routes arrive. */
-function content(project: Project): string {
-  const data = serializeProject(pack(readProject(serializeProject(project))));
-  for (const team of data.teams) for (const leg of team.legs) if (leg.autoDuration) leg.duration = 0;
-  const ids = new Map([...data.stops, ...data.pictures].map(({ id }, i) => [id, `#${i}`]));
-  return JSON.stringify(data).replace(/"(i[0-9a-z]+)"/g, (quoted, id) => (ids.has(id) ? `"${ids.get(id)}"` : quoted));
+/** The trip of the last shared link opened here (`tripPrint`): as long as nobody edits it, the link still has it. */
+const SHARED_KEY = "waypoint-slop:shared-trip";
+const isShared = (print: string) => { try { return localStorage.getItem(SHARED_KEY) === print; } catch { return false; } };
+
+/** "Before the shared trip: Berlin – Vienna" */
+function versionName({ stops, teams }: Project): string {
+  const own = teams[0].stopIds.map((id) => stops.find((stop) => stop.id === id)).filter((stop) => stop?.showMarker) as Project["stops"];
+  const ends = own.length ? own : stops;
+  return `Before the shared trip: ${[...new Set([ends[0].name, ends.at(-1)!.name])].map((name) => name.slice(0, 40)).join(" – ")}`;
 }
 
-/** Keeps the trip as it is now as a version; when this returns true, it is on disk and nothing changed since. */
-async function keepVersion(): Promise<boolean> {
+/**
+ * Makes sure the trip as it is now isn't lost when another one opens, and says where it is. When this ends well,
+ * nothing changed since. Throws if it can't be kept.
+ */
+async function keepTrip(): Promise<string> {
   let saved: number | undefined;
-  try {
-    for (;;) {
-      settle(); // the last tweak is an undo step of its own
-      const json = projectJson();
-      saved = await saveVersion("Before the shared trip", json, { auto: true, replaces: saved });
-      if (projectJson() === json) break;
+  for (;;) {
+    settle(); // the last tweak is an undo step of its own
+    const json = projectJson();
+    const print = tripPrint(store.project);
+    if (saved === undefined && isShared(print)) return "";
+    if (saved !== undefined || !(await hasVersion(print))) {
+      saved = await saveVersion(versionName(store.project), json, { auto: true, print, replaces: saved });
     }
-  } catch {
-    return false;
+    if (projectJson() === json) return " Your trip is under History & versions.";
   }
-  void tidyVersions().catch(() => {}); // another time
-  return true;
 }
 
 /** The browser can't keep the current trip: true to open the shared one all the same. */
@@ -100,23 +104,36 @@ function askToReplace(): Promise<boolean> {
   });
 }
 
+/** What was lost of the last trip as it was restored: the message about the link must not hide it. */
+let lost = "";
+function say(message: string) {
+  setStatus([message, lost].filter(Boolean).join(" "));
+  lost = "";
+}
+
 /** Opens the trip of a shared link. The current one stays until the new one is read and the old one is kept. */
 async function openShared(hash: string) {
   let shared: ReturnType<typeof read>;
   try {
     shared = read(await decompress(hash.slice(LINK_PREFIX.length), MAX_LINK_TRIP));
   } catch {
-    return setStatus("This link doesn't contain a valid trip. It may have been cut off when it was sent.");
+    return say("This link doesn't contain a valid trip. It may have been cut off when it was sent.");
   }
   const { project, missing } = shared;
   let kept = "";
   if (store.project.stops.length) {
-    if (content(store.project) === content(project)) return setStatus("The shared trip is the one that is open.");
-    if (await keepVersion()) kept = " Your trip is under History & versions.";
-    else if (!(await askToReplace())) return setStatus("Your trip stays open.");
+    if (tripPrint(store.project) === tripPrint(project)) return say("The shared trip is the one that is open.");
+    setStatus("Opening the shared trip…");
+    try {
+      kept = await keepTrip();
+    } catch {
+      if (!(await askToReplace())) return say("Your trip stays open.");
+    }
   }
   open(project);
-  setStatus(`Opened the shared trip.${kept}${missing}`);
+  try { localStorage.setItem(SHARED_KEY, tripPrint(project)); } catch { /* it is kept as a version when the next one opens */ }
+  refreshVersions();
+  say(`Opened the shared trip.${kept}${missing}`);
 }
 
 /** Opens the trip in the address, if there is one, and takes it out of there; one after another. */
@@ -135,8 +152,9 @@ async function openFromLink() {
   }
 }
 
-/** From here on shared links open. Only once the last trip is open and its history is set up: a link must never take its place unseen. */
-export function openFromLinks() {
+/** From here on shared links open. Only once the last trip is open and its history is set up: a link must never take its place unseen. `lostBefore`: what to say about photos the last trip lost. */
+export function openFromLinks(lostBefore = "") {
+  if (location.hash.startsWith(LINK_PREFIX)) lost = lostBefore;
   window.addEventListener("hashchange", openFromLink);
   void openFromLink();
 }

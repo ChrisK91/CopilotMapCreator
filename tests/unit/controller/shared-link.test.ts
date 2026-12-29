@@ -5,11 +5,14 @@ import { fakeLocks, FakeIndexedDB } from "../helpers/fakeBrowser";
 
 const PHOTO = `data:image/jpeg;base64,${"A".repeat(80)}`;
 let idb: FakeIndexedDB;
+/** The app before no longer hears of links. */
+let leave = () => {};
 
 /** The app with a trip of these stops open (the first has a photo), and a way to open links. */
-async function app(stops: string[]) {
+async function app(stops: string[], lost = "", link = "") {
+  leave();
   vi.resetModules();
-  document.body.innerHTML = `<button id="undo-button"></button><button id="redo-button"></button><div id="status"></div>`;
+  document.body.innerHTML = `<button id="undo-button"></button><button id="redo-button"></button><div id="status"></div><details id="menu"><summary></summary></details><button id="history-item"></button><dialog id="history-panel"></dialog>`;
   const model = await import("../../../src/model/project");
   const { store, notify } = await import("../../../src/model/store");
   const { defaultLeg } = await import("../../../src/model/modes");
@@ -25,10 +28,16 @@ async function app(stops: string[]) {
   store.project = project(stops);
   store.project.stops[0]?.photos.push(PHOTO);
   notify("load");
-  files.openFromLinks();
-  const link = async (trip: object) => `#trip=${await compress(JSON.stringify(model.serializeProject(trip as never)))}`;
+  versions.setupVersions();
+  window.location.hash = link;
+  const listen = vi.spyOn(window, "addEventListener");
+  files.openFromLinks(lost);
+  const [, onLink] = listen.mock.calls.find(([type]) => type === "hashchange")!;
+  listen.mockRestore();
+  leave = () => window.removeEventListener("hashchange", onLink as EventListener);
+  const linkTo = async (trip: object) => `#trip=${await compress(JSON.stringify(model.serializeProject(trip as never)))}`;
   const open = (hash: string) => { window.location.hash = hash; window.dispatchEvent(new Event("hashchange")); };
-  return { ...history, ...versions, store, notify, project, link, open, names: () => store.project.stops.map(({ name }) => name) };
+  return { ...history, ...versions, model, store, notify, project, link: linkTo, open, names: () => store.project.stops.map(({ name }) => name) };
 }
 const status = () => document.querySelector("#status")!.textContent ?? "";
 const button = (name: string) => Array.from(document.querySelectorAll<HTMLButtonElement>("#link-dialog button")).find((item) => item.textContent === name)!;
@@ -63,7 +72,7 @@ it("a shared trip opens once the current one is a version with its photos; a lin
   idb.writing = "now"; idb.finish();
   await vi.waitFor(() => expect(a.names()).toEqual(["Theirs", "Other"]));
   expect(status()).toBe("Opened the shared trip. Your trip is under History & versions.");
-  expect(saved()).toMatchObject([{ name: "Before the shared trip", auto: true, trip: { stops: [{ name: "Mine", photos: [PHOTO] }, { name: "Changed" }] } }]);
+  expect(saved()).toMatchObject([{ name: "Before the shared trip: Mine – Changed", auto: true, trip: { stops: [{ name: "Mine", photos: [PHOTO] }, { name: "Changed" }] } }]);
 
   // The same link again: that trip is open already, also when its route set the seconds in the meantime.
   a.store.project.teams[0].legs[0].duration += 3; a.absorb();
@@ -98,18 +107,64 @@ it("a trip that can't be kept as a version is only replaced when the person says
   expect(status()).toBe("Opened the shared trip.");
 });
 
-it("versions the app saved by itself never push out the person's own", async () => {
+it("only trips with edits of their own become versions, and those stay until the person deletes them", async () => {
   const a = await app(["Mine"]);
+  const [one, two] = [await a.link(a.project(["One"])), await a.link(a.project(["Two"]))];
+  const follow = async (link: string, name: string) => { a.open(link); await vi.waitFor(() => expect(a.names()).toEqual([name])); await vi.waitFor(() => expect(window.location.hash).toBe("")); };
+  for (let i = 0; i < 12; i += 1) await follow(i % 2 ? two : one, i % 2 ? "Two" : "One");
+  expect(saved().map(({ name }) => name)).toEqual(["Before the shared trip: Mine"]);
+  // The person's own trip again, as the version has it: it isn't saved twice.
+  a.store.project = a.model.readProject(saved()[0].trip); a.notify("load");
+  await follow(one, "One");
+  expect(idb.versions.size).toBe(1);
+  expect(status()).toContain("Your trip is under History & versions.");
+  // Edited shared trips are work.
+  for (let i = 0; i < 12; i += 1) {
+    a.store.project.stops[0].label = `Edit ${i}`; a.notify("stops");
+    await follow(i % 2 ? one : two, i % 2 ? "One" : "Two");
+  }
+  await a.tidyVersions();
+  expect(idb.versions.size).toBe(13);
+  expect(saved()[0].trip.stops).toMatchObject([{ name: "Mine", photos: [PHOTO] }]);
   await a.saveVersion("By hand", "{}");
-  for (let i = 0; i < 35; i += 1) await a.saveVersion(`Auto ${i}`, "{}", { auto: true });
+  for (let i = 0; i < 30; i += 1) await a.saveVersion(`Version ${i}`, "{}");
   await a.tidyVersions();
   const list = await a.listVersions();
-  expect(list.map(({ name }) => name)).toEqual([...Array.from({ length: 10 }, (_, i) => `Auto ${34 - i}`), "By hand"]);
+  expect(list).toHaveLength(43);
+  expect(list.map(({ name }) => name)).not.toContain("By hand");
   expect(list[0]).not.toHaveProperty("json");
-  for (let i = 0; i < 30; i += 1) await a.saveVersion(`Mine ${i}`, "{}");
-  await a.tidyVersions();
-  const after = (await a.listVersions()).map(({ name }) => name);
-  expect(after).toHaveLength(40);
-  expect(after).not.toContain("By hand");
-  expect(after).toContain("Auto 25");
+});
+
+it("History & versions shows the new version when it is open already, and keeps the name being typed", async () => {
+  const a = await app(["Mine"]);
+  document.querySelector<HTMLButtonElement>("#history-item")!.click();
+  const dialog = document.querySelector("#history-panel")!;
+  await vi.waitFor(() => expect(dialog.querySelector("input")).toBeTruthy());
+  dialog.querySelector("input")!.value = "My na";
+  a.open(await a.link(a.project(["Theirs"])));
+  await vi.waitFor(() => expect(dialog.querySelector(".version-list")!.textContent).toContain("Before the shared trip: Mine"));
+  expect(dialog.querySelector("input")!.value).toBe("My na");
+});
+
+it("storage that opens but never answers ends in the question, not in waiting", async () => {
+  vi.useFakeTimers();
+  const a = await app(["Mine"]);
+  idb.writing = "hold";
+  a.open(await a.link(a.project(["Theirs"])));
+  await vi.waitFor(() => expect(status()).toBe("Opening the shared trip…"));
+  await vi.advanceTimersByTimeAsync(20_000);
+  await vi.waitFor(() => expect(button("Keep my trip")).toBeTruthy());
+  expect(a.names()).toEqual(["Mine"]);
+  button("Keep my trip").click();
+  vi.useRealTimers();
+});
+
+it("what the last trip lost is still said when a link opens over it", async () => {
+  const first = await app([]);
+  const link = await first.link(first.project(["Theirs"]));
+  const lost = "Your last trip was restored, but 2 photos are gone from this browser.";
+  await app(["Mine"], lost, link);
+  await vi.waitFor(() => expect(status()).toBe(`Opened the shared trip. Your trip is under History & versions. ${lost}`));
+  await app(["Mine"], lost, "#trip=broken");
+  await vi.waitFor(() => expect(status()).toMatch(/valid trip.*2 photos are gone/));
 });

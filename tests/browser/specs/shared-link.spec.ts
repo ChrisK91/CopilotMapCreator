@@ -31,7 +31,7 @@ async function openVersion(page: Page) {
   await page.click("#history-item");
   const version = page.locator("#history-panel .version-list li");
   await expect(version).toHaveCount(1);
-  await expect(version).toContainText("Before the shared trip");
+  await expect(version).toContainText("Before the shared trip: Mine – Too");
   await version.getByRole("button", { name: "Open", exact: true }).click();
   await expect(page.locator("#history-panel")).toBeHidden();
   await settle(page);
@@ -64,5 +64,6 @@ test("a shared trip leaves the last one as a version with its photo", async ({ a
   expect(page.url()).not.toContain("#");
   await page.click("#menu summary");
   await page.click("#history-item");
-  await expect(page.locator("#history-panel .version-list li")).toHaveCount(2);
+  // That trip is a version already: it isn't kept twice.
+  await expect(page.locator("#history-panel .version-list li")).toHaveCount(1);
 });

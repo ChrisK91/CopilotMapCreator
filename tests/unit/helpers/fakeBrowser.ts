@@ -75,7 +75,7 @@ export class FakeIndexedDB {
     const again = (request: any, answer: () => unknown) => { steps.push(() => { request.result = answer(); request.onsuccess?.(); }); };
     const ask = (answer: () => unknown) => { const request: any = {}; again(request, answer); return request; };
     const store = methods(ask, changes, again);
-    const transaction: any = { error: null, objectStore: () => store };
+    const transaction: any = { error: null, objectStore: () => store, abort: () => { changes.length = 0; } };
     void Promise.resolve().then(() => {
       while (steps.length) steps.shift()!();
       const end = (ok: boolean) => {

@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { deflateRawSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "../fixtures";
 import type { Page } from "@playwright/test";
@@ -129,6 +130,73 @@ test("arrival photos are kept at 1200 px, a marker picture at 256; a still at a 
   await expect(page.locator(".stop-badge-image")).toHaveCount(1);
   const { photos: [, photo], image } = (await saveProject(page)).stops[1];
   expect(await kinds(page, [photo, image])).toEqual(["webp 1200", "webp 256"]);
+});
+
+test("photos on their way to a stop survive an Undo, stay out of a shared trip, and a broken one doesn't stop the others", async ({ app: page }) => {
+  const trip = (names: string[]) => ({
+    format: "waypoint-slop-project", version: 3,
+    stops: names.map((name, i) => ({ id: name, name, lat: 50 + i, lng: 10 + i, photos: [] })),
+    teams: [{ id: "t", name: "T", stopIds: names, legs: names.slice(1).map(() => ({ mode: "line" })) }],
+  });
+  const link = `#trip=${deflateRawSync(JSON.stringify(trip(["Theirs", "Other"]))).toString("base64url")}`;
+  // Reading a picture takes until `window.go()`.
+  await page.evaluate(() => {
+    const read = window.createImageBitmap.bind(window);
+    let wait = Promise.resolve();
+    Object.assign(window, { hold: () => { wait = new Promise((go) => Object.assign(window, { go })); } });
+    window.createImageBitmap = (async (file: Blob) => { const data = await file.arrayBuffer(); await wait; return read(new Blob([data])); }) as never;
+  });
+  const hold = () => page.evaluate("window.hold()");
+  const go = () => page.evaluate("window.go()");
+  const good = readFileSync(dir("photos").find((file) => file.endsWith("berlin1.jpg"))!);
+  const add = async (...files: string[]) => {
+    const chooser = page.waitForEvent("filechooser");
+    await page.locator(".stop.is-open").getByRole("button", { name: "Add photos" }).click();
+    await (await chooser).setFiles(files.map((name) => ({ name, mimeType: "image/jpeg", buffer: name === "bad.jpg" ? Buffer.from("no picture") : good })));
+  };
+  const status = page.locator("#status");
+  const photos = async () => (await saveProject(page)).stops.map((stop: any) => `${stop.name} ${stop.photos.length}`);
+  await loadProject(page, trip(["Mine", "Too"]));
+  await page.click("#menu summary");
+  await page.locator("#photos-switch").check();
+  await page.keyboard.press("Escape");
+  await openStop(page, 1);
+  await add("one.jpg", "bad.jpg", "two.jpg");
+  await expect(status).toContainText("Not added: bad.jpg (can't be read).");
+  expect(await photos()).toEqual(["Mine 0", "Too 2"]);
+
+  // An Undo in between makes new stops of all: the photo finds its own.
+  await openStop(page, 1);
+  await hold();
+  await add("late.jpg");
+  await page.click("#undo-button");
+  await go();
+  await expect.poll(photos).toEqual(["Mine 0", "Too 1"]);
+
+  // A shared trip in between: the photo isn't for that one.
+  await openStop(page, 1);
+  await hold();
+  await add("late.jpg");
+  await page.evaluate((hash) => { location.hash = hash; }, link);
+  await expect(page.locator(".stop-name").first()).toHaveValue("Theirs");
+  await go();
+  await expect(status).toContainText("they weren't added");
+  expect(await photos()).toEqual(["Theirs 0", "Other 0"]);
+
+  // The same for the places of a trip from photos.
+  const chooser = page.waitForEvent("filechooser");
+  await page.click("#menu summary");
+  await page.click("#photos-item");
+  await (await chooser).setFiles(dir("photos").filter((file) => file.endsWith(".jpg")));
+  await page.locator("#photos-panel[open]").waitFor({ timeout: 15000 });
+  await page.waitForFunction("!document.querySelector('#photos-panel .is-loading')");
+  await hold();
+  await page.locator("#photos-panel button", { hasText: "Add 3 stops" }).click();
+  await page.evaluate((hash) => { location.hash = hash; }, `#trip=${deflateRawSync(JSON.stringify(trip(["Third", "Trip"]))).toString("base64url")}`);
+  await expect(page.locator(".stop-name").first()).toHaveValue("Third");
+  await go();
+  await expect(status).toContainText("weren't added");
+  expect(await photos()).toEqual(["Third 0", "Trip 0"]);
 });
 
 test.describe("photos as Android's photo picker hands them over", () => {

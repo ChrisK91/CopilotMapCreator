@@ -330,12 +330,31 @@ async function importTrips(files: File[]) {
   notify("route");
 }
 
-async function choosePicture(apply: (image: string) => void) {
+/** Goes up when another trip is opened: what was meant for the one before must not land in it. */
+let opens = 0;
+
+/** Finds this stop again after a wait: an undo makes new stops of all. Null when it is gone, or another trip is open. */
+function keepStop(stop: Stop): () => Stop | null {
+  const began = opens;
+  const at = project().stops.indexOf(stop);
+  return () => {
+    const { stops } = project();
+    if (stops.includes(stop)) return stop;
+    if (opens !== began) return null;
+    const here = stops.filter(({ lat, lng }) => lat === stop.lat && lng === stop.lng);
+    if (here.length === 1) return here[0];
+    // Visited twice, or the undo moved it.
+    return stops[at] && (here.includes(stops[at]) || (!here.length && stops[at].name === stop.name)) ? stops[at] : null;
+  };
+}
+
+/** `apply` returns false when what the picture was for isn't there any more. */
+async function choosePicture(apply: (image: string) => boolean) {
   try {
     const image = await pickImage();
     if (!image) return;
-    apply(image);
-    notify("stops");
+    if (apply(image)) notify("stops");
+    else setStatus("The trip changed while the picture was being read, so it wasn't added. Choose it again.");
   } catch (error) {
     setStatus((error as Error).message);
   }
@@ -1038,15 +1057,20 @@ export function setupEditor() {
       return { from: name(run.first), to: name(run.last + 1), endsAtBend: index < run.last };
     },
     async choosePhoto(stop) {
-      try {
-        const room = MAX_STOP_PHOTOS - stop.photos.length;
-        const images = await pickImages(room);
-        if (!images.length) return;
-        stop.photos.push(...images.slice(0, room));
-        photosChanged(stop);
-      } catch (error) {
-        setStatus((error as Error).message);
+      const again = keepStop(stop);
+      const { images, failed } = await pickImages(MAX_STOP_PHOTOS - stop.photos.length);
+      const now = again();
+      if (!now) {
+        if (images.length || failed.length) setStatus(`The trip changed while the photos were being read, and ${stop.name} isn't in it any more: they weren't added.`);
+        return;
       }
+      const room = MAX_STOP_PHOTOS - now.photos.length;
+      if (images.length > room) failed.push(`${images.length - room} more (a stop can have ${MAX_STOP_PHOTOS})`);
+      if (images.length && room > 0) {
+        now.photos.push(...images.slice(0, room));
+        photosChanged(now);
+      }
+      if (failed.length) addStatus(`Not added: ${failed.join(", ")}.`);
     },
     removePhoto(stop, k) {
       stop.photos.splice(k, 1);
@@ -1058,7 +1082,14 @@ export function setupEditor() {
     followsAll: () => project().teams.length > 1 && !project().teams.some((team) => team.id === project().video.follow),
     markerTeam: () => ({ team: activeTeam(), multi: project().teams.length > 1 }),
     markerOf: (leg, team = activeTeam()) => markerSettings(project().video, leg, team),
-    chooseStopImage: (stop) => choosePicture((image) => { stop.image = image; }),
+    chooseStopImage: (stop) => {
+      const again = keepStop(stop);
+      return choosePicture((image) => {
+        const now = again();
+        if (now) now.image = image;
+        return now !== null;
+      });
+    },
     setMode(index: number, mode: LegMode) {
       changeMode(activeTeam().legs[index], mode);
       syncRunAndShared(index);
@@ -1316,7 +1347,15 @@ export function setupEditor() {
       notify("route");
     },
     changed: (redraw) => notify(redraw ? "stops" : "look"),
-    chooseImage: (team) => choosePicture((image) => { team.image = image; team.imageCrop = { zoom: 1, x: 0, y: 0 }; }),
+    chooseImage: (team) => {
+      const began = opens;
+      return choosePicture((image) => {
+        // (Teams keep their ids across an undo.)
+        const now = opens === began ? project().teams.find(({ id }) => id === team.id) : undefined;
+        if (now) Object.assign(now, { image, imageCrop: { zoom: 1, x: 0, y: 0 } });
+        return now !== undefined;
+      });
+    },
     markerOf: (leg, team = activeTeam()) => markerSettings(project().video, leg, team),
     openTiming() {
       $("#tab-video").click();
@@ -1332,10 +1371,13 @@ export function setupEditor() {
         setStatus(`A trip can have up to ${MAX_PICTURES} pictures.`);
         return;
       }
-      choosePicture((image) => {
+      const began = opens;
+      void choosePicture((image) => {
+        if (opens !== began) return false;
         const [lat, lng] = editorMap.center();
         project().pictures.push({ id: newId(), lat, lng, image, label: "", size: 1, appearAt: 0 });
         setStatus("Picture added in the middle of the map. Switch on Edit to drag it into place.");
+        return true;
       });
     },
     remove: (index) => {
@@ -1945,6 +1987,7 @@ export function setupEditor() {
   // Each team's runs as last seen: camera stops follow their run when a bend point is shown or hidden.
   const runsSeen = new Map<string, { first: number; last: number }[]>();
   onChange((change) => {
+    if (change === "load") opens += 1;
     // A leg into a bend point has no pause or camera step of its own (they belong to the end of the leg).
     if (change === "route" || change === "stops" || change === "load") tidyRuns(project());
     // Part cuts and section names follow the stops: not on a bend point (it would split a joined leg), none on a stop that is gone.

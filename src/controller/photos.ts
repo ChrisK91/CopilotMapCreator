@@ -110,6 +110,8 @@ export function setupPhotos(handlers: PhotoHandlers) {
     const room = MAX_STOPS - store.project.stops.length;
     const groups = groupPhotos(photos).slice(0, Math.max(1, room));
     const days = new Set(photos.map((photo) => dayOf(photo.local))).size;
+    // Another one opens over the dialog, or while the photos are made ready, with a shared link: they aren't for that one.
+    const trip = store.project;
     const state: ReviewState = {
       stops: groups.map((stop, i) => ({
         stop, chosen: !stop.passing, name: `Place ${i + 1}`, renamed: false,
@@ -143,7 +145,9 @@ export function setupPhotos(handlers: PhotoHandlers) {
           dialog.close();
           setBusy("photos", "Adding stops…");
           try {
-            handlers.apply(await plan(state, photos, (done, all) => setBusy("photos", `Preparing photos ${done}/${all}…`)));
+            const planned = await plan(state, photos, (done, all) => setBusy("photos", `Preparing photos ${done}/${all}…`));
+            if (store.project === trip) handlers.apply(planned);
+            else setStatus("The trip changed while the photos were being prepared, so they weren't added. Choose them again from the ⋯ menu.");
           } finally {
             setBusy("photos", "");
           }

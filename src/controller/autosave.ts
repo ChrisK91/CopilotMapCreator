@@ -106,10 +106,10 @@ function needed(): Set<string> | null {
   }
 }
 
-/** The trip to go on with, if any, and what to say about it. */
-export interface LastTrip { project: Project | null; say(): void }
+/** The trip to go on with, if any, what to say about it, and a sentence on what of it is gone ("" for nothing). */
+export interface LastTrip { project: Project | null; lost: string; say(): void }
 
-const nothing: LastTrip = { project: null, say() {} };
+const nothing: LastTrip = { project: null, lost: "", say() {} };
 
 /** A damaged save of this visit, in case the browser had no room for the copy. */
 let damaged: string | null = null;
@@ -162,6 +162,7 @@ function opened(project: Project, photos = 0, tracks = 0): LastTrip {
   const lost = [...count(photos, "photo", "photos"), ...count(tracks, "GPX track", "GPX tracks")].join(" and ");
   return {
     project,
+    lost: lost && `Your last trip was restored, but ${lost} ${photos + tracks === 1 ? "is" : "are"} gone from this browser.`,
     say: () => setStatus(lost
       ? `Welcome back! Your last trip is restored, but ${lost} ${photos + tracks === 1 ? "is" : "are"} gone from this browser. Add ${photos + tracks === 1 ? "it" : "them"} again.`
       : "Welcome back! Your last trip is restored. Start over from the ⋯ menu."),

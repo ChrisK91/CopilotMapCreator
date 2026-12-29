@@ -43,5 +43,5 @@ function start(last: LastTrip) {
   }
   notify("load");
   offerRescue();
-  openFromLinks();
+  openFromLinks(last.lost);
 }
