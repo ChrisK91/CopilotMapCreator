@@ -270,6 +270,12 @@
       "layer": "unit",
       "file": "tests/unit/view/map-style.test.ts",
       "title": "the light of the hill shading stays on the ground"
+    },
+    {
+      "pitfall": "A shared link emptied the autosave and deleted the last trip's photos",
+      "layer": "browser",
+      "file": "tests/browser/specs/shared-link.spec.ts",
+      "title": "a broken link leaves the trip and its photo, also after a reload"
     }
   ]
 }

@@ -1,7 +1,11 @@
 import { lostLooks, readProject, serializeProject } from "../model/project";
 import { notify, store } from "../model/store";
-import { $, download, setStatus } from "../view/dom";
+import type { Project } from "../model/types";
+import { pack } from "../services/blobStore";
+import { $, download, h, setStatus } from "../view/dom";
+import { settle } from "./history";
 import { compress, decompress } from "./links";
+import { saveVersion, tidyVersions } from "./versions";
 
 const MAX_PROJECT_BYTES = 50 * 1024 * 1024;
 /** A link's trip, unpacked: nobody makes bigger ones (`MAX_LINK_LENGTH`), so this only stops hostile links. */
@@ -28,26 +32,110 @@ async function shareLink(): Promise<string> {
 /** A warning for a file this app would refuse to open again, "" for any other. */
 const tooBig = (file: File) => (file.size > MAX_PROJECT_BYTES ? ` But at ${Math.ceil(file.size / 1024 / 1024)} MB it is too big to open here again (50 MB at most): take out some photos and save it once more.` : "");
 
-/** Reads and opens a project; returns what of it was missing, for the message ("" for nothing). */
-function open(json: string): string {
+/** Reads a project without opening it, and what of it is missing, for the message ("" for nothing). Throws if it isn't one. */
+function read(json: string): { project: Project; missing: string } {
   const data = JSON.parse(json);
-  store.project = readProject(data);
-  store.activeTeam = 0;
-  const lost = lostLooks(data, store.project);
-  notify("load");
-  return lost ? ` ${lost === 1 ? "One map look is" : `${lost} map looks are`} missing in it: the video's look shows there.` : "";
+  const project = readProject(data);
+  const lost = lostLooks(data, project);
+  return { project, missing: lost ? ` ${lost === 1 ? "One map look is" : `${lost} map looks are`} missing in it: the video's look shows there.` : "" };
 }
 
-/** Opens a project from a shared link, then removes it from the address bar. */
-async function openFromLink() {
-  if (!location.hash.startsWith(LINK_PREFIX)) return;
+function open(project: Project) {
+  store.project = project;
+  store.activeTeam = 0;
+  notify("load");
+}
+
+/** The trip as text to compare it by: as a file would bring it back, without the ids that reading a file renews and the automatic seconds, which change while the routes arrive. */
+function content(project: Project): string {
+  const data = serializeProject(pack(readProject(serializeProject(project))));
+  for (const team of data.teams) for (const leg of team.legs) if (leg.autoDuration) leg.duration = 0;
+  const ids = new Map([...data.stops, ...data.pictures].map(({ id }, i) => [id, `#${i}`]));
+  return JSON.stringify(data).replace(/"(i[0-9a-z]+)"/g, (quoted, id) => (ids.has(id) ? `"${ids.get(id)}"` : quoted));
+}
+
+/** Keeps the trip as it is now as a version; when this returns true, it is on disk and nothing changed since. */
+async function keepVersion(): Promise<boolean> {
+  let saved: number | undefined;
   try {
-    const missing = open(await decompress(location.hash.slice(LINK_PREFIX.length), MAX_LINK_TRIP));
-    setStatus(`Opened the shared trip.${missing}`);
+    for (;;) {
+      settle(); // the last tweak is an undo step of its own
+      const json = projectJson();
+      saved = await saveVersion("Before the shared trip", json, { auto: true, replaces: saved });
+      if (projectJson() === json) break;
+    }
   } catch {
-    setStatus("This link doesn't contain a valid trip. It may have been cut off when it was sent.");
+    return false;
   }
-  history.replaceState(null, "", location.pathname + location.search);
+  void tidyVersions().catch(() => {}); // another time
+  return true;
+}
+
+/** The browser can't keep the current trip: true to open the shared one all the same. */
+function askToReplace(): Promise<boolean> {
+  return new Promise((resolve) => {
+    let replace = false;
+    const saved = h("p", { class: "hint", role: "status" });
+    const answer = h("button", { type: "button", class: "button button-ghost", on: { click: () => { replace = true; dialog.close(); } } }, "Open the shared trip anyway");
+    const saveFile = () => {
+      const file = projectFile();
+      download(file, file.name);
+      // It stays open: only the person can see whether the file arrived.
+      saved.textContent = `Saved as ${file.name}.${tooBig(file) || " Check that the file is there before you go on."}`;
+      answer.textContent = "Open the shared trip";
+    };
+    const dialog = h("dialog", { class: "shortcuts", id: "link-dialog", "aria-labelledby": "link-title", on: { close: () => { dialog.remove(); resolve(replace); } } },
+      h("div", { class: "dialog-head" }, h("h2", { id: "link-title" }, "Replace your trip?")),
+      h("p", {}, "The shared trip would take the place of yours, and this browser can't keep yours as a version."),
+      saved,
+      h("div", { class: "plan-footer" },
+        answer,
+        h("button", { type: "button", class: "button button-ghost", on: { click: saveFile } }, "Save my trip as a file"),
+        h("button", { type: "button", class: "button button-primary", autofocus: true, on: { click: () => dialog.close() } }, "Keep my trip")));
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+}
+
+/** Opens the trip of a shared link. The current one stays until the new one is read and the old one is kept. */
+async function openShared(hash: string) {
+  let shared: ReturnType<typeof read>;
+  try {
+    shared = read(await decompress(hash.slice(LINK_PREFIX.length), MAX_LINK_TRIP));
+  } catch {
+    return setStatus("This link doesn't contain a valid trip. It may have been cut off when it was sent.");
+  }
+  const { project, missing } = shared;
+  let kept = "";
+  if (store.project.stops.length) {
+    if (content(store.project) === content(project)) return setStatus("The shared trip is the one that is open.");
+    if (await keepVersion()) kept = " Your trip is under History & versions.";
+    else if (!(await askToReplace())) return setStatus("Your trip stays open.");
+  }
+  open(project);
+  setStatus(`Opened the shared trip.${kept}${missing}`);
+}
+
+/** Opens the trip in the address, if there is one, and takes it out of there; one after another. */
+let opening = false;
+async function openFromLink() {
+  if (opening) return; // the one under way looks again when it is done
+  opening = true;
+  try {
+    while (location.hash.startsWith(LINK_PREFIX)) {
+      const { hash } = location;
+      await openShared(hash);
+      if (location.hash === hash) history.replaceState(null, "", location.pathname + location.search);
+    }
+  } finally {
+    opening = false;
+  }
+}
+
+/** From here on shared links open. Only once the last trip is open and its history is set up: a link must never take its place unseen. */
+export function openFromLinks() {
+  window.addEventListener("hashchange", openFromLink);
+  void openFromLink();
 }
 
 /** Shares a link to the trip; falls back to a file for big projects, and to copying or saving where sharing is missing. */
@@ -86,7 +174,8 @@ export function setupFiles() {
     if (!file) return;
     try {
       if (file.size > MAX_PROJECT_BYTES) throw new Error("Project files can be up to 50 MB.");
-      const missing = open(await file.text());
+      const { project, missing } = read(await file.text());
+      open(project);
       setStatus(`Opened ${file.name}.${missing}`);
     } catch (error) {
       setStatus(error instanceof SyntaxError ? "This file is not valid JSON." : (error as Error).message);
@@ -95,6 +184,4 @@ export function setupFiles() {
 
   $("#share-project").addEventListener("click", share);
   $("#share-item").addEventListener("click", share);
-  openFromLink();
-  window.addEventListener("hashchange", openFromLink);
 }

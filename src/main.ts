@@ -4,7 +4,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { claimSaves, lastTrip, offerRescue, type LastTrip } from "./controller/autosave";
 import { setupChrome } from "./controller/chrome";
 import { setupEditor } from "./controller/editor";
-import { setupFiles } from "./controller/files";
+import { openFromLinks, setupFiles } from "./controller/files";
 import { setupHistory } from "./controller/history";
 import { setupVersions } from "./controller/versions";
 import { setupPlayer } from "./controller/player";
@@ -21,21 +21,21 @@ maplibregl.addProtocol(CONTOUR_SCHEME, contourTile);
 fillIcons();
 setupChrome();
 
-// Pick up where the last visit ended (a shared link wins; it loads itself). Everything that edits or saves starts
-// only once the last trip is there with its pictures and tracks: an earlier save would lose them.
+// Pick up where the last visit ended. Everything that edits or saves starts only once the last trip is there with its
+// pictures and tracks: an earlier save would lose them. Also with a shared link, which opens over it afterwards.
 claimSaves();
-const last = location.hash.startsWith("#trip=") ? null : lastTrip();
+const last = lastTrip();
 if (last instanceof Promise) void last.then(start);
 else start(last);
 
-function start(last: LastTrip | null) {
+function start(last: LastTrip) {
   setupEditor();
   setupPlayer();
   setupFiles();
   setupHistory();
   setupVersions();
-  last?.say();
-  if (last?.project?.stops.length) {
+  last.say();
+  if (last.project?.stops.length) {
     store.project = last.project;
   } else if (isPhone()) {
     // Phones often fail to export 1080p, so new trips start at 720p there.
@@ -43,4 +43,5 @@ function start(last: LastTrip | null) {
   }
   notify("load");
   offerRescue();
+  openFromLinks();
 }

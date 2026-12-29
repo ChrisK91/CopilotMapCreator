@@ -30,7 +30,9 @@ test("batching, share link, teams, ride along, meet, delete, follow, still, auto
   const other = await context.newPage();
   await other.goto(link);
   await other.waitForFunction("document.querySelectorAll('.stop').length === 5", undefined, { timeout: 8000 });
-  expect(other.url()).not.toContain("#trip=");
+  // (The browser's last trip is this one too: the link brings the same, so nothing is replaced.)
+  await expect(other.locator("#status")).toContainText("The shared trip is the one that is open.");
+  await expect.poll(() => other.url()).not.toContain("#trip=");
   await expect(other.locator(".stop-name").nth(4)).toHaveValue("S4");
   await other.close();
 
