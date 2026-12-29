@@ -103,11 +103,7 @@ Each undo step carries a label from `describeChange` ("Added a stop", "Changed a
 - **Opening** (`lastTrip`): a save without references opens at once. Otherwise the editor starts only once the values are read (6 s at most). If they can't be read, a dialog asks *Try again* or *Open without them*. Values that are gone are counted in the status line. A damaged save is moved to `waypoint-slop:rescue`; a dialog (`offerRescue`) offers it as a file, with its photos and tracks, on each visit until it is saved or deleted.
 - **Cleaning up:** each tab keeps a shared Web Lock while it is open. A starting tab that is alone first removes the values no save refers to.
 - **Shared links** (`openFromLinks` in `controller/files.ts`) open over the last trip, never instead of it: the link is read first (a broken one only gets a message), then the current trip is saved whole as the version "Before the shared trip", and only when that is on disk the shared one opens. A trip that is the same as the open one (compared without the ids that reading renews and the automatic seconds, which change while routes arrive) changes nothing. If the version can't be saved, a dialog offers *Save my trip as a file*, *Open the shared trip anyway* and *Keep my trip*. One link at a time.
-<<<<<<< Updated upstream
-- **Files** open up to 50 MB; saving a bigger one says that the app can't open it again.
-=======
 - **Files** open up to 50 MB; saving a bigger one says that the app can't open it again. *Share* goes straight to a file when the pictures alone are longer than a link may be.
->>>>>>> Stashed changes
 
 ### Reordering stops
 
