@@ -3,7 +3,9 @@ import { notify, store } from "../model/store";
 import { $, download, setStatus } from "../view/dom";
 import { compress, decompress } from "./links";
 
-const MAX_PROJECT_BYTES = 5 * 1024 * 1024;
+const MAX_PROJECT_BYTES = 50 * 1024 * 1024;
+/** A link's trip, unpacked: nobody makes bigger ones (`MAX_LINK_LENGTH`), so this only stops hostile links. */
+const MAX_LINK_TRIP = 5 * 1024 * 1024;
 /** Longer links get cut off by some messengers; bigger projects (long GPX tracks) are shared as a file. */
 const MAX_LINK_LENGTH = 30000;
 const LINK_PREFIX = "#trip=";
@@ -23,6 +25,9 @@ async function shareLink(): Promise<string> {
   return `${location.origin}${location.pathname}${LINK_PREFIX}${await compress(projectJson())}`;
 }
 
+/** A warning for a file this app would refuse to open again, "" for any other. */
+const tooBig = (file: File) => (file.size > MAX_PROJECT_BYTES ? ` But at ${Math.ceil(file.size / 1024 / 1024)} MB it is too big to open here again (50 MB at most): take out some photos and save it once more.` : "");
+
 /** Reads and opens a project; returns what of it was missing, for the message ("" for nothing). */
 function open(json: string): string {
   const data = JSON.parse(json);
@@ -37,7 +42,7 @@ function open(json: string): string {
 async function openFromLink() {
   if (!location.hash.startsWith(LINK_PREFIX)) return;
   try {
-    const missing = open(await decompress(location.hash.slice(LINK_PREFIX.length), MAX_PROJECT_BYTES));
+    const missing = open(await decompress(location.hash.slice(LINK_PREFIX.length), MAX_LINK_TRIP));
     setStatus(`Opened the shared trip.${missing}`);
   } catch {
     setStatus("This link doesn't contain a valid trip. It may have been cut off when it was sent.");
@@ -58,7 +63,7 @@ async function share() {
     const file = projectFile("text/plain");
     if (navigator.canShare?.({ files: [file] })) return await navigator.share({ files: [file], title: "Waypoint trip" });
     download(projectFile(), file.name);
-    setStatus("This trip is too big for a link, so it was saved as a file. Send that file instead.");
+    setStatus(`This trip is too big for a link, so it was saved as a file. Send that file instead.${tooBig(file)}`);
   } catch (error) {
     if ((error as Error).name === "AbortError") return;
     download(projectFile(), projectFile().name);
@@ -72,7 +77,7 @@ export function setupFiles() {
   $("#save-project").addEventListener("click", () => {
     const file = projectFile();
     download(file, file.name);
-    setStatus("Project saved as JSON. Open it again any time.");
+    setStatus(tooBig(file) ? `Project saved as JSON.${tooBig(file)}` : "Project saved as JSON. Open it again any time.");
   });
   $("#open-project").addEventListener("click", () => input.click());
   input.addEventListener("change", async () => {
@@ -80,7 +85,7 @@ export function setupFiles() {
     input.value = "";
     if (!file) return;
     try {
-      if (file.size > MAX_PROJECT_BYTES) throw new Error("Project files can be up to 5 MB.");
+      if (file.size > MAX_PROJECT_BYTES) throw new Error("Project files can be up to 50 MB.");
       const missing = open(await file.text());
       setStatus(`Opened ${file.name}.${missing}`);
     } catch (error) {

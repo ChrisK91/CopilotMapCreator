@@ -52,7 +52,7 @@ Each step: `npm run build`, the unit and browser tests of the touched code, a ne
 - Two ends in the same village give the same name: number them.
 - A file with no type and no times stays without an activity, and the card says nothing instead of "by gpx".
 
-## Step 3: photos and tracks stored once
+## Step 3: photos and tracks stored once (built)
 
 **Why.** Photos are text inside the project. The autosave keeps the project in about 5 MB of browser storage, and undo keeps up to 80 full copies. At 1200 px a photo is roughly 150–400 KB as text (estimate), so a few dozen would break both.
 
@@ -68,6 +68,14 @@ Each step: `npm run build`, the unit and browser tests of the touched code, a ne
 
 **GPX tracks too.** A ride keeps up to 2,000 points, roughly 45 KB of text. About 100 rides would fill the autosave without any photo, so tracks are stored once the same way (estimate).
 
+**Built, with these changes** (details: `docs/areas/editor.md`, Undo history and versions)
+- A picture or track is replaced by a reference in the autosave only once it is stored for sure; until then it stays in the save.
+- A save with references has a key of its own, so an older version of the app never reads one.
+- A new module and database (`services/blobStore.ts`) instead of the route cache's; the autosave moved to `controller/autosave.ts`.
+- If photos can't be read at start, the app asks (*Try again* or *Open without them*) instead of going on without them.
+- Unused pictures are removed only by a tab that is alone (Web Lock), not after a day.
+- Project files up to 50 MB open now (planned for step 4), so that the app can open what it saves.
+
 ## Step 4: sharper photos
 
 **Then.** Stop photos are kept at 1200 px on the long side instead of 256. Markers and pictures on the map stay small.
@@ -75,7 +83,7 @@ Each step: `npm run build`, the unit and browser tests of the touched code, a ne
 **How**
 - `shrink` (`view/images.ts`) and `photoPreview` (`services/photos.ts`).
 - Where the browser can't write WebP, use JPEG; today it falls back to PNG, which would be several MB.
-- Higher limits: per photo in `model/project.ts`, and project files from 5 MB to 50 MB (`controller/files.ts`).
+- Higher limit per photo in `model/project.ts` (project files up to 50 MB came with step 3).
 - Decode only the photos near the current moment and drop old ones. Today every photo of the trip is decoded at once, too much for a phone at this size.
 
 **Watch out**

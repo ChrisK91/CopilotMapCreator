@@ -20,6 +20,7 @@ The editing side of the app: stops and legs in the list, bend points and runs, t
 - **Getting started:** the four steps to a video (Route, Map style, Video, Preview) are numbered badges until the first export; they can be switched off and back on in the ⋯ menu.
 - **The ⋯ menu** groups *Trip* (new, open, save, share, History & versions, trip from photos), *Extras* (Teams, Arrival photos, Steps to a video) and *Appearance*.
 - **History & versions** lists undo steps and keeps named versions.
+- **The last trip comes back** on the next visit, with its photos and GPX tracks; if they can't be read, the app asks before it goes on without them.
 - **Map labels:** *Local*, *Translated* (22 Latin, Greek and Cyrillic languages, via `name:xx` with a fallback) or *Both*. The app itself stays in English.
 - **Style:** presets, place-name size and detail level, projection (including globe), hill shading, height colors, contour lines, mountain peaks, satellite pictures (with a street map close up), natural ground (glaciers, rock, sand, wetland), ferries, paths, a start and end zoom per layer, and pictures placed on the map.
 
@@ -89,6 +90,14 @@ A hidden stop (`showMarker: false`) is a bend point. The legs on both sides of i
 ### Undo history and versions
 
 Each undo step carries a label from `describeChange` ("Added a stop", "Changed a leg", "Map style") and a time, listed in *History & versions* (⋯ menu); clicking a step goes back to before it. Changes the app makes by itself after an edit (automatic seconds and the switches that move with them once routes arrive) are taken into the current step (`absorb`), not made into new ones. Restoring a snapshot reads it like a file, which gives stops new ids, so the restored trip's own snapshot becomes the current one; comparing with the stored text made every later undo look like a new edit, and Undo got stuck. Named versions are whole-project snapshots in IndexedDB (this browser only, at most 30).
+
+**Pictures and GPX tracks once.** The steps and the autosave (`controller/autosave.ts`) have a reference (`blob:<id>`) where a picture or track was; each value is in memory once and, for the autosave, in a database of its own (`services/blobStore.ts`: `pack`, `unpack`). Saved files, links and versions stay whole.
+
+- **Saving** writes `localStorage` at once: references for values that are on disk for sure, the values themselves for the rest, and again with references once they are stored. Without IndexedDB, or when it is full, everything stays in the save as before. A save that doesn't fit leaves the one before in place; the message comes only if it still doesn't fit once the values are stored.
+- **Two keys:** `waypoint-slop:autosave` holds a save without references (the old format), `waypoint-slop:autosave2` one with them, so that an older version of the app never reads a reference. Only one is kept; if both are there, an older version wrote last, and its trip counts unless it is empty.
+- **Opening** (`lastTrip`): a save without references opens at once. Otherwise the editor starts only once the values are read (6 s at most). If they can't be read, a dialog asks *Try again* or *Open without them*. Values that are gone are counted in the status line. A damaged save is moved to `waypoint-slop:rescue` and offered as a file.
+- **Cleaning up:** each tab keeps a shared Web Lock while it is open. A starting tab that is alone first removes the values no save refers to.
+- **Files** open up to 50 MB; saving a bigger one says that the app can't open it again.
 
 ### Reordering stops
 

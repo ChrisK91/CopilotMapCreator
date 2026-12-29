@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { closePreview, exportTimeout, ffprobe, GPX, legAuto, legMode, legSeconds, loadProject, openPreview, openStop, routeReady, seconds, setBound, settle, solidPng, stageIdle, stopMenu } from "../helpers";
+import { closePreview, exportTimeout, ffprobe, GPX, legAuto, legMode, legSeconds, loadProject, openPreview, openStop, routeReady, saveProject, seconds, setBound, settle, solidPng, stageIdle, stopMenu } from "../helpers";
 
 // Solo demo: opening, ending, arrival photo, export in parts, pace, credits, GPX, old and invalid files, globe.
 test("demo, arrival photo, opening and ending, parts export, even pace, GPX, old and invalid files, globe", async ({ app: page }, info) => {
@@ -120,6 +120,30 @@ test("demo, arrival photo, opening and ending, parts export, even pace, GPX, old
   expect(await lastModes(1)).toEqual(["GPX"]);
   for (let i = 0; i < 3; i += 1) { await page.click("#undo-button"); await settle(page); }
   await expect(page.locator(".stop")).toHaveCount(7);
+  // The autosave refers to the photo and the track once they are stored; a reload has both, and so does Undo after it.
+  await page.click("#menu summary");
+  await page.locator("#photos-switch").check();
+  await page.keyboard.press("Escape");
+  await openStop(page, 1);
+  const again = page.waitForEvent("filechooser");
+  await page.locator(".stop").nth(1).getByRole("button", { name: "Add photos" }).click();
+  await (await again).setFiles([{ name: "berlin.png", mimeType: "image/png", buffer: solidPng(0xdd, 0x55, 0xaa) }]);
+  await expect(page.locator(".photo-thumb")).toHaveCount(1);
+  await settle(page);
+  const pieces = async () => { const { stops, teams } = await saveProject(page); return [stops.map((stop: any) => stop.photos), teams[0].legs.map((leg: any) => leg.track)]; };
+  const before = await pieces();
+  expect([before[0].flat().length, before[1].filter(Boolean).length], "a photo and a track").toEqual([1, 1]);
+  await page.waitForFunction(() => { const text = localStorage.getItem("waypoint-slop:autosave2"); return text !== null && !text.includes("data:image") && localStorage.getItem("waypoint-slop:autosave") === null; }, undefined, { timeout: 5000 });
+  await page.reload();
+  await expect(page.locator(".stop")).toHaveCount(7);
+  await expect(page.locator("#status")).toContainText(/Welcome back|Route ready/);
+  await settle(page);
+  expect(await pieces()).toEqual(before);
+  await stopMenu(page, 6, "Remove stop");
+  await expect(page.locator(".stop")).toHaveCount(6);
+  await page.click("#undo-button");
+  await expect(page.locator(".stop")).toHaveCount(7);
+  expect(await pieces()).toEqual(before);
   // Too many for the trip: how many would fit, and which file can't be read.
   const many = Array.from({ length: 97 }, (_, i) => ({ id: `s${i}`, name: `S${i}`, lat: 45 + i * 0.05, lng: 8 }));
   await loadProject(page, { format: "waypoint-slop-project", version: 3, stops: many, teams: [{ id: "t", name: "T", stopIds: many.map((s) => s.id), legs: many.slice(1).map(() => ({ mode: "line", duration: 1 })) }] }, 15000);

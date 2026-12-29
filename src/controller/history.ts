@@ -1,12 +1,13 @@
 import { readProject, serializeProject } from "../model/project";
 import { playhead } from "../model/playhead";
 import { notify, onChange, store } from "../model/store";
+import { pack, unpack } from "../services/blobStore";
 import { $, markPending, setStatus, setUndoHandler } from "../view/dom";
+import { save } from "./autosave";
 
-// Undo/redo and autosave. Both work with snapshots of the whole project (as saved to a file),
-// taken shortly after each edit. Autosave keeps the latest snapshot in this browser only.
+// Undo/redo. The steps are snapshots of the whole project (as saved to a file, but with references for the
+// pictures and GPX tracks, which are in memory once), taken shortly after each edit. The latest one is autosaved.
 
-const STORAGE_KEY = "waypoint-slop:autosave";
 const MAX_STEPS = 80;
 
 /** A snapshot with what changed to get there and when, for the history list. */
@@ -17,27 +18,10 @@ let current = "";
 let currentLabel = "Start";
 let currentAt = Date.now();
 let timer = 0;
-let warnedFull = false;
 
-const snapshot = () => JSON.stringify(serializeProject(store.project));
-
-/** Browsers keep about 5 MB per site; warn well before that, while the trip is still kept. */
-const WARN_LENGTH = 3_000_000;
-let warnedBig = false;
-
-function save(json: string) {
-  try {
-    localStorage.setItem(STORAGE_KEY, json);
-    if (json.length > WARN_LENGTH && !warnedBig) {
-      warnedBig = true;
-      setStatus(`This trip is getting big (${(json.length / 1e6).toFixed(1)} MB, mostly photos and pictures); soon the browser can't keep it. Save it as a file (⋯ menu) to be safe.`);
-    }
-  } catch {
-    // Storage full (many pictures) or blocked (private mode): the trip still works, it just isn't kept.
-    if (!warnedFull) setStatus("This trip is too big to keep in the browser. Use Save to keep it as a file.");
-    warnedFull = true;
-  }
-}
+const snapshot = () => JSON.stringify(serializeProject(pack(store.project)));
+/** The autosave writes the latest snapshot, again once its pictures and tracks are stored. */
+const keep = () => save(() => current);
 
 /** What changed between two snapshots, in a few words, for the history list. */
 export function describeChange(before: string, after: string): string {
@@ -96,7 +80,7 @@ function record(label?: string) {
   currentAt = Date.now();
   redoStack.length = 0;
   current = next;
-  save(next);
+  keep();
   updateButtons();
 }
 
@@ -118,13 +102,13 @@ export function joinStep() {
 }
 
 function restore(step: Step) {
-  store.project = readProject(JSON.parse(step.json));
+  store.project = readProject(unpack(JSON.parse(step.json)).data);
   // Opening gives stops new ids, so the restored trip is the snapshot of what is now live,
   // not the stored text: comparing with the stored text made every later undo a "new" edit.
   current = snapshot();
   currentLabel = step.label;
   currentAt = step.at;
-  save(current);
+  keep();
   notify("history");
   updateButtons();
 }
@@ -139,7 +123,7 @@ export function absorb() {
   const next = snapshot();
   if (next === current) return;
   current = next;
-  save(next);
+  keep();
   updateButtons();
 }
 
@@ -180,16 +164,6 @@ export function redo() {
 function updateButtons() {
   $<HTMLButtonElement>("#undo-button").disabled = !undoStack.length && snapshot() === current;
   $<HTMLButtonElement>("#redo-button").disabled = !redoStack.length;
-}
-
-/** The trip from the last visit, if there is one. */
-export function savedProject() {
-  try {
-    const json = localStorage.getItem(STORAGE_KEY);
-    return json ? readProject(JSON.parse(json)) : null;
-  } catch {
-    return null;
-  }
 }
 
 export function setupHistory() {

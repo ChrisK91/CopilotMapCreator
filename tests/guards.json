@@ -50,6 +50,12 @@
       "title": "Undo after routing steps back through every added stop"
     },
     {
+      "pitfall": "A reference saved before its picture is on disk",
+      "layer": "unit",
+      "file": "tests/unit/controller/autosave.test.ts",
+      "title": "has the picture itself until the browser's storage has it for sure, and only then a reference"
+    },
+    {
       "pitfall": "Neu-Ulm is a place, not two airport codes",
       "layer": "browser",
       "file": "tests/browser/specs/search.spec.ts",
