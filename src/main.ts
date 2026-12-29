@@ -1,7 +1,7 @@
 import * as maplibregl from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { claimSaves, lastTrip, type LastTrip } from "./controller/autosave";
+import { claimSaves, lastTrip, offerRescue, type LastTrip } from "./controller/autosave";
 import { setupChrome } from "./controller/chrome";
 import { setupEditor } from "./controller/editor";
 import { setupFiles } from "./controller/files";
@@ -42,4 +42,5 @@ function start(last: LastTrip | null) {
     store.project.video.quality = 720;
   }
   notify("load");
+  offerRescue();
 }

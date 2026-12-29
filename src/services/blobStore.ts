@@ -90,10 +90,31 @@ export function unpack(data: any, which: (id: string) => boolean = () => true): 
   return { data: full, ...lost };
 }
 
+/** The ids in the text of a save, also one too damaged to be read. */
+export const idsIn = (text: string) => new Set(Array.from(text.matchAll(/"blob:([0-9a-f]{32})"/g), (match) => match[1]));
+
+/** The text with the loaded values in place of their references, and how many weren't there. */
+export function fillIn(text: string): { text: string; lost: number } {
+  const lost = new Set<string>();
+  const full = text.replace(/"blob:([0-9a-f]{32})"/g, (_, id: string) => {
+    const value = values.get(id);
+    if (value === undefined) lost.add(id);
+    // (A track is JSON already.)
+    return value === undefined ? "null" : value.startsWith("[") ? value : JSON.stringify(value);
+  });
+  return { text: full, lost: lost.size };
+}
+
 /** The value is on disk: a reference to it can be saved. */
 export const isDurable = (id: string) => durable.has(id);
 
 // ---- IndexedDB ---------------------------------------------------------------
+
+/** Goes up when the database is lost: what was written or read before that doesn't count as kept. */
+let era = 0;
+let whenLost = () => {};
+/** `handler` runs when the stored values are lost while the app is open: a save with references is no good any more. */
+export const onBlobsLost = (handler: () => void) => { whenLost = handler; };
 
 let opening: Promise<IDBDatabase> | null = null;
 
@@ -111,8 +132,15 @@ function openDb(): Promise<IDBDatabase> {
     request.onerror = () => reject(request.error ?? new Error("No storage."));
     request.onsuccess = () => {
       const db = request.result;
-      // Deleted or closed from outside (site data cleared): nothing counts as kept any more, the next save writes it again.
-      const gone = () => { durable.clear(); if (opening === mine) opening = null; };
+      // Deleted or closed from outside (site data cleared): nothing counts as kept any more, and is written again.
+      const gone = () => {
+        if (opening !== mine) return;
+        opening = null;
+        era += 1;
+        durable.clear();
+        writing.clear();
+        whenLost();
+      };
       db.onclose = gone;
       db.onversionchange = () => { db.close(); gone(); };
       resolve(db);
@@ -148,16 +176,19 @@ const writing = new Map<string, Promise<boolean>>();
 export async function persist(wanted: string[]): Promise<boolean> {
   const fresh = wanted.filter((id) => !durable.has(id) && !writing.has(id));
   if (fresh.length) {
-    const write = (async () => {
+    const began = era;
+    const write = (async (): Promise<boolean> => {
       try {
         await within(held); // another tab may be cleaning up
         await transact("readwrite", (store) => { for (const id of fresh) store.put({ id, value: values.get(id)! } satisfies Entry); });
+        if (began !== era) return await persist(fresh); // into a database that is gone since
         for (const id of fresh) durable.add(id);
         return true;
       } catch {
+        if (began !== era) return persist(fresh);
         return false; // private mode, no space, …: the values stay in the save itself
       } finally {
-        for (const id of fresh) writing.delete(id);
+        if (began === era) for (const id of fresh) writing.delete(id);
       }
     })();
     for (const id of fresh) writing.set(id, write);
@@ -170,6 +201,7 @@ export function load(wanted: Iterable<string>): Promise<void> {
   return within((async () => {
     await held;
     const found: Entry[] = [];
+    const began = era;
     await transact("readonly", (store) => {
       for (const id of wanted) {
         const request = store.get(id);
@@ -179,7 +211,7 @@ export function load(wanted: Iterable<string>): Promise<void> {
     for (const { id, value } of found) {
       values.set(id, value);
       ids.set(value, id);
-      durable.add(id);
+      if (began === era) durable.add(id);
     }
   })());
 }

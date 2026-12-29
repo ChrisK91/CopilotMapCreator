@@ -51,6 +51,7 @@ async function visit() {
     trip.say();
     store.project = trip.project ?? model.emptyProject();
     notify("load");
+    autosave.offerRescue();
   };
   const addStop = (name: string) => {
     const stop = model.createStop(name, 47 + store.project.stops.length / 1000, 11);
@@ -224,6 +225,114 @@ describe("the autosave", () => {
   });
 });
 
+describe("saving again without an edit", () => {
+  const OTHER = JSON.stringify({ format: "waypoint-slop-project", version: 3, stops: [], teams: [{ stopIds: [] }], note: "another tab's" });
+
+  it.each(["the save had the photo in it", "the save didn't fit"])("never replaces what another tab saved meanwhile (%s)", async (how) => {
+    idb.writing = "hold";
+    if (how === "the save didn't fit") limitStorage(20_000);
+    const a = await app();
+    a.addStop("A"); a.addPhoto(1, how === "the save didn't fit" ? 30_000 : 60);
+    await flush();
+    localStorage.setItem(OLD, OTHER);
+    idb.finish();
+    await flush();
+    expect([kept(OLD), kept(NEW)]).toEqual([OTHER, null]);
+    a.addStop("B"); // an edit here is newer again
+    expect([kept(OLD), JSON.parse(kept(NEW)!).stops.length]).toEqual([null, 2]);
+  });
+
+  it("writes everything again when the stored pictures are deleted while the app is open", async () => {
+    const a = await savedTrip();
+    idb.writing = "hold";
+    idb.delete();
+    expect(kept(OLD), "whole until they are stored again").toContain(photo(1));
+    await flush();
+    idb.finish();
+    await flush();
+    expect(kept(NEW)).toContain("blob:");
+    expect([...idb.disk.values()].map(({ value }) => value).sort()).toEqual([JSON.stringify(TRACK), photo(1)].sort());
+    // Also a picture that was just being written into the deleted database: that write doesn't count.
+    a.addPhoto(2);
+    await flush();
+    idb.writing = "abort";
+    idb.delete();
+    await flush();
+    expect(kept(OLD)).toContain(photo(2));
+    idb.writing = "hold";
+    a.addStop("C");
+    await flush();
+    idb.finish();
+    await flush();
+    expect(idb.disk.size).toBe(3);
+    expect((await app()).store.project.stops[0].photos).toEqual([photo(1), photo(2)]);
+  });
+
+  it("not when another tab saved since", async () => {
+    await savedTrip();
+    localStorage.removeItem(NEW);
+    localStorage.setItem(OLD, OTHER);
+    idb.delete();
+    await flush();
+    expect([kept(OLD), kept(NEW)]).toEqual([OTHER, null]);
+  });
+});
+
+describe("a damaged save", () => {
+  const press = (name: string) => Array.from(document.querySelectorAll<HTMLButtonElement>("#rescue-dialog button")).find((item) => item.textContent === name)!.click();
+  let files: Blob[];
+  beforeEach(() => {
+    files = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    vi.spyOn(URL, "createObjectURL").mockImplementation((file) => { files.push(file as Blob); return "blob:x"; });
+  });
+  /** Damages the save of a trip with a photo and a track: text cut short, or readable but no project. */
+  async function damage(how: string) {
+    await savedTrip();
+    localStorage.setItem(NEW, how === "cut short" ? kept(NEW)!.slice(0, -5) : kept(NEW)!.replace('"version":3', '"version":99'));
+    return app();
+  }
+
+  it.each(["cut short", "no project"])("is offered on each visit, and saved as a file with its photo and track (%s)", async (how) => {
+    await damage(how);
+    press("Not now");
+    await app();
+    expect(kept(RESCUE)).not.toBeNull();
+    press("Save as file");
+    await flush();
+    const text = await files[0].text();
+    expect(text).not.toContain("blob:");
+    expect(text).toContain(JSON.stringify(photo(1)));
+    expect(text).toContain(JSON.stringify(TRACK));
+    expect(status()).toBe("Saved the damaged trip as a file.");
+    expect(kept(RESCUE)).toBeNull();
+    await app();
+    expect(document.querySelector("#rescue-dialog")).toBeNull();
+  });
+
+  it("says when photos aren't in the file, and stays while they may still be readable", async () => {
+    await damage("cut short");
+    idb.reading = "error";
+    press("Save as file");
+    await flush();
+    expect(status()).toContain("can't be read right now and aren't in it");
+    expect(kept(RESCUE)).not.toBeNull();
+    idb.reading = "now";
+    idb.disk.clear();
+    await app();
+    press("Save as file");
+    await flush();
+    expect(status()).toContain("without 2 of its photos and GPX tracks");
+    expect(kept(RESCUE)).toBeNull();
+  });
+
+  it("goes when it is deleted", async () => {
+    await damage("cut short");
+    press("Delete it");
+    expect([kept(RESCUE), files.length]).toEqual([null, 0]);
+  });
+});
+
 describe("the last visit's trip", () => {
   it("comes back with its photo and track, whose references stay the same", async () => {
     const before = await savedTrip();
@@ -319,7 +428,6 @@ describe("the last visit's trip", () => {
     localStorage.setItem(NEW, broken);
     let a = await app();
     expect(kept(RESCUE)).toBe(broken);
-    expect(status()).toContain("couldn't be opened");
     a.addStop("New");
     a = await app();
     await flush();

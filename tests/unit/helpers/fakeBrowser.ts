@@ -11,6 +11,15 @@ export class FakeIndexedDB {
   writing: "now" | "hold" | "abort" = "now";
   opening: "now" | "never" | "error" = "now";
   reading: "now" | "error" = "now";
+  private connections: any[] = [];
+
+  /** Someone deletes the database while the app is open: writes under way still end, then all is gone. */
+  delete() {
+    this.connections.splice(0).forEach((db) => db.onversionchange?.());
+    this.finish();
+    this.disk.clear();
+  }
+
   private held: ((ok: boolean) => void)[] = [];
 
   /** The writes held so far are on disk now (or fail). */
@@ -22,6 +31,7 @@ export class FakeIndexedDB {
     void Promise.resolve().then(() => {
       if (this.opening === "error") { request.error = new Error("no storage"); return request.onerror?.(); }
       request.result = { createObjectStore() {}, close() {}, transaction: (_: string, mode: string) => this.transaction(mode) };
+      this.connections.push(request.result);
       request.onupgradeneeded?.();
       request.onsuccess?.();
     });

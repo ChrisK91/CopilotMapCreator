@@ -1,6 +1,6 @@
 import { readProject } from "../model/project";
 import type { Project } from "../model/types";
-import { claimBlobs, isDurable, load, persist, references, unpack } from "../services/blobStore";
+import { claimBlobs, fillIn, idsIn, isDurable, load, onBlobsLost, persist, references, unpack } from "../services/blobStore";
 import { download, h, setStatus } from "../view/dom";
 
 // The trip as it is now, kept in this browser (localStorage) and opened again on the next visit.
@@ -39,6 +39,16 @@ function replaceSave(key: string, text: string, other: string) {
 
 /** How the last save went: `whole` with a value in it that should be a reference, `kept` at all, and its length. */
 let last = { whole: false, kept: true, length: 0 };
+/** What the last save left in storage (what was there before, if it failed), and the trip it was for. */
+let left: (string | null)[] = [];
+let latestTrip: (() => string) | null = null;
+
+/** Saves again without an edit, but never over what another tab saved since (or the user cleared). */
+function saveAgain() {
+  if (latestTrip && stored().every((text, i) => text === left[i])) save(latestTrip);
+}
+// The save refers to pictures that aren't there any more: this tab still has them.
+onBlobsLost(saveAgain);
 
 /** Keeps the trip: `latest` gives its packed snapshot, now and again once its pictures and tracks are stored. */
 export function save(latest: () => string) {
@@ -58,9 +68,11 @@ export function save(latest: () => string) {
     kept = false;
   }
   last = { whole: waiting.length > 0, kept, length: text.length };
+  left = stored();
+  latestTrip = latest;
   if (!waiting.length) return warn();
   void persist(waiting).then((stored) => {
-    if (stored && (last.whole || !last.kept)) save(latest);
+    if (stored && (last.whole || !last.kept)) saveAgain();
     else if (!stored) warn();
   });
 }
@@ -78,15 +90,16 @@ function warn() {
 // ---- The last visit's trip -----------------------------------------------------
 
 const read = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
+/** Both saves as they are in storage. */
+const stored = () => [KEY, KEY_WITH_REFERENCES].map(read);
 
 /** The values the saves refer to, or null when there is no save, or one that can't be read. */
 function needed(): Set<string> | null {
-  const saves = [KEY, KEY_WITH_REFERENCES].map(read).filter((text) => text !== null);
+  const saves = stored().filter((text) => text !== null);
   if (!saves.length) return null;
   try {
     const ids = new Set(saves.flatMap((text) => [...references(JSON.parse(text))]));
-    // Broken text has no fields to look in.
-    for (const [, id] of (read(RESCUE_KEY) ?? "").matchAll(/"blob:([0-9a-f]+)/g)) ids.add(id);
+    for (const id of idsIn(read(RESCUE_KEY) ?? "")) ids.add(id);
     return ids;
   } catch {
     return null;
@@ -98,18 +111,48 @@ export interface LastTrip { project: Project | null; say(): void }
 
 const nothing: LastTrip = { project: null, say() {} };
 
-/** Puts a save that can't be opened aside, before the next save takes its place. */
+/** A damaged save of this visit, in case the browser had no room for the copy. */
+let damaged: string | null = null;
+
+/** Puts a save that can't be opened aside, before the next save takes its place; `offerRescue` tells about it. */
 function rescue(key: string, text: string): LastTrip {
+  damaged = text;
   try {
     replaceSave(RESCUE_KEY, text, key);
-  } catch { /* the browser refuses everything: the button below still has it */ }
-  return {
-    project: null,
-    say: () => setStatus("Your last trip couldn't be opened: what the browser kept is damaged.", false, {
-      label: "Save it as a file",
-      run: () => download(new File([text], "waypoint-damaged-trip.json", { type: "application/json" }), "waypoint-damaged-trip.json"),
-    }),
+  } catch { /* the browser refuses everything: `damaged` still has it */ }
+  return nothing;
+}
+
+/** Offers a damaged trip as a file, on every visit until it is saved or deleted: it takes room that later trips need. */
+export function offerRescue() {
+  const text = damaged ?? read(RESCUE_KEY);
+  if (text === null) return;
+  const done = () => {
+    damaged = null;
+    try { if (read(RESCUE_KEY) === text) localStorage.removeItem(RESCUE_KEY); } catch { /* asks again next time */ }
   };
+  const saveFile = async () => {
+    dialog.close();
+    let unread = false;
+    try { await load(idsIn(text)); } catch { unread = true; }
+    const { text: full, lost } = fillIn(text);
+    download(new File([full], "waypoint-damaged-trip.json", { type: "application/json" }), "waypoint-damaged-trip.json");
+    // Its photos may be readable another time: then it is offered again.
+    if (!lost || !unread) done();
+    setStatus(!lost ? "Saved the damaged trip as a file." : unread
+      ? "Saved the damaged trip as a file, but its photos and GPX tracks can't be read right now and aren't in it. You can save it again on your next visit."
+      : `Saved the damaged trip as a file, without ${lost} of its photos and GPX tracks: they are gone from this browser.`);
+  };
+  const dialog = h("dialog", { class: "shortcuts", id: "rescue-dialog", "aria-labelledby": "rescue-title", on: { close: () => dialog.remove() } },
+    h("div", { class: "dialog-head" }, h("h2", { id: "rescue-title" }, "A trip couldn't be opened")),
+    h("p", {}, "What this browser kept of an earlier trip is damaged. You can save what is left of it as a file, with its photos."),
+    h("p", { class: "hint" }, "Until you save or delete it, it takes up some of the room for your trips."),
+    h("div", { class: "plan-footer" },
+      h("button", { type: "button", class: "button button-ghost", on: { click: () => { done(); dialog.close(); } } }, "Delete it"),
+      h("button", { type: "button", class: "button button-ghost", on: { click: () => dialog.close() } }, "Not now"),
+      h("button", { type: "button", class: "button button-primary", autofocus: true, on: { click: () => void saveFile() } }, "Save as file")));
+  document.body.append(dialog);
+  dialog.showModal();
 }
 
 const count = (n: number, one: string, many: string) => (n ? [`${n} ${n === 1 ? one : many}`] : []);
@@ -150,7 +193,6 @@ function askAgain(): Promise<boolean> {
  * to be read first: nothing may be saved until then, or the save would lose them.
  */
 export function lastTrip(): LastTrip | Promise<LastTrip> {
-  let failed = nothing;
   for (const key of [KEY, KEY_WITH_REFERENCES]) {
     const text = read(key);
     if (text === null) continue;
@@ -162,10 +204,10 @@ export function lastTrip(): LastTrip | Promise<LastTrip> {
       if (!wanted.size) return opened(readProject(data));
       return withBlobs(key, text, data, wanted);
     } catch {
-      failed = rescue(key, text);
+      rescue(key, text);
     }
   }
-  return failed;
+  return nothing;
 }
 
 async function withBlobs(key: string, text: string, data: unknown, wanted: Set<string>): Promise<LastTrip> {
