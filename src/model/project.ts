@@ -563,6 +563,7 @@ function readVideo(v: any = {}): VideoSettings {
     overlap: oneOf(v.overlap === "merge" ? "group" : v.overlap, ["group", "side", "combine"] as const, video.overlap),
     // Older files had no opening or ending; keep them that way.
     intro: number(v.intro, 0, 10, 0),
+    ...readAuto("autoIntro", v.autoIntro),
     outro: v.outro === null ? null : number(v.outro, 0, 10, 0),
     startView: readStartView(v.startView),
     // "The map's view" without a clear view is the automatic ending.

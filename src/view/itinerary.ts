@@ -45,6 +45,7 @@ export interface ItineraryActions {
   select(selection: Selection): void;
   /** `redraw` = pins or markers changed, otherwise only text. */
   stopChanged(redraw: boolean): void;
+  removePhoto(stop: Stop, index: number): void;
   moveStop(from: number, to: number): void;
   /** Search again for a stop that landed in the wrong place. */
   findAgain(stop: Stop): void;
@@ -308,7 +309,7 @@ function stopBody(stop: Stop, index: number, count: number, actions: ItineraryAc
         ...stop.photos.map((photo, k) => h("span", { class: "photo-thumb photo-thumb-removable", style: `background-image: url("${photo}")` },
           h("button", {
             type: "button", class: "photo-remove", "aria-label": `Remove photo ${k + 1}`, title: "Remove this photo",
-            on: { click: () => { stop.photos.splice(k, 1); actions.stopChanged(true); } },
+            on: { click: () => actions.removePhoto(stop, k) },
           }, icon("delete", 14)))),
         full ? null : h("button", { type: "button", class: "button button-small", on: { click: () => actions.choosePhoto(stop) } }, stop.photos.length ? "＋ Add photos" : "Add photos")),
       h("span", { class: "hint" }, stop.photos.length > 1

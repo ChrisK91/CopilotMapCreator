@@ -18,7 +18,7 @@ Each step: `npm run build`, the unit and browser tests of the touched code, a ne
 
 ---
 
-## Step 1: a photo is always seen
+## Step 1: a photo is always seen (built)
 
 **Now.** A photo shows from the arrival for 2.5 s per photo, or for the whole pause if that is longer. It brings no pause, so it plays while the next leg runs. A part (day clip) that ends at that stop ends first.
 

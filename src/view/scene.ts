@@ -1081,7 +1081,13 @@ export function describeFrame(project: Project, routes: Route[], paths: LatLng[]
   // Arrival photos: after a marker reaches a stop, its photos show one after another, each for
   // a few seconds, stretched over the whole pause if that is longer. Bend points show none.
   let photo: OverlayInfo["photo"] = null;
-  for (const arrival of timeline.arrivals) {
+  // The first stop has no arrival: its photos end with the opening, while everyone waits there.
+  const departures = teams.some((team) => team.legs.length) ? teams.map((team, t) => {
+    const count = stopById(project, team.stopIds[0])?.photos.length ?? 0;
+    return { at: Math.max(0, video.intro - photosLength(video.photoSeconds, count, 0)), team: t, stopId: team.stopIds[0], hold: 0 };
+  }) : [];
+  // Arrivals come after: where they overlap, the newer photo shows.
+  for (const arrival of [...departures, ...timeline.arrivals]) {
     const stop = stopById(project, arrival.stopId);
     if (!stop?.photos.length || !stop.showMarker || !onScreen(arrival.team)) continue;
     const count = stop.photos.length;

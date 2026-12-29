@@ -405,6 +405,8 @@ export interface VideoSettings {
   overlap: Overlap;
   /** Seconds of overview at the start, before the camera flies to the first leg (0 = none). */
   intro: number;
+  /** What the first stop's photos added to the opening (`fitPhotos`): the length the user had and the one given instead. */
+  autoIntro?: { own: number; given: number };
   /** Seconds of overview at the end (0 = none, null = automatic: 3, or 6 when the globe turns; read it with `endingSeconds`). */
   outro: number | null;
   /** Where the opening starts instead of on the whole trip (null = the whole trip); needs an opening. */

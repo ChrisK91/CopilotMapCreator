@@ -60,7 +60,7 @@ import { hasPicture, markerLook, markerPreview, markerSettings } from "../view/m
 import { SHAPES, SHAPE_HINTS, SHAPE_NAMES } from "../view/markerShape";
 import { closeLegSettings, openLegSettings, openTeamSettings, refreshOpenLegs, renderItinerary, renderPictures, renderSummary, renderTeams, updateLegNotes, updateLegTimes, updateSectionInfos, type ItineraryActions, type PictureActions, type Selection, type TeamActions } from "../view/itinerary";
 import { showMenu, showPanel, type MenuItem } from "../view/popover";
-import { fitCircle, fitPause, settlePauses } from "../model/pause";
+import { fitCircle, fitPause, fitPhotos, settlePauses } from "../model/pause";
 import { markTip, renderTip } from "../view/tips";
 import { routeData } from "../view/mapStyle";
 import { markIndex, markItem, markMoment, markPicked, pickOnBar, renderTimeline } from "../view/timelineBar";
@@ -792,6 +792,15 @@ export function setupEditor() {
     search.showInsert(inMiddle ? stop!.name : null);
     $("#itinerary").querySelectorAll(".stop").forEach((element, k) => element.classList.toggle("is-insert-point", inMiddle && k === insertAfter));
   };
+  /** The pause (or the opening) follows a stop's photos, and the status says so. */
+  function photosChanged(stop: Stop) {
+    const said = fitPhotos(project(), stop.id);
+    notify("stops");
+    if (!said) return;
+    refreshForms();
+    setStatus(said, true);
+  }
+
   /** Adds the places from photos to the active team: stops, legs with guessed modes, times and photos. */
   function applyPhotos(plan: PhotoPlan) {
     const team = activeTeam();
@@ -823,6 +832,7 @@ export function setupEditor() {
       team.legs.push(leg);
     });
     if (plan.useClock) project().timing.mode = "clock";
+    for (const id of team.stopIds) if (stopById(project(), id)?.photos.length) fitPhotos(project(), id);
     // "load" redraws everything, fits the map and refreshes the forms (timing may have changed).
     notify("load");
     setStatus(`Added ${planned.length} place${planned.length === 1 ? "" : "s"} from your photos${planned.length < plan.stops.length ? ` (a trip can have up to ${MAX_STOPS} stops)` : ""}. Check the travel modes on the legs.`, true);
@@ -1006,10 +1016,14 @@ export function setupEditor() {
         const images = await pickImages(room);
         if (!images.length) return;
         stop.photos.push(...images.slice(0, room));
-        notify("stops");
+        photosChanged(stop);
       } catch (error) {
         setStatus((error as Error).message);
       }
+    },
+    removePhoto(stop, k) {
+      stop.photos.splice(k, 1);
+      photosChanged(stop);
     },
     photosEnabled,
     teamsEnabled,
@@ -1446,6 +1460,8 @@ export function setupEditor() {
    * place in the trip. Not after an undo or on opening a trip, whose seconds are right as they are; a trip from photos
    * is an edit, though it says "load" too. True if any changed.
    */
+  /** As the last change left it: a new value lengthens the pauses at stops with photos. */
+  let photoSeconds = 0;
   function retime(change: Change): boolean {
     if (change === "geometry") routed = !routeState().waiting;
     else if (change === "load" || change === "history" || change === "route") routed = false;
@@ -1904,9 +1920,17 @@ export function setupEditor() {
       const dropped = project().teams.reduce((sum, team) => sum + reconcileStops(project(), team, runsSeen.get(team.id) ?? []), 0);
       if (dropped) addStatus(`The joined leg had more than ${MAX_CAMERA_STOPS} camera detours: ${dropped} ${dropped === 1 ? "was" : "were"} removed.`, true);
     }
+    // Photos that stay longer need longer pauses.
+    if (change === "look" && project().video.photoSeconds !== photoSeconds) {
+      for (const stop of project().stops) if (stop.photos.length) fitPhotos(project(), stop.id);
+      refreshForms();
+    }
+    photoSeconds = project().video.photoSeconds;
     if (change === "stops" || change === "route" || change === "look") {
+      const intro = project().video.intro;
       const settled = settlePauses(project());
       if (settled) addStatus(settled, true);
+      if (project().video.intro !== intro) refreshForms();
     }
     if (change !== "geometry" && change !== "notes") for (const team of project().teams) runsSeen.set(team.id, legRuns(project(), team).map((run) => ({ ...run })));
     const retimed = change !== "notes" && retime(change);

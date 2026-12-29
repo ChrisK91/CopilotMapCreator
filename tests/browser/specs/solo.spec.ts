@@ -21,12 +21,13 @@ test("demo, arrival photo, opening and ending, parts export, even pace, GPX, old
   await page.locator(".stop").nth(1).getByRole("button", { name: "Add photos" }).click();
   await (await chooser).setFiles([{ name: "berlin.png", mimeType: "image/png", buffer: solidPng(0xdd, 0x55, 0xaa) }]);
   await expect(page.locator(".photo-thumb")).toHaveCount(1);
+  await expect(page.locator("#status"), "a photo brings its pause").toContainText("Added a pause of 2.5 s, so that the photos are seen.");
 
   const leg0 = await legSeconds(page, 0);
   let legsTotal = 0;
   for (let i = 0; i < 4; i += 1) legsTotal += await legSeconds(page, i);
   await openPreview(page);
-  const total = 2 + legsTotal + 3;
+  const total = 2 + legsTotal + 2.5 + 3; // opening, legs, the photo's pause, ending
   const shown = (await page.innerText("#time")).split("/")[1].trim();
   expect(shown, "video includes opening and ending").toBe(`${Math.floor(total / 60)}:${String(Math.round(total % 60)).padStart(2, "0")}`);
   await stageIdle(page, () => page.locator("#scrubber").fill(String(Math.floor((1000 * 0.3) / total))));
@@ -34,6 +35,14 @@ test("demo, arrival photo, opening and ending, parts export, even pace, GPX, old
   await settle(page);
   await stageIdle(page, () => page.locator("#scrubber").fill("995"));
   await expect(page.locator("#share-video")).toBeHidden(); // no share button without phone sharing
+
+  // Without the photo its pause is gone too (and the parts below are as long as their legs).
+  await closePreview(page);
+  await page.click("#tab-route");
+  await openStop(page, 1);
+  await page.locator(".stop").nth(1).locator(".photo-thumb button").click();
+  await expect(page.locator("#status")).toContainText("The pause of 2.5 s is gone too.");
+  await openPreview(page);
 
   // Export in parts.
   await page.evaluate(() => { const s = document.querySelector('select[data-bind="video.quality"]') as HTMLSelectElement; s.value = "720"; s.dispatchEvent(new Event("change", { bubbles: true })); });

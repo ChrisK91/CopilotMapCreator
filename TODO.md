@@ -15,7 +15,6 @@ The direction: telling a trip as a story, e.g. a long bike ride posted as daily 
 
 ### Ideas
 
-- **A photo at the end of a part is lost.** A photo brings no pause, so it plays over the next leg, which a part that ends at that stop doesn't have. Adding a photo could bring its pause, as camera circles do (`model/pause.ts`).
 - **Names and activity for GPX imports.** Stops are named after the track file and the ending card says "by gpx". Offer place names (one lookup per end) and bike, walk … for the leg.
 - **Day by day.** *Add today's ride*: import a track, start a "Day 4" section, open that part. The clip shows earlier days faintly and ends with the day and the total ("Day 4 · 86 km"). Rest days need a card without a leg.
 - **Goal and progress** ("1,240 of 6,800 km"): planned legs drawn faint, not counted or played.
@@ -26,6 +25,7 @@ The direction: telling a trip as a story, e.g. a long bike ride posted as daily 
 
 ### Editor
 
+- The first stop's photos have no card on the timeline (they show at the end of the opening).
 - After a GPX import, offer the next step (name the places, make this a new day); accept dropped GPX files; *Import GPX* nearer the search (on phones it is below the fold).
 - *New day here* in a stop's menu.
 - The parts list shows day and kilometres, not cut-off names.
