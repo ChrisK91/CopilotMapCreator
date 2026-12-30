@@ -53,6 +53,11 @@ it("a stream that doesn't say how long it is stops over 15 MB", async () => {
   expect(fetch.mock.calls[0][1].signal!.aborted, "the rest isn't loaded").toBe(true);
 });
 
+it("a picture that says it is over 15 MB isn't loaded at all", async () => {
+  answer(new Uint8Array(3), "image/png", { headers: { "content-type": "image/png", "content-length": String(MAX_PICTURE_BYTES + 1) } });
+  await expect(loadPicture(URL_)).rejects.toThrow("over 15 MB");
+});
+
 it("gives up after 20 s, and at once when it is cancelled", async () => {
   vi.useFakeTimers();
   vi.stubGlobal("fetch", (_: string, { signal }: RequestInit) => new Promise((_resolve, reject) => {

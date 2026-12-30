@@ -2,7 +2,7 @@ import { editorBlocked } from "../model/playhead";
 import { MAX_STOP_PHOTOS } from "../model/project";
 import type { Stop } from "../model/types";
 import { isLink, linkName, loadPicture, MAX_PICTURE_BYTES, pictureUrl } from "../services/pictureLink";
-import { addStatus, setBusy, setStatus } from "../view/dom";
+import { addStatus, setBusy, setStatus, takesText } from "../view/dom";
 import { pickFiles, readPhoto } from "../view/images";
 import { refreshPhotoArea, type LinkDraft } from "../view/itinerary";
 
@@ -10,6 +10,8 @@ import { refreshPhotoArea, type LinkDraft } from "../view/itinerary";
 
 /** Copied pictures come uncompressed from some programs. */
 const MAX_COPIED_BYTES = 50 * 1024 * 1024;
+/** Files named in one message; the others are counted. */
+const MAX_NAMES = 5;
 
 export interface StopPhotoHooks {
   /** The stop whose photo area is open and visible, if any. */
@@ -24,6 +26,14 @@ export interface StopPhotoHooks {
 interface OpenDraft extends LinkDraft { stop(): Stop | null; cancel: AbortController }
 
 interface NamedPicture { name: string; data: Blob }
+/** What wasn't added, the reason first: a phone's status line cuts long lists short. */
+function notAdded(reason: string, names: string[]) {
+  if (!names.length) return "";
+  const some = names.slice(0, MAX_NAMES).map((name) => (name.length > 40 ? `${name.slice(0, 39)}…` : name)).join(", ");
+  return `Not added, ${reason}: ${some}${names.length > MAX_NAMES ? ` and ${names.length - MAX_NAMES} more` : ""}.`;
+}
+const FULL = `a stop can have ${MAX_STOP_PHOTOS} photos`;
+
 const named = (files: File[]): NamedPicture[] => files.map((data) => ({ name: data.name || "The picture", data }));
 
 export function setupStopPhotos(hooks: StopPhotoHooks) {
@@ -38,13 +48,14 @@ export function setupStopPhotos(hooks: StopPhotoHooks) {
     if (!pictures.length) return { added: 0, problem: "" };
     const room = () => MAX_STOP_PHOTOS - (again() ?? stop).photos.length;
     const ready: { name: string; image: string }[] = [];
-    const failed: string[] = [];
+    const big: string[] = [];
+    const broken: string[] = [];
     const extra: string[] = [];
     // One at a time: decoded, a photo takes a lot of memory.
     for (const { name, data } of pictures) {
       if (ready.length >= room()) extra.push(name);
-      else if (data.size > limit) failed.push(`${name} (over ${limit / 1024 / 1024} MB)`);
-      else await readPhoto(data).then((image) => ready.push({ name, image }), () => failed.push(`${name} (can't be read)`));
+      else if (data.size > limit) big.push(name);
+      else await readPhoto(data).then((image) => ready.push({ name, image }), () => broken.push(name));
     }
     if (signal?.aborted) return { added: 0, problem: "" };
     const now = again();
@@ -56,8 +67,8 @@ export function setupStopPhotos(hooks: StopPhotoHooks) {
       now.photos.push(...fit.map(({ image }) => image));
       hooks.changed(now, `Added ${fit.length === 1 ? "a photo" : `${fit.length} photos`} to ${now.name}.`);
     }
-    if (extra.length) failed.push(`${extra.join(", ")} (a stop can have ${MAX_STOP_PHOTOS} photos)`);
-    return { added: fit.length, problem: failed.length ? `Not added: ${failed.join(", ")}.` : "" };
+    const problem = [notAdded("can't be read", broken), notAdded(`over ${limit / 1024 / 1024} MB`, big), notAdded(FULL, extra)].filter(Boolean).join(" ");
+    return { added: fit.length, problem };
   }
 
   /** `add` for files and copied pictures: what goes wrong is said in the status line. */
@@ -154,7 +165,9 @@ export function setupStopPhotos(hooks: StopPhotoHooks) {
 
   document.addEventListener("paste", (event) => {
     if (event.defaultPrevented || editorBlocked() || document.querySelector("dialog[open]")) return;
-    if ((event.target as Element | null)?.closest?.("input, textarea, select, [contenteditable]")) return;
+    // Fields keep what is pasted into them; only the link's field takes a picture, when there is no text with it.
+    const inLink = (event.target as Element | null)?.closest?.(".photo-link") && !event.clipboardData?.types.includes("text/plain");
+    if (takesText(event.target) && !inLink) return;
     // Only here and now: the clipboard's files are gone after the event.
     const files = Array.from(event.clipboardData?.files ?? []).filter((file) => file.type.startsWith("image/"));
     if (!files.length) return;
@@ -197,8 +210,9 @@ export function setupStopPhotos(hooks: StopPhotoHooks) {
       return true;
     }
     const link = event.dataTransfer!.getData("text/uri-list").split(/\r?\n/).find((line) => line && !line.startsWith("#")) ?? "";
-    if (stop.photos.length >= MAX_STOP_PHOTOS) setStatus(`Not added: a stop can have ${MAX_STOP_PHOTOS} photos.`);
-    else if (isLink(link)) openLink(stop, link);
+    if (stop.photos.length >= MAX_STOP_PHOTOS) setStatus(`Not added, ${FULL}.`);
+    else if (isLink(link) || /^data:image\//i.test(link)) openLink(stop, link);
+    else setStatus("This link can't be used.");
     return true;
   }
 

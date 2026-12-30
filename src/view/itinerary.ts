@@ -331,15 +331,15 @@ function photoArea(stop: Stop, actions: ItineraryActions): HTMLElement {
     stop.photos.length ? h("div", { class: "inline-form photo-list" },
       ...stop.photos.map((photo, k) => h("span", { class: "photo-thumb photo-thumb-removable", style: `background-image: url("${photo}")` },
         h("button", {
-          type: "button", class: "photo-remove", "aria-label": `Remove photo ${k + 1}`, title: "Remove this photo",
+          type: "button", class: "photo-remove", "data-keep": `remove-${k}`, "aria-label": `Remove photo ${k + 1}`, title: "Remove this photo",
           on: { click: () => actions.removePhoto(stop, k) },
         }, icon("delete", 14))))) : null,
     full ? null : h("div", { class: "inline-form photo-ways" },
       way("files", stop.photos.length ? "＋ Add photos" : "Add photos", () => actions.choosePhoto(stop)),
       pastePhoto ? way("paste", "Paste", () => pastePhoto(stop), { title: "Add the copied picture (Ctrl+V does it too)" }) : null,
       way("link", "From a link", () => photoLink.toggle(stop), { "aria-expanded": String(Boolean(draft)) })),
-    draft ? photoLinkForm(stop, draft, photoLink) : null,
-    h("span", { class: "hint" }, stop.photos.length > 1
+    // (The link's field has a hint of its own.)
+    draft ? photoLinkForm(stop, draft, photoLink) : h("span", { class: "hint" }, stop.photos.length > 1
       ? "They pop up one after another when the marker arrives here (during its pause, if it has one)."
       : `Pops up in the video when the marker arrives here. Up to ${MAX_STOP_PHOTOS} photos make a short slideshow.`,
     full ? null : h("span", { class: "drop-hint" }, " You can also drop pictures here.")));
@@ -371,13 +371,18 @@ function photoLinkForm(stop: Stop, draft: LinkDraft, link: ItineraryActions["pho
       draft.problem || "The address of the picture itself, not of its page."));
 }
 
+const lastRemove = (area: HTMLElement) => area.querySelector<HTMLElement>(".photo-thumb:last-child .photo-remove");
+
 /** Notes where the keyboard is in the photo area, which is about to be built anew; returns how to go back there. */
 function keepPhotoFocus(): () => void {
   const at = document.activeElement as HTMLElement | null;
   const keep = at?.closest(".stop-photos") ? at.dataset.keep : undefined;
   const caret = at instanceof HTMLInputElement ? [at.selectionStart, at.selectionEnd] : null;
   return () => {
-    const next = keep && document.querySelector<HTMLElement>(`.stop.is-open .stop-photos [data-keep="${keep}"]`);
+    const area = keep && document.querySelector<HTMLElement>(".stop.is-open .stop-photos");
+    if (!area) return;
+    // After the last photo was removed: the one before it, else the first button. After the last that fits: that photo.
+    const next = area.querySelector<HTMLElement>(`[data-keep="${keep}"]`) ?? lastRemove(area) ?? area.querySelector<HTMLElement>("[data-keep]");
     if (!next) return;
     next.focus({ preventScroll: true });
     if (caret && next instanceof HTMLInputElement) next.setSelectionRange(caret[0], caret[1]);
@@ -394,7 +399,7 @@ export function refreshPhotoArea(focus = "", always = false) {
   const next = photoAreas.get(area)!();
   area.replaceWith(next);
   if (!focus) back();
-  else if (here) (next.querySelector<HTMLElement>(`[data-keep="${focus}"]`) ?? next.querySelector<HTMLElement>(".photo-thumb:last-child .photo-remove"))?.focus();
+  else if (here) (next.querySelector<HTMLElement>(`[data-keep="${focus}"]`) ?? lastRemove(next))?.focus();
 }
 
 function stopItem(project: Project, team: Team, stop: Stop, index: number, number: number, actions: ItineraryActions) {

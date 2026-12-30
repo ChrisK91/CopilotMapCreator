@@ -7,7 +7,7 @@ import type { LegMode } from "../model/types";
 import { placeNameAt } from "../services/geocoding";
 import { PHOTO_SIDE } from "../services/encode";
 import { photoPreview, readPhotos, type PhotoInfo } from "../services/photos";
-import { $, h, setBusy, setStatus } from "../view/dom";
+import { $, h, setBusy, setStatus, takesText } from "../view/dom";
 import { renderPhotoProblem, renderPhotoReview, type PhotoProblem, type ReviewState } from "../view/photoImport";
 
 // A trip from photos: read where and when they were taken, group them into places, let the
@@ -65,12 +65,19 @@ export function setupPhotos(handlers: PhotoHandlers) {
 
   // Photos dropped anywhere on the editor start the same way, except on the open stop's photos. A dropped file never opens in place of the app, which
   // would lose the trip or the export under way; while the editor can't be used it does nothing.
+  // Nor does a dropped link, wherever it lands; a text field takes it as text.
+  const strayLink = ({ dataTransfer, target }: DragEvent) => dataTransfer !== null && dataTransfer.types.includes("text/uri-list") && !dataTransfer.types.includes("Files") && !takesText(target);
   window.addEventListener("dragover", (event) => {
-    if (handlers.stopArea.dragOver(event) || event.dataTransfer?.types.includes("Files")) event.preventDefault();
+    const files = event.dataTransfer?.types.includes("Files");
+    if (handlers.stopArea.dragOver(event) || files) event.preventDefault();
+    else if (strayLink(event)) {
+      event.preventDefault();
+      event.dataTransfer!.dropEffect = "none";
+    }
   });
   window.addEventListener("dragleave", (event) => { if (!event.relatedTarget) handlers.stopArea.dragLeft(); });
   window.addEventListener("drop", (event) => {
-    if (handlers.stopArea.dropped(event)) return event.preventDefault();
+    if (handlers.stopArea.dropped(event) || strayLink(event)) return event.preventDefault();
     if (!event.dataTransfer?.types.includes("Files")) return;
     event.preventDefault();
     const files = Array.from(event.dataTransfer.files).filter(isPhoto);

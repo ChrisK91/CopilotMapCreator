@@ -162,7 +162,7 @@ test("photos on their way to a stop survive an Undo, stay out of a shared trip, 
   await page.keyboard.press("Escape");
   await openStop(page, 1);
   await add("one.jpg", "bad.jpg", "two.jpg");
-  await expect(status).toContainText("Not added: bad.jpg (can't be read).");
+  await expect(status).toContainText("Not added, can't be read: bad.jpg.");
   expect(await photos()).toEqual(["Mine 0", "Too 2"]);
 
   // An Undo in between makes new stops of all: the photo finds its own.
@@ -234,6 +234,23 @@ test("a photo pasted, dropped or from a link goes to the open stop", async ({ ap
   await expect(status).toContainText("Added a photo to B.");
   expect(await photos()).toEqual([0, 1]);
 
+  // In a control that takes no text, and in the link's field when there is no text with the picture.
+  await page.locator(".stop.is-open").getByRole("button", { name: "From a link" }).click();
+  for (const [i, at] of ["#photos-switch", ".photo-link input"].entries()) {
+    expect(await give("paste", at, ["image.png"]), at).toBe(true);
+    await expect(area.locator(".photo-thumb")).toHaveCount(i + 2);
+  }
+  await field.press("Escape");
+  // Removing with the keyboard: it goes on at the photo that is last now, then at the first button.
+  for (const next of ["Remove photo 2", "Remove photo 1"]) {
+    await area.locator(".photo-remove").last().press("Enter");
+    await expect(area.getByRole("button", { name: next })).toBeFocused();
+  }
+  await page.keyboard.press("Enter");
+  await expect(area.getByRole("button", { name: "Add photos" })).toBeFocused();
+  await give("paste", "body", ["image.png"]);
+  await expect(area.locator(".photo-thumb")).toHaveCount(1);
+
   // The button: a picture, then a copied link, which only fills the field.
   const asked: string[] = [];
   let answer = () => {};
@@ -293,13 +310,28 @@ test("a photo pasted, dropped or from a link goes to the open stop", async ({ ap
   await expect(area).not.toHaveClass(/is-drop/);
   await expect(field).toHaveValue("https://pictures.test/lake.jpg");
   await field.press("Escape");
-  // Two are there: of seven more, four fit and the others are named.
-  await give("drop", ".stop-photos", [1, 2, 3, 4, 5, 6, 7].map((n) => `p${n}.jpg`));
-  await expect(status).toContainText("Not added: p5.jpg, p6.jpg, p7.jpg (a stop can have 6 photos).");
+  for (const link of ["file:///home/me/lake.jpg", "https://pictures.test/a lake.jpg"]) {
+    await page.evaluate(() => { document.querySelector("#status")!.textContent = ""; });
+    await give("drop", ".stop-photos", [], link);
+    await expect(status).toHaveText("This link can't be used.");
+    await expect(field).toBeHidden();
+  }
+  await give("drop", ".stop-photos", [], "data:image/png;base64,AAAA");
+  await expect(field).toHaveValue("data:image/png;base64,AAAA");
+  await expect(area.locator(".hint"), "one hint at a time").toHaveCount(1);
+  await field.press("Escape");
+  // Beside the photos a link does nothing, and the browser doesn't open it; a text field takes it.
+  for (const kind of ["dragover", "drop"] as const) {
+    expect(await give(kind, "#editor-map", [], "https://pictures.test/lake.jpg")).toBe(true);
+    expect(await give(kind, ".stop.is-open .stop-label", [], "https://pictures.test/lake.jpg")).toBe(false);
+  }
+  // Two are there: of eleven more, four fit; five of the others are named.
+  await give("drop", ".stop-photos", Array.from({ length: 11 }, (_, n) => `p${n + 1}.jpg`));
+  await expect(status).toContainText("Not added, a stop can have 6 photos: p5.jpg, p6.jpg, p7.jpg, p8.jpg, p9.jpg and 2 more.");
   expect(await photos()).toEqual([0, 6]);
   await expect(area.locator(".photo-ways")).toHaveCount(0);
   await give("drop", ".stop-photos", ["late.jpg"]);
-  await expect(status).toContainText("Not added: late.jpg");
+  await expect(status).toContainText("photos: late.jpg.");
   await settle(page);
   await expect(page.locator("#photos-panel")).toBeHidden();
   expect(asked.filter((url) => url.endsWith("lake.jpg")), "only Add loads a link").toEqual([]);

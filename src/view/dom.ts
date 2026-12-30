@@ -7,6 +7,10 @@ export function $<T extends HTMLElement = HTMLElement>(selector: string, root: P
   return element;
 }
 
+/** Whether this element (or what it is in) takes typed text: pasting and dropping there is the field's own. */
+export const takesText = (target: EventTarget | null) => Boolean((target as Element | null)?.closest?.(
+  "input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file], [type=button], [type=submit]), textarea, [contenteditable]"));
+
 type Child = Node | string | null | undefined | false;
 type Props = Record<string, unknown> & { class?: string; on?: Record<string, (event: any) => void> };
 
