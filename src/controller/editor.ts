@@ -272,19 +272,32 @@ function nameAction(team: Team) {
   return stops.length ? { label: "Name the places", run: () => void nameStops(stops) } : undefined;
 }
 
-let naming = false;
+/** The trip (`opens`) whose places are being looked up, -1 for none. */
+let naming = -1;
 
-/** Looks up what is at these stops and names them after it, in one undo step. A tap only: ends of rides are often homes. */
+/**
+ * Looks up what is at these stops and names them after it, in one undo step. A tap only: ends of rides are often homes,
+ * so nothing more is asked for once another trip is open or an undo took the stops away.
+ */
 async function nameStops(stops: Stop[]) {
-  if (naming) return;
-  naming = true;
-  const found: { id: string; name: string | null }[] = [];
-  for (const [i, stop] of stops.entries()) {
-    setBusy("search", `Naming places ${i + 1}/${stops.length}…`);
-    found.push({ id: stop.id, name: await placeNameAt(stop.lat, stop.lng) });
+  if (naming === opens) return;
+  const trip = naming = opens;
+  const all = stops.map(keepStop);
+  const names: (string | null)[] = [];
+  for (const [i, again] of all.entries()) {
+    const stop = again();
+    if (stop) setBusy("search", `Naming places ${i + 1}/${all.length}…`);
+    names.push(stop ? await placeNameAt(stop.lat, stop.lng) : null);
+    if (opens !== trip) break;
   }
-  setBusy("search", "");
-  naming = false;
+  // (Those of the trip that is open now may be on their way already.)
+  if (naming === trip) {
+    naming = -1;
+    setBusy("search", "");
+  }
+  if (opens !== trip) return;
+  const found = all.flatMap((again, i) => { const stop = again(); return stop ? [{ id: stop.id, name: names[i] }] : []; });
+  if (!found.length) return;
   const named = namePlaces(project(), found);
   if (!named) { setStatus("No names found for these places."); return; }
   setStatus(`Named ${named} place${named === 1 ? "" : "s"}.`, true);

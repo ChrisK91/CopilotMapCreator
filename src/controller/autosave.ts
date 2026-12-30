@@ -79,7 +79,7 @@ export function save(latest: () => string) {
 
 function warn() {
   if (!last.kept) {
-    if (!warnedFull) setStatus("This trip is too big to keep in the browser. Use Save to keep it as a file.");
+    if (!warnedFull) setStatus("This trip is too big to keep in the browser. Use Save to keep it as a file; deleting old versions (⋯ menu → History & versions) can free room.");
     warnedFull = true;
   } else if (last.length > WARN_LENGTH && !warnedBig) {
     warnedBig = true;

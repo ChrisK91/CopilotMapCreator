@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { closePreview, exportTimeout, ffprobe, GPX, legAuto, legMode, legSeconds, loadProject, openPreview, openStop, routeReady, saveProject, seconds, setBound, settle, solidPng, stageIdle, stopMenu } from "../helpers";
+import { closePreview, exportTimeout, ffprobe, GPX, legAuto, legMode, legSeconds, loadProject, openLeg, openPreview, openStop, routeReady, saveProject, seconds, setBound, settle, solidPng, stageIdle, stopMenu } from "../helpers";
 
 // Solo demo: opening, ending, arrival photo, export in parts, pace, credits, GPX, old and invalid files, globe.
 test("demo, arrival photo, opening and ending, parts export, even pace, GPX, old and invalid files, globe", async ({ app: page }, info) => {
@@ -174,4 +174,48 @@ test("demo, arrival photo, opening and ending, parts export, even pace, GPX, old
   await openPreview(page);
   await stageIdle(page, () => page.locator("#scrubber").fill("300"));
   await closePreview(page);
+});
+
+test("naming places: an Undo in between keeps the names, a new trip ends the lookups without a word", async ({ app: page, context }) => {
+  await page.setInputFiles("#gpx-trip", { name: "hike.gpx", mimeType: "application/gpx+xml", buffer: Buffer.from(GPX) });
+  await expect(page.locator(".stop")).toHaveCount(2);
+  await routeReady(page);
+  let asked = 0;
+  let answer = () => {};
+  await context.route("**/reverse?**", async (route) => {
+    asked += 1;
+    await new Promise<void>((go) => { answer = go; });
+    await route.fulfill({ json: { name: `Place ${asked}` } });
+  });
+  const start = async () => {
+    await openLeg(page, 0);
+    await page.locator(".leg.is-open").getByRole("button", { name: "Name the places" }).click();
+  };
+  const label = page.locator(".stop-label");
+  await openStop(page, 0);
+  await label.fill("Edit");
+  await label.press("Enter");
+  await settle(page);
+  await start();
+  await expect.poll(() => asked).toBe(1);
+  await page.click("#undo-button");
+  answer();
+  await expect.poll(() => asked).toBe(2);
+  answer();
+  await expect(page.locator("#status")).toContainText("Named 2 places.");
+  await expect(page.locator(".stop-name").last()).toHaveValue("Place 2");
+
+  await page.click("#undo-button");
+  await settle(page);
+  await start();
+  await expect.poll(() => asked).toBe(3);
+  await page.click("#menu summary");
+  await page.click("#new-project");
+  await expect(page.locator(".start-title")).toBeVisible();
+  answer();
+  // (Longer than the pause between two lookups.)
+  await page.waitForTimeout(1500);
+  expect(asked).toBe(3);
+  await expect(page.locator("#status")).toContainText("Started a new trip.");
+  await expect(page.locator("#map-busy")).toBeHidden();
 });

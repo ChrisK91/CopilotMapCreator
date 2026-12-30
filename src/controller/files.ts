@@ -71,6 +71,8 @@ interface Arrival {
   undo: boolean;
 }
 
+/** A version's name without what the app put in front ("Before a new trip: "), or the names would grow with each opening. */
+const plain = (name: string) => name.replace(/^Before (the shared trip|a new trip|opening .+?): /, "");
 const cut = (name: string) => (name.length > 40 ? `${name.slice(0, 39)}…` : name);
 const SHARED: Arrival = {
   before: "the shared trip", what: "The shared trip", open: "Open the shared trip", same: "The shared trip is the one that is open.",
@@ -81,7 +83,7 @@ const fromFile = (name: string): Arrival => ({
   opening: `Opening ${name}…`, opened: `Opened ${name}.`, keeps: true, undo: true,
 });
 const fromVersion = (name: string): Arrival => ({
-  before: `opening ${cut(name)}`, what: "The version", open: "Open the version", same: `“${name}” is the trip that is open.`,
+  before: `opening ${cut(plain(name))}`, what: "The version", open: "Open the version", same: `“${name}” is the trip that is open.`,
   opening: `Opening “${name}”…`, opened: `Opened “${name}”.`, keeps: false, undo: true,
 });
 const NEW: Arrival = {
@@ -130,6 +132,7 @@ function askToReplace({ what, open: go }: Arrival): Promise<boolean> {
     const dialog = h("dialog", { class: "shortcuts", id: "link-dialog", "aria-labelledby": "link-title", on: { close: () => { dialog.remove(); resolve(replace); } } },
       h("div", { class: "dialog-head" }, h("h2", { id: "link-title" }, "Replace your trip?")),
       h("p", {}, `${what} would take the place of yours, and this browser can't keep yours as a version.`),
+      h("p", { class: "hint" }, "If it is out of room, deleting old versions frees some (⋯ menu → History & versions)."),
       saved,
       h("div", { class: "plan-footer" },
         answer,
@@ -210,11 +213,13 @@ export function openVersion(name: string, json: string, ready: () => void) {
 }
 
 /** Starts an empty trip. */
-function openNew() {
+async function openNew() {
   const project = emptyProject();
   // Phones often fail to export 1080p.
   if (isPhone()) project.video.quality = 720;
-  return openOver({ project, missing: "" }, NEW);
+  // It is empty already: what was said about the last one, with its Undo, stays.
+  if (!store.project.stops.length && tripPrint(store.project) === tripPrint(project)) return;
+  await openOver({ project, missing: "" }, NEW);
 }
 
 /** Opens the trip in the address, if there is one, and takes it out of there. A link that comes during another opening waits for its turn. */

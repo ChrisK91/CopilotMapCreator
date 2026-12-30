@@ -23,7 +23,7 @@ The direction: telling a trip as a story, e.g. a long bike ride posted as daily 
 ### Editor
 
 - The first stop's photos have no card on the timeline (they show at the end of the opening).
-- After a GPX import, offer the next step (name the places, make this a new day); accept dropped GPX files; *Import GPX* nearer the search (on phones it is below the fold).
+- After a GPX import, offer to make this a new day; accept dropped GPX files; *Import GPX* nearer the search (on phones it is below the fold).
 - *New day here* in a stop's menu.
 - The parts list shows day and kilometres, not cut-off names.
 - The tip about picking train or flight doesn't fit GPX trips.

@@ -26,8 +26,7 @@ export const MAX_PICTURES = 30;
 /** Photos per stop: a short slideshow while the marker waits there. */
 export const MAX_STOP_PHOTOS = 6;
 export const MAX_TRACK_POINTS = 10000;
-/** Pictures are shrunk before they are stored, so this only rejects broken or hand-made files. */
-/** A picture's data URL has to be shorter (`services/encode.ts` sees to it). */
+/** A picture's data URL has to be shorter: `services/encode.ts` sees to it, so this only rejects broken or hand-made files. */
 export const MAX_IMAGE_LENGTH = 400_000;
 
 const ASPECTS: Aspect[] = ["16:9", "9:16", "1:1", "4:5"];

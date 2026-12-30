@@ -206,7 +206,7 @@ describe("the autosave", () => {
     const good = kept(NEW);
     a.addPhoto(2, 30_000);
     await flush();
-    expect(status()).toContain("too big to keep");
+    expect(status()).toMatch(/too big to keep.*deleting old versions/);
     expect(kept(NEW)).toBe(good);
   });
 

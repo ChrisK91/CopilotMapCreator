@@ -279,6 +279,12 @@ it("a new trip and a version open once the current trip is kept, and only edits 
   fresh();
   await vi.waitFor(() => expect(a.names()).toEqual([]));
   expect(status()).toBe("Started a new trip. Your trip is under History & versions. Undo");
+  // Again: it is new already, and the message stays with its Undo.
+  const empty = a.store.project;
+  fresh(); fresh();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(a.store.project).toBe(empty);
+  expect(status()).toBe("Started a new trip. Your trip is under History & versions. Undo");
   expect(versions()).toHaveLength(1);
 
   // An edited trip is kept before a version opens. A version that was deleted holds nothing any more.
@@ -286,7 +292,7 @@ it("a new trip and a version open once the current trip is kept, and only edits 
   a.store.project.stops[0].name = "Edited"; a.notify("stops");
   await openVersion("Before a new trip");
   await vi.waitFor(() => expect(a.names()).toEqual(["Mine", "Too"]));
-  expect(versions()[1]).toMatch(/^Before opening Before a new trip: Mine – Too: Edited – Too$/);
+  expect(versions()[1]).toMatch(/^Before opening Mine – Too: Edited – Too$/);
   idb.versions.delete([...idb.versions.keys()][0]);
   fresh();
   await vi.waitFor(() => expect(a.names()).toEqual([]));
@@ -300,6 +306,7 @@ it("a new trip or a version over a trip that can't be kept asks first", async ()
   document.querySelector<HTMLButtonElement>("#new-project")!.click();
   await vi.waitFor(() => expect(button("Start a new trip anyway")).toBeTruthy());
   expect(document.querySelector("#link-dialog p")!.textContent).toBe("A new trip would take the place of yours, and this browser can't keep yours as a version.");
+  expect(document.querySelector("#link-dialog")!.textContent).toContain("deleting old versions frees some");
   button("Keep my trip").click();
   await vi.waitFor(() => expect(status()).toBe("Your trip stays open."));
   expect(a.names()).toEqual(["Mine"]);
@@ -310,4 +317,13 @@ it("a new trip or a version over a trip that can't be kept asks first", async ()
   expect(a.names()).toEqual(["Mine"]);
   button("Open the version anyway").click();
   await vi.waitFor(() => expect(a.names()).toEqual(["Old"]));
+});
+
+it("the same demo started twice is one trip, also with the camera on one of its teams", async () => {
+  await app([]);
+  const { exampleProject } = await import("../../../src/model/example");
+  const { tripPrint } = await import("../../../src/model/sameTrip");
+  const demo = (team: number) => { const trip = exampleProject("race"); trip.video.follow = trip.teams[team].id; return tripPrint(trip); };
+  expect(demo(0)).toBe(demo(0));
+  expect(demo(1)).not.toBe(demo(0));
 });
