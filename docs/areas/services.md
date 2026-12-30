@@ -1,6 +1,6 @@
 # Services: routing, search, flights, photos
 
-Everything that talks to the network or reads files from the person: routing (BRouter, OSRM, Overpass for rail), the route cache, place search and flights (Nominatim, adsbdb), and the trip from photos (exifr).
+Everything that talks to the network or reads files from the person: routing (BRouter, OSRM, Overpass for rail), the route cache, place search and flights (Nominatim, adsbdb), the trip from photos (exifr), and a photo from a link.
 
 ## Requirements
 
@@ -11,6 +11,7 @@ Everything that talks to the network or reads files from the person: routing (BR
 - **Photos:**
   - *From your photos* builds a trip from where and when the photos were taken: places, names, "Day 2" labels, an arrival photo per stop, and trip-clock times.
   - The arrival photos (up to six per stop) play as a slideshow when the marker arrives. Bend points never show photos.
+- **A photo from a link** is loaded only on *Add*, from the site the person names.
 
 ## Design
 
@@ -37,6 +38,15 @@ The public routers are slow and rate-limited, so `services/routing.ts` keeps req
 The demo trips' routes ship with the app (`model/examplePaths.json`, OpenStreetMap data routed with BRouter, simplified to about 9 m, loaded only with a demo; `rememberPaths`), so a first visit asks no routing server. Keys are `mode|from|to`: moving a demo stop routes that leg as usual. Browser tests replace the file with an empty one (`DEMO_PATHS` in `tests/browser/fixtures.ts`), so the demo routes in the fake world.
 
 While a leg waits, its note in the itinerary says so and a chip on the map shows; the notes update in place so typing in the list isn't interrupted.
+
+### Photo from a link
+
+`services/pictureLink.ts`; the field and what happens to the picture are in `controller/stopPhotos.ts`.
+
+- **Only https** (http is upgraded) or an embedded `data:image/`; no other schemes, and no addresses with a user name or password.
+- **Asked for by the page itself**, without a proxy: `cors`, no cookies, no referrer. The site sees the IP address and, as with every CORS request, the app's address (`Origin`), never the trip.
+- **Many sites don't allow it**, and the browser gives no reason (a `TypeError`): the message names both likely ones and the way out, copy and paste. Offline is said as such.
+- **Limits:** 20 s, and 15 MB counted as they come, since a site needn't say how much it sends. Pages (HTML) and SVG are refused by their type; anything else is tried, as some sites send no type or a wrong one.
 
 ### Trip from photos
 

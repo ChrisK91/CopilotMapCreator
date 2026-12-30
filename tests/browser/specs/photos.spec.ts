@@ -199,6 +199,118 @@ test("photos on their way to a stop survive an Undo, stay out of a shared trip, 
   expect(await photos()).toEqual(["Third 0", "Trip 0"]);
 });
 
+test("a photo pasted, dropped or from a link goes to the open stop", async ({ app: page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const status = page.locator("#status"), field = page.getByLabel("Link to a picture"), area = page.locator(".stop-photos");
+  const photos = async () => (await saveProject(page)).stops.map((stop: any) => stop.photos.length);
+  const picture = readFileSync(dir("photos").find((file) => file.endsWith("berlin1.jpg"))!);
+  const bytes = picture.toString("base64");
+  /** Pastes or drops files (or a link) at an element, as the browser would; gives whether the app took it. */
+  const give = (kind: "paste" | "drop" | "dragover", at: string, names: string[], link = "") => page.evaluate(({ kind, at, names, link, bytes }) => {
+    const data = new DataTransfer();
+    const raw = Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0));
+    for (const name of names) data.items.add(new File([raw], name, { type: name.endsWith(".json") ? "" : "image/jpeg" }));
+    if (link) data.setData("text/uri-list", link);
+    const event = kind === "paste" ? new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }) : new DragEvent(kind, { dataTransfer: data, bubbles: true, cancelable: true });
+    return !document.querySelector(at)!.dispatchEvent(event);
+  }, { kind, at, names, link, bytes });
+  await loadProject(page, {
+    format: "waypoint-slop-project", version: 3,
+    stops: ["A", "B"].map((name, i) => ({ id: name, name, lat: 50 + i, lng: 10 + i, photos: [] })),
+    teams: [{ id: "t", name: "T", stopIds: ["A", "B"], legs: [{ mode: "line" }] }],
+  });
+
+  // Paste: with no stop to paste to, the status says what is missing.
+  await give("paste", "body", ["image.png"]);
+  await expect(status).toContainText("Arrival photos is off");
+  await page.click("#menu summary");
+  await page.locator("#photos-switch").check();
+  await page.keyboard.press("Escape");
+  await give("paste", "body", ["image.png"]);
+  await expect(status).toContainText("Open a stop first");
+  await openStop(page, 1);
+  expect(await give("paste", ".stop.is-open .stop-label", ["image.png"]), "in a field").toBe(false);
+  expect(await give("paste", "body", ["image.png"])).toBe(true);
+  await expect(status).toContainText("Added a photo to B.");
+  expect(await photos()).toEqual([0, 1]);
+
+  // The button: a picture, then a copied link, which only fills the field.
+  const asked: string[] = [];
+  let answer = () => {};
+  await page.route("https://pictures.test/**", async (route) => {
+    asked.push(route.request().url());
+    if (route.request().url().endsWith("slow.jpg")) await new Promise<void>((go) => { answer = go; });
+    if (route.request().url().endsWith("page")) return route.fulfill({ contentType: "text/html", headers: { "access-control-allow-origin": "*" }, body: "<html></html>" });
+    if (route.request().url().endsWith("closed.jpg")) return route.abort(); // what the page sees of a site that doesn't allow it
+    await route.fulfill({ contentType: "image/jpeg", headers: { "access-control-allow-origin": "*" }, body: picture });
+  });
+  await page.evaluate(async () => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: 20, height: 20 });
+    canvas.getContext("2d")!.fillRect(0, 0, 20, 20);
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": new Promise<Blob>((done) => canvas.toBlob((blob) => done(blob!))) })]);
+  });
+  await area.getByRole("button", { name: "Paste" }).click();
+  await expect(area.locator(".photo-thumb")).toHaveCount(2);
+  await page.evaluate(() => navigator.clipboard.writeText("https://pictures.test/slow.jpg"));
+  await area.getByRole("button", { name: "Paste" }).click();
+  await expect(field).toHaveValue("https://pictures.test/slow.jpg");
+  await expect(field).toBeFocused();
+  expect(asked).toEqual([]);
+
+  // The list is drawn again (as when a route arrives): the text and the keyboard stay. Escape closes.
+  await field.press("End");
+  await page.evaluate(() => document.querySelector("#points-switch")!.dispatchEvent(new Event("change")));
+  await settle(page);
+  await expect(field).toBeFocused();
+  await page.keyboard.type("x");
+  await expect(field).toHaveValue("https://pictures.test/slow.jpgx");
+  await field.press("Escape");
+  await expect(field).toBeHidden();
+  await expect(area.getByRole("button", { name: "From a link" })).toBeFocused();
+
+  // An Undo while the picture loads: it finds its stop. A page and a site that doesn't allow it say so at the field.
+  await page.keyboard.press("Enter");
+  await field.fill("https://pictures.test/slow.jpg");
+  await field.press("Enter");
+  await expect.poll(() => asked.length).toBe(1);
+  await page.click("#undo-button");
+  await expect(area.locator(".photo-thumb")).toHaveCount(1);
+  answer();
+  await expect(area.locator(".photo-thumb")).toHaveCount(2);
+  await expect(field).toBeHidden();
+  await area.getByRole("button", { name: "From a link" }).click();
+  for (const [link, says] of [["page", "to a page, not a picture"], ["closed.jpg", "The site may not allow it"]]) {
+    await field.fill(`https://pictures.test/${link}`);
+    await area.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(area.getByRole("alert")).toContainText(says);
+  }
+  await field.press("Escape");
+
+  // Dropping: on the photos it is for the stop, a link fills the field; elsewhere it starts a trip from photos.
+  expect(await give("dragover", ".stop-photos", [], "https://pictures.test/lake.jpg")).toBe(true);
+  await expect(area).toHaveClass(/is-drop/);
+  await give("drop", ".stop-photos", [], "https://pictures.test/lake.jpg");
+  await expect(area).not.toHaveClass(/is-drop/);
+  await expect(field).toHaveValue("https://pictures.test/lake.jpg");
+  await field.press("Escape");
+  // Two are there: of seven more, four fit and the others are named.
+  await give("drop", ".stop-photos", [1, 2, 3, 4, 5, 6, 7].map((n) => `p${n}.jpg`));
+  await expect(status).toContainText("Not added: p5.jpg, p6.jpg, p7.jpg (a stop can have 6 photos).");
+  expect(await photos()).toEqual([0, 6]);
+  await expect(area.locator(".photo-ways")).toHaveCount(0);
+  await give("drop", ".stop-photos", ["late.jpg"]);
+  await expect(status).toContainText("Not added: late.jpg");
+  await settle(page);
+  await expect(page.locator("#photos-panel")).toBeHidden();
+  expect(asked.filter((url) => url.endsWith("lake.jpg")), "only Add loads a link").toEqual([]);
+  // (A project file, which may come without a type, is no photo.)
+  await give("drop", "body", ["trip.json"]);
+  await settle(page);
+  await expect(page.locator("#photos-panel")).toBeHidden();
+  await give("drop", "body", ["p1.jpg"]);
+  await expect(page.locator("#photos-panel")).toBeVisible();
+});
+
 test.describe("photos as Android's photo picker hands them over", () => {
   test.use({
     viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,

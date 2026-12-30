@@ -1,11 +1,11 @@
 import { fillInked, GEOMETRY, paintShape, readStyleKey } from "./markerShape";
 import type * as maplibregl from "maplibre-gl";
 import { encode, PHOTO_SIDE, PICTURE_SIDE } from "../services/encode";
+import { MAX_PICTURE_BYTES } from "../services/pictureLink";
 
 // Pictures for markers and the map. They are stored in the project as small data URLs;
 // this module shrinks new ones, decodes them once and paints the map icons from them.
 
-const MAX_FILE_BYTES = 15 * 1024 * 1024;
 const EMOJI_FONT = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
 /** Letters and words in the app's font; emoji and flags fall back to the emoji fonts. */
 const MARK_FONT = `"Archivo", "Helvetica Neue", Arial, ${EMOJI_FONT}`;
@@ -86,26 +86,20 @@ export const imagesReady = () => Promise.all(loading.values()).then(() => undefi
 /** Pictures that couldn't be decoded get another chance (as an export starts: a phone may have been short of memory). */
 export const retryImages = () => failed.clear();
 
-/** Several photos at once, for a stop, as data URLs of at most `PHOTO_SIDE` pixels; at most `max`. `failed` names those that can't be used, and why. */
-export function pickImages(max: number): Promise<{ images: string[]; failed: string[] }> {
+/** Lets the person pick photos for a stop. */
+export function pickFiles(): Promise<File[]> {
   return new Promise((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = "image/*";
     input.multiple = true;
-    input.addEventListener("change", async () => {
-      const files = Array.from(input.files ?? []).slice(0, max);
-      const images: string[] = [];
-      const failed: string[] = [];
-      for (const file of files) {
-        if (file.size > MAX_FILE_BYTES) failed.push(`${file.name} (over 15 MB)`);
-        else await shrink(file, PHOTO_SIDE).then((image) => images.push(image), () => failed.push(`${file.name} (can't be read)`));
-      }
-      resolve({ images, failed });
-    });
+    input.addEventListener("change", () => resolve(Array.from(input.files ?? [])));
     input.click();
   });
 }
+
+/** A photo for a stop as a data URL of at most `PHOTO_SIDE` pixels; rejects if it can't be read. */
+export const readPhoto = (file: Blob) => shrink(file, PHOTO_SIDE);
 
 /** Lets the person pick a picture for a marker, a stop or the map; at most `PICTURE_SIDE` pixels. */
 export function pickImage(): Promise<string | null> {
@@ -117,7 +111,7 @@ export function pickImage(): Promise<string | null> {
       const file = input.files?.[0];
       if (!file) return resolve(null);
       try {
-        if (file.size > MAX_FILE_BYTES) throw new Error("Pictures can be up to 15 MB.");
+        if (file.size > MAX_PICTURE_BYTES) throw new Error("Pictures can be up to 15 MB.");
         resolve(await shrink(file, PICTURE_SIDE));
       } catch (error) {
         reject(error instanceof Error ? error : new Error("This picture can't be read."));
@@ -127,7 +121,7 @@ export function pickImage(): Promise<string | null> {
   });
 }
 
-async function shrink(file: File, side: number): Promise<string> {
+async function shrink(file: Blob, side: number): Promise<string> {
   const source = await createImageBitmap(file).catch(() => { throw new Error("This picture can't be read."); });
   try {
     return encode(source, side);

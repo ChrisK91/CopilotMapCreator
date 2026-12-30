@@ -8,7 +8,6 @@ The direction: telling a trip as a story, e.g. a long bike ride posted as daily 
 
 ### Picked
 
-- **Paste or drop a photo on a stop, or add it from a link**, beside choosing files. Today a dropped photo starts *Trip from photos*. A link works only where the site allows reading it (CORS), else say "copy the picture and paste it". Fetch only on *Add*, without cookies or referrer, and name it in the README's network table.
 - **A GPX leg at its recorded speed** (optional; constant speed as today). Keep a time per track point (import keeps only the first, and thinning drops them); the leg keeps its seconds, so no trip clock is needed. Shorten breaks, smooth jitter; camera moves, waits and timeline dragging must use the same curve; cutting and joining tracks cut and join the times; no times, no choice.
 - **Visited areas light up** as the marker enters them, animated: countries, regions or states, chosen by the person (with *Add an area*). The map tiles only have border lines. Shapes from Nominatim on a tap (one request a second, only outside the areas already found, stored in the project), or bundled Natural Earth data (uneven regions). Put the fill under the water, one layer per area (fades, docs/pitfalls.md), and count an area only after a few kilometres.
 

@@ -84,7 +84,7 @@ There is no server and no account. Your trip lives in your browser, so save it a
 
 The site counts visits with my own self-hosted [Umami](https://umami.is), unless your browser says Do Not Track. It doesn't get your trip: the part of a share link that holds it (after the `#`) is left out.
 
-Apart from that, the app only talks to the internet when you ask it to, and only to free community services:
+Apart from that, the app only talks to the internet when you ask it to, and only to free community services (or a site you name yourself):
 
 | For | Service |
 |---|---|
@@ -95,6 +95,7 @@ Apart from that, the app only talks to the internet when you ask it to, and only
 | Road, bike and walking routes | OSRM and routing.openstreetmap.de (FOSSGIS) |
 | Train routes | BRouter, with Overpass to find stations |
 | Flight numbers | adsbdb |
+| Photo from a link | The site you name: it sees your IP address and the app's address, never the trip |
 
 They have limits, so the app remembers the routes it already found. If it can't find one, it draws a straight line and tells you.
 

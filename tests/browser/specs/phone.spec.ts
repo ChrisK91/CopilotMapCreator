@@ -91,6 +91,17 @@ test("sheet, tabs, menu, preview and notes on a phone", async ({ app: page }) =>
   await settle(page);
   await expect(page.locator(".stop.is-open")).toBeVisible();
 
+  // The ways to add a photo fit, at finger size, also with the link's field open.
+  await page.locator("#menu summary").tap();
+  await page.locator("#photos-switch").check();
+  await page.locator("#menu summary").tap();
+  await page.getByRole("button", { name: "From a link" }).tap();
+  const ways = page.locator(".photo-ways .button, .photo-link :is(.button, input)");
+  await expect(ways).toHaveCount(5);
+  expect(await ways.evaluateAll((all) => all.filter((e) => { const r = e.getBoundingClientRect(); return r.height < 43.5 || r.right > e.closest(".stop")!.getBoundingClientRect().right; }).map((e) => e.textContent))).toEqual([]);
+  await page.getByLabel("Link to a picture").press("Escape");
+  await expect(page.locator(".drop-hint")).toBeHidden();
+
   // Preview: the video and its dock fill the screen, 9:16 uses most of it, exports at 720p, controls reachable.
   await page.tap("#tab-video");
   await page.locator('input[value="9:16"]').check({ force: true });

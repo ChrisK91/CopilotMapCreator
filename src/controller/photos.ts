@@ -39,6 +39,8 @@ export interface PhotoHandlers {
   /** The active team already has stops. */
   hasTrip(): boolean;
   apply(plan: PhotoPlan): void;
+  /** What is dragged is over the open stop's photo area, or was dropped there: it is for that stop. */
+  stopArea: { dragOver(event: DragEvent): boolean; dropped(event: DragEvent): boolean; dragLeft(): void };
 }
 
 /** Photos, and files whose type the phone didn't say (Android pickers sometimes don't): they are read and checked. Not a project file, which may have no type either. */
@@ -61,12 +63,14 @@ export function setupPhotos(handlers: PhotoHandlers) {
     if (files.length) start(files);
   });
 
-  // Photos dropped anywhere on the editor start the same way. A dropped file never opens in place of the app, which
+  // Photos dropped anywhere on the editor start the same way, except on the open stop's photos. A dropped file never opens in place of the app, which
   // would lose the trip or the export under way; while the editor can't be used it does nothing.
   window.addEventListener("dragover", (event) => {
-    if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
+    if (handlers.stopArea.dragOver(event) || event.dataTransfer?.types.includes("Files")) event.preventDefault();
   });
+  window.addEventListener("dragleave", (event) => { if (!event.relatedTarget) handlers.stopArea.dragLeft(); });
   window.addEventListener("drop", (event) => {
+    if (handlers.stopArea.dropped(event)) return event.preventDefault();
     if (!event.dataTransfer?.types.includes("Files")) return;
     event.preventDefault();
     const files = Array.from(event.dataTransfer.files).filter(isPhoto);

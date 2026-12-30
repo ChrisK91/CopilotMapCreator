@@ -36,6 +36,7 @@ import { setupGuide } from "./guide";
 import { setupPlanDialog } from "./planDialog";
 import { applyPlan } from "../model/planText";
 import { setupPhotos, type PhotoPlan } from "./photos";
+import { setupStopPhotos } from "./stopPhotos";
 import { ensureSheet, setupSheet } from "./sheet";
 import { setupShortcuts } from "./shortcuts";
 import { LOOK_EVENT, savedStyles, setupStyle } from "./style";
@@ -45,7 +46,7 @@ import { hiddenWords, lookSelect, type LookActions } from "../view/lookField";
 import { $, addStatus, setBusy, bindForms, h, isPhone, previewCovers, removeButton, renameSaid, setStatus, stepper } from "../view/dom";
 import { icon } from "../view/icons";
 import { EditorMap, type MapTarget } from "../view/EditorMap";
-import { pickImage, pickImages } from "../view/images";
+import { pickImage } from "../view/images";
 import { MOMENT_EVENT, PICK_EVENT, PLAY_EVENT, SECTION_TEAM_EVENT, SEEK_EVENT, SHOW_EVENT, WATCH_EVENT } from "./player";
 import { setupCloseup } from "./closeup";
 import { MOVES_EVENT, moveOffer, reasons, waitOffer, type Add, type Item, type Now } from "./moment";
@@ -838,9 +839,9 @@ export function setupEditor() {
     search.showInsert(inMiddle ? stop!.name : null);
     $("#itinerary").querySelectorAll(".stop").forEach((element, k) => element.classList.toggle("is-insert-point", inMiddle && k === insertAfter));
   };
-  /** The pause (or the opening) follows a stop's photos, and the status says so. */
-  function photosChanged(stop: Stop) {
-    const said = fitPhotos(project(), stop.id);
+  /** The pause (or the opening) follows a stop's photos, and the status says so, after `what` happened. */
+  function photosChanged(stop: Stop, what = "") {
+    const said = [what, fitPhotos(project(), stop.id)].filter(Boolean).join(" ");
     notify("stops");
     if (!said) return;
     refreshForms();
@@ -902,7 +903,16 @@ export function setupEditor() {
       return result;
     },
   });
-  const photos = setupPhotos({ hasTrip: () => activeTeam().stopIds.length > 0, apply: applyPhotos });
+  const stopPhotos = setupStopPhotos({
+    openStop() {
+      const stop = selected?.kind === "stop" ? stopById(project(), activeTeam().stopIds[selected.index]) : undefined;
+      return stop?.showMarker && list.querySelector<HTMLElement>(".stop.is-open .stop-photos")?.offsetParent ? stop : null;
+    },
+    photosEnabled,
+    keep: keepStop,
+    changed: photosChanged,
+  });
+  const photos = setupPhotos({ hasTrip: () => activeTeam().stopIds.length > 0, apply: applyPhotos, stopArea: stopPhotos });
   $("#photos-item").addEventListener("click", () => photos.choose());
 
   const tripInput = $<HTMLInputElement>("#gpx-trip");
@@ -1056,22 +1066,9 @@ export function setupEditor() {
       const name = (i: number) => stopById(project(), team.stopIds[i])?.name ?? "";
       return { from: name(run.first), to: name(run.last + 1), endsAtBend: index < run.last };
     },
-    async choosePhoto(stop) {
-      const again = keepStop(stop);
-      const { images, failed } = await pickImages(MAX_STOP_PHOTOS - stop.photos.length);
-      const now = again();
-      if (!now) {
-        if (images.length || failed.length) setStatus(`The trip changed while the photos were being read, and ${stop.name} isn't in it any more: they weren't added.`);
-        return;
-      }
-      const room = MAX_STOP_PHOTOS - now.photos.length;
-      if (images.length > room) failed.push(`${images.length - room} more (a stop can have ${MAX_STOP_PHOTOS})`);
-      if (images.length && room > 0) {
-        now.photos.push(...images.slice(0, room));
-        photosChanged(now);
-      }
-      if (failed.length) addStatus(`Not added: ${failed.join(", ")}.`);
-    },
+    choosePhoto: (stop) => void stopPhotos.choose(stop),
+    pastePhoto: stopPhotos.paste,
+    photoLink: stopPhotos.link,
     removePhoto(stop, k) {
       stop.photos.splice(k, 1);
       photosChanged(stop);

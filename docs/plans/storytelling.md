@@ -76,7 +76,7 @@ Each step: `npm run build`, the unit and browser tests of the touched code, a ne
 - Unused pictures are removed only by a tab that is alone (Web Lock), not after a day.
 - Project files up to 50 MB open now (planned for step 4), so that the app can open what it saves.
 
-## Step 4: sharper photos
+## Step 4: sharper photos (built)
 
 **Then.** Stop photos are kept at 1200 px on the long side instead of 256. Markers and pictures on the map stay small.
 
@@ -100,7 +100,7 @@ Each step: `npm run build`, the unit and browser tests of the touched code, a ne
 - An export's warning names a photo that couldn't be decoded.
 - Shared links open over the last trip only once it is kept as a version: a broken link used to delete its photos.
 
-## Step 5: paste, drop or link
+## Step 5: paste, drop or link (built)
 
 **Then.** An open stop offers **Add photos** (files, as today), **Paste** and **From a link**.
 - Ctrl+V adds a copied picture to the open stop, unless you are typing in a field.
@@ -113,6 +113,12 @@ Each step: `npm run build`, the unit and browser tests of the touched code, a ne
 - A link to a web page (Instagram, Google Photos) is not a picture: say that.
 - The site you link to sees your IP address.
 - The *Paste* button asks for clipboard permission; how iPhone and Android behave has to be tried on a device.
+
+**Built, with these changes** (details: `docs/areas/editor.md`, Arrival photos; `docs/areas/services.md`, Photo from a link)
+- Copied pictures may have 50 MB. A copied or dragged link goes into the link field and is loaded only on *Add*.
+- The browser doesn't say why a picture can't be loaded, so the message names both likely reasons.
+- Files that no longer fit are named; before, they vanished without a word.
+- Opening a project file now keeps the open trip as a version, as shared links do.
 
 ## Step 6: add today's ride
 
