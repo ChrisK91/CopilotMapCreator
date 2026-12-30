@@ -68,7 +68,9 @@ test("guide badges, menu, undo, history and versions, reorder, bend points, vide
   await expect(panel).toBeHidden();
   await expect(page.locator("#menu summary")).toBeFocused();
   panel = await history();
-  await panel.locator('.version-list button[aria-label^="Delete"]').click();
+  // The trip as the undo left it was kept before the version opened.
+  await expect(panel.locator(".version-list li")).toHaveCount(2);
+  for (const name of ["Before opening Three cities: Berlin", "Three cities"]) await panel.getByRole("button", { name: `Delete ${name}`, exact: true }).click();
   await expect(panel.locator(".version-list li")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();

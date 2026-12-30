@@ -58,9 +58,10 @@ test("a stop on a GPX track: from the leg's card on a phone, at the play head, a
   expect((await saveProject(page)).teams[0].legs).toHaveLength(1);
 
   // On the map: a stop where the track was clicked, on the pass that is open; other legs have no such entry.
+  // (The trip is as it was: its file, opened again, says so.)
   await page.setViewportSize(COMPUTER);
   await loadProject(page, whole);
-  await routeReady(page);
+  await expect(page.locator("#status")).toHaveText("The trip in f.json is the one that is open.");
   leg = await openLeg(page, 0);
   await leg.getByRole("button", { name: "Make a stop on the track" }).click();
   await page.getByRole("menuitem", { name: /^Highest point/ }).click();

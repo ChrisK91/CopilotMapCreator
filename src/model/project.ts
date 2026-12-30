@@ -10,13 +10,13 @@ import { CONTOUR_SPACINGS, type ContourSpacing } from "./contours";
 import { isEasing, readCurve } from "./easing";
 import { defaultLookChange, defaultNight, MAIN_LOOK, MAX_LOOK_MOMENTS, MAX_LOOKS, MAX_LOOK_OFFSET, MAX_LOOK_SECONDS } from "./looks";
 import { samePlace, validPoint } from "./geo";
-import { MODES, defaultLeg, legExtras } from "./modes";
+import { ACTIVITIES, MODES, defaultLeg, legExtras } from "./modes";
 import { joinTracksAt, tracksMeet } from "./joinTrack";
 import { ownPause } from "./pause";
 import { legRuns } from "./runs";
 import { MOVE_ON, MOVE_ON_SECONDS } from "./timeline";
 import { HILL_LIGHTS, LAYERS, LAYER_IDS, MAX_ZOOM, PRESETS, defaultTheme, themeFromPreset, type LayerId, LABEL_LANGUAGES, FADE_RANGE, TOP_RANGE, type HillLight } from "./themes";
-import type { Aspect, Award, VideoCamera, CameraKey, CameraStop, StopView, CameraShot, Leg, LegAngle, LegWait, LatLng, LegMode, LookChange, LookMoment, MapLook, MapPicture, MapTheme, MarkerFine, MarkerShape, NightLook, Project, StartView, Stop, Team, TimingSettings, VideoSettings } from "./types";
+import type { Activity, Aspect, Award, VideoCamera, CameraKey, CameraStop, StopView, CameraShot, Leg, LegAngle, LegWait, LatLng, LegMode, LookChange, LookMoment, MapLook, MapPicture, MapTheme, MarkerFine, MarkerShape, NightLook, Project, StartView, Stop, Team, TimingSettings, VideoSettings } from "./types";
 
 export const FORMAT = "waypoint-slop-project";
 export const VERSION = 3;
@@ -26,8 +26,8 @@ export const MAX_PICTURES = 30;
 /** Photos per stop: a short slideshow while the marker waits there. */
 export const MAX_STOP_PHOTOS = 6;
 export const MAX_TRACK_POINTS = 10000;
-/** Pictures are shrunk before they are stored, so this only rejects broken or hand-made files. */
-const MAX_IMAGE_LENGTH = 400_000;
+/** A picture's data URL has to be shorter: `services/encode.ts` sees to it, so this only rejects broken or hand-made files. */
+export const MAX_IMAGE_LENGTH = 400_000;
 
 const ASPECTS: Aspect[] = ["16:9", "9:16", "1:1", "4:5"];
 const QUALITIES = [720, 1080, 2160];
@@ -183,6 +183,7 @@ function readStop(raw: any): Stop {
     name: raw.name.trim().slice(0, 200),
     lat: raw.lat,
     lng: raw.lng,
+    ...(typeof raw.generated === "string" ? { generated: raw.generated.slice(0, 200) } : {}),
     label: text(raw.label, 40),
     showMarker: bool(raw.showMarker, true),
     image: image(raw.image),
@@ -204,6 +205,7 @@ function readLeg(raw: any): Leg {
     : null;
   return {
     mode,
+    ...(mode === "gpx" && ACTIVITIES.includes(raw.activity) ? { activity: raw.activity as Activity } : {}),
     icon: text(raw.icon, 8, leg.icon) || leg.icon,
     color: isColor(raw.color) ? raw.color : leg.color,
     line: oneOf(raw.line, ["solid", "dashed", "dotted"] as const, leg.line),
@@ -563,6 +565,7 @@ function readVideo(v: any = {}): VideoSettings {
     overlap: oneOf(v.overlap === "merge" ? "group" : v.overlap, ["group", "side", "combine"] as const, video.overlap),
     // Older files had no opening or ending; keep them that way.
     intro: number(v.intro, 0, 10, 0),
+    ...readAuto("autoIntro", v.autoIntro),
     outro: v.outro === null ? null : number(v.outro, 0, 10, 0),
     startView: readStartView(v.startView),
     // "The map's view" without a clear view is the automatic ending.
@@ -762,6 +765,10 @@ export function readProject(data: any): Project {
 
 // --- Helpers used while editing --------------------------------------------
 
+/** Every picture in the project (data URLs), each one once. */
+export const allPictures = ({ stops, teams, pictures }: Pick<Project, "stops" | "teams" | "pictures">): string[] =>
+  [...new Set([...stops.flatMap((stop) => [stop.image, ...stop.photos]), ...teams.map((team) => team.image), ...pictures.map((picture) => picture.image)])].filter((image) => image !== null);
+
 export const stopById = (project: Project, id: string) => project.stops.find((stop) => stop.id === id);
 
 /** The stops of one team, in its order. */
@@ -802,7 +809,7 @@ function sameStretch(project: Project, team: Team, index: number) {
 export function syncSharedLeg(project: Project, team: Team, index: number) {
   const source = team.legs[index];
   for (const { leg } of sameStretch(project, team, index)) {
-    Object.assign(leg, { mode: source.mode, track: source.track ? source.track.slice() : null, top: source.top, color: source.color, line: source.line, width: source.width });
+    Object.assign(leg, { mode: source.mode, activity: source.activity, track: source.track ? source.track.slice() : null, top: source.top, color: source.color, line: source.line, width: source.width });
   }
 }
 

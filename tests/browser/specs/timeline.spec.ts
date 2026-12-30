@@ -168,6 +168,7 @@ test("play head: seek on the bar, ring on the map, Map | Video, keys, editing wh
   expect((await page.locator(".map-stage").boundingBox())!.width).toBe(mapBox!.width);
   expect(await page.locator("#timeline .segment.is-selected").count()).toBe(1);
   // Another trip starts at its beginning.
+  data.stops[0].label = "Another";
   await loadProject(page, data);
   expect(await at()).toBe(0);
 });

@@ -128,6 +128,7 @@ export class Stage {
   }
 
   destroy() {
+    this.last = null;
     this.map.remove();
     this.root.remove();
   }
@@ -192,7 +193,7 @@ export class Stage {
   render(frame: FrameState) {
     this.last = frame;
     this.root.dataset.frame = String(Number(this.root.dataset.frame ?? 0) + 1);
-    preloadImages(frame.images);
+    const late = preloadImages(frame.images, frame.photos);
     const camera = this.view(frame.camera);
     const { center, zoom, pitch, bearing } = camera;
     this.applyState(frame);
@@ -218,6 +219,8 @@ export class Stage {
     this.data = this.withEdgeNames(frame.data);
     this.applyData();
     this.showMarkers(frame, this.placeMarkers(frame));
+    // Paused on this frame (or after a jump) nothing else draws it again: a picture that comes late shows then.
+    void late?.then(() => { if (this.last === frame) this.showMarkers(frame, this.placeMarkers(frame)); });
   }
 
   private names: { place: StopNamePlace; markerSize: number } = { place: "right", markerSize: 0 };

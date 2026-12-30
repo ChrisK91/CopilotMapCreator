@@ -1,7 +1,7 @@
 import { pathKm, samePlace, sampleCoordinates, validPoint } from "./geo";
-import { defaultLeg } from "./modes";
+import { defaultLeg, setActivity } from "./modes";
 import { createStop, MAX_TRACK_POINTS, pruneStops, removeStopFromTeam, stopById } from "./project";
-import type { LatLng, Project, Stop, Team } from "./types";
+import type { Activity, LatLng, Project, Stop, Team } from "./types";
 
 export const MAX_GPX_BYTES = 5 * 1024 * 1024;
 /** Points kept per track; more only slows drawing down without changing the picture. */
@@ -14,6 +14,27 @@ export interface Track {
   time: number | null;
   /** Its highest point, when the file has heights. */
   top?: LatLng;
+  /** How it was travelled: what the file says, else a guess from its speed. */
+  activity?: Activity;
+}
+
+/** The file's own word for it (watches and apps write all sorts into `<type>`). Order matters: "motorcycling" holds "cycl", "trail running" "rail". */
+const TYPES: [RegExp, Activity][] = [
+  [/motor|driv|\bcar\b|road_trip/, "road"],
+  [/cycl|bik|ride|velo/, "bike"],
+  [/walk|hik|run|foot|trek/, "walk"],
+  [/train|rail/, "rail"],
+  [/boat|sail|kayak|canoe|row|paddl|ferry/, "boat"],
+];
+
+/** From the type, else from the average speed, breaks included: under 7 km/h on foot, under 35 by bike. */
+function activityOf(type: string, points: LatLng[], times: number[]): Activity | null {
+  const named = TYPES.find(([pattern]) => pattern.test(type.toLowerCase()));
+  if (named) return named[1];
+  const hours = times.length > 1 ? (Math.max(times[0], times[times.length - 1]) - times[0]) / 3.6e6 : 0;
+  if (!hours) return null;
+  const speed = pathKm(points) / hours;
+  return speed < 7 ? "walk" : speed < 35 ? "bike" : "road";
 }
 
 /** Reads track, route or way points from a GPX file. */
@@ -30,10 +51,29 @@ export function parseGpx(xml: string): Track {
   if (points.length < 2) throw new Error("The GPX file needs at least two valid points.");
   const name = doc.querySelector("trk > name, rte > name, metadata > name")?.textContent?.trim().slice(0, 80) || "GPX track";
   const time = Date.parse(nodes.find((node) => node.querySelector("time"))?.querySelector("time")?.textContent?.trim() ?? "");
+  const times = [nodes[0], nodes[nodes.length - 1]].map((node) => Date.parse(node.querySelector("time")?.textContent?.trim() ?? "")).filter(Number.isFinite);
+  const activity = activityOf(doc.querySelector("trk > type, rte > type")?.textContent ?? "", points, times);
   const heights = nodes.map((node) => Number(node.querySelector("ele")?.textContent?.trim() || NaN));
   const most = heights.reduce((best, height, i) => (height > (heights[best] ?? -Infinity) ? i : best), -1);
   const top: LatLng | null = most < 0 ? null : [Number(nodes[most].getAttribute("lat")), Number(nodes[most].getAttribute("lon"))];
-  return { ...(top && validPoint(...top) ? { top } : {}), name, points: sampleCoordinates(points, KEEP_POINTS), time: Number.isFinite(time) ? time : null };
+  return { ...(top && validPoint(...top) ? { top } : {}), ...(activity ? { activity } : {}), name, points: sampleCoordinates(points, KEEP_POINTS), time: Number.isFinite(time) ? time : null };
+}
+
+/** Whether a stop still has the name an import gave it. */
+export const hasImportName = (stop: Stop | undefined): boolean => Boolean(stop && stop.generated === stop.name);
+
+/** Gives stops the places found at them; a place that is another stop's name already gets a number. Returns how many. */
+export function namePlaces(project: Project, found: { id: string; name: string | null }[]): number {
+  let named = 0;
+  for (const { id, name } of found) {
+    const stop = stopById(project, id);
+    if (!name || !stop || !hasImportName(stop)) continue;
+    const taken = namesOf(project);
+    stop.name = numbered(name, (as) => !taken.has(as));
+    delete stop.generated;
+    named += 1;
+  }
+  return named;
 }
 
 /** Tracks in the order they were walked: by their first times, or by file name when one has none. */
@@ -58,15 +98,19 @@ interface Added { start: Stop; name: string }
  * start stops and names. A track with a name that is there already gets a number ("Hike 2 start"): watches call them all the same.
  */
 export function addTracks(project: Project, team: Team, tracks: Track[]): Added[] {
-  return tracks.map(({ name: recorded, points, top }) => {
+  return tracks.map(({ name: recorded, points, top, activity }) => {
     const taken = namesOf(project);
     const name = numbered(recorded, (as) => !taken.has(`${as} start`) && !taken.has(`${as} end`));
     const start = createStop(`${name} start`, ...points[0]);
     const end = createStop(`${name} end`, ...points[points.length - 1]);
+    start.generated = start.name;
+    end.generated = end.name;
     project.stops.push(start, end);
     if (team.stopIds.length) team.legs.push(defaultLeg("line"));
     team.stopIds.push(start.id, end.id);
-    team.legs.push({ ...defaultLeg("gpx", 12), track: points, ...(top ? { top } : {}) });
+    const leg = { ...defaultLeg("gpx", 12), track: points, ...(top ? { top } : {}) };
+    setActivity(leg, activity ?? null);
+    team.legs.push(leg);
     return { start, name: recorded };
   });
 }
@@ -99,5 +143,7 @@ function nameMeeting(project: Project, name: string, meeting: Stop, end: Stop) {
   if (!meeting.name.endsWith(" end") || (way !== name && !(way.startsWith(`${name} `) && /^\d+$/.test(way.slice(name.length + 1))))) return;
   const taken = namesOf(project);
   end.name = meeting.name;
+  end.generated = end.name;
   meeting.name = numbered(`${way} stop`, (as) => !taken.has(as));
+  meeting.generated = meeting.name;
 }

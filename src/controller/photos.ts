@@ -1,12 +1,13 @@
 import { dayOf, groupPhotos, guessMode, middlePhoto, minutesOfDay } from "../model/photoTrip";
 import { MAX_DAYS } from "../model/clock";
-import { MAX_STOPS } from "../model/project";
+import { allPictures, MAX_IMAGE_LENGTH, MAX_STOPS } from "../model/project";
 import { editorBlocked } from "../model/playhead";
 import { store } from "../model/store";
 import type { LegMode } from "../model/types";
 import { placeNameAt } from "../services/geocoding";
+import { PHOTO_SIDE } from "../services/encode";
 import { photoPreview, readPhotos, type PhotoInfo } from "../services/photos";
-import { $, h, setBusy, setStatus } from "../view/dom";
+import { $, h, setBusy, setStatus, takesText } from "../view/dom";
 import { renderPhotoProblem, renderPhotoReview, type PhotoProblem, type ReviewState } from "../view/photoImport";
 
 // A trip from photos: read where and when they were taken, group them into places, let the
@@ -18,7 +19,7 @@ export interface PlannedStop {
   lat: number;
   lng: number;
   label: string;
-  /** Arrival photos (small data URLs): the chosen one first. */
+  /** Arrival photos (data URLs, `PHOTO_SIDE`): the chosen one first. */
   photos: string[];
   /** Trip clock minutes (after midnight of the first day) of the first and last photo here. */
   arrive: number;
@@ -38,10 +39,12 @@ export interface PhotoHandlers {
   /** The active team already has stops. */
   hasTrip(): boolean;
   apply(plan: PhotoPlan): void;
+  /** What is dragged is over the open stop's photo area, or was dropped there: it is for that stop. */
+  stopArea: { dragOver(event: DragEvent): boolean; dropped(event: DragEvent): boolean; dragLeft(): void };
 }
 
-/** Photos, and files whose type the phone didn't say (Android pickers sometimes don't): they are read and checked. */
-const isPhoto = (file: File) => file.type.startsWith("image/") || file.type === "" || /\.(jpe?g|heic|heif)$/i.test(file.name);
+/** Photos, and files whose type the phone didn't say (Android pickers sometimes don't): they are read and checked. Not a project file, which may have no type either. */
+const isPhoto = (file: File) => !/\.json$/i.test(file.name) && (file.type.startsWith("image/") || file.type === "" || /\.(jpe?g|heic|heif)$/i.test(file.name));
 
 export function setupPhotos(handlers: PhotoHandlers) {
   const dialog = $<HTMLDialogElement>("#photos-panel");
@@ -60,12 +63,21 @@ export function setupPhotos(handlers: PhotoHandlers) {
     if (files.length) start(files);
   });
 
-  // Photos dropped anywhere on the editor start the same way. A dropped file never opens in place of the app, which
+  // Photos dropped anywhere on the editor start the same way, except on the open stop's photos. A dropped file never opens in place of the app, which
   // would lose the trip or the export under way; while the editor can't be used it does nothing.
+  // Nor does a dropped link, wherever it lands; a text field takes it as text.
+  const strayLink = ({ dataTransfer, target }: DragEvent) => dataTransfer !== null && dataTransfer.types.includes("text/uri-list") && !dataTransfer.types.includes("Files") && !takesText(target);
   window.addEventListener("dragover", (event) => {
-    if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
+    const files = event.dataTransfer?.types.includes("Files");
+    if (handlers.stopArea.dragOver(event) || files) event.preventDefault();
+    else if (strayLink(event)) {
+      event.preventDefault();
+      event.dataTransfer!.dropEffect = "none";
+    }
   });
+  window.addEventListener("dragleave", (event) => { if (!event.relatedTarget) handlers.stopArea.dragLeft(); });
   window.addEventListener("drop", (event) => {
+    if (handlers.stopArea.dropped(event) || strayLink(event)) return event.preventDefault();
     if (!event.dataTransfer?.types.includes("Files")) return;
     event.preventDefault();
     const files = Array.from(event.dataTransfer.files).filter(isPhoto);
@@ -109,6 +121,8 @@ export function setupPhotos(handlers: PhotoHandlers) {
     const room = MAX_STOPS - store.project.stops.length;
     const groups = groupPhotos(photos).slice(0, Math.max(1, room));
     const days = new Set(photos.map((photo) => dayOf(photo.local))).size;
+    // Another one opens over the dialog, or while the photos are made ready, with a shared link: they aren't for that one.
+    const trip = store.project;
     const state: ReviewState = {
       stops: groups.map((stop, i) => ({
         stop, chosen: !stop.passing, name: `Place ${i + 1}`, renamed: false,
@@ -142,7 +156,9 @@ export function setupPhotos(handlers: PhotoHandlers) {
           dialog.close();
           setBusy("photos", "Adding stops…");
           try {
-            handlers.apply(await plan(state, photos));
+            const planned = await plan(state, photos, (done, all) => setBusy("photos", `Preparing photos ${done}/${all}…`));
+            if (store.project === trip) handlers.apply(planned);
+            else setStatus("The trip changed while the photos were being prepared, so they weren't added. Choose them again from the ⋯ menu.");
           } finally {
             setBusy("photos", "");
           }
@@ -203,9 +219,31 @@ function guessModes(state: ReviewState, photos: PhotoInfo[]) {
 /** Photos added per place besides the chosen one (a short slideshow). */
 const EXTRA_PHOTOS = 2;
 
+/** Room for all pictures of a project, so that its file stays under the 50 MB the app opens. */
+const PICTURE_ROOM = 45 * 1024 * 1024;
+/** No photo gets less than this: about 700 px. */
+const LEAST_PHOTO = 60_000;
+
+/** How long each of `count` new photos may be (`MAX_IMAGE_LENGTH` at most), next to the pictures that stay. */
+function photoBudget(count: number, replace: boolean): number {
+  const { stops, teams, pictures } = store.project;
+  // The stops of the only team go when its route is replaced.
+  const kept = allPictures({ stops: replace && teams.length === 1 ? [] : stops, teams, pictures });
+  const room = PICTURE_ROOM - kept.reduce((sum, picture) => sum + picture.length, 0);
+  return Math.max(LEAST_PHOTO, Math.min(MAX_IMAGE_LENGTH, Math.floor(room / Math.max(1, count))));
+}
+
 /** The stops to add, in order, with names, times, day labels and arrival photos. */
-async function plan(state: ReviewState, photos: PhotoInfo[]): Promise<PhotoPlan> {
+async function plan(state: ReviewState, photos: PhotoInfo[], onProgress: (done: number, all: number) => void): Promise<PhotoPlan> {
   const chosen = state.stops.filter((item) => item.chosen);
+  const count = state.usePhotos ? chosen.reduce((sum, { stop }) => sum + Math.min(1 + EXTRA_PHOTOS, stop.photos.length), 0) : 0;
+  const budget = photoBudget(count, state.replace);
+  let done = 0;
+  // Read again: the previews of the review are small.
+  const sharp = (index: number) => {
+    onProgress(done += 1, count);
+    return photoPreview(photos[index].file, PHOTO_SIDE, budget);
+  };
   const firstDay = chosen.length ? dayOf(chosen[0].stop.firstLocal) : 0;
   let lastDay = -1;
   const stops: PlannedStop[] = [];
@@ -216,12 +254,12 @@ async function plan(state: ReviewState, photos: PhotoInfo[]): Promise<PhotoPlan>
     const pictures: string[] = [];
     if (state.usePhotos) {
       // The chosen photo first, then up to two more from the place, spread over the visit.
-      const picked = item.preview ?? (await photoPreview(photos[item.stop.photos[item.pick]].file));
+      const picked = await sharp(item.stop.photos[item.pick]);
       if (picked) pictures.push(picked);
       const others = item.stop.photos.filter((_, k) => k !== item.pick);
       const extra = Math.min(EXTRA_PHOTOS, others.length);
       for (let k = 0; k < extra; k += 1) {
-        const preview = await photoPreview(photos[others[Math.floor(((k + 0.5) * others.length) / extra)]].file);
+        const preview = await sharp(others[Math.floor(((k + 0.5) * others.length) / extra)]);
         if (preview) pictures.push(preview);
       }
     }

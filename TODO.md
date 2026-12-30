@@ -2,6 +2,32 @@
 
 Feature ideas and open work, roughly by area. Nothing here is promised; the owner picks what gets built. When something is built, remove it here and describe it in /docs/areas/<area>.md.
 
+## Storytelling
+
+The direction: telling a trip as a story, e.g. a long bike ride posted as daily reels, or a group on an adventure together.
+
+### Picked
+
+- **A GPX leg at its recorded speed** (optional; constant speed as today). Keep a time per track point (import keeps only the first, and thinning drops them); the leg keeps its seconds, so no trip clock is needed. Shorten breaks, smooth jitter; camera moves, waits and timeline dragging must use the same curve; cutting and joining tracks cut and join the times; no times, no choice.
+- **Visited areas light up** as the marker enters them, animated: countries, regions or states, chosen by the person (with *Add an area*). The map tiles only have border lines. Shapes from Nominatim on a tap (one request a second, only outside the areas already found, stored in the project), or bundled Natural Earth data (uneven regions). Put the fill under the water, one layer per area (fades, docs/pitfalls.md), and count an area only after a few kilometres.
+
+### Ideas
+
+- **Day by day.** *Add today's ride*: import a track, start a "Day 4" section, open that part. The clip shows earlier days faintly and ends with the day and the total ("Day 4 · 86 km"). Rest days need a card without a leg.
+- **Goal and progress** ("1,240 of 6,800 km"): planned legs drawn faint, not counted or played.
+- **Full-frame photos with a caption each**, and on 9:16 a card that doesn't cover the marker.
+- **Diary line**: a sentence at any moment, without stopping the marker.
+- **Recap**: one short video from the finished days.
+- **Height profile** of a ride.
+
+### Editor
+
+- The first stop's photos have no card on the timeline (they show at the end of the opening).
+- After a GPX import, offer to make this a new day; accept dropped GPX files; *Import GPX* nearer the search (on phones it is below the fold).
+- *New day here* in a stop's menu.
+- The parts list shows day and kilometres, not cut-off names.
+- The tip about picking train or flight doesn't fit GPX trips.
+
 ## Camera
 
 - **Tilting while circling a stop.** A circle (🔄) turns at the tilt the camera has; changing the tilt during it is still open (a place stop in Free 3D can have its own tilt).
@@ -14,6 +40,7 @@ Feature ideas and open work, roughly by area. Nothing here is promised; the owne
 
 ## Teams and race videos
 
+- **Later: travelling together** (groups rather than racers; much the same as teams, seen from another side). First step: a ride-along stays linked, so a stop added while together goes to everyone until someone leaves, the first to arrive waits also without the trip clock, and a second team is asked *Together or racing* (no leaderboard when together). Today *Ride with …* copies the other team's stops once. Only if that falls short: one route that people join and leave.
 - Leaderboard gaps (by how much a team leads) and finish times.
 - Importing each team's real GPX track as its own timeline.
 - Day markers taken from the trip clock's dates.

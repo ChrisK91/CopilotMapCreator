@@ -10,8 +10,8 @@ import { VIEW3D_EVENT } from "../view/stylePanel";
 import { mountCameraMotion } from "../view/curvePicker";
 import { exampleProject } from "../model/example";
 import { rememberPaths } from "../services/routing";
-import { addTracks, joinTracks, parseGpx, sortTracks, MAX_GPX_BYTES, type Track } from "../model/gpx";
-import { changeMode, defaultLeg, MODES } from "../model/modes";
+import { addTracks, hasImportName, joinTracks, namePlaces, parseGpx, sortTracks, MAX_GPX_BYTES, type Track } from "../model/gpx";
+import { changeMode, defaultLeg, MODES, setActivity as setLegActivity } from "../model/modes";
 import { ARROW_STEADY, createStop, createTeam, joinOptions, joinTeam, legKey, moveStopInTeam, removeStopFromTeam, MARKER_FINE, MAX_CAMERA_KEYS, MAX_PICTURES, MAX_STOP_PHOTOS, MAX_STOPS, newId, pruneStops, removeTeam, stopById, syncSharedLeg, teamStops, usesShape } from "../model/project";
 import { onPlayhead, pictures, pictureView, playhead } from "../model/playhead";
 import { activeTeam, allRoutePoints, notify, onChange, photosEnabled, store, teamsEnabled, type Change } from "../model/store";
@@ -36,16 +36,17 @@ import { setupGuide } from "./guide";
 import { setupPlanDialog } from "./planDialog";
 import { applyPlan } from "../model/planText";
 import { setupPhotos, type PhotoPlan } from "./photos";
+import { setupStopPhotos } from "./stopPhotos";
 import { ensureSheet, setupSheet } from "./sheet";
 import { setupShortcuts } from "./shortcuts";
 import { LOOK_EVENT, savedStyles, setupStyle } from "./style";
 import { setupLookMoments } from "./lookMoments";
 import { hiddenLook, lookById } from "../model/looks";
 import { hiddenWords, lookSelect, type LookActions } from "../view/lookField";
-import { $, addStatus, bindForms, h, isPhone, previewCovers, removeButton, renameSaid, setStatus, stepper } from "../view/dom";
+import { $, addStatus, setBusy, bindForms, h, isPhone, previewCovers, removeButton, renameSaid, setStatus, stepper } from "../view/dom";
 import { icon } from "../view/icons";
 import { EditorMap, type MapTarget } from "../view/EditorMap";
-import { pickImage, pickImages } from "../view/images";
+import { pickImage } from "../view/images";
 import { MOMENT_EVENT, PICK_EVENT, PLAY_EVENT, SECTION_TEAM_EVENT, SEEK_EVENT, SHOW_EVENT, WATCH_EVENT } from "./player";
 import { setupCloseup } from "./closeup";
 import { MOVES_EVENT, moveOffer, reasons, waitOffer, type Add, type Item, type Now } from "./moment";
@@ -60,7 +61,7 @@ import { hasPicture, markerLook, markerPreview, markerSettings } from "../view/m
 import { SHAPES, SHAPE_HINTS, SHAPE_NAMES } from "../view/markerShape";
 import { closeLegSettings, openLegSettings, openTeamSettings, refreshOpenLegs, renderItinerary, renderPictures, renderSummary, renderTeams, updateLegNotes, updateLegTimes, updateSectionInfos, type ItineraryActions, type PictureActions, type Selection, type TeamActions } from "../view/itinerary";
 import { showMenu, showPanel, type MenuItem } from "../view/popover";
-import { fitCircle, fitPause, settlePauses } from "../model/pause";
+import { fitCircle, fitPause, fitPhotos, settlePauses } from "../model/pause";
 import { markTip, renderTip } from "../view/tips";
 import { routeData } from "../view/mapStyle";
 import { markIndex, markItem, markMoment, markPicked, pickOnBar, renderTimeline } from "../view/timelineBar";
@@ -245,12 +246,13 @@ async function readGpx(file: File) {
 
 async function loadLegGpx(legIndex: number, file: File) {
   try {
-    const { points, top } = await readGpx(file);
+    const { points, top, activity } = await readGpx(file);
     const team = activeTeam();
     const stops = teamStops(project(), team);
     const leg = team.legs[legIndex];
     changeMode(leg, "gpx");
     leg.track = points;
+    setLegActivity(leg, activity ?? null);
     if (top) leg.top = top;
     else delete leg.top;
     syncSharedLeg(project(), team, legIndex);
@@ -262,6 +264,45 @@ async function loadLegGpx(legIndex: number, file: File) {
   } catch (error) {
     setStatus((error as Error).message);
   }
+}
+
+/** "Name the places" for the stops that still have the names an import gave them. */
+function nameAction(team: Team) {
+  const stops = teamStops(project(), team).filter(hasImportName);
+  return stops.length ? { label: "Name the places", run: () => void nameStops(stops) } : undefined;
+}
+
+/** The trip (`opens`) whose places are being looked up, -1 for none. */
+let naming = -1;
+
+/**
+ * Looks up what is at these stops and names them after it, in one undo step. A tap only: ends of rides are often homes,
+ * so nothing more is asked for once another trip is open or an undo took the stops away.
+ */
+async function nameStops(stops: Stop[]) {
+  if (naming === opens) return;
+  const trip = naming = opens;
+  const all = stops.map(keepStop);
+  const names: (string | null)[] = [];
+  for (const [i, again] of all.entries()) {
+    const stop = again();
+    if (stop) setBusy("search", `Naming places ${i + 1}/${all.length}…`);
+    names.push(stop ? await placeNameAt(stop.lat, stop.lng) : null);
+    if (opens !== trip) break;
+  }
+  // (Those of the trip that is open now may be on their way already.)
+  if (naming === trip) {
+    naming = -1;
+    setBusy("search", "");
+  }
+  if (opens !== trip) return;
+  const found = all.flatMap((again, i) => { const stop = again(); return stop ? [{ id: stop.id, name: names[i] }] : []; });
+  if (!found.length) return;
+  const named = namePlaces(project(), found);
+  if (!named) { setStatus("No names found for these places."); return; }
+  setStatus(`Named ${named} place${named === 1 ? "" : "s"}.`, true);
+  nameStep("Named the places");
+  notify("stops");
 }
 
 /**
@@ -290,7 +331,7 @@ async function importTrips(files: File[]) {
   const starts = addTracks(project(), team, sortTracks(tracks));
   const [{ name, points }] = tracks;
   const imported = tracks.length > 1 ? `Imported ${tracks.length} tracks.` : `Imported “${name}” (${points.length} points).`;
-  setStatus(`${imported}${problems}`);
+  setStatus(`${imported}${problems}`, false, nameAction(team));
   fitNext = true;
   nameStep(tracks.length > 1 ? `Imported ${tracks.length} GPX tracks` : "Imported a GPX track");
   notify("route");
@@ -298,17 +339,36 @@ async function importTrips(files: File[]) {
   if (!joined.length) return;
   const away = (metres: number) => (metres < 1 ? "less than 1 m" : `${metres} m`);
   const farthest = Math.max(...joined.map(({ metres }) => metres));
-  setStatus(`${tracks.length > 1 ? `${imported} ` : ""}Joined ${joined.length > 1 ? `${joined.length} where they meet (up to ${away(farthest)} apart)` : `to ${joined[0].to.name} (${away(farthest)} apart)`}.${problems}`, true);
+  setStatus(`${tracks.length > 1 ? `${imported} ` : ""}Joined ${joined.length > 1 ? `${joined.length} where they meet (up to ${away(farthest)} apart)` : `to ${joined[0].to.name} (${away(farthest)} apart)`}.${problems}`, true, nameAction(team));
   nameStep("Joined GPX tracks");
   notify("route");
 }
 
-async function choosePicture(apply: (image: string) => void) {
+/** Goes up when another trip is opened: what was meant for the one before must not land in it. */
+let opens = 0;
+
+/** Finds this stop again after a wait: an undo makes new stops of all. Null when it is gone, or another trip is open. */
+function keepStop(stop: Stop): () => Stop | null {
+  const began = opens;
+  const at = project().stops.indexOf(stop);
+  return () => {
+    const { stops } = project();
+    if (stops.includes(stop)) return stop;
+    if (opens !== began) return null;
+    const here = stops.filter(({ lat, lng }) => lat === stop.lat && lng === stop.lng);
+    if (here.length === 1) return here[0];
+    // Visited twice, or the undo moved it.
+    return stops[at] && (here.includes(stops[at]) || (!here.length && stops[at].name === stop.name)) ? stops[at] : null;
+  };
+}
+
+/** `apply` returns false when what the picture was for isn't there any more. */
+async function choosePicture(apply: (image: string) => boolean) {
   try {
     const image = await pickImage();
     if (!image) return;
-    apply(image);
-    notify("stops");
+    if (apply(image)) notify("stops");
+    else setStatus("The trip changed while the picture was being read, so it wasn't added. Choose it again.");
   } catch (error) {
     setStatus((error as Error).message);
   }
@@ -792,6 +852,15 @@ export function setupEditor() {
     search.showInsert(inMiddle ? stop!.name : null);
     $("#itinerary").querySelectorAll(".stop").forEach((element, k) => element.classList.toggle("is-insert-point", inMiddle && k === insertAfter));
   };
+  /** The pause (or the opening) follows a stop's photos, and the status says so, after `what` happened. */
+  function photosChanged(stop: Stop, what = "") {
+    const said = [what, fitPhotos(project(), stop.id)].filter(Boolean).join(" ");
+    notify("stops");
+    if (!said) return;
+    refreshForms();
+    setStatus(said, true);
+  }
+
   /** Adds the places from photos to the active team: stops, legs with guessed modes, times and photos. */
   function applyPhotos(plan: PhotoPlan) {
     const team = activeTeam();
@@ -823,6 +892,7 @@ export function setupEditor() {
       team.legs.push(leg);
     });
     if (plan.useClock) project().timing.mode = "clock";
+    for (const id of team.stopIds) if (stopById(project(), id)?.photos.length) fitPhotos(project(), id);
     // "load" redraws everything, fits the map and refreshes the forms (timing may have changed).
     notify("load");
     setStatus(`Added ${planned.length} place${planned.length === 1 ? "" : "s"} from your photos${planned.length < plan.stops.length ? ` (a trip can have up to ${MAX_STOPS} stops)` : ""}. Check the travel modes on the legs.`, true);
@@ -846,7 +916,16 @@ export function setupEditor() {
       return result;
     },
   });
-  const photos = setupPhotos({ hasTrip: () => activeTeam().stopIds.length > 0, apply: applyPhotos });
+  const stopPhotos = setupStopPhotos({
+    openStop() {
+      const stop = selected?.kind === "stop" ? stopById(project(), activeTeam().stopIds[selected.index]) : undefined;
+      return stop?.showMarker && list.querySelector<HTMLElement>(".stop.is-open .stop-photos")?.offsetParent ? stop : null;
+    },
+    photosEnabled,
+    keep: keepStop,
+    changed: photosChanged,
+  });
+  const photos = setupPhotos({ hasTrip: () => activeTeam().stopIds.length > 0, apply: applyPhotos, stopArea: stopPhotos });
   $("#photos-item").addEventListener("click", () => photos.choose());
 
   const tripInput = $<HTMLInputElement>("#gpx-trip");
@@ -1000,16 +1079,12 @@ export function setupEditor() {
       const name = (i: number) => stopById(project(), team.stopIds[i])?.name ?? "";
       return { from: name(run.first), to: name(run.last + 1), endsAtBend: index < run.last };
     },
-    async choosePhoto(stop) {
-      try {
-        const room = MAX_STOP_PHOTOS - stop.photos.length;
-        const images = await pickImages(room);
-        if (!images.length) return;
-        stop.photos.push(...images.slice(0, room));
-        notify("stops");
-      } catch (error) {
-        setStatus((error as Error).message);
-      }
+    choosePhoto: (stop) => void stopPhotos.choose(stop),
+    pastePhoto: stopPhotos.paste,
+    photoLink: stopPhotos.link,
+    removePhoto(stop, k) {
+      stop.photos.splice(k, 1);
+      photosChanged(stop);
     },
     photosEnabled,
     teamsEnabled,
@@ -1017,7 +1092,14 @@ export function setupEditor() {
     followsAll: () => project().teams.length > 1 && !project().teams.some((team) => team.id === project().video.follow),
     markerTeam: () => ({ team: activeTeam(), multi: project().teams.length > 1 }),
     markerOf: (leg, team = activeTeam()) => markerSettings(project().video, leg, team),
-    chooseStopImage: (stop) => choosePicture((image) => { stop.image = image; }),
+    chooseStopImage: (stop) => {
+      const again = keepStop(stop);
+      return choosePicture((image) => {
+        const now = again();
+        if (now) now.image = image;
+        return now !== null;
+      });
+    },
     setMode(index: number, mode: LegMode) {
       changeMode(activeTeam().legs[index], mode);
       syncRunAndShared(index);
@@ -1036,6 +1118,15 @@ export function setupEditor() {
       notify("route");
     },
     loadGpx: loadLegGpx,
+    setActivity(index, activity) {
+      setLegActivity(activeTeam().legs[index], activity);
+      syncRunAndShared(index);
+      notify("route");
+    },
+    placesToName(index) {
+      const stops = teamStops(project(), activeTeam()).slice(index, index + 2).filter(hasImportName);
+      return stops.length ? () => void nameStops(stops) : null;
+    },
     trackStops(index) {
       const t = store.activeTeam;
       const leg = activeTeam().legs[index];
@@ -1266,7 +1357,15 @@ export function setupEditor() {
       notify("route");
     },
     changed: (redraw) => notify(redraw ? "stops" : "look"),
-    chooseImage: (team) => choosePicture((image) => { team.image = image; team.imageCrop = { zoom: 1, x: 0, y: 0 }; }),
+    chooseImage: (team) => {
+      const began = opens;
+      return choosePicture((image) => {
+        // (Teams keep their ids across an undo.)
+        const now = opens === began ? project().teams.find(({ id }) => id === team.id) : undefined;
+        if (now) Object.assign(now, { image, imageCrop: { zoom: 1, x: 0, y: 0 } });
+        return now !== undefined;
+      });
+    },
     markerOf: (leg, team = activeTeam()) => markerSettings(project().video, leg, team),
     openTiming() {
       $("#tab-video").click();
@@ -1282,10 +1381,13 @@ export function setupEditor() {
         setStatus(`A trip can have up to ${MAX_PICTURES} pictures.`);
         return;
       }
-      choosePicture((image) => {
+      const began = opens;
+      void choosePicture((image) => {
+        if (opens !== began) return false;
         const [lat, lng] = editorMap.center();
         project().pictures.push({ id: newId(), lat, lng, image, label: "", size: 1, appearAt: 0 });
         setStatus("Picture added in the middle of the map. Switch on Edit to drag it into place.");
+        return true;
       });
     },
     remove: (index) => {
@@ -1446,6 +1548,8 @@ export function setupEditor() {
    * place in the trip. Not after an undo or on opening a trip, whose seconds are right as they are; a trip from photos
    * is an edit, though it says "load" too. True if any changed.
    */
+  /** As the last change left it: a new value lengthens the pauses at stops with photos. */
+  let photoSeconds = 0;
   function retime(change: Change): boolean {
     if (change === "geometry") routed = !routeState().waiting;
     else if (change === "load" || change === "history" || change === "route") routed = false;
@@ -1893,6 +1997,7 @@ export function setupEditor() {
   // Each team's runs as last seen: camera stops follow their run when a bend point is shown or hidden.
   const runsSeen = new Map<string, { first: number; last: number }[]>();
   onChange((change) => {
+    if (change === "load") opens += 1;
     // A leg into a bend point has no pause or camera step of its own (they belong to the end of the leg).
     if (change === "route" || change === "stops" || change === "load") tidyRuns(project());
     // Part cuts and section names follow the stops: not on a bend point (it would split a joined leg), none on a stop that is gone.
@@ -1904,9 +2009,17 @@ export function setupEditor() {
       const dropped = project().teams.reduce((sum, team) => sum + reconcileStops(project(), team, runsSeen.get(team.id) ?? []), 0);
       if (dropped) addStatus(`The joined leg had more than ${MAX_CAMERA_STOPS} camera detours: ${dropped} ${dropped === 1 ? "was" : "were"} removed.`, true);
     }
+    // Photos that stay longer need longer pauses.
+    if (change === "look" && project().video.photoSeconds !== photoSeconds) {
+      for (const stop of project().stops) if (stop.photos.length) fitPhotos(project(), stop.id);
+      refreshForms();
+    }
+    photoSeconds = project().video.photoSeconds;
     if (change === "stops" || change === "route" || change === "look") {
+      const intro = project().video.intro;
       const settled = settlePauses(project());
       if (settled) addStatus(settled, true);
+      if (project().video.intro !== intro) refreshForms();
     }
     if (change !== "geometry" && change !== "notes") for (const team of project().teams) runsSeen.set(team.id, legRuns(project(), team).map((run) => ({ ...run })));
     const retimed = change !== "notes" && retime(change);

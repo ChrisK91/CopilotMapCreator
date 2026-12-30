@@ -7,6 +7,10 @@ export function $<T extends HTMLElement = HTMLElement>(selector: string, root: P
   return element;
 }
 
+/** Whether this element (or what it is in) takes typed text: pasting and dropping there is the field's own. */
+export const takesText = (target: EventTarget | null) => Boolean((target as Element | null)?.closest?.(
+  "input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file], [type=button], [type=submit]), textarea, [contenteditable]"));
+
 type Child = Node | string | null | undefined | false;
 type Props = Record<string, unknown> & { class?: string; on?: Record<string, (event: any) => void> };
 
@@ -177,7 +181,7 @@ export const setUndoHandler = (handler: () => void) => { undoHandler = handler; 
 let justSaid = false;
 
 /** Shows a status message; with `undoable`, an Undo button follows it. */
-export function setStatus(message: string, undoable = false) {
+export function setStatus(message: string, undoable = false, action?: { label: string; run(): void }) {
   const status = $("#status");
   status.replaceChildren(...(message ? [h("span", { class: "status-text" }, message)] : []));
   delete status.dataset.old;
@@ -188,6 +192,7 @@ export function setStatus(message: string, undoable = false) {
   status.title = message;
   // The Route tab's first hint gives way to the first message.
   document.getElementById("start-hint")?.remove();
+  if (action) status.append(" ", h("button", { type: "button", class: "link-button", on: { click: () => action.run() } }, action.label));
   if (undoable && undoHandler) {
     const run = undoHandler;
     status.append(" ", h("button", { type: "button", class: "link-button", on: { click: () => run() } }, "Undo"));

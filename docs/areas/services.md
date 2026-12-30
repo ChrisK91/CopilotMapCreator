@@ -1,6 +1,6 @@
 # Services: routing, search, flights, photos
 
-Everything that talks to the network or reads files from the person: routing (BRouter, OSRM, Overpass for rail), the route cache, place search and flights (Nominatim, adsbdb), and the trip from photos (exifr).
+Everything that talks to the network or reads files from the person: routing (BRouter, OSRM, Overpass for rail), the route cache, place search and flights (Nominatim, adsbdb), the trip from photos (exifr), and a photo from a link.
 
 ## Requirements
 
@@ -11,6 +11,7 @@ Everything that talks to the network or reads files from the person: routing (BR
 - **Photos:**
   - *From your photos* builds a trip from where and when the photos were taken: places, names, "Day 2" labels, an arrival photo per stop, and trip-clock times.
   - The arrival photos (up to six per stop) play as a slideshow when the marker arrives. Bend points never show photos.
+- **A photo from a link** is loaded only on *Add*, from the site the person names.
 
 ## Design
 
@@ -38,9 +39,18 @@ The demo trips' routes ship with the app (`model/examplePaths.json`, OpenStreetM
 
 While a leg waits, its note in the itinerary says so and a chip on the map shows; the notes update in place so typing in the list isn't interrupted.
 
+### Photo from a link
+
+`services/pictureLink.ts`; the field and what happens to the picture are in `controller/stopPhotos.ts`.
+
+- **Only https** (http is upgraded) or an embedded `data:image/`; no other schemes, and no addresses with a user name or password.
+- **Asked for by the page itself**, without a proxy: `cors`, no cookies, no referrer. The site sees the IP address and, as with every CORS request, the app's address (`Origin`), never the trip.
+- **Many sites don't allow it**, and the browser gives no reason (a `TypeError`): the message names both likely ones and the way out, copy and paste. Offline is said as such.
+- **Limits:** 20 s, and 15 MB counted as they come, since a site needn't say how much it sends. Pages (HTML) and SVG are refused by their type; anything else is tried, as some sites send no type or a wrong one.
+
 ### Trip from photos
 
 - **Reading** (`services/photos.ts`): exifr's small bundle (JPEG and HEIC) reads GPS and `DateTimeOriginal` in the browser, loaded only when needed. The wall-clock time is kept as "local" (for times of day), and the real moment when the photo says its time zone (for order and speeds). Photos without location or time are counted and left out; messengers strip them.
 - **Grouping** (`model/photoTrip.ts`): in time order, a photo more than 5 km from the current place's middle starts the next place. Revisits are new stops, as on a route. A place with one or two photos and under 20 minutes between two others is marked "on the way?" and starts unticked. Modes are guessed from straight-line distance and speed (walk < 2.5 km, flight > 700 km or fast, rail when fast over land, else road) and guessed again when places are (un)ticked, unless the person chose one.
-- **Review first** (`view/photoImport.ts`, `controller/photos.ts`): nothing is added before "Add". Names come from one Nominatim reverse lookup per place (the same polite queue as searches); previews are made one after another (HEIC without browser support falls back to the embedded thumbnail, else a 📷).
+- **Review first** (`view/photoImport.ts`, `controller/photos.ts`): nothing is added before "Add". Names come from one Nominatim reverse lookup per place (the same polite queue as searches); previews are made one after another (HEIC without browser support falls back to the embedded thumbnail, else a 📷). They are small (256 px): *Add* reads the photos again at 1200 px, each with an equal share of the 45 MB that all pictures of a trip may take (`photoBudget`), so that the saved file opens again.
 - **Times**: legs arrive with the first photo at a place and leave as long before as the trip probably took (`travelMinutes`, straight line +30 %), but not before the last photo at the place before. So an overnight stay is a wait (shortened by "skip quiet parts"), not an 18-hour drive. Times are minutes after midnight of the first day; the trip clock takes values beyond 24 h as already dated (up to `MAX_DAYS`).

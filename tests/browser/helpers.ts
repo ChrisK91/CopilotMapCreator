@@ -122,7 +122,7 @@ export async function loadProject(page: Page, data: unknown, timeout = 5000) {
   await page.evaluate("document.querySelector('#status').textContent = ''");
   await page.setInputFiles("#project-file", { name: "f.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(data)) });
   const routed = (data as any).teams?.some((t: any) => t.legs?.length) ?? false;
-  await page.waitForFunction((r) => { const s = document.querySelector("#status")!.textContent!; return ((s.includes("Opened") && (!r || s.includes("Route ready"))) || s.includes("Routing failed")) && (document.querySelector("#map-busy") as HTMLElement).hidden; }, routed, { timeout: timeout * slow });
+  await page.waitForFunction((r) => { const s = document.querySelector("#status")!.textContent!; return ((s.includes("Opened") && (!r || s.includes("Route ready"))) || s.includes("is the one that is open") || s.includes("Routing failed")) && (document.querySelector("#map-busy") as HTMLElement).hidden; }, routed, { timeout: timeout * slow });
 }
 
 /** Searches for a place and waits until the list has `count` stops. */

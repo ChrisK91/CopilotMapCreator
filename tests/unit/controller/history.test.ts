@@ -113,7 +113,8 @@ describe("history", () => {
   it("autosave keeps the latest trip in the browser", async () => {
     const h = await start();
     h.addStop("A");
-    expect(h.savedProject()?.stops.map((s) => s.name)).toEqual(["A"]);
+    const { lastTrip } = await import("../../../src/controller/autosave");
+    expect((await lastTrip()).project?.stops.map((s) => s.name)).toEqual(["A"]);
   });
 });
 

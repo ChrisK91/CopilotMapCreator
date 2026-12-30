@@ -1,5 +1,5 @@
 import { dropArrivalZoom, zoomOnArrival } from "../model/laterCamera";
-import { MODES, MODE_ORDER } from "../model/modes";
+import { ACTIVITIES, legDefaults, MODES, MODE_ORDER } from "../model/modes";
 import { freeKeyAt, insertKey, movePlay, newMoveAt, takeView } from "../model/cameraKeys";
 import { zoomName } from "../model/cameraPresets";
 import { MAX_AWARDS } from "../model/points";
@@ -12,7 +12,7 @@ import { MOVE_ON, projectDuration } from "../model/timeline";
 import { endingSeconds } from "../model/ending";
 import { cutCandidates, partTeam } from "../model/parts";
 import { sectionsOf, type Section } from "../model/sections";
-import type { CameraKey, CameraStop, Leg, LegMode, MapPicture, Project, Stop, Team, VideoCamera, VideoSettings } from "../model/types";
+import type { Activity, CameraKey, CameraStop, Leg, LegMode, MapPicture, Project, Stop, Team, VideoCamera, VideoSettings } from "../model/types";
 import { drop, h, previewCovers, removeButton, segmented, setStatus, stepper } from "./dom";
 import { lookChangeFold, lookSelect, type LookActions } from "./lookField";
 import { changesAt, lookById } from "../model/looks";
@@ -40,17 +40,25 @@ export type Selection = { kind: "stop" | "leg"; index: number } | null;
 /** The zoom that was set and the one the speed limit shows instead; null when it shows as set. */
 type ZoomShown = { wanted: number; shown: number } | null;
 
+/** The link being typed for a photo. It lives outside the page: the list is drawn again when routes arrive. */
+export interface LinkDraft { text: string; loading: boolean; problem: string }
+
 export interface ItineraryActions {
   /** A stop or leg was opened (or the open one closed, `null`) in the list. */
   select(selection: Selection): void;
   /** `redraw` = pins or markers changed, otherwise only text. */
   stopChanged(redraw: boolean): void;
+  removePhoto(stop: Stop, index: number): void;
   moveStop(from: number, to: number): void;
   /** Search again for a stop that landed in the wrong place. */
   findAgain(stop: Stop): void;
   /** New stops go in after this stop (search box shows where). */
   addAfter(index: number): void;
   choosePhoto(stop: Stop): void;
+  /** Adds the copied picture; null where the browser has no way to ask for it. */
+  pastePhoto: ((stop: Stop) => void) | null;
+  /** A photo from a link: what is typed for the stop (null: its field is closed), and what can be done with it. */
+  photoLink: { of(stop: Stop): LinkDraft | null; toggle(stop: Stop): void; close(): void; add(stop: Stop): void };
   /** The video's camera, which legs use unless they set their own. */
   videoCamera(): VideoCamera;
   /** The video's settings that legs can override besides the camera: teams close together, the 3D angle. */
@@ -73,6 +81,10 @@ export interface ItineraryActions {
   /** Back to automatic seconds (a run of legs joined at bend points as a whole). */
   autoDuration(legIndex: number): void;
   loadGpx(legIndex: number, file: File): void;
+  /** How the leg's GPX track was travelled. */
+  setActivity(legIndex: number, activity: Activity | null): void;
+  /** Names the leg's ends after the places there, or null when both have names of their own. */
+  placesToName(legIndex: number): (() => void) | null;
   /** Where a stop can go on the leg's GPX track (or why none can): its highest or farthest place, and the play head. */
   trackStops(legIndex: number): { label: string; detail: string; add(): void }[] | string;
   /** Later legs that travel like this one: how many, and how many of them have another camera. */
@@ -290,7 +302,6 @@ function stopBody(stop: Stop, index: number, count: number, actions: ItineraryAc
         h("button", { type: "button", class: "button button-small", on: { click: () => { stop.showMarker = true; actions.stopChanged(true); } } }, "◉ Make it a stop")));
   }
   const showPhoto = actions.photosEnabled() || stop.photos.length > 0;
-  const full = stop.photos.length >= MAX_STOP_PHOTOS;
   return h("div", { class: "stop-options" },
     h("label", { class: "field" }, h("span", { class: "field-label" }, "Label"), label),
     // The way to put a place into the middle of a long trip (the search box adds at the end).
@@ -302,19 +313,93 @@ function stopBody(stop: Stop, index: number, count: number, actions: ItineraryAc
       stop.image ? h("span", { class: "photo-thumb", style: `background-image: url("${stop.image}")`, "aria-hidden": "true" }) : null,
       h("button", { type: "button", class: "button button-small", on: { click: () => actions.chooseStopImage(stop) } }, stop.image ? "Change picture" : "Use a picture"),
       stop.image ? h("button", { type: "button", class: "button button-small button-ghost", on: { click: () => { stop.image = null; actions.stopChanged(true); } } }, "Remove") : null),
-    showPhoto ? h("div", { class: "field field-wide stop-photos" },
-      h("span", { class: "field-label" }, stop.photos.length > 1 ? `Arrival photos (${stop.photos.length})` : "Arrival photos"),
-      h("div", { class: "inline-form" },
-        ...stop.photos.map((photo, k) => h("span", { class: "photo-thumb photo-thumb-removable", style: `background-image: url("${photo}")` },
-          h("button", {
-            type: "button", class: "photo-remove", "aria-label": `Remove photo ${k + 1}`, title: "Remove this photo",
-            on: { click: () => { stop.photos.splice(k, 1); actions.stopChanged(true); } },
-          }, icon("delete", 14)))),
-        full ? null : h("button", { type: "button", class: "button button-small", on: { click: () => actions.choosePhoto(stop) } }, stop.photos.length ? "＋ Add photos" : "Add photos")),
-      h("span", { class: "hint" }, stop.photos.length > 1
-        ? "They pop up one after another when the marker arrives here (during its pause, if it has one)."
-        : `Pops up in the video when the marker arrives here. Up to ${MAX_STOP_PHOTOS} photos make a short slideshow.`)) : null,
+    showPhoto ? photoArea(stop, actions) : null,
   );
+}
+
+const photoAreas = new WeakMap<Element, () => HTMLElement>();
+
+/** The arrival photos of an open stop, and the ways to add one: files, paste, a link (dropping here is in `controller/stopPhotos.ts`). */
+function photoArea(stop: Stop, actions: ItineraryActions): HTMLElement {
+  const full = stop.photos.length >= MAX_STOP_PHOTOS;
+  const { pastePhoto, photoLink } = actions;
+  const draft = full ? null : photoLink.of(stop);
+  const way = (keep: string, words: string, run: () => void, props = {}) =>
+    h("button", { type: "button", class: "button button-small", "data-keep": keep, on: { click: run }, ...props }, words);
+  const area = h("div", { class: "field field-wide stop-photos" },
+    h("span", { class: "field-label" }, stop.photos.length > 1 ? `Arrival photos (${stop.photos.length})` : "Arrival photos"),
+    stop.photos.length ? h("div", { class: "inline-form photo-list" },
+      ...stop.photos.map((photo, k) => h("span", { class: "photo-thumb photo-thumb-removable", style: `background-image: url("${photo}")` },
+        h("button", {
+          type: "button", class: "photo-remove", "data-keep": `remove-${k}`, "aria-label": `Remove photo ${k + 1}`, title: "Remove this photo",
+          on: { click: () => actions.removePhoto(stop, k) },
+        }, icon("delete", 14))))) : null,
+    full ? null : h("div", { class: "inline-form photo-ways" },
+      way("files", stop.photos.length ? "＋ Add photos" : "Add photos", () => actions.choosePhoto(stop)),
+      pastePhoto ? way("paste", "Paste", () => pastePhoto(stop), { title: "Add the copied picture (Ctrl+V does it too)" }) : null,
+      way("link", "From a link", () => photoLink.toggle(stop), { "aria-expanded": String(Boolean(draft)) })),
+    // (The link's field has a hint of its own.)
+    draft ? photoLinkForm(stop, draft, photoLink) : h("span", { class: "hint" }, stop.photos.length > 1
+      ? "They pop up one after another when the marker arrives here (during its pause, if it has one)."
+      : `Pops up in the video when the marker arrives here. Up to ${MAX_STOP_PHOTOS} photos make a short slideshow.`,
+    full ? null : h("span", { class: "drop-hint" }, " You can also drop pictures here.")));
+  photoAreas.set(area, () => photoArea(stop, actions));
+  return area;
+}
+
+function photoLinkForm(stop: Stop, draft: LinkDraft, link: ItineraryActions["photoLink"]) {
+  const field = h("input", {
+    type: "text", inputMode: "url", autocapitalize: "off", value: draft.text, placeholder: "https://…", autocomplete: "off", spellcheck: false, "data-keep": "link-field",
+    "aria-describedby": "photo-link-note", "aria-invalid": draft.problem ? "true" : null,
+    on: { input: () => { draft.text = field.value; } },
+  });
+  return h("form", {
+    class: "photo-link",
+    on: {
+      submit: (event: Event) => { event.preventDefault(); link.add(stop); },
+      keydown: (event: KeyboardEvent) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        link.close();
+      },
+    },
+  },
+    h("label", { class: "field" }, h("span", { class: "field-label" }, "Link to a picture"), field),
+    h("button", { type: "submit", class: "button button-small", "data-keep": "link-add", "aria-disabled": draft.loading ? "true" : null }, draft.loading ? "Loading…" : "Add"),
+    h("p", { class: draft.problem ? "hint hint-warn" : "hint", id: "photo-link-note", role: draft.problem ? "alert" : null },
+      draft.problem || "The address of the picture itself, not of its page."));
+}
+
+const lastRemove = (area: HTMLElement) => area.querySelector<HTMLElement>(".photo-thumb:last-child .photo-remove");
+
+/** Notes where the keyboard is in the photo area, which is about to be built anew; returns how to go back there. */
+function keepPhotoFocus(): () => void {
+  const at = document.activeElement as HTMLElement | null;
+  const keep = at?.closest(".stop-photos") ? at.dataset.keep : undefined;
+  const caret = at instanceof HTMLInputElement ? [at.selectionStart, at.selectionEnd] : null;
+  return () => {
+    const area = keep && document.querySelector<HTMLElement>(".stop.is-open .stop-photos");
+    if (!area) return;
+    // After the last photo was removed: the one before it, else the first button. After the last that fits: that photo.
+    const next = area.querySelector<HTMLElement>(`[data-keep="${keep}"]`) ?? lastRemove(area) ?? area.querySelector<HTMLElement>("[data-keep]");
+    if (!next) return;
+    next.focus({ preventScroll: true });
+    if (caret && next instanceof HTMLInputElement) next.setSelectionRange(caret[0], caret[1]);
+  };
+}
+
+/** Builds only the open stop's photo area anew. `focus`: where the keyboard goes on (`data-keep`), if it was there or nowhere, or `always`. */
+export function refreshPhotoArea(focus = "", always = false) {
+  const area = document.querySelector(".stop.is-open .stop-photos");
+  if (!area) return;
+  const at = document.activeElement;
+  const here = always || !at || at === document.body || area.contains(at);
+  const back = keepPhotoFocus();
+  const next = photoAreas.get(area)!();
+  area.replaceWith(next);
+  if (!focus) back();
+  else if (here) (next.querySelector<HTMLElement>(`[data-keep="${focus}"]`) ?? lastRemove(next))?.focus();
 }
 
 function stopItem(project: Project, team: Team, stop: Stop, index: number, number: number, actions: ItineraryActions) {
@@ -404,6 +489,17 @@ function dragHandle(stop: Stop, index: number, count: number, actions: Itinerary
 
 // --- Legs ----------------------------------------------------------------------------
 
+/** How a GPX track was travelled, and a way to name its ends while they are called after the file. */
+function activityField(leg: Leg, index: number, actions: ItineraryActions) {
+  const select = h("select", { "aria-label": "Travelled by", on: { change: () => actions.setActivity(index, (select.value || null) as Activity | null) } },
+    h("option", { value: "", selected: !leg.activity }, "Not said"),
+    ...ACTIVITIES.map((activity) => h("option", { value: activity, selected: leg.activity === activity }, `${MODES[activity].icon} ${MODES[activity].label}`)));
+  const name = actions.placesToName(index);
+  return h("div", { class: "inline-form leg-activity" },
+    h("span", { class: "field-label" }, "Travelled by"), select,
+    name ? h("button", { type: "button", class: "button button-small", on: { click: name } }, "Name the places") : null);
+}
+
 function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: Leg, drawValue: () => void = () => {}) {
   const look = () => { drawValue(); actions.legChanged(index, false); };
   const number = (key: "hold" | "width", label: string, min: number, max: number, step = 1, unit?: string) =>
@@ -458,7 +554,7 @@ function legDetails(leg: Leg, index: number, actions: ItineraryActions, lead?: L
   }, placeInput, h("button", { type: "submit", class: "button button-small" }, "Set"), placeStatus);
 
   const emoji = h("input", { value: leg.icon, maxLength: 8, class: "emoji-input", "aria-label": "Marker emoji",
-    on: { change: () => { leg.icon = emoji.value.trim() || MODES[leg.mode].icon; emoji.value = leg.icon; look(); } } });
+    on: { change: () => { leg.icon = emoji.value.trim() || legDefaults(leg).icon; emoji.value = leg.icon; look(); } } });
   const color = h("input", { type: "color", value: leg.color, "aria-label": "Line color", on: { input: () => { leg.color = color.value; look(); } } });
   const video = actions.videoCamera();
   const mode = () => (leg.camera === "auto" ? video.mode : leg.camera);
@@ -1336,6 +1432,7 @@ function legBody(team: Team, leg: Leg, index: number, states: LegStates, actions
     h("p", { class: noteClass, "data-leg-note": index, role: "status" }, note, states.failed.has(index) ? " " : null, states.failed.has(index) ? retryButton() : null),
     leg.mode === "gpx" ? h("label", { class: "file-button" }, gpxInput, leg.track ? `GPX loaded (${leg.track.length} points) · replace` : "Load GPX track for this leg") : null,
     leg.mode === "gpx" && leg.track ? trackStopButton(index, actions) : null,
+    leg.mode === "gpx" && leg.track ? activityField(leg, index, actions) : null,
     h("div", { class: "leg-info" }, h("div", { class: "leg-info-item" }, h("span", { class: "field-label" }, times ? "Times" : "Duration"), duration), body.pauseItem, body.eventItem(),
       editTarget("look", h("div", { class: "leg-info-item leg-look" }, h("span", { class: "field-label" }, "Map look"), lookField, lookHidden, lookFold))),
     opener,
@@ -1617,8 +1714,10 @@ export function renderItinerary(list: HTMLElement, project: Project, team: Team,
   });
   const join = joinControl(team, actions);
   if (join) items.push(join);
+  const back = keepPhotoFocus();
   list.replaceChildren(...items);
   if (selected) openItem(list, list.querySelector<HTMLElement>(`:scope > [data-kind="${selected.kind}"][data-index="${selected.index}"]`));
+  back();
 }
 
 /** "Meet Team 2 at Linz" / "Ride with Team 2 to Wien" at the end of a team's route. */

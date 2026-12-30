@@ -8,6 +8,7 @@ import { partDuration, type Part } from "../model/parts";
 import { describeFrame, frameSize, SHORT_SIDE } from "../view/scene";
 import { failedHeights, heightsLoading, retryHeights } from "../services/elevation";
 import { TileGaps } from "../model/tileGaps";
+import { decodedImage, retryImages } from "../view/images";
 import type { Stage } from "../view/Stage";
 import { heavy3d } from "../model/view3d";
 
@@ -124,6 +125,7 @@ export async function exportVideo(stage: Stage, { project, routes, paths }: Trip
   const previousRatio = stage.map.getPixelRatio();
   stage.setPixelRatio(scale);
   const release = await stayAwake();
+  retryImages();
   let slowFrames = 0;
   let frames = 0;
   let twin: Stage | null = null;
@@ -222,6 +224,8 @@ async function drawMap(stage: Stage, frame: ReturnType<typeof describeFrame>, ga
     failed = stage.failedTiles();
   }
   gaps.note(failed.map((entry) => entry.source), at);
+  const { photo } = frame.overlay;
+  if (photo && photo.opacity > 0 && !decodedImage(photo.image)) gaps.note([`the photo “${photo.title.replace(/\s+/g, " ")}”`], at);
   return settled;
 }
 
@@ -257,6 +261,7 @@ export async function exportStill(stage: Stage, { project, routes, paths }: Trip
   canvas.height = Math.round(frame.height * scale);
   const previousRatio = stage.map.getPixelRatio();
   stage.setPixelRatio(scale);
+  retryImages();
   let twin: Stage | null = null;
   try {
     twin = await detailStage(stage, project);

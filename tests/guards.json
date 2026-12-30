@@ -50,6 +50,12 @@
       "title": "Undo after routing steps back through every added stop"
     },
     {
+      "pitfall": "A reference saved before its picture is on disk",
+      "layer": "unit",
+      "file": "tests/unit/controller/autosave.test.ts",
+      "title": "has the picture itself until the browser's storage has it for sure, and only then a reference"
+    },
+    {
       "pitfall": "Neu-Ulm is a place, not two airport codes",
       "layer": "browser",
       "file": "tests/browser/specs/search.spec.ts",
@@ -264,6 +270,24 @@
       "layer": "unit",
       "file": "tests/unit/view/map-style.test.ts",
       "title": "the light of the hill shading stays on the ground"
+    },
+    {
+      "pitfall": "A shared link emptied the autosave and deleted the last trip's photos",
+      "layer": "browser",
+      "file": "tests/browser/specs/shared-link.spec.ts",
+      "title": "a broken link leaves the trip and its photo, also after a reload"
+    },
+    {
+      "pitfall": "Opening a project file replaced the trip without keeping it",
+      "layer": "unit",
+      "file": "tests/unit/controller/shared-link.test.ts",
+      "title": "a project file opens once the current trip is a version with its photos; a broken one changes nothing"
+    },
+    {
+      "pitfall": "New trip and opening a version replaced the trip without keeping it",
+      "layer": "unit",
+      "file": "tests/unit/controller/shared-link.test.ts",
+      "title": "a new trip and a version open once the current trip is kept, and only edits make a version"
     }
   ]
 }

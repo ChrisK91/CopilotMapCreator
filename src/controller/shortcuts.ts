@@ -30,6 +30,7 @@ const SHORTCUTS: [keys: string[], what: string][] = [
   [["P"], "Preview & export"],
   [["1", "2", "3"], "Route, Map style, Video"],
   [["Ctrl", "Z"], "Undo (Ctrl+Shift+Z: redo)"],
+  [["Ctrl", "V"], "Add the copied picture to the open stop"],
   [["?"], "This list"],
 ];
 
