@@ -20,9 +20,12 @@ async function visit(page: Page, address: string) {
   await settle(page);
 }
 
-/** The trip of the app, with a photo that is stored once and referred to. */
+/** The trip of the app, with a photo that is stored once and referred to, and an edit (its file still has an unedited one). */
 async function withPhoto(page: Page) {
-  await loadProject(page, trip(["Mine", "Too"], [await page.evaluate(MAGENTA_MARKER)]));
+  await loadProject(page, trip(["Mine", "To"], [await page.evaluate(MAGENTA_MARKER)]));
+  await page.locator(".stop-name").last().fill("Too");
+  await page.locator(".stop-name").last().press("Enter");
+  await settle(page);
   await page.waitForFunction(() => localStorage.getItem("waypoint-slop:autosave2")?.includes("blob:"));
 }
 

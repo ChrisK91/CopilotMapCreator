@@ -276,6 +276,12 @@
       "layer": "browser",
       "file": "tests/browser/specs/shared-link.spec.ts",
       "title": "a broken link leaves the trip and its photo, also after a reload"
+    },
+    {
+      "pitfall": "Opening a project file replaced the trip without keeping it",
+      "layer": "unit",
+      "file": "tests/unit/controller/shared-link.test.ts",
+      "title": "a project file opens once the current trip is a version with its photos; a broken one changes nothing"
     }
   ]
 }

@@ -49,22 +49,45 @@ function open(project: Project) {
   notify("load");
 }
 
-/** The trip of the last shared link opened here (`tripPrint`): as long as nobody edits it, the link still has it. */
+/** The trip of the last shared link or file opened here (`tripPrint`): as long as nobody edits it, the link or file still has it. */
 const SHARED_KEY = "waypoint-slop:shared-trip";
 const isShared = (print: string) => { try { return localStorage.getItem(SHARED_KEY) === print; } catch { return false; } };
 
+/** What is about to take the place of the trip, in words. */
+interface Arrival {
+  /** For the version of the trip before: "Before …". */
+  before: string;
+  /** "Open the …" */
+  thing: string;
+  /** The trip in it is the one that is open. */
+  same: string;
+  opening: string;
+  opened: string;
+  /** Offer Undo with the message. */
+  undo?: boolean;
+}
+
+const SHARED: Arrival = {
+  before: "the shared trip", thing: "shared trip", same: "The shared trip is the one that is open.",
+  opening: "Opening the shared trip…", opened: "Opened the shared trip.",
+};
+const fromFile = (name: string): Arrival => ({
+  before: `opening ${name.length > 40 ? `${name.slice(0, 39)}…` : name}`, thing: "file", same: `The trip in ${name} is the one that is open.`,
+  opening: `Opening ${name}…`, opened: `Opened ${name}.`, undo: true,
+});
+
 /** "Before the shared trip: Berlin – Vienna" */
-function versionName({ stops, teams }: Project): string {
+function versionName(before: string, { stops, teams }: Project): string {
   const own = teams[0].stopIds.map((id) => stops.find((stop) => stop.id === id)).filter((stop) => stop?.showMarker) as Project["stops"];
   const ends = own.length ? own : stops;
-  return `Before the shared trip: ${[...new Set([ends[0].name, ends.at(-1)!.name])].map((name) => name.slice(0, 40)).join(" – ")}`;
+  return `Before ${before}: ${[...new Set([ends[0].name, ends.at(-1)!.name])].map((name) => name.slice(0, 40)).join(" – ")}`;
 }
 
 /**
  * Makes sure the trip as it is now isn't lost when another one opens, and says where it is. When this ends well,
  * nothing changed since. Throws if it can't be kept.
  */
-async function keepTrip(): Promise<string> {
+async function keepTrip(before: string): Promise<string> {
   let saved: number | undefined;
   for (;;) {
     settle(); // the last tweak is an undo step of its own
@@ -72,28 +95,28 @@ async function keepTrip(): Promise<string> {
     const print = tripPrint(store.project);
     if (saved === undefined && isShared(print)) return "";
     if (saved !== undefined || !(await hasVersion(print))) {
-      saved = await saveVersion(versionName(store.project), json, { auto: true, print, replaces: saved });
+      saved = await saveVersion(versionName(before, store.project), json, { auto: true, print, replaces: saved });
     }
     if (projectJson() === json) return " Your trip is under History & versions.";
   }
 }
 
-/** The browser can't keep the current trip: true to open the shared one all the same. */
-function askToReplace(): Promise<boolean> {
+/** The browser can't keep the current trip: true to open the other one (from `thing`) all the same. */
+function askToReplace(thing: string): Promise<boolean> {
   return new Promise((resolve) => {
     let replace = false;
     const saved = h("p", { class: "hint", role: "status" });
-    const answer = h("button", { type: "button", class: "button button-ghost", on: { click: () => { replace = true; dialog.close(); } } }, "Open the shared trip anyway");
+    const answer = h("button", { type: "button", class: "button button-ghost", on: { click: () => { replace = true; dialog.close(); } } }, `Open the ${thing} anyway`);
     const saveFile = () => {
       const file = projectFile();
       download(file, file.name);
       // It stays open: only the person can see whether the file arrived.
       saved.textContent = `Saved as ${file.name}.${tooBig(file) || " Check that the file is there before you go on."}`;
-      answer.textContent = "Open the shared trip";
+      answer.textContent = `Open the ${thing}`;
     };
     const dialog = h("dialog", { class: "shortcuts", id: "link-dialog", "aria-labelledby": "link-title", on: { close: () => { dialog.remove(); resolve(replace); } } },
       h("div", { class: "dialog-head" }, h("h2", { id: "link-title" }, "Replace your trip?")),
-      h("p", {}, "The shared trip would take the place of yours, and this browser can't keep yours as a version."),
+      h("p", {}, `The ${thing === "file" ? "trip in the file" : thing} would take the place of yours, and this browser can't keep yours as a version.`),
       saved,
       h("div", { class: "plan-footer" },
         answer,
@@ -106,12 +129,35 @@ function askToReplace(): Promise<boolean> {
 
 /** What was lost of the last trip as it was restored: the message about the link must not hide it. */
 let lost = "";
-function say(message: string) {
-  setStatus([message, lost].filter(Boolean).join(" "));
+function say(message: string, undoable = false) {
+  setStatus([message, lost].filter(Boolean).join(" "), undoable);
   lost = "";
 }
 
-/** Opens the trip of a shared link. The current one stays until the new one is read and the old one is kept. */
+/** Links and files open one after another: two at once could each keep the trip as it was and replace the other's. */
+let queue = Promise.resolve();
+const inTurn = (job: () => Promise<void>) => (queue = queue.then(job).catch((error) => setStatus((error as Error).message)));
+
+/** Opens a trip that was read whole, over the one that is open: that one stays until it is kept (or the person lets it go). */
+async function openOver({ project, missing }: ReturnType<typeof read>, { before, thing, same, opening, opened, undo = false }: Arrival) {
+  let kept = "";
+  const had = store.project.stops.length > 0;
+  if (had) {
+    if (tripPrint(store.project) === tripPrint(project)) return say(same);
+    setStatus(opening);
+    try {
+      kept = await keepTrip(before);
+    } catch {
+      if (!(await askToReplace(thing))) return say("Your trip stays open.");
+    }
+  }
+  open(project);
+  try { localStorage.setItem(SHARED_KEY, tripPrint(project)); } catch { /* it is kept as a version when the next one opens */ }
+  refreshVersions();
+  say(`${opened}${kept}${missing}`, undo && had);
+}
+
+/** Opens the trip of a shared link. */
 async function openShared(hash: string) {
   let shared: ReturnType<typeof read>;
   try {
@@ -119,38 +165,29 @@ async function openShared(hash: string) {
   } catch {
     return say("This link doesn't contain a valid trip. It may have been cut off when it was sent.");
   }
-  const { project, missing } = shared;
-  let kept = "";
-  if (store.project.stops.length) {
-    if (tripPrint(store.project) === tripPrint(project)) return say("The shared trip is the one that is open.");
-    setStatus("Opening the shared trip…");
-    try {
-      kept = await keepTrip();
-    } catch {
-      if (!(await askToReplace())) return say("Your trip stays open.");
-    }
-  }
-  open(project);
-  try { localStorage.setItem(SHARED_KEY, tripPrint(project)); } catch { /* it is kept as a version when the next one opens */ }
-  refreshVersions();
-  say(`Opened the shared trip.${kept}${missing}`);
+  await openOver(shared, SHARED);
 }
 
-/** Opens the trip in the address, if there is one, and takes it out of there; one after another. */
-let opening = false;
-async function openFromLink() {
-  if (opening) return; // the one under way looks again when it is done
-  opening = true;
+/** Opens the trip of a project file. */
+async function openFile(file: File) {
+  let trip: ReturnType<typeof read>;
   try {
-    while (location.hash.startsWith(LINK_PREFIX)) {
-      const { hash } = location;
-      await openShared(hash);
-      if (location.hash === hash) history.replaceState(null, "", location.pathname + location.search);
-    }
-  } finally {
-    opening = false;
+    if (file.size > MAX_PROJECT_BYTES) throw new Error("Project files can be up to 50 MB.");
+    trip = read(await file.text());
+  } catch (error) {
+    return say(error instanceof SyntaxError ? "This file is not valid JSON." : (error as Error).message);
   }
+  await openOver(trip, fromFile(file.name));
 }
+
+/** Opens the trip in the address, if there is one, and takes it out of there. A link that comes during another opening waits for its turn. */
+const openFromLink = () => inTurn(async () => {
+  while (location.hash.startsWith(LINK_PREFIX)) {
+    const { hash } = location;
+    await openShared(hash);
+    if (location.hash === hash) history.replaceState(null, "", location.pathname + location.search);
+  }
+});
 
 /** From here on shared links open. Only once the last trip is open and its history is set up: a link must never take its place unseen. `lostBefore`: what to say about photos the last trip lost. */
 export function openFromLinks(lostBefore = "") {
@@ -189,18 +226,10 @@ export function setupFiles() {
     setStatus(tooBig(file) ? `Project saved as JSON.${tooBig(file)}` : "Project saved as JSON. Open it again any time.");
   });
   $("#open-project").addEventListener("click", () => input.click());
-  input.addEventListener("change", async () => {
+  input.addEventListener("change", () => {
     const file = input.files?.[0];
     input.value = "";
-    if (!file) return;
-    try {
-      if (file.size > MAX_PROJECT_BYTES) throw new Error("Project files can be up to 50 MB.");
-      const { project, missing } = read(await file.text());
-      open(project);
-      setStatus(`Opened ${file.name}.${missing}`);
-    } catch (error) {
-      setStatus(error instanceof SyntaxError ? "This file is not valid JSON." : (error as Error).message);
-    }
+    if (file) void inTurn(() => openFile(file));
   });
 
   $("#share-project").addEventListener("click", share);

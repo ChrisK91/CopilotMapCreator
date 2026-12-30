@@ -41,8 +41,8 @@ export interface PhotoHandlers {
   apply(plan: PhotoPlan): void;
 }
 
-/** Photos, and files whose type the phone didn't say (Android pickers sometimes don't): they are read and checked. */
-const isPhoto = (file: File) => file.type.startsWith("image/") || file.type === "" || /\.(jpe?g|heic|heif)$/i.test(file.name);
+/** Photos, and files whose type the phone didn't say (Android pickers sometimes don't): they are read and checked. Not a project file, which may have no type either. */
+const isPhoto = (file: File) => !/\.json$/i.test(file.name) && (file.type.startsWith("image/") || file.type === "" || /\.(jpe?g|heic|heif)$/i.test(file.name));
 
 export function setupPhotos(handlers: PhotoHandlers) {
   const dialog = $<HTMLDialogElement>("#photos-panel");

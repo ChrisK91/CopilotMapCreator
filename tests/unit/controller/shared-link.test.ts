@@ -12,7 +12,7 @@ let leave = () => {};
 async function app(stops: string[], lost = "", link = "") {
   leave();
   vi.resetModules();
-  document.body.innerHTML = `<button id="undo-button"></button><button id="redo-button"></button><div id="status"></div><details id="menu"><summary></summary></details><button id="history-item"></button><dialog id="history-panel"></dialog>`;
+  document.body.innerHTML = `<button id="undo-button"></button><button id="redo-button"></button><div id="status"></div><details id="menu"><summary></summary></details><button id="history-item"></button><input id="project-file"><button id="save-project"></button><button id="open-project"></button><button id="share-project"></button><button id="share-item"></button><dialog id="history-panel"></dialog>`;
   const model = await import("../../../src/model/project");
   const { store, notify } = await import("../../../src/model/store");
   const { defaultLeg } = await import("../../../src/model/modes");
@@ -31,13 +31,20 @@ async function app(stops: string[], lost = "", link = "") {
   versions.setupVersions();
   window.location.hash = link;
   const listen = vi.spyOn(window, "addEventListener");
+  files.setupFiles();
   files.openFromLinks(lost);
   const [, onLink] = listen.mock.calls.find(([type]) => type === "hashchange")!;
   listen.mockRestore();
   leave = () => window.removeEventListener("hashchange", onLink as EventListener);
   const linkTo = async (trip: object) => `#trip=${await compress(JSON.stringify(model.serializeProject(trip as never)))}`;
   const open = (hash: string) => { window.location.hash = hash; window.dispatchEvent(new Event("hashchange")); };
-  return { ...history, ...versions, model, store, notify, project, link: linkTo, open, names: () => store.project.stops.map(({ name }) => name) };
+  const text = (trip: object) => JSON.stringify(model.serializeProject(trip as never));
+  const pick = (json: string, name = "trip.json") => {
+    const input = document.querySelector<HTMLInputElement>("#project-file")!;
+    Object.defineProperty(input, "files", { value: [new File([json], name)], configurable: true });
+    input.dispatchEvent(new Event("change"));
+  };
+  return { text, pick, ...history, ...versions, model, store, notify, project, link: linkTo, open, names: () => store.project.stops.map(({ name }) => name) };
 }
 const status = () => document.querySelector("#status")!.textContent ?? "";
 const button = (name: string) => Array.from(document.querySelectorAll<HTMLButtonElement>("#link-dialog button")).find((item) => item.textContent === name)!;
@@ -167,4 +174,71 @@ it("what the last trip lost is still said when a link opens over it", async () =
   await vi.waitFor(() => expect(status()).toBe(`Opened the shared trip. Your trip is under History & versions. ${lost}`));
   await app(["Mine"], lost, "#trip=broken");
   await vi.waitFor(() => expect(status()).toMatch(/valid trip.*2 photos are gone/));
+});
+
+it("a project file opens once the current trip is a version with its photos; a broken one changes nothing", async () => {
+  const a = await app(["Mine", "Too"]);
+  const mine = a.store.project;
+  a.pick("{ not json");
+  await vi.waitFor(() => expect(status()).toBe("This file is not valid JSON."));
+  a.pick('{"format":"something else"}');
+  await vi.waitFor(() => expect(status()).not.toContain("JSON"));
+  expect(a.store.project).toBe(mine);
+  expect(idb.versions.size).toBe(0);
+
+  idb.writing = "hold";
+  const theirs = a.text(a.project(["Theirs"]));
+  a.pick(theirs);
+  await vi.waitFor(() => expect(status()).toBe("Opening trip.json…"));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(a.store.project, "not before the version is on disk").toBe(mine);
+  idb.writing = "now"; idb.finish();
+  await vi.waitFor(() => expect(a.names()).toEqual(["Theirs"]));
+  expect(status()).toBe("Opened trip.json. Your trip is under History & versions. Undo");
+  expect(saved()).toMatchObject([{ name: "Before opening trip.json: Mine – Too", auto: true, trip: { stops: [{ photos: [PHOTO] }, {}] } }]);
+
+  // The same file again, and then another over the unedited one: nothing to keep.
+  a.pick(theirs);
+  await vi.waitFor(() => expect(status()).toBe("The trip in trip.json is the one that is open."));
+  a.pick(a.text(a.project(["Third"])), "third.json");
+  await vi.waitFor(() => expect(a.names()).toEqual(["Third"]));
+  expect(status()).toBe("Opened third.json. Undo");
+  expect(idb.versions.size).toBe(1);
+  a.undo(); a.undo();
+  expect(a.names()).toEqual(["Mine", "Too"]);
+});
+
+it("a file over a trip that can't be kept asks first", async () => {
+  const a = await app(["Mine"]);
+  idb.writing = "abort";
+  a.pick(a.text(a.project(["Theirs"])));
+  await vi.waitFor(() => expect(button("Keep my trip")).toBeTruthy());
+  expect(document.querySelector("#link-dialog")!.textContent).toContain("The trip in the file would take the place of yours");
+  button("Keep my trip").click();
+  await vi.waitFor(() => expect(status()).toBe("Your trip stays open."));
+  expect(a.names()).toEqual(["Mine"]);
+  a.pick(a.text(a.project(["Theirs"])));
+  await vi.waitFor(() => expect(button("Open the file anyway")).toBeTruthy());
+  button("Open the file anyway").click();
+  await vi.waitFor(() => expect(a.names()).toEqual(["Theirs"]));
+});
+
+it("a link during the opening of a file waits for its turn; what was edited in between is kept too", async () => {
+  const a = await app(["Mine"]);
+  const link = await a.link(a.project(["Linked"]));
+  idb.writing = "hold";
+  a.pick(a.text(a.project(["Filed"])));
+  await vi.waitFor(() => expect(status()).toBe("Opening trip.json…"));
+  a.open(link);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  expect(a.names()).toEqual(["Mine"]);
+  // Edited as soon as the file is open: the link finds an edited trip.
+  const { onChange } = await import("../../../src/model/store");
+  const seen: string[] = [];
+  onChange((change) => { if (change === "load") { seen.push(a.names()[0]); if (seen.length === 1) queueMicrotask(() => { a.store.project.stops[0].name = "Filed and edited"; }); } });
+  idb.writing = "now"; idb.finish();
+  await vi.waitFor(() => expect(a.names()).toEqual(["Linked"]));
+  expect(seen).toEqual(["Filed", "Linked"]);
+  expect(saved().map(({ name }) => name)).toEqual(["Before opening trip.json: Mine", "Before the shared trip: Filed and edited"]);
+  await vi.waitFor(() => expect(window.location.hash).toBe(""));
 });

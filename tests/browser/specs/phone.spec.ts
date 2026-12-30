@@ -291,6 +291,7 @@ test("a phone's card stays with its item, and says when the camera is elsewhere"
   await expect(line).toBeVisible();
   const [map, preview] = await Promise.all(["#editor-map", "#preview-button"].map(async (id) => (await page.locator(id).boundingBox())!));
   expect(map.y + map.height).toBeGreaterThan(preview.y + preview.height);
+  data.stops[0].label = "Another";
   await loadProject(page, data);
   await expect(line).toBeHidden();
   await page.setViewportSize(size);

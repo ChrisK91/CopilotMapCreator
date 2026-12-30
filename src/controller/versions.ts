@@ -17,7 +17,7 @@ const TIMEOUT_MS = 6000;
 /** And a transaction that has done nothing for this long as failed (big trips take a while on a phone). */
 const QUIET_MS = 15000;
 
-/** What the list needs of a version. `auto`: the app saved it, before a shared trip took the place of this one. */
+/** What the list needs of a version. `auto`: the app saved it, before a shared trip or a file took the place of this one. */
 interface VersionEntry { id: number; name: string; at: number; auto: boolean }
 interface Version { id?: number; name: string; at: number; json: string; auto?: boolean; print?: string }
 
