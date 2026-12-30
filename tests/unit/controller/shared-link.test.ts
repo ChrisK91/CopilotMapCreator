@@ -12,7 +12,7 @@ let leave = () => {};
 async function app(stops: string[], lost = "", link = "") {
   leave();
   vi.resetModules();
-  document.body.innerHTML = `<button id="undo-button"></button><button id="redo-button"></button><div id="status"></div><details id="menu"><summary></summary></details><button id="history-item"></button><input id="project-file"><button id="save-project"></button><button id="open-project"></button><button id="share-project"></button><button id="share-item"></button><dialog id="history-panel"></dialog>`;
+  document.body.innerHTML = `<button id="undo-button"></button><button id="redo-button"></button><div id="status"></div><details id="menu"><summary></summary></details><button id="history-item"></button><input id="project-file"><button id="save-project"></button><button id="open-project"></button><button id="new-project"></button><button id="share-project"></button><button id="share-item"></button><dialog id="history-panel"></dialog>`;
   const model = await import("../../../src/model/project");
   const { store, notify } = await import("../../../src/model/store");
   const { defaultLeg } = await import("../../../src/model/modes");
@@ -28,7 +28,7 @@ async function app(stops: string[], lost = "", link = "") {
   store.project = project(stops);
   store.project.stops[0]?.photos.push(PHOTO);
   notify("load");
-  versions.setupVersions();
+  versions.setupVersions(files.openVersion);
   window.location.hash = link;
   const listen = vi.spyOn(window, "addEventListener");
   files.setupFiles();
@@ -241,4 +241,73 @@ it("a link during the opening of a file waits for its turn; what was edited in b
   expect(seen).toEqual(["Filed", "Linked"]);
   expect(saved().map(({ name }) => name)).toEqual(["Before opening trip.json: Mine", "Before the shared trip: Filed and edited"]);
   await vi.waitFor(() => expect(window.location.hash).toBe(""));
+});
+
+it("a new trip and a version open once the current trip is kept, and only edits make a version", async () => {
+  const a = await app(["Mine", "Too"]);
+  const mine = a.store.project;
+  const fresh = () => document.querySelector<HTMLButtonElement>("#new-project")!.click();
+  const openVersion = async (name: string) => {
+    document.querySelector<HTMLButtonElement>("#history-item")!.click();
+    const row = () => Array.from(document.querySelectorAll("#history-panel .version-list li")).find((item) => item.textContent!.startsWith(name));
+    await vi.waitFor(() => expect(row()).toBeTruthy());
+    row()!.querySelector<HTMLButtonElement>("button")!.click();
+  };
+  const versions = () => saved().map(({ name }) => name);
+  idb.writing = "hold";
+  fresh();
+  await vi.waitFor(() => expect(status()).toBe("Starting a new trip…"));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(a.store.project, "not before the version is on disk").toBe(mine);
+  // A link meanwhile waits: it finds the new trip.
+  a.open(await a.link(a.project(["Linked"])));
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  idb.writing = "now"; idb.finish();
+  await vi.waitFor(() => expect(a.names()).toEqual(["Linked"]));
+  expect(versions()).toEqual(["Before a new trip: Mine – Too"]);
+  expect(saved()[0]).toMatchObject({ auto: true, trip: { stops: [{ photos: [PHOTO] }, {}] } });
+
+  // Nothing to keep of the unedited link's trip, of an empty one, and of the version's own trip.
+  fresh();
+  await vi.waitFor(() => expect(a.names()).toEqual([]));
+  expect(status()).toBe("Started a new trip. Undo");
+  await openVersion("Before a new trip");
+  await vi.waitFor(() => expect(a.names()).toEqual(["Mine", "Too"]));
+  expect(status()).toBe("Opened “Before a new trip: Mine – Too”. Undo");
+  await openVersion("Before a new trip");
+  await vi.waitFor(() => expect(status()).toBe("“Before a new trip: Mine – Too” is the trip that is open."));
+  fresh();
+  await vi.waitFor(() => expect(a.names()).toEqual([]));
+  expect(status()).toBe("Started a new trip. Your trip is under History & versions. Undo");
+  expect(versions()).toHaveLength(1);
+
+  // An edited trip is kept before a version opens. A version that was deleted holds nothing any more.
+  a.undo();
+  a.store.project.stops[0].name = "Edited"; a.notify("stops");
+  await openVersion("Before a new trip");
+  await vi.waitFor(() => expect(a.names()).toEqual(["Mine", "Too"]));
+  expect(versions()[1]).toMatch(/^Before opening Before a new trip: Mine – Too: Edited – Too$/);
+  idb.versions.delete([...idb.versions.keys()][0]);
+  fresh();
+  await vi.waitFor(() => expect(a.names()).toEqual([]));
+  expect(versions()).toEqual([expect.stringContaining("Edited"), "Before a new trip: Mine – Too"]);
+});
+
+it("a new trip or a version over a trip that can't be kept asks first", async () => {
+  const a = await app(["Mine"]);
+  await a.saveVersion("Old one", a.text(a.project(["Old"])));
+  idb.writing = "abort";
+  document.querySelector<HTMLButtonElement>("#new-project")!.click();
+  await vi.waitFor(() => expect(button("Start a new trip anyway")).toBeTruthy());
+  expect(document.querySelector("#link-dialog p")!.textContent).toBe("A new trip would take the place of yours, and this browser can't keep yours as a version.");
+  button("Keep my trip").click();
+  await vi.waitFor(() => expect(status()).toBe("Your trip stays open."));
+  expect(a.names()).toEqual(["Mine"]);
+  document.querySelector<HTMLButtonElement>("#history-item")!.click();
+  await vi.waitFor(() => expect(document.querySelector("#history-panel .version-list button")).toBeTruthy());
+  document.querySelector<HTMLButtonElement>("#history-panel .version-list button")!.click();
+  await vi.waitFor(() => expect(button("Open the version anyway")).toBeTruthy());
+  expect(a.names()).toEqual(["Mine"]);
+  button("Open the version anyway").click();
+  await vi.waitFor(() => expect(a.names()).toEqual(["Old"]));
 });

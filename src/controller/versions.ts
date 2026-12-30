@@ -1,7 +1,7 @@
 import { readProject, serializeProject } from "../model/project";
 import { tripPrint } from "../model/sameTrip";
-import { notify, store } from "../model/store";
-import { $, h, setStatus } from "../view/dom";
+import { store } from "../model/store";
+import { $, h } from "../view/dom";
 import { icon } from "../view/icons";
 import { historySteps, undoSteps } from "./history";
 
@@ -17,7 +17,7 @@ const TIMEOUT_MS = 6000;
 /** And a transaction that has done nothing for this long as failed (big trips take a while on a phone). */
 const QUIET_MS = 15000;
 
-/** What the list needs of a version. `auto`: the app saved it, before a shared trip or a file took the place of this one. */
+/** What the list needs of a version. `auto`: the app saved it, before another trip took the place of this one. */
 interface VersionEntry { id: number; name: string; at: number; auto: boolean }
 interface Version { id?: number; name: string; at: number; json: string; auto?: boolean; print?: string }
 
@@ -128,7 +128,8 @@ let redraw = () => {};
 /** The trip or its versions changed from outside: the dialog shows it, if it is open. */
 export const refreshVersions = () => redraw();
 
-export function setupVersions() {
+/** `open`: opens a version (`openVersion` in `controller/files.ts`, which needs this module itself). */
+export function setupVersions(open: (name: string, json: string, ready: () => void) => Promise<void>) {
   const dialog = $<HTMLDialogElement>("#history-panel");
 
   let drawing = 0;
@@ -177,10 +178,7 @@ export function setupVersions() {
           type: "button", class: "button button-small",
           on: { click: async () => {
             try {
-              store.project = readProject(JSON.parse(await readVersion(version.id)));
-              dialog.close();
-              notify("load");
-              setStatus(`Opened “${version.name}”.`, true);
+              await open(version.name, await readVersion(version.id), () => dialog.close());
             } catch (error) {
               draw((error as Error).message);
             }

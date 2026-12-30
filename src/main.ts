@@ -4,7 +4,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { claimSaves, lastTrip, offerRescue, type LastTrip } from "./controller/autosave";
 import { setupChrome } from "./controller/chrome";
 import { setupEditor } from "./controller/editor";
-import { openFromLinks, setupFiles } from "./controller/files";
+import { openFromLinks, openVersion, setupFiles } from "./controller/files";
 import { setupHistory } from "./controller/history";
 import { setupVersions } from "./controller/versions";
 import { setupPlayer } from "./controller/player";
@@ -33,7 +33,7 @@ function start(last: LastTrip) {
   setupPlayer();
   setupFiles();
   setupHistory();
-  setupVersions();
+  setupVersions(openVersion);
   last.say();
   if (last.project?.stops.length) {
     store.project = last.project;

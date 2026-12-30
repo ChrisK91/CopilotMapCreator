@@ -8,7 +8,7 @@ const status = () => document.querySelector("#status")!.textContent ?? "";
 
 describe("project files", () => {
   it("over 5 MB open again; the app says so when it saves one it couldn't open", async () => {
-    document.body.innerHTML = `<input id="project-file"><button id="save-project"></button><button id="open-project"></button><button id="share-project"></button><button id="share-item"></button><div id="status"></div>`;
+    document.body.innerHTML = `<input id="project-file"><button id="save-project"></button><button id="open-project"></button><button id="new-project"></button><button id="share-project"></button><button id="share-item"></button><div id="status"></div>`;
     setupFiles();
     const photo = `data:image/jpeg;base64,${"A".repeat(390_000)}`;
     const project = emptyProject();

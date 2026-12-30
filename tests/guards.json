@@ -282,6 +282,12 @@
       "layer": "unit",
       "file": "tests/unit/controller/shared-link.test.ts",
       "title": "a project file opens once the current trip is a version with its photos; a broken one changes nothing"
+    },
+    {
+      "pitfall": "New trip and opening a version replaced the trip without keeping it",
+      "layer": "unit",
+      "file": "tests/unit/controller/shared-link.test.ts",
+      "title": "a new trip and a version open once the current trip is kept, and only edits make a version"
     }
   ]
 }

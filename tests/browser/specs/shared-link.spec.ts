@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { deflateRawSync } from "node:zlib";
 import { expect, test } from "../fixtures";
-import { loadProject, MAGENTA_MARKER, saveProject, settle } from "../helpers";
+import { loadProject, MAGENTA_MARKER, newProject, saveProject, settle } from "../helpers";
 
 const link = (trip: unknown) => `/#trip=${deflateRawSync(JSON.stringify(trip)).toString("base64url")}`;
 const trip = (names: string[], photos: string[] = []) => ({
@@ -69,4 +69,18 @@ test("a shared trip leaves the last one as a version with its photo", async ({ a
   await page.click("#history-item");
   // That trip is a version already: it isn't kept twice.
   await expect(page.locator("#history-panel .version-list li")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+
+  // A new trip over an edited one: that is kept, and a reload brings back neither it nor the link.
+  await page.locator(".stop-name").last().fill("Edited");
+  await page.locator(".stop-name").last().press("Enter");
+  await newProject(page);
+  await expect(page.locator("#status")).toContainText("Started a new trip. Your trip is under History & versions.");
+  await page.reload();
+  await expect(page.locator(".start-title")).toBeVisible();
+  await settle(page);
+  expect(await names(page)).toEqual([]);
+  await page.click("#menu summary");
+  await page.click("#history-item");
+  await expect(page.locator("#history-panel .version-name b")).toHaveText(["Before a new trip: Third – Edited", "Before the shared trip: Mine – Too"]);
 });

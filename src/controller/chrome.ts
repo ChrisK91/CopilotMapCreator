@@ -1,6 +1,5 @@
-import { emptyProject } from "../model/project";
 import { notify, onChange, store } from "../model/store";
-import { $, isPhone, setStatus } from "../view/dom";
+import { $ } from "../view/dom";
 
 // The app around the editor: light/dark appearance, the tagline and the "⋯" menu.
 
@@ -122,13 +121,5 @@ export function setupChrome() {
     const next = Number(input.value || input.dataset.auto || 0) + Number(button.dataset.step);
     input.value = String(Math.max(Number(input.min), Math.min(Number(input.max), next)));
     input.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-
-  $("#new-project").addEventListener("click", () => {
-    store.project = emptyProject();
-    if (isPhone()) store.project.video.quality = 720;
-    store.activeTeam = 0;
-    notify("load");
-    setStatus("Started a new trip.", true);
   });
 }

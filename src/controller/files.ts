@@ -1,8 +1,8 @@
-import { allPictures, lostLooks, readProject, serializeProject } from "../model/project";
+import { allPictures, emptyProject, lostLooks, readProject, serializeProject } from "../model/project";
 import { tripPrint } from "../model/sameTrip";
 import { notify, store } from "../model/store";
 import type { Project } from "../model/types";
-import { $, download, h, setStatus } from "../view/dom";
+import { $, download, h, isPhone, markPending, setStatus } from "../view/dom";
 import { settle } from "./history";
 import { compress, decompress } from "./links";
 import { hasVersion, refreshVersions, saveVersion } from "./versions";
@@ -57,24 +57,37 @@ const isShared = (print: string) => { try { return localStorage.getItem(SHARED_K
 interface Arrival {
   /** For the version of the trip before: "Before …". */
   before: string;
-  /** "Open the …" */
-  thing: string;
-  /** The trip in it is the one that is open. */
+  /** In the question when the trip can't be kept: "The shared trip" would take its place. */
+  what: string;
+  /** Its button there: "Open the shared trip" (or "… anyway"). */
+  open: string;
+  /** The trip in it is the one that is open (a new trip never is). */
   same: string;
   opening: string;
   opened: string;
+  /** The link or file still has the trip as long as nobody edits it. (A version can be deleted: whether it is there is looked up.) */
+  keeps: boolean;
   /** Offer Undo with the message. */
-  undo?: boolean;
+  undo: boolean;
 }
 
+const cut = (name: string) => (name.length > 40 ? `${name.slice(0, 39)}…` : name);
 const SHARED: Arrival = {
-  before: "the shared trip", thing: "shared trip", same: "The shared trip is the one that is open.",
-  opening: "Opening the shared trip…", opened: "Opened the shared trip.",
+  before: "the shared trip", what: "The shared trip", open: "Open the shared trip", same: "The shared trip is the one that is open.",
+  opening: "Opening the shared trip…", opened: "Opened the shared trip.", keeps: true, undo: false,
 };
 const fromFile = (name: string): Arrival => ({
-  before: `opening ${name.length > 40 ? `${name.slice(0, 39)}…` : name}`, thing: "file", same: `The trip in ${name} is the one that is open.`,
-  opening: `Opening ${name}…`, opened: `Opened ${name}.`, undo: true,
+  before: `opening ${cut(name)}`, what: "The trip in the file", open: "Open the file", same: `The trip in ${name} is the one that is open.`,
+  opening: `Opening ${name}…`, opened: `Opened ${name}.`, keeps: true, undo: true,
 });
+const fromVersion = (name: string): Arrival => ({
+  before: `opening ${cut(name)}`, what: "The version", open: "Open the version", same: `“${name}” is the trip that is open.`,
+  opening: `Opening “${name}”…`, opened: `Opened “${name}”.`, keeps: false, undo: true,
+});
+const NEW: Arrival = {
+  before: "a new trip", what: "A new trip", open: "Start a new trip", same: "",
+  opening: "Starting a new trip…", opened: "Started a new trip.", keeps: false, undo: true,
+};
 
 /** "Before the shared trip: Berlin – Vienna" */
 function versionName(before: string, { stops, teams }: Project): string {
@@ -101,22 +114,22 @@ async function keepTrip(before: string): Promise<string> {
   }
 }
 
-/** The browser can't keep the current trip: true to open the other one (from `thing`) all the same. */
-function askToReplace(thing: string): Promise<boolean> {
+/** The browser can't keep the current trip: true to open the other one all the same. */
+function askToReplace({ what, open: go }: Arrival): Promise<boolean> {
   return new Promise((resolve) => {
     let replace = false;
     const saved = h("p", { class: "hint", role: "status" });
-    const answer = h("button", { type: "button", class: "button button-ghost", on: { click: () => { replace = true; dialog.close(); } } }, `Open the ${thing} anyway`);
+    const answer = h("button", { type: "button", class: "button button-ghost", on: { click: () => { replace = true; dialog.close(); } } }, `${go} anyway`);
     const saveFile = () => {
       const file = projectFile();
       download(file, file.name);
       // It stays open: only the person can see whether the file arrived.
       saved.textContent = `Saved as ${file.name}.${tooBig(file) || " Check that the file is there before you go on."}`;
-      answer.textContent = `Open the ${thing}`;
+      answer.textContent = go;
     };
     const dialog = h("dialog", { class: "shortcuts", id: "link-dialog", "aria-labelledby": "link-title", on: { close: () => { dialog.remove(); resolve(replace); } } },
       h("div", { class: "dialog-head" }, h("h2", { id: "link-title" }, "Replace your trip?")),
-      h("p", {}, `The ${thing === "file" ? "trip in the file" : thing} would take the place of yours, and this browser can't keep yours as a version.`),
+      h("p", {}, `${what} would take the place of yours, and this browser can't keep yours as a version.`),
       saved,
       h("div", { class: "plan-footer" },
         answer,
@@ -134,27 +147,36 @@ function say(message: string, undoable = false) {
   lost = "";
 }
 
-/** Links and files open one after another: two at once could each keep the trip as it was and replace the other's. */
+/** Trips open one after another, wherever they come from: two at once could each keep the trip as it was and replace the other's. */
 let queue = Promise.resolve();
-const inTurn = (job: () => Promise<void>) => (queue = queue.then(job).catch((error) => setStatus((error as Error).message)));
+let inQueue = 0;
+function inTurn(job: () => Promise<void>) {
+  inQueue += 1;
+  markPending("opening", true);
+  queue = queue.then(job).catch((error) => setStatus((error as Error).message)).finally(() => {
+    inQueue -= 1;
+    if (!inQueue) markPending("opening", false);
+  });
+  return queue;
+}
 
-/** Opens a trip that was read whole, over the one that is open: that one stays until it is kept (or the person lets it go). */
-async function openOver({ project, missing }: ReturnType<typeof read>, { before, thing, same, opening, opened, undo = false }: Arrival) {
+/** Opens a trip that is there whole, over the one that is open: that one stays until it is kept (or the person lets it go). */
+async function openOver({ project, missing }: ReturnType<typeof read>, arrival: Arrival) {
+  const { before, same, opening, opened, keeps, undo } = arrival;
   let kept = "";
-  const had = store.project.stops.length > 0;
-  if (had) {
-    if (tripPrint(store.project) === tripPrint(project)) return say(same);
+  if (store.project.stops.length) {
+    if (same && tripPrint(store.project) === tripPrint(project)) return say(same);
     setStatus(opening);
     try {
       kept = await keepTrip(before);
     } catch {
-      if (!(await askToReplace(thing))) return say("Your trip stays open.");
+      if (!(await askToReplace(arrival))) return say("Your trip stays open.");
     }
   }
   open(project);
-  try { localStorage.setItem(SHARED_KEY, tripPrint(project)); } catch { /* it is kept as a version when the next one opens */ }
+  if (keeps) try { localStorage.setItem(SHARED_KEY, tripPrint(project)); } catch { /* it is kept as a version when the next one opens */ }
   refreshVersions();
-  say(`${opened}${kept}${missing}`, undo && had);
+  say(`${opened}${kept}${missing}`, undo);
 }
 
 /** Opens the trip of a shared link. */
@@ -178,6 +200,21 @@ async function openFile(file: File) {
     return say(error instanceof SyntaxError ? "This file is not valid JSON." : (error as Error).message);
   }
   await openOver(trip, fromFile(file.name));
+}
+
+/** Opens a version (`json`) from *History & versions*. Throws at once if it can't be read; `ready`: it can. */
+export function openVersion(name: string, json: string, ready: () => void) {
+  const trip = read(json);
+  ready();
+  return inTurn(() => openOver(trip, fromVersion(name)));
+}
+
+/** Starts an empty trip. */
+function openNew() {
+  const project = emptyProject();
+  // Phones often fail to export 1080p.
+  if (isPhone()) project.video.quality = 720;
+  return openOver({ project, missing: "" }, NEW);
 }
 
 /** Opens the trip in the address, if there is one, and takes it out of there. A link that comes during another opening waits for its turn. */
@@ -217,7 +254,7 @@ async function share() {
   }
 }
 
-/** Save, open and share projects. Old files from the first version still open. */
+/** Start, save, open and share projects. Old files from the first version still open. */
 export function setupFiles() {
   const input = $<HTMLInputElement>("#project-file");
   $("#save-project").addEventListener("click", () => {
@@ -225,6 +262,7 @@ export function setupFiles() {
     download(file, file.name);
     setStatus(tooBig(file) ? `Project saved as JSON.${tooBig(file)}` : "Project saved as JSON. Open it again any time.");
   });
+  $("#new-project").addEventListener("click", () => void inTurn(openNew));
   $("#open-project").addEventListener("click", () => input.click());
   input.addEventListener("change", () => {
     const file = input.files?.[0];
